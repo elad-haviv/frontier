@@ -1,0 +1,448 @@
+/**
+ * The single WorldState of one celestial body, split the way the spec asks:
+ *
+ *   The only versioned truth is the INPUTS (parameters, seeds, edits, events). Everything else
+ *   (rasters, features) is a cache that can be rebuilt from them, so it is never saved as truth.
+ *
+ * `WorldInputs` is plain JSON, validated by zod, and treated as immutable: change it by making a
+ * new object (see `updateInputs`), never by writing into the old one, so undo history and change
+ * detection by hash both work. `Rasters` and `Feature` are the derived cache types the pipeline
+ * produces; see pipeline.ts for how they are built and kept.
+ *
+ * To add a setting for a stage, add the field to that stage's schema below with `.catch(default)`
+ * (so old saved worlds still load), then read it in the stage's `inputsOf`.
+ */
+import { z } from "zod";
+import type { Raster } from "./grid.ts";
+import { NOISE_PRESETS, noiseLayerSchema } from "./noise.ts";
+import { type Vec3, hashText } from "./util.ts";
+
+// ---- Stages -----------------------------------------------------------------------------------------
+
+/** The 11 spec stages, in order. The id is what layer ids, edits and locks refer to. */
+export const STAGE_IDS = [
+  "crust",
+  "plates",
+  "height",
+  "climate",
+  "water",
+  "erosion",
+  "biomes",
+  "resources",
+  "landmarks",
+  "life",
+  "civilisations",
+] as const;
+export type StageId = (typeof STAGE_IDS)[number];
+export const stageIdSchema = z.enum(STAGE_IDS);
+
+// ---- Small schema helpers ---------------------------------------------------------------------------
+
+/** A unit vector as [x, y, z]. */
+export const vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+
+const num = (def: number, min = -Infinity, max = Infinity) =>
+  z.number().min(min).max(max).catch(def);
+const bool = (def: boolean) => z.boolean().catch(def);
+
+/** A section that may be missing or wrong: it becomes its defaults instead of failing the load. */
+const section = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}), schema);
+
+/** An array whose bad items are dropped instead of failing the whole load. */
+const lenientArray = <T extends z.ZodTypeAny>(
+  item: T,
+): z.ZodType<z.output<T>[], z.ZodTypeDef, unknown> =>
+  z.unknown().transform((arr): z.output<T>[] =>
+    Array.isArray(arr)
+      ? arr.flatMap((x) => {
+          const r = item.safeParse(x);
+          return r.success ? [r.data as z.output<T>] : [];
+        })
+      : [],
+  );
+
+// ---- The planet card -----------------------------------------------------------------------------------
+
+/** The planet card: the one place a planet's physical values are kept (spec "single source"). */
+export const planetSchema = z.object({
+  /** Radius in Earth radii. */
+  radiusEarth: num(1, 0.05, 20),
+  /** Surface gravity in g (Earth = 1). Limits how tall mountains can be unless in myth mode. */
+  gravityG: num(1, 0.05, 20),
+  /** Axial tilt in degrees (0..180; above 90 the spin is retrograde in the other sense). */
+  axialTiltDeg: num(23.4, 0, 180),
+  /** Length of a day in hours. */
+  dayHours: num(24, 0.5, 100000),
+  /** Spin direction seen from the north: prograde is west to east, as Earth. */
+  spin: z.enum(["prograde", "retrograde"]).catch("prograde"),
+  /** Starlight at the planet, relative to Earth (1). */
+  fluxEarth: num(1, 0, 50),
+  /** Orbit eccentricity, 0 round .. <1. */
+  eccentricity: num(0.017, 0, 0.95),
+  /** Degrees Celsius added to every temperature by the atmosphere (greenhouse effect). */
+  greenhouseOffsetC: num(0, -100, 400),
+  /** Sea level in metres relative to the height datum. The coastline is heights meeting this. */
+  seaLevelM: num(0, -20000, 20000),
+  /** How much life has had: shapes what the biome stage may produce. */
+  biosphere: z.enum(["none", "microbial", "complex"]).catch("complex"),
+});
+export type PlanetCard = z.infer<typeof planetSchema>;
+
+/**
+ * The tallest mountain the planet's gravity allows, in metres. Earth manages about 9000;
+ * weaker gravity lets mountains grow taller, stronger gravity squashes them. Myth mode lifts the
+ * limit (returns a very large number).
+ */
+export function maxMountainM(planet: PlanetCard, mythMode: boolean): number {
+  if (mythMode) return 40000;
+  return Math.round(9000 / planet.gravityG);
+}
+
+// ---- Imports -----------------------------------------------------------------------------------------------
+
+/**
+ * A reference to an imported picture (a height map or land mask). The pixels themselves are not
+ * part of the inputs (too big); the host app keeps them and hands them to the pipeline through
+ * its `resolveImport` option. `hash` is a content hash of the pixels, so changing the picture
+ * changes the input hash and marks dependents stale.
+ */
+export const importRefSchema = z.object({
+  /** What it is: a grey-scale height map or a land/sea mask. */
+  kind: z.enum(["heightmap", "landmask"]),
+  /** The key the host uses to find the pixels again. */
+  assetId: z.string(),
+  hash: z.string().default(""),
+  name: z.string().default(""),
+  /** The part of the globe the picture covers, in degrees. Default: the whole globe. */
+  latMinDeg: z.number().default(-90),
+  latMaxDeg: z.number().default(90),
+  lonMinDeg: z.number().default(-180),
+  lonMaxDeg: z.number().default(180),
+  /** For a height map: the metres that the darkest and brightest pixels stand for. */
+  minM: z.number().default(-8000),
+  maxM: z.number().default(8000),
+  /** Land mask: pixels above this (0..1) are land. */
+  threshold: z.number().default(0.5),
+});
+export type ImportRef = z.infer<typeof importRefSchema>;
+
+/** A picture the host has decoded: one channel, values 0..1, row 0 at the top (north). */
+export interface ImportedImage {
+  width: number;
+  height: number;
+  pixels: ArrayLike<number>;
+}
+
+// ---- Per-stage settings ---------------------------------------------------------------------------------------
+
+export const crustSettingsSchema = z.object({
+  /** "preset": a gallery entry; "stack": the user's own noise stack; "import": a land mask. */
+  source: z.enum(["preset", "stack", "import"]).catch("preset"),
+  presetId: z.string().catch(NOISE_PRESETS[0]!.id),
+  /** Used when source is "stack"; a copy of the preset's stack once the user edits it. */
+  stack: z.array(noiseLayerSchema).catch([]),
+  /** Share of the surface that is continental crust, 0..1. */
+  landFraction: num(0.3, 0, 1),
+  /** Added to the world seed for this stage only: "roll again" for the crust alone. */
+  seedOffset: z.number().int().catch(0),
+  import: importRefSchema.nullable().catch(null),
+});
+export type CrustSettings = z.infer<typeof crustSettingsSchema>;
+
+export const heightSettingsSchema = z.object({
+  /** Multiplies mountain height (1 = what gravity allows at full relief). */
+  mountainScale: num(1, 0, 3),
+  /** How rough the detail noise is, 0 smooth .. 2 very rough. */
+  roughness: num(1, 0, 2),
+  seedOffset: z.number().int().catch(0),
+  import: importRefSchema.nullable().catch(null),
+});
+export type HeightSettings = z.infer<typeof heightSettingsSchema>;
+
+export const climateSettingsSchema = z.object({
+  /** Degrees added to all temperatures, on top of the planet card. */
+  tempOffsetC: num(0, -60, 60),
+  /** Multiplies precipitation (1 = as simulated). */
+  precipScale: num(1, 0, 4),
+});
+export type ClimateSettings = z.infer<typeof climateSettingsSchema>;
+
+export const waterSettingsSchema = z.object({
+  /**
+   * The smallest catchment that counts as a river, as a percentage of the world's land area.
+   * Lower gives more, smaller rivers.
+   */
+  riverThresholdPct: num(0.1, 0.001, 10),
+});
+export type WaterSettings = z.infer<typeof waterSettingsSchema>;
+
+export const biomeSettingsSchema = z.object({
+  model: z.enum(["whittaker", "koppen"]).catch("whittaker"),
+});
+export type BiomeSettings = z.infer<typeof biomeSettingsSchema>;
+
+// ---- Features ------------------------------------------------------------------------------------------------------
+
+/** Free-form, JSON-safe properties a stage attaches to a feature (width, area, kind of boundary...). */
+export type Props = Record<string, unknown>;
+
+const featureBase = {
+  id: z.string(),
+  /** What it is: "coastline", "river", "lake", "ridge", "settlement", "landmark"... */
+  kind: z.string(),
+  /** Which stage made it (so each stage's features form one toggleable layer). */
+  stage: z.string(),
+  props: z.record(z.unknown()).default({}),
+  /** Existence period in world years (null = open ended); the frozen present is 0. */
+  span: z.tuple([z.number().nullable(), z.number().nullable()]).optional(),
+};
+
+/** A feature on the sphere. Positions are unit vectors; use `vecToLatLon` to show them. */
+export const featureSchema = z.discriminatedUnion("geom", [
+  z.object({ ...featureBase, geom: z.literal("point"), position: vec3Schema }),
+  z.object({ ...featureBase, geom: z.literal("path"), points: z.array(vec3Schema) }),
+  z.object({ ...featureBase, geom: z.literal("polygon"), rings: z.array(z.array(vec3Schema)) }),
+]);
+export type Feature = z.infer<typeof featureSchema>;
+export type PointFeature = Extract<Feature, { geom: "point" }>;
+export type PathFeature = Extract<Feature, { geom: "path" }>;
+export type PolygonFeature = Extract<Feature, { geom: "polygon" }>;
+
+/** What a stage produces: layered rasters plus features. */
+export type Rasters = Record<string, Raster>;
+export interface StageOutputs {
+  rasters: Rasters;
+  features: Feature[];
+}
+
+/**
+ * Layer ids are `<stage>.<name>` or `<stage>.<name>.<variant>`, for example `crust.mask`,
+ * `height.v0`, `height.final`, `climate.temp.01` (month 01..12), `climate.precip.mean`,
+ * `water.flow`. The first segment is always the stage that owns the layer.
+ */
+export function layerId(stage: StageId, name: string, variant?: string | number): string {
+  return variant === undefined ? `${stage}.${name}` : `${stage}.${name}.${variant}`;
+}
+
+/** The layer id of a month (1..12) of a monthly layer: `monthLayerId("climate","temp",3)` = `climate.temp.03`. */
+export function monthLayerId(stage: StageId, name: string, month: number): string {
+  return layerId(stage, name, String(month).padStart(2, "0"));
+}
+
+/** The stage a layer id belongs to, or undefined if it is not one of ours. */
+export function stageOfLayer(id: string): StageId | undefined {
+  const head = id.split(".")[0];
+  return (STAGE_IDS as readonly string[]).includes(head ?? "") ? (head as StageId) : undefined;
+}
+
+// ---- Edits, locks, user features, events ----------------------------------------------------------------------------------
+
+export const BRUSH_MODES = ["raise", "lower", "smooth", "set", "land", "sea", "paint"] as const;
+export type BrushMode = (typeof BRUSH_MODES)[number];
+
+/** A brush stroke on one raster layer. Centre and radius are on the sphere, so it works at any resolution. */
+export const brushOpSchema = z.object({
+  op: z.literal("brush"),
+  id: z.string(),
+  stage: stageIdSchema,
+  /** The layer id it paints on, e.g. "height.v0". */
+  layer: z.string(),
+  mode: z.enum(BRUSH_MODES),
+  centre: vec3Schema,
+  /** Radians of arc (radius in km = this * planet radius in km). */
+  radius: z.number().positive(),
+  /** 0..1, how firmly the brush acts. */
+  strength: z.number().min(0).max(1).default(1),
+  edge: z.enum(["soft", "hard"]).default("soft"),
+  /** For raise/lower: the change in layer units at full strength. */
+  amount: z.number().optional(),
+  /** For set/paint: the value to move toward. land and sea use 1 and 0 unless given. */
+  value: z.number().optional(),
+});
+export type BrushOp = z.infer<typeof brushOpSchema>;
+
+export const featureAddOpSchema = z.object({
+  op: z.literal("feature-add"),
+  id: z.string(),
+  stage: stageIdSchema,
+  feature: featureSchema,
+});
+export const featureMoveOpSchema = z.object({
+  op: z.literal("feature-move"),
+  id: z.string(),
+  stage: stageIdSchema,
+  featureId: z.string(),
+  /** Where the feature's anchor (a point's position, or the middle of a path or polygon) goes. */
+  to: vec3Schema,
+});
+export const featureDeleteOpSchema = z.object({
+  op: z.literal("feature-delete"),
+  id: z.string(),
+  stage: stageIdSchema,
+  featureId: z.string(),
+});
+export const featureRenameOpSchema = z.object({
+  op: z.literal("feature-rename"),
+  id: z.string(),
+  stage: stageIdSchema,
+  featureId: z.string(),
+  name: z.string(),
+});
+
+/** One non-destructive manual edit. They are replayed, in order, on top of every generation. */
+export const editOpSchema = z.discriminatedUnion("op", [
+  brushOpSchema,
+  featureAddOpSchema,
+  featureMoveOpSchema,
+  featureDeleteOpSchema,
+  featureRenameOpSchema,
+]);
+export type EditOp = z.infer<typeof editOpSchema>;
+
+/** A locked region: the values it had when locked, stored sparsely (only the cells inside). */
+export const regionLockSchema = z.object({
+  kind: z.literal("region"),
+  id: z.string(),
+  stage: stageIdSchema,
+  centre: vec3Schema,
+  radius: z.number().positive(),
+  /** The grid size (cells per face edge) the values were captured on. */
+  n: z.number().int(),
+  /** Per layer id: the captured cell indices and values, side by side. */
+  layers: z.record(z.object({ cells: z.array(z.number().int()), values: z.array(z.number()) })),
+});
+export const featureLockSchema = z.object({
+  kind: z.literal("feature"),
+  id: z.string(),
+  stage: stageIdSchema,
+  featureId: z.string(),
+  /** The feature as it was when locked. */
+  snapshot: featureSchema,
+});
+export const stageLockSchema = z.object({
+  kind: z.literal("stage"),
+  id: z.string(),
+  stage: stageIdSchema,
+});
+export const lockSchema = z.discriminatedUnion("kind", [
+  regionLockSchema,
+  featureLockSchema,
+  stageLockSchema,
+]);
+export type Lock = z.infer<typeof lockSchema>;
+export type RegionLock = z.infer<typeof regionLockSchema>;
+export type FeatureLock = z.infer<typeof featureLockSchema>;
+
+/** A name, encyclopedia link and note the user gave a feature, kept by its stable feature id. */
+export const featureMetaSchema = z.object({
+  name: z.string().optional(),
+  /** The encyclopedia entry this feature links to. */
+  entryId: z.string().optional(),
+  note: z.string().optional(),
+});
+export type FeatureMeta = z.infer<typeof featureMetaSchema>;
+
+/** A point the user placed themselves (landmark, settlement...). Not touched by regeneration. */
+export const userFeatureSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  position: vec3Schema,
+  props: z.record(z.unknown()).default({}),
+});
+export type UserFeature = z.infer<typeof userFeatureSchema>;
+
+/**
+ * An entry in the append-only event log: something that happened at a place and time (a meteor
+ * impact, a subduction zone, a hotspot). Later stages read these. Add with `appendEvent`; never
+ * edit or remove one (record a correcting event instead).
+ */
+export const worldEventSchema = z.object({
+  id: z.string(),
+  /** "meteor-impact", "subduction", "hotspot", "volcanic-eruption", "ancient-basin", ... */
+  kind: z.string(),
+  /** World years: 0 is the frozen present, negative is the past. */
+  time: z.number(),
+  position: vec3Schema.nullable().default(null),
+  payload: z.record(z.unknown()).default({}),
+});
+export type WorldEvent = z.infer<typeof worldEventSchema>;
+
+// ---- The inputs --------------------------------------------------------------------------------------------------------------
+
+export const WORLD_INPUTS_VERSION = 1;
+
+const stagesSchema = z.object({
+  crust: section(crustSettingsSchema),
+  height: section(heightSettingsSchema),
+  climate: section(climateSettingsSchema),
+  water: section(waterSettingsSchema),
+  biomes: section(biomeSettingsSchema),
+});
+
+export const worldInputsSchema = z.object({
+  v: z.literal(WORLD_INPUTS_VERSION).catch(WORLD_INPUTS_VERSION),
+  id: z.string().catch("world"),
+  name: z.string().catch("Untitled world"),
+  /** The world seed: with everything else in the inputs it fixes every generated value. */
+  seed: z.number().int().catch(1),
+  planet: section(planetSchema),
+  /** Myth mode: physics constraints off (flat worlds, huge mountains, young worlds). */
+  mythMode: bool(false),
+  stages: section(stagesSchema),
+  edits: lenientArray(editOpSchema),
+  locks: lenientArray(lockSchema),
+  featureMeta: z.record(featureMetaSchema).catch({}),
+  userFeatures: lenientArray(userFeatureSchema),
+  events: lenientArray(worldEventSchema),
+});
+export type WorldInputs = z.infer<typeof worldInputsSchema>;
+
+/** A new world with every setting at its default, ready to run. */
+export function defaultInputs(seed: number, name = "Untitled world"): WorldInputs {
+  return {
+    ...worldInputsSchema.parse({ seed, name }),
+    id: `world-${hashText(`${seed}:${name}`).slice(0, 8)}`,
+  };
+}
+
+/**
+ * Reads saved inputs, from JSON text or an already parsed object. Tolerant: anything missing or
+ * wrong falls back to its default, so worlds saved by older versions still open.
+ */
+export function parseInputs(json: unknown): WorldInputs {
+  let raw: unknown = json;
+  if (typeof json === "string") {
+    try {
+      raw = JSON.parse(json);
+    } catch {
+      raw = {};
+    }
+  }
+  return worldInputsSchema.parse(raw && typeof raw === "object" ? raw : {});
+}
+
+/** The inputs as JSON text, with a stable key order so equal inputs save as equal text. */
+export function serialiseInputs(inputs: WorldInputs): string {
+  return JSON.stringify(worldInputsSchema.parse(inputs));
+}
+
+/**
+ * A changed copy of the inputs: `fn` may write into the draft freely, the original is untouched.
+ * This is the one way to edit inputs, so history snapshots and hashes stay correct.
+ */
+export function updateInputs(inputs: WorldInputs, fn: (draft: WorldInputs) => void): WorldInputs {
+  const draft = structuredClone(inputs);
+  fn(draft);
+  return draft;
+}
+
+/** A copy of the inputs with an event added at the end of the log. */
+export function appendEvent(inputs: WorldInputs, event: WorldEvent): WorldInputs {
+  return updateInputs(inputs, (d) => {
+    d.events.push(worldEventSchema.parse(event));
+  });
+}
+
+/** The stage-specific unit vector type, re-exported for convenience. */
+export type { Vec3 };

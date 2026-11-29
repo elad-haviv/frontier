@@ -6,7 +6,7 @@
  */
 
 /** A point on the unit sphere (or a direction), as [x, y, z]. The y axis runs pole to pole. */
-export type Vec3 = readonly [number, number, number];
+export type Vec3 = [number, number, number];
 
 // ---- Seeded random numbers ------------------------------------------------------------------------
 
@@ -43,7 +43,8 @@ export interface Rng {
  */
 export function makeRng(seed: number, ...salts: (string | number)[]): Rng {
   let s = seed | 0;
-  for (const salt of salts) s = hashInts(s, typeof salt === "number" ? salt : hashString(salt), 7, 3);
+  for (const salt of salts)
+    s = hashInts(s, typeof salt === "number" ? salt : hashString(salt), 7, 3);
   const next = mulberry32(s);
   const rng: Rng = {
     next,

@@ -1,0 +1,178 @@
+# World Wizard: core architecture
+
+Everything under `core/` is pure TypeScript: no DOM, no React, no storage. It is safe to run in a
+Web Worker and is deterministic from the world seed. Import from `core/index.ts`.
+
+The spec is `docs/designs/stage-36-world-wizard-spec-v2.html`. The one principle that shapes
+the code: **the only versioned truth is the inputs** (parameters, seeds, edits, events).
+Rasters and features are a cache, rebuilt from the inputs and never saved as truth.
+
+## Files
+
+| File            | What it holds                                                                          |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `util.ts`       | `Vec3`, seeded `makeRng(seed, ...salts)`, `stableHash`, `hashInts`, unit-vector maths. |
+| `grid.ts`       | The cube-sphere grid, lookups, resampling, flat-map import/export, brushes.            |
+| `noise.ts`      | 3D noise on the sphere, `NoiseLayer` / stack, `evalStack`, `NOISE_PRESETS`.            |
+| `worldState.ts` | `WorldInputs` (zod), every edit/lock/feature/event type, `Rasters`, layer-id helpers.  |
+| `edits.ts`      | Brushes, `applyEdits`, locks, stable feature ids, `History` (undo/redo).               |
+| `pipeline.ts`   | `StageDef`, `registerStage`, `Pipeline` (statuses, run, preview/commit/discard).       |
+
+## The grid (`grid.ts`)
+
+`makeGrid(n)` is a cube-sphere, 6 faces by n by n cells, equal-angle mapping, memoised per n and
+read-only. `PREVIEW_N = 32` (6,144 cells) is for the live preview; `FULL_N = 96` (55,296 cells)
+is for the full build. A raster is a `Float32Array | Uint8Array` of `grid.count` values; index
+by cell. `Grid` gives `x,y,z` (unit vectors, y is the pole), `lat,lon`, `area` (sums to 4 pi, so
+use it for any mean or total), `nbr4`, `nbr8` (always valid indices; an index equal to the cell
+itself means "no such neighbour", which happens once on each of the 8 cube corners).
+
+Key functions: `cellAt(grid,x,y,z)`, `cellAtLatLon`, `distance(grid,i,j)`,
+`sample(grid, raster, vec)`, `resample(from, to, raster)` (floats are smoothed or area-averaged;
+Uint8 is nearest, never blended), `areaMean`, `areaQuantile(grid, raster, fractionAbove)` (the
+resolution-independent way to cut "30% land"), `brushCells(grid, centre, radius, "soft"|"hard")`
+(returns `{cells, weight}`), `toEquirect(grid, raster, w, h)` and
+`fromEquirect(grid, pixels, w, h, {latMin,latMax,lonMin,lonMax,outside,smooth})` for pictures
+and partial-map imports (cells the picture does not cover get `outside`, default NaN).
+
+## Noise (`noise.ts`)
+
+A `NoiseLayer` has `kind` (`perlin simplex value ridged turbulence voronoi cells`), `scale`,
+`strength`, `octaves`, `lacunarity`, `gain`, `warp`, `blend` (`normal add multiply overlay
+softLight hardLight`), `invert`, `mask` (latitude band or a named shape) and `seedOffset`.
+Build with `layer({kind:"perlin", ...})` (fills defaults). `evalStack(stack, seed, grid)` returns
+0..1 (stretched to span exactly 0..1). Cut it with `areaQuantile`, not a fixed number.
+`NOISE_PRESETS` (8) each carry `id, name, blurb, landFraction, stack`.
+
+## Inputs (`worldState.ts`)
+
+`WorldInputs` = `{v, id, name, seed, planet, mythMode, stages:{crust,height,climate,water,biomes},
+edits, locks, featureMeta, userFeatures, events}`. Make one with `defaultInputs(seed, name)`,
+load with `parseInputs(jsonOrObject)` (tolerant, fills defaults, drops bad edits), save with
+`serialiseInputs`. **Treat inputs as immutable**: change them with `updateInputs(inputs, draft =>
+...)`, which clones. `appendEvent` is the only way to add events (the log is append-only).
+
+Adding a setting: add the field (with `.catch(default)`) to that stage's schema, then include it in
+that stage's `inputsOf`.
+
+`userFeatures` are points the user placed; they are inputs, never regenerated, and not stage-bound.
+Edit ops with `feature-*` change features a stage generated. Names and encyclopedia links live in
+`featureMeta[featureId]`.
+
+Imported pictures are not inside the inputs (too large). `stages.crust.import` / `height.import`
+hold an `ImportRef` (asset id, content hash, covered lat/lon band, metres range); the host passes
+`resolveImport(ref) => {width,height,pixels}` to the `Pipeline`, and a stage calls
+`ctx.importField(ref)`. The `hash` in the ref makes a changed picture mark dependents stale.
+
+### Layer ids
+
+`<stage>.<name>[.<variant>]`; the first segment is always the owning stage id. Examples:
+`crust.mask`, `height.v0`, `height.final`, `climate.temp.mean`, `climate.temp.03` (months are
+two digits, 01..12), `water.flow`. Helpers: `layerId`, `monthLayerId`, `stageOfLayer`.
+Convention: heights in metres relative to the datum (sea level is `planet.seaLevelM`); crust is
+a float 0..1 "continentalness" (cut at the land fraction) or a 0/1 mask; categories (biomes) are
+Uint8. Brush edits on Uint8 layers only change cells where `strength * weight >= 0.5`.
+
+## Stages and the pipeline (`pipeline.ts`)
+
+All 11 spec stages are registered as unbuilt stubs (`built: false`; their `run` throws
+`NotBuiltError`), with `id`, `number`, `title`, `deps`, `mvp`. Default dependencies:
+crust; plates<-crust; height<-crust; climate<-height; water<-height,climate;
+erosion<-height,climate,water; biomes<-height,climate,water; resources<-height,biomes;
+landmarks<-height,water,biomes; life<-biomes; civilisations<-biomes,water,resources,landmarks.
+(`plates` is not a dependency of `height` until plates is built; whoever builds it changes
+height's `deps` and `inputsOf`.) Sea level is in the `inputsOf` of climate, water and biomes, so
+moving it marks the coast-dependent stages stale.
+
+### How to implement a stage
+
+```ts
+import { listStages, registerStage, type StageDef } from "../core/pipeline.ts";
+
+const stub = listStages().find((d) => d.id === "height")!;
+registerStage({
+  ...stub, // keeps id, number, title, mvp
+  built: true,
+  deps: ["crust"],
+  // Everything that should make the stage stale, and nothing else. Hashed. The world seed, the
+  // stage's own edits and its dependencies' hashes are added for you.
+  inputsOf: (i) => ({ s: i.stages.height, g: i.planet.gravityG, myth: i.mythMode }),
+  run: async (ctx) => {
+    const crust = ctx.raster("crust.mask"); // from a declared dependency
+    const h = new Float32Array(ctx.grid.count);
+    for (let i = 0; i < ctx.grid.count; i++) {
+      if (i % 4096 === 0) {
+        ctx.throwIfCancelled();
+        ctx.progress(i / ctx.grid.count);
+      }
+      h[i] = /* ... position-based, e.g. from ctx.grid.x/y/z and evalStack ... */ 0;
+    }
+    return { rasters: { "height.v0": h }, features: [] };
+  },
+});
+```
+
+Rules for a stage: be deterministic from `ctx.inputs` and upstream outputs (use `ctx.rng`, or
+better, position-based noise, because per-cell random draws differ between resolutions); every
+raster must have `ctx.grid.count` cells; read upstream only through `ctx.upstream(dep)` /
+`ctx.raster(layer)` (undeclared dependencies throw); return features with stable-looking ids
+(`featureId(seed, kind, position)`), the pipeline keeps ids steady across regeneration.
+Do not apply edits or locks yourself.
+
+### Using a Pipeline
+
+```ts
+const p = new Pipeline(inputs, { resolveImport }); // resolution defaults to PREVIEW_N
+await p.runAll({ onProgress, signal }); // or run(id), runFrom(id)
+p.statuses(); // { crust: "generated", height: "stale", ... } (empty|generated|edited|stale|locked)
+p.stages(); // rows for the pipeline panel: id, number, title, deps, built, mvp, status
+p.raster("height.v0");
+p.outputs("height");
+p.features();
+p.setInputs(
+  updateInputs(p.inputs, (d) => {
+    d.planet.seaLevelM = 120;
+  }),
+); // dependants go stale
+const pv = await p.preview("climate"); // { before, after, layers: LayerDiff[], featuresKept/Added/Removed }
+p.commit("climate"); // or p.discard("climate")
+await p.runFrom("climate", { n: FULL_N }); // "re-run what is downstream", at full resolution
+```
+
+Results are cached per resolution (`n`), so preview and full builds coexist. Replaced results are
+kept in a small archive, so undo returns to an earlier state without recomputing.
+`subscribe(fn)` fires on any change. `NotBuiltError` / `CancelledError` are exported.
+
+Statuses: `empty` (never run), `generated`, `edited` (the stage has edit ops or region/feature
+locks), `stale` (its slice, the seed or anything upstream changed since it ran), `locked`
+(stage lock; runs skip it and it never goes stale). Precedence: empty, locked, stale, edited,
+generated. `statusDetail(id)` gives the parts. Running a stage whose upstream is stale leaves
+it stale (it was built from old data): use `runFrom`.
+
+## Edits, locks, ids, undo (`edits.ts`)
+
+After a stage generates, the pipeline does: `matchFeatures(previous, next)` (ids carried over),
+`applyEdits(stage, outputs, ops, grid)`, `applyLocks(stage, outputs, locks, grid)`. Edits and
+locks are described on the sphere (centre unit vector, radius in radians), so they apply at any
+resolution.
+
+- `EditOp`: `brush` (`raise lower smooth set land sea paint`; `amount` for raise/lower, `value`
+  for set/paint, `strength`, `edge`) and `feature-add|move|delete|rename`. Store in `inputs.edits`.
+- Locks (`inputs.locks`): `lockRegion(grid, outputs, stage, layerIds, centre, radius)` captures
+  the current values sparsely (JSON-safe); `lockFeature(feature)`; `lockStage(stage)`.
+  Locked values win over edits.
+- Ids: `featureId(seed, kind, position)`; `matchFeatures(prev, next, tolerance=0.06 rad)` returns
+  `{features, kept, added, removed}`: same kind, nearest anchor within tolerance, one to one.
+- Undo: `new History(inputs)`; `push(next, label, coalesceKey?)` or `apply(label, draft => ...)`;
+  `undo()` / `redo()` return the inputs to give `pipeline.setInputs`. Cap 60. Use a
+  `coalesceKey` for slider drags and brush strokes so each is one step. Group a change and the
+  run it triggers into one `apply`.
+
+## Deliberately not built
+
+Any real stage (`run`), plates and tectonic time simulation, erosion loops, the satellite view,
+named-feature generation, encyclopedia linking, import UI, tile caching, branches/versions,
+event-driven edits to rasters (meteor craters), anomalies, the story-constraint solver,
+persistence of the cache, and the Web Worker wrapper (the core is worker-safe but not wrapped).
+`zod` is imported from the workspace root `node_modules`; `apps/web/package.json` does not list
+it yet.
