@@ -30,6 +30,7 @@ import { FolderStore } from "../folders/store.js";
 import { TypeStore } from "../types/store.js";
 import { LibraryFileStore } from "../library/files.js";
 import { Conversations } from "../ai/conversations.js";
+import { WorldStore } from "../worlds/store.js";
 import { Talks } from "../ai/talks.js";
 import { EntryPictures } from "../ai/pictures.js";
 import { EntryDrafter } from "../ai/draftEntry.js";
@@ -110,6 +111,8 @@ export interface Services {
   characters: CharacterTalk;
   discoverer: Discoverer;
   conversations: Conversations;
+  /** The World Wizard's saved worlds (see `worlds/store.ts`). */
+  worlds: WorldStore;
   /** Each person's conversations with characters (stage 27, see `ai/talks.ts`). */
   talks: Talks;
   /** Pictures made for entries, kept as each person's tries until one is inserted. */
@@ -345,6 +348,7 @@ export async function buildServices(
   });
   const search = new SearchIndex(index);
   const conversations = new Conversations(stateDir, files, legacyOwner);
+  const worlds = new WorldStore(stateDir, files);
   const talks = new Talks(stateDir, files, legacyOwner);
   const comments = new CommentStore(stateDir, files, {
     legacyOwner: firstOwner,
@@ -582,6 +586,7 @@ export async function buildServices(
     characters,
     discoverer,
     conversations,
+    worlds,
     talks,
     pictures,
     comments,

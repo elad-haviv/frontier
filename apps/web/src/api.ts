@@ -56,6 +56,10 @@ import type {
   MapFile,
   MapPreview,
   ChronicleFile,
+  CreateWorldRequest,
+  SaveWorldRequest,
+  WorldResponse,
+  WorldsResponse,
   SchemaResponse,
   RenameTypesRequest,
   RenameTypesResponse,
@@ -901,6 +905,15 @@ function projectCalls(slugOf: () => string) {
     resolveChronicle: (id: string, keep: "mine" | "theirs") =>
       post<{ ok: true }>(`/chronicles/${id}/resolve`, { keep }),
     deleteChronicle: (id: string) => send<{ ok: true }>("DELETE", `/chronicles/${id}`),
+    /** The World Wizard's worlds, newest first. */
+    worlds: () => call<WorldsResponse>("/worlds"),
+    world: (id: string) => call<WorldResponse>(`/worlds/${encodeURIComponent(id)}`),
+    createWorld: (name: string, inputs: CreateWorldRequest["inputs"]) =>
+      post<WorldResponse>("/worlds", { name, inputs }),
+    /** Refused with `stale_revision` (and the server's `revision`) when `body.revision` is not the stored one. */
+    saveWorld: (id: string, body: SaveWorldRequest) =>
+      send<WorldResponse>("PUT", `/worlds/${encodeURIComponent(id)}`, body),
+    deleteWorld: (id: string) => send<{ ok: true }>("DELETE", `/worlds/${encodeURIComponent(id)}`),
     gallery: () =>
       call<{
         images: GalleryImage[];

@@ -81,6 +81,13 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /chronicles": "reader",
   "GET /chronicles/:id": "reader",
 
+  // Worlds (the World Wizard's saved inputs, working files kept per project)
+  "GET /worlds": "reader",
+  "GET /worlds/:id": "reader",
+  "POST /worlds": "writer",
+  "PUT /worlds/:id": "writer",
+  "DELETE /worlds/:id": "writer",
+
   // Export
   "GET /export/folders": "reader",
   "POST /export/preview": "reader",

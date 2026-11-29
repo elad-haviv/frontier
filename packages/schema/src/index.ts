@@ -21,3 +21,4 @@ export * from "./projects.js";
 export * from "./members.js";
 export * from "./relations.js";
 export * from "./entryTypes.js";
+export * from "./worlds.js";
