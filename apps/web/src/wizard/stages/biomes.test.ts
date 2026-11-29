@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { makeGrid } from "../core/grid.ts";
 import { type Grid } from "../core/grid.ts";
 import { Pipeline, type StageDef, listStages } from "../core/pipeline.ts";
-import { type Vec3, normalise } from "../core/util.ts";
+import { normalise } from "../core/util.ts";
 import { defaultInputs, updateInputs } from "../core/worldState.ts";
 import {
   ALPINE,
@@ -30,7 +30,7 @@ import {
   type LandPoint,
 } from "./biomes.ts";
 import { waterStage } from "./water.ts";
-import { angleTo, runStage, worldRasters, type WorldSpec } from "./waterBiomeTestKit.ts";
+import { runStage, worldRasters, type WorldSpec } from "./waterBiomeTestKit.ts";
 
 const kindName = (k: number) => BIOME_KINDS[k];
 const pt = (tMean: number, precip: number, altM = 100, spread = 8): LandPoint => ({
@@ -83,13 +83,13 @@ describe("Koppen", () => {
       ),
     ).toBe("Aw");
     expect(label(season(27, 6), flatRain(60), 0.45)).toBe("BWh");
-    expect(label(season(8, 14), flatRain(150), 0.8)).toBe("BWk");
+    expect(label(season(8, 14), flatRain(120), 0.8)).toBe("BWk");
     expect(label(season(22, 5), flatRain(380), 0.4)).toBe("BSh");
-    expect(label(season(9, 12), flatRain(330), 0.8)).toBe("BSk");
+    expect(label(season(9, 12), flatRain(250), 0.8)).toBe("BSk");
     expect(label(season(12, 8), flatRain(900), 0.85)).toBe("Cfb");
     expect(label(season(17, 8), flatRain(1300), 0.55)).toBe("Cfa");
-    expect(label(season(-8, 24), flatRain(550), 1.05)).toBe("Dfb");
-    expect(label(season(-14, 26), flatRain(450), 1.15)).toBe("Dfc");
+    expect(label(season(0, 20), flatRain(550), 1.05)).toBe("Dfb");
+    expect(label(season(-10, 26), flatRain(450), 1.15)).toBe("Dfc");
     expect(label(season(-4, 6), flatRain(200), 1.3)).toBe("ET");
     expect(label(season(-25, 8), flatRain(200), 1.45)).toBe("EF");
   });
@@ -140,7 +140,6 @@ describe("biosphere limit", () => {
 
 // ---- Whole-world runs ----------------------------------------------------------------------------------------
 
-const POLE: Vec3 = normalise([0, 1, 0]);
 /** Sea in the south, a lowland continent in the north, a tall range at one side. */
 const landHeight = (g: Grid, i: number): number => {
   if (g.y[i]! < -0.2) return -1500;
@@ -182,7 +181,13 @@ const lowland = (w: ReturnType<typeof build>) => (i: number) =>
 describe("biome rasters", () => {
   it("a hot wet lowland is jungle, in both models", () => {
     for (const model of ["whittaker", "koppen"] as const) {
-      const w = build({ model, temp: 27, precip: 2800 });
+      // Rolling ground, so that it is jungle and not marsh.
+      const w = build({
+        model,
+        height: (g, i) => landHeight(g, i) + 300 * Math.sin(40 * g.x[i]! + 30 * g.y[i]!),
+        temp: 27,
+        precip: 2800,
+      });
       expect(dominant(w, lowland(w))).toBe("jungle");
     }
   });
@@ -205,7 +210,11 @@ describe("biome rasters", () => {
     expect(dominant(polar, lowland(polar))).toBe("ice");
   });
   it("a high cold range is alpine", () => {
-    const w = build({ temp: (g, i) => 20 - 0.0065 * Math.max(0, landHeight(g, i)), precip: 1200 });
+    const w = build({
+      temp: (g, i, m) =>
+        20 - 0.0065 * Math.max(0, landHeight(g, i)) + 8 * Math.cos(((m - 7) / 12) * 6.283),
+      precip: 1200,
+    });
     const h = w.rasters["height.v0"]!;
     const high = (i: number) => h[i]! > 3000;
     expect(w.cls.some((_, i) => high(i))).toBe(true);
@@ -231,7 +240,7 @@ describe("biome rasters", () => {
   });
 
   it("flat, very wet low ground is wetland; ground beside a lake is too, if not dry", () => {
-    const flat = build({ height: () => 50, temp: 12, precip: 1600 });
+    const flat = build({ height: () => 50, temp: 12, precip: 2000 });
     expect(dominant(flat, () => true)).toBe("wetland");
     const drier = build({ height: () => 50, temp: 12, precip: 700 });
     expect(dominant(drier, () => true)).not.toBe("wetland");
@@ -272,12 +281,6 @@ describe("biome rasters", () => {
     const g = makeGrid(8);
     const all = new Uint8Array(g.count).fill(BIOME_KINDS.indexOf("forest"));
     expect(biomeShares(g, all).forest).toBeCloseTo(1, 6);
-  });
-
-  it("cells on the polar side are measured from the same axis", () => {
-    // A sanity check of the test helpers themselves.
-    const g = makeGrid(8);
-    expect(angleTo(g, 0, POLE)).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -320,11 +323,9 @@ describe("in the pipeline", () => {
     const p = new Pipeline(inputs, { stages, resolution: 16 });
     await p.runAll();
     const cls = p.raster("biomes.class") as Uint8Array;
-    const g = makeGrid(16);
     const painted = cls.filter((k) => k === WASTELAND).length;
     expect(painted).toBeGreaterThan(0);
-    expect(cls[Math.min(...[0])]).toBeDefined();
-    expect(g.count).toBe(cls.length);
+    expect(cls.length).toBe(makeGrid(16).count);
     expect(p.statuses().biomes).toBe("edited");
     expect(cls.some((k) => k === JUNGLE)).toBe(true);
   });

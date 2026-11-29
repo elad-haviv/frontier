@@ -13,6 +13,7 @@ import { BIOME_KINDS, type BiomeKind } from "@frontier/schema";
 import { type Grid, type Raster } from "../core/grid.ts";
 import { type StageDef } from "../core/pipeline.ts";
 import { monthLayerId } from "../core/worldState.ts";
+import { petMonthMm } from "./water.ts";
 
 const kind = (k: BiomeKind): number => BIOME_KINDS.indexOf(k);
 export const OCEAN = kind("ocean");
@@ -44,7 +45,7 @@ export const SHELF_DEPTH_M = 200;
 /** The coast band reaches this far out from land, in radians (about 320 km on Earth). */
 export const COAST_BAND_RAD = 0.05;
 /** A slope (rise over run) under which ground counts as flat. */
-export const FLAT_SLOPE = 0.003;
+export const FLAT_SLOPE = 0.0005;
 
 // ---- What a place's climate looks like to the models ------------------------------------------------
 
@@ -205,9 +206,9 @@ export function koppenLabel(
       : pAnn > 0 && ps >= 0.7 * pAnn
         ? 20 * tAnn + 280
         : 20 * tAnn + 140;
-  if (pAnn < 10 * threshold) {
+  if (pAnn < threshold) {
     const hot = tAnn >= 18;
-    if (pAnn < 5 * threshold) return hot ? "BWh" : "BWk";
+    if (pAnn < threshold / 2) return hot ? "BWh" : "BWk";
     return hot ? "BSh" : "BSk";
   }
   if (tMin >= 18) {
@@ -298,7 +299,9 @@ export function withBiosphere(biome: number, biosphere: "none" | "microbial" | "
 export function isWetland(p: LandPoint, flat: boolean, nearWater: boolean, biome: number): boolean {
   if (biome === ICE || biome === ALPINE || biome === TUNDRA) return false;
   if (!flat || p.altM >= WETLAND_ALT_M || p.tMean < 3) return false;
-  return p.precip >= 1000 || (nearWater && p.precip >= 400);
+  // "Very wet" is relative to how thirsty the air is: twice what it could take, not just a lot.
+  const thirst = 12 * petMonthMm(p.tMean);
+  return (p.precip >= 800 && p.precip >= 2 * thirst) || (nearWater && p.precip >= 400);
 }
 
 /** The share of the sphere's area in each biome kind. They sum to 1. */

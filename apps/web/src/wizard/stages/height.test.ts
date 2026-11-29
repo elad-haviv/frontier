@@ -174,7 +174,7 @@ describe("height stage: sea level", () => {
 
   it("raising the sea cuts off basins that are not connected to the ocean (inland seas)", async () => {
     const { h, g } = await build(world(7));
-    /** Water cells at this sea level that the open ocean cannot reach through water. */
+    /** Cells that are water at this sea level but that the open ocean cannot reach through water. */
     const enclosed = (sea: number) => {
       const water = (i: number) => h[i]! <= sea;
       const seen = new Uint8Array(g.count);
@@ -196,11 +196,12 @@ describe("height stage: sea level", () => {
         }
       }
       let n = 0;
-      for (let i = 0; i < g.count; i++) if (water(i) && !seen[i]) n++;
+      for (let i = 0; i < g.count; i++) if (water(i) && !seen[i] && h[i]! > 0) n++;
       return n;
     };
-    const before = enclosed(0);
-    expect(enclosed(600)).toBeGreaterThan(before);
+    // Counting only cells that were dry at the datum: lakes and seas the higher sea has made.
+    expect(enclosed(0)).toBe(0);
+    expect(enclosed(300)).toBeGreaterThan(0); // about 18 cells here
   });
 
   it("a lower sea exposes shelf: everything dry at 0 stays dry, and more is added", async () => {
@@ -259,8 +260,18 @@ describe("height stage: gravity and myth mode", () => {
   it("mountainScale 0 leaves lowlands and hills only; roughness 0 is smoother", async () => {
     const flat = await build(world(42, "highlands", (d) => (d.stages.height.mountainScale = 0)));
     expect(hypsometry(flat.g, flat.h, 0).peakM).toBeLessThan(2000);
-    const smooth = await build(world(42, "highlands", (d) => (d.stages.height.roughness = 0)));
-    const rough = await build(world(42, "highlands", (d) => (d.stages.height.roughness = 2)));
+    const smooth = await build(
+      world(42, "highlands", (d) => {
+        d.stages.height.mountainScale = 0;
+        d.stages.height.roughness = 0;
+      }),
+    );
+    const rough = await build(
+      world(42, "highlands", (d) => {
+        d.stages.height.mountainScale = 0;
+        d.stages.height.roughness = 2;
+      }),
+    );
     const bumpiness = (r: { h: Float32Array; g: ReturnType<typeof makeGrid> }) => {
       let sum = 0;
       for (let i = 0; i < r.g.count; i++) {

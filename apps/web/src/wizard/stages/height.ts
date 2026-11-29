@@ -244,12 +244,12 @@ export const heightStage: StageDef = {
 
     ctx.progress(0.15, "noise");
     const belt = noise(grid, seed + 101, 1.3, 3, 0.5);
-    const ridge = ridgeOf(noise(grid, seed + 211, 2.6, 5, 0.3));
+    const ridge = ridgeOf(noise(grid, seed + 211, 2.6, 5));
     const upland = noise(grid, seed + 307, 1.0, 3);
     const basin = noise(grid, seed + 401, 1.8, 3);
     const detail = noise(grid, seed + 503, 7, 4);
-    const seam = ridgeOf(noise(grid, seed + 601, 2.0, 3, 0.2));
-    const trench = ridgeOf(noise(grid, seed + 701, 3.0, 2, 0.2));
+    const seam = ridgeOf(noise(grid, seed + 601, 2.0, 3));
+    const trench = ridgeOf(noise(grid, seed + 701, 3.0, 2));
     const isle = noise(grid, seed + 809, 5.0, 3);
     ctx.throwIfCancelled();
 
@@ -272,7 +272,7 @@ export const heightStage: StageDef = {
     let shapeMax = 1e-6;
     for (let i = 0; i < n; i++) {
       const w = smoothstep((belt[i]! - beltLo) / Math.max(1e-6, beltHi - beltLo));
-      const v = w * (0.04 + Math.pow(ridge[i]!, 4));
+      const v = w * (0.04 + Math.pow(ridge[i]!, 5));
       shape[i] = v;
       if (v > shapeMax) shapeMax = v;
     }
