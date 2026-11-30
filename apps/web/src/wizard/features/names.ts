@@ -108,6 +108,8 @@ const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
  * "Kus"...): a made-up name that contains one of them is rolled again.
  */
 const UNFORTUNATE = [
+  "stink",
+  "thug",
   "kaka",
   "caka",
   "caca",
