@@ -115,7 +115,7 @@ test("a name given to a place stays when water is run again and everything after
 
   // Make water different (a lower river threshold), run it, and re-run what follows.
   await page.getByRole("button", { name: "5 Water" }).click();
-  const threshold = page.getByLabel("River threshold");
+  const threshold = page.getByRole("slider", { name: "River threshold" });
   await threshold.focus();
   for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowLeft");
   await expect(chip(page, "Landmarks")).toHaveText("Stale");
@@ -181,6 +181,7 @@ test("Make an entry puts a skeleton entry among the unsaved changes and links th
   // No name yet: an entry cannot be made.
   await expect(detail.getByRole("button", { name: "Make an entry" })).toBeDisabled();
   await detail.getByRole("button", { name: "Name", exact: true }).click();
+  await expect(detail.getByLabel("Place name")).not.toHaveValue("");
   const name = await detail.getByLabel("Place name").inputValue();
   expect(name.length).toBeGreaterThan(2);
   await detail.getByRole("button", { name: "Make an entry" }).click();
@@ -197,6 +198,8 @@ test("Make an entry puts a skeleton entry among the unsaved changes and links th
   expect(text).toContain("## From the world");
   expect(text).toMatch(/- Where: \d+° [NS], \d+° [EW]/);
 
+  // The world saves a moment after a change; wait for it before reloading.
+  await expect(page.locator(".ww-save")).toHaveText(/^Saved/);
   // The link survives a reload (it is part of the world's inputs).
   await page.reload();
   await expect(page.getByLabel("World name")).toBeVisible();

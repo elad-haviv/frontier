@@ -172,8 +172,10 @@
 }
 
 /* The Make maps dialog */
-.wf-export {
-  max-width: 34rem;
+.dialog.wf-export {
+  width: min(34rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
 }
 .wf-parts,
 .wf-files {
