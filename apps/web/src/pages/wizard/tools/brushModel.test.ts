@@ -62,7 +62,10 @@ describe("brushFor", () => {
     expect(why(brushFor("height", [row("height")], () => false))).toMatch(/Run Height first/);
     expect(why(brushFor("height", [row("height", { locked: true })], has))).toMatch(/Unlock/);
     expect(why(brushFor("resources", [row("resources", { built: false })], has))).toMatch(
-      /no brush/,
+      /Resources cannot be painted/,
+    );
+    expect(why(brushFor("erosion", [row("erosion")], has))).toBe(
+      "Erosion cannot be painted. Paint Heights instead.",
     );
   });
 });

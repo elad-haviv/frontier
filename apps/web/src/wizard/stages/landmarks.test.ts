@@ -5,7 +5,14 @@ import { distance } from "../core/grid.ts";
 import { type Vec3, defaultInputs, updateInputs } from "../core/index.ts";
 import { type Feature } from "../core/worldState.ts";
 import { registerWizardStages } from "./index.ts";
-import { LANDMARK_KINDS, findLandmarks, landmarkCount, pickSpaced } from "./landmarks.ts";
+import { SAND } from "./biomes.ts";
+import {
+  LANDMARK_KINDS,
+  type Terrain,
+  findLandmarks,
+  landmarkCount,
+  pickSpaced,
+} from "./landmarks.ts";
 
 registerWizardStages();
 
@@ -148,12 +155,17 @@ describe("landmarks stage: the full list", () => {
     const of = (k: string) => fs.filter((f) => f.kind === k);
     for (const f of of("glacier")) {
       expect(f.props["thicknessM"]).toBeGreaterThan(0);
-      expect(f.props["areaKm2"]).toBeGreaterThan(0);
+      // A glacier is ice in a valley: far below one cell, so it is given no area.
+      expect(f.props["areaKm2"]).toBeUndefined();
     }
     for (const f of of("canyon")) expect(f.props["depthM"]).toBeGreaterThanOrEqual(120);
     for (const f of of("badlands")) expect(f.props["areaKm2"]).toBeGreaterThan(0);
     for (const f of of("floodplain")) expect(f.props["areaKm2"]).toBeGreaterThan(0);
-    for (const f of of("oasis")) expect(["lake", "river"]).toContain(f.props["source"]);
+    // An oasis is a spring or a small lake in the sand: it says what feeds it and has no area.
+    for (const f of of("oasis")) {
+      expect(["lake", "spring"]).toContain(f.props["source"]);
+      expect(f.props["areaKm2"]).toBeUndefined();
+    }
   }, 60_000);
 
   it("puts glaciers on ice that is on mountains, and canyons on rivers that eroded", async () => {
@@ -230,4 +242,88 @@ describe("landmarks stage: the full list", () => {
     expect(p.status("landmarks")).toBe("generated");
     expect(byKind(landmarksOf(p))["canyon"]).toBeGreaterThan(0);
   }, 60_000);
+});
+
+describe("landmarks: naming by what a place is", () => {
+  // All land (300 m) under a polar ice cap; one cell of ice high in the mountains; a lake of one
+  // cell in a desert, and a lake of many cells in the same desert.
+  const g = makeGrid(24);
+  const height = new Float32Array(g.count).fill(300);
+  const ice = new Float32Array(g.count);
+  const lake = new Uint8Array(g.count);
+  const biome = new Uint8Array(g.count).fill(SAND);
+  const near = (lat: number, lon: number): number => {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < g.count; i++) {
+      const d = (g.lat[i]! - lat) ** 2 + (g.lon[i]! - lon) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  for (let i = 0; i < g.count; i++) if (g.lat[i]! > 1.25) ice[i] = 800;
+  const alpine = near(0.2, 0.5);
+  height[alpine] = 2500;
+  ice[alpine] = 500;
+  const small = near(-0.3, 2.0);
+  lake[small] = 1;
+  const bigLake = new Set<number>();
+  for (let i = 0; i < g.count; i++) {
+    if (Math.abs(g.lat[i]!) < 0.2 && Math.abs(g.lon[i]! + 2) < 0.5) {
+      lake[i] = 1;
+      bigLake.add(i);
+    }
+  }
+  const t: Terrain = {
+    grid: g,
+    height,
+    sea: 0,
+    radiusKm: 6371,
+    biome,
+    river: null,
+    flow: null,
+    to: null,
+    rivers: [],
+    ice,
+    lake,
+    precip: new Float32Array(g.count).fill(100),
+  };
+  const found = findLandmarks(t, 3, "many");
+  const of = (k: string) => found.filter((f) => f.kind === k);
+
+  it("calls ice over 50,000 km² an ice cap and the rest on mountains a glacier", () => {
+    expect(of("ice-cap")).toHaveLength(1);
+    expect(of("ice-cap")[0]!.props["areaKm2"]).toBeGreaterThan(50_000);
+    const glaciers = of("glacier");
+    expect(glaciers).toHaveLength(1);
+    // A glacier is ice in a valley: it is given no area, only how thick the ice is.
+    expect(glaciers[0]!.props["areaKm2"]).toBeUndefined();
+    expect(glaciers[0]!.props["thicknessM"]).toBe(500);
+  });
+  it("names an oasis only for a small lake or a spring in a desert, with no area", () => {
+    const oases = of("oasis");
+    expect(oases.length).toBeGreaterThan(0);
+    for (const o of oases) {
+      expect(o.props["source"]).toBe("lake");
+      expect(o.props["areaKm2"]).toBeUndefined();
+      expect(bigLake.size).toBeGreaterThan(3);
+    }
+    // The big lake is not an oasis: no oasis sits in it.
+    for (const o of oases) {
+      if (o.geom !== "point") continue;
+      let c = 0;
+      let best = -2;
+      for (let i = 0; i < g.count; i++) {
+        const d = g.x[i]! * o.position[0] + g.y[i]! * o.position[1] + g.z[i]! * o.position[2];
+        if (d > best) {
+          best = d;
+          c = i;
+        }
+      }
+      expect(bigLake.has(c)).toBe(false);
+    }
+  });
 });

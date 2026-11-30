@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { PreviewSummary } from "./protocol.ts";
 import { changedKeys, explainStale } from "./reasons.ts";
-import { describePreview, layerWords } from "./words.ts";
+import { makeGrid } from "../core/grid.ts";
+import {
+  describePreview,
+  erosionLines,
+  erosionSentence,
+  erosionSummary,
+  layerWords,
+  stageLine,
+} from "./words.ts";
 
 const summary = (over: Partial<PreviewSummary> = {}): PreviewSummary => ({
   stage: "crust",
@@ -142,5 +150,163 @@ describe("plain names for every layer", () => {
       expect(lines, id).not.toContain(id);
       expect(layerWords(id), id).not.toContain(".");
     }
+  });
+});
+
+describe("grammar of the sizes", () => {
+  it("says under 1% of the surface without 'over'", () => {
+    const w = describePreview(summary({ layers: [layer("water.lake", 0.003)] }));
+    expect(w.lines[0]).toBe("Lakes changed on under 1% of the surface.");
+    const big = describePreview(summary({ layers: [layer("water.lake", 0.36)] }));
+    expect(big.lines[0]).toBe("Lakes changed over 36% of the surface.");
+  });
+});
+
+describe("what erosion did, in metres", () => {
+  const g = makeGrid(4);
+  // Land everywhere at 1000 m (sea 0), one peak of 3000 m; erosion lowers every land cell by 14 m
+  // and the peak by 190 m, cuts one cell 420 m deep and lays 65 m of silt on another.
+  const before = new Float32Array(g.count).fill(1000);
+  before[0] = 3000;
+  const after = Float32Array.from(before, (h, i) => h - (i === 0 ? 190 : 14));
+  const removed = new Float32Array(g.count);
+  const laid = new Float32Array(g.count);
+  removed[5] = 420;
+  laid[7] = 65;
+  const layers: Record<string, Float32Array> = {
+    "height.v0": before,
+    "erosion.height": after,
+    "erosion.removed": removed,
+    "erosion.deposited": laid,
+  };
+  const sum = erosionSummary(g, (l) => layers[l], 0)!;
+
+  it("reads the four figures from the heights and the two erosion layers", () => {
+    expect(sum.deepestCutM).toBe(420);
+    expect(sum.mostSiltM).toBe(65);
+    expect(sum.summitBeforeM).toBe(3000);
+    expect(sum.summitAfterM).toBe(2810);
+    // The area-weighted mean: 14 m everywhere but one cell of 190 m.
+    expect(sum.meanLandChangeM).toBeLessThan(-13);
+    expect(sum.meanLandChangeM).toBeGreaterThan(-18);
+    expect(erosionSummary(g, () => undefined, 0)).toBeNull();
+  });
+  it("says it in the four lines and in one sentence", () => {
+    const lines = erosionLines({ ...sum, meanLandChangeM: -14, summitAfterM: 2810 });
+    expect(lines).toEqual([
+      "Deepest cut: 420 m",
+      "Most silt laid down: 65 m",
+      "Highest summit: 3,000 m \u2192 2,810 m",
+      "Land on average: 14 m lower",
+    ]);
+    expect(erosionSentence({ ...sum, meanLandChangeM: -14 })).toBe(
+      "Valleys up to 420 m deeper; summits up to 190 m lower; silt up to 65 m; land on average 14 m lower.",
+    );
+    expect(erosionLines({ ...sum, meanLandChangeM: 0 })[3]).toBe("Land on average: about the same");
+  });
+});
+
+describe("one line per stage for a run of several", () => {
+  const climate = (t: number, rainBefore = 1000, rainDelta = -10) =>
+    summary({
+      stage: "climate",
+      layers: [
+        { ...layer("climate.temp.01", 1), meanDelta: t },
+        { ...layer("climate.precip.annual", 1), meanDelta: rainDelta, meanBefore: rainBefore },
+      ],
+    });
+  it("climate: the temperature and the rain", () => {
+    expect(stageLine({ stage: "climate", title: "Climate", summary: climate(-0.2) }).line).toBe(
+      "Climate: 0.2 \u00b0C cooler, rain \u22121.0%.",
+    );
+  });
+  it("water, resources and landmarks: what is new and what is gone", () => {
+    const add = { featuresAdded: 21, featuresRemoved: 22 };
+    expect(
+      stageLine({ stage: "water", title: "Water", summary: summary({ stage: "water", ...add }) })
+        .line,
+    ).toBe("Water: 21 new places, 22 gone.");
+    expect(
+      stageLine({
+        stage: "resources",
+        title: "Resources",
+        summary: summary({ stage: "resources", featuresAdded: 5, featuresRemoved: 23 }),
+      }).line,
+    ).toBe("Resources: 5 new deposits, 23 gone.");
+    expect(
+      stageLine({
+        stage: "landmarks",
+        title: "Landmarks",
+        summary: summary({ stage: "landmarks", featuresAdded: 25, featuresRemoved: 26 }),
+      }).line,
+    ).toBe("Landmarks: 25 new, 26 gone.");
+  });
+  it("erosion: the valleys and the summits; biomes: a share of the land", () => {
+    const e = { ...erosionSummary };
+    void e;
+    expect(
+      stageLine({
+        stage: "erosion",
+        title: "Erosion",
+        summary: summary({ stage: "erosion" }),
+        erosion: {
+          deepestCutM: 420,
+          mostSiltM: 65,
+          summitBeforeM: 6982,
+          summitAfterM: 6810,
+          meanLandChangeM: -14,
+        },
+      }).line,
+    ).toBe("Erosion: valleys up to 420 m deeper, summits up to 172 m lower.");
+    expect(
+      stageLine({
+        stage: "biomes",
+        title: "Biomes",
+        summary: summary({ stage: "biomes", layers: [layer("biomes.class", 0.1)] }),
+        landShare: 0.3,
+      }).line,
+    ).toBe("Biomes: 33% of the land changed.");
+  });
+  it("says a stage that did not change did not, and a world with no life has no settlements", () => {
+    expect(stageLine({ stage: "water", title: "Water", summary: summary() })).toEqual({
+      line: "Water: no change.",
+      changed: false,
+    });
+    expect(
+      stageLine({
+        stage: "civilisations",
+        title: "Civilisations",
+        summary: summary({ stage: "civilisations", featuresRemoved: 14 }),
+        noLife: true,
+      }).line,
+    ).toBe("Civilisations: no life, so no settlements.");
+  });
+});
+
+describe("saying why, for the star and the orbit", () => {
+  const base = { before: {}, after: {}, seedBefore: 1, seedAfter: 1, upstream: [] as string[] };
+  it("names the star, the orbit, or the starlight, and says each the same way every time", () => {
+    const flux = (v: number) => ({ planet: { fluxEarth: v, star: "a", orbit: "x" } });
+    expect(
+      explainStale({
+        ...base,
+        before: flux(1),
+        after: { planet: { fluxEarth: 2, star: "b", orbit: "x" } },
+      }),
+    ).toBe("The star changed");
+    expect(
+      explainStale({
+        ...base,
+        before: flux(1),
+        after: { planet: { fluxEarth: 2, star: "a", orbit: "y" } },
+      }),
+    ).toBe("This world's orbit changed");
+    expect(
+      explainStale({
+        ...base,
+        before: { planet: { fluxEarth: 1 } },
+        after: { planet: { fluxEarth: 2 } },
+      }),
+    ).toBe("Starlight changed");
   });
 });

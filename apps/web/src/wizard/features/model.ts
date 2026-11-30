@@ -455,6 +455,8 @@ export interface DepositCount {
   kind: string;
   /** "ore deposits" */
   plural: string;
+  /** "ore deposit" */
+  singular: string;
   shown: number;
   /** How many there are in all, where the stage said so (else the same as shown). */
   of: number;
@@ -472,14 +474,21 @@ export function depositCounts(
       mine.length,
       ...mine.map((f) => (typeof f.props["of"] === "number" ? (f.props["of"] as number) : 0)),
     );
-    out.push({ kind, plural: def.plural.toLowerCase(), shown: mine.length, of });
+    out.push({
+      kind,
+      plural: def.plural.toLowerCase(),
+      singular: def.singular.toLowerCase(),
+      shown: mine.length,
+      of,
+    });
   }
   return out;
 }
 
 /** "Showing the 6 richest of 41 ore deposits." (or "Showing all 4 salt flats."). */
 export function depositLine(c: DepositCount): string {
-  if (c.shown >= c.of) return `Showing all ${c.shown} ${c.plural}.`;
+  if (c.shown >= c.of)
+    return c.shown === 1 ? `Showing the one ${c.singular}.` : `Showing all ${c.shown} ${c.plural}.`;
   return c.shown === 1
     ? `Showing the richest of ${c.of} ${c.plural}.`
     : `Showing the ${c.shown} richest of ${c.of} ${c.plural}.`;

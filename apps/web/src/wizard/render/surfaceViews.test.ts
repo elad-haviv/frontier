@@ -85,7 +85,7 @@ describe("the ice, erosion and resources views", () => {
     expect(Math.abs(none[0] - none[2])).toBeLessThan(40);
     const legend = legendOf("erosion");
     expect(legend.stops.length).toBeGreaterThan(4);
-    expect(legend.title).toMatch(/removed/);
+    expect(legend.title).toMatch(/worn away/);
   });
 
   it("draws each resource in its own colour, and the one asked for", async () => {
@@ -107,7 +107,8 @@ describe("the ice, erosion and resources views", () => {
     expect(resourceShown(noCoal, "coal")).toBe("metals");
     expect(legendOf("resources", { resource: "coal" }).title).toMatch(/Coal/);
     expect(legendOf("resources", { resource: "fish" }).title).toMatch(/Fish/);
-    expect(legendOf("ice", { month: 1 }).title).toMatch(/this month/);
+    expect(legendOf("ice", { month: 1 }).title).toBe("Ice and snow in January");
+    expect(legendOf("ice", { month: "year" }).title).toBe("Ice and snow, average of the year");
     expect(legendOf("ice", { month: "year" }).title).toMatch(/yearly/);
   }, 60_000);
 });

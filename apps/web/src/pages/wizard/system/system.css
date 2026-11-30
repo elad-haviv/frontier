@@ -819,6 +819,6 @@
 }
 @container ws (min-width: 52rem) and (max-width: 66rem) {
   .ws-body {
-    grid-template-columns: 11.5rem minmax(0, 1fr) 17rem;
+    grid-template-columns: 13rem minmax(0, 1fr) 16.5rem;
   }
 }

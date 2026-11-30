@@ -406,6 +406,14 @@ function biomeCentres(t: Terrain, classes: readonly number[], onLand: boolean): 
 export const ICE_CAP_MIN_KM2 = 50_000;
 
 /**
+ * The area from which ice is a cap on this grid: 50,000 km², but never less than two cells, so
+ * that on a coarse grid (a cell there is far more than 50,000 km²) a lone cell of ice is still a
+ * glacier and the same ice has the same kind at every resolution.
+ */
+const iceCapMinKm2 = (t: Terrain): number =>
+  Math.max(ICE_CAP_MIN_KM2, (2 * 4 * Math.PI * t.radiusKm * t.radiusKm) / t.grid.count);
+
+/**
  * Lasting ice on high ground that is smaller than an ice cap: a glacier at its thickest point. A
  * cell of the grid is thousands of square kilometres, so a glacier's own size is not given: it is
  * ice in a valley, and the thickness says how much.
@@ -422,7 +430,7 @@ function glaciers(t: Terrain): Candidate[] {
       if (ice[c]! > ice[thick]!) thick = c;
     }
     // A big sheet is an ice cap; a glacier lies on mountains.
-    if (areaOf(g, cells, t.radiusKm) > ICE_CAP_MIN_KM2 || mean < 700) continue;
+    if (areaOf(g, cells, t.radiusKm) > iceCapMinKm2(t) || mean < 700) continue;
     out.push({
       cell: thick,
       score: ice[thick]! * Math.sqrt(cells.length),
@@ -439,7 +447,7 @@ function iceCaps(t: Terrain): Candidate[] {
   const out: Candidate[] = [];
   for (const cells of components(g, (i) => ice[i]! > 0)) {
     const areaKm2 = areaOf(g, cells, t.radiusKm);
-    if (areaKm2 <= ICE_CAP_MIN_KM2) continue;
+    if (areaKm2 <= iceCapMinKm2(t)) continue;
     let thick = 0;
     for (const c of cells) thick = Math.max(thick, ice[c]!);
     out.push({

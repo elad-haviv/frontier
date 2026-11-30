@@ -7,6 +7,8 @@ import { registerWizardStages } from "./index.ts";
 import {
   DEPOSIT_KINDS,
   RESOURCE_IDS,
+  depositCount,
+  findDeposits,
   resourceLayer,
   resourcePossible,
   resourcesStage,
@@ -191,9 +193,11 @@ describe("resources: deposits are features with stable ids", () => {
       const def = DEPOSIT_KINDS[f.kind];
       expect(def, f.kind).toBeDefined();
       expect(f.props["resource"]).toBe(def!.resource);
-      expect(["modest", "rich", "great"]).toContain(f.props["richness"]);
+      expect(["modest", "good", "rich"]).toContain(f.props["richness"]);
       expect(typeof f.props["reasons"]).toBe("string");
-      expect(f.props["areaKm2"]).toBeGreaterThan(0);
+      // The richness and the reason say what it is; an area of "France" does not, so none is given.
+      expect(f.props["areaKm2"]).toBeUndefined();
+      expect(f.props["of"]).toBeGreaterThanOrEqual(1);
       const cell = out.rasters[resourceLayer(def!.resource)]!;
       let best = 0;
       let at = 0;
@@ -265,4 +269,40 @@ describe("resources: settlement sites read them", () => {
     await p.run("civilisations", { n: PREVIEW_N });
     expect(p.status("civilisations")).toBe("generated");
   }, 60_000);
+});
+
+describe("resources: how many deposits follow the abundance", () => {
+  // Every cell is good ground, so there are far more separate deposits than any count names.
+  const g = makeGrid(24);
+  const rich = new Uint8Array(g.count).fill(90);
+  const maps = { metals: rich, coal: rich, oil: rich, salt: rich, stone: rich, fish: rich };
+  const named = {
+    scarce: findDeposits(g, maps, 5, "scarce", 6371, null),
+    normal: findDeposits(g, maps, 5, "normal", 6371, null),
+    rich: findDeposits(g, maps, 5, "rich", 6371, null),
+  };
+  const count = (a: keyof typeof named, kind: string) => named[a].filter((f) => f.kind === kind);
+
+  it("names 3, 6 or 10 of each kind, and says how many there are in all", () => {
+    expect([depositCount("scarce"), depositCount("normal"), depositCount("rich")]).toEqual([
+      3, 6, 10,
+    ]);
+    for (const kind of Object.keys(DEPOSIT_KINDS)) {
+      expect(count("scarce", kind)).toHaveLength(3);
+      expect(count("normal", kind)).toHaveLength(6);
+      const many = count("rich", kind);
+      expect(many).toHaveLength(10);
+      // "Showing the 10 richest of N": N is the same whatever the abundance names.
+      expect(many[0]!.props["of"]).toBeGreaterThan(10);
+      expect(count("scarce", kind)[0]!.props["of"]).toBe(many[0]!.props["of"]);
+    }
+  });
+  it("gives each a richness word and a reason, not an area", () => {
+    for (const f of count("normal", "ore-deposit")) {
+      expect(["modest", "good", "rich"]).toContain(f.props["richness"]);
+      expect(f.props["richness"]).toBe("rich");
+      expect(f.props["reasons"]).toBe("a mountain belt with steep ground");
+      expect(f.props["areaKm2"]).toBeUndefined();
+    }
+  });
 });

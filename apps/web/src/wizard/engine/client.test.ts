@@ -98,6 +98,32 @@ describe("the engine client on the main thread", () => {
     for (const id of BUILT) expect(status(snapshot, id)).toBe("generated");
   });
 
+  it("running one stage with out-of-date stages above it leaves it out of date; running the chain to it does not", async () => {
+    const e = await built();
+    await e.setInputs(
+      updateInputs(world(), (d) => {
+        d.planet.seaLevelM = 150;
+      }),
+    );
+    const snap = await e.snapshot();
+    for (const id of ["climate", "water", "erosion"]) expect(status(snap, id)).toBe("stale");
+    // Erosion alone is made from the old climate and water: still out of date.
+    const alone = await e.run({ scope: "stage", stage: "erosion", n: PREVIEW_N }).done;
+    expect(status(alone.snapshot, "erosion")).toBe("stale");
+    // The chain climate, water, erosion, as one comparison, leaves it generated.
+    const batch = await e.previewBatch({
+      scope: "stages",
+      stages: ["climate", "water", "erosion"],
+      n: PREVIEW_N,
+    }).done;
+    expect(batch.summaries.map((x) => x.stage)).toEqual(["climate", "water", "erosion"]);
+    await e.keepBatch();
+    const after = await e.snapshot();
+    for (const id of ["climate", "water", "erosion"]) expect(status(after, id)).toBe("generated");
+    // Biomes read the same heights and were not in the chain: they are still out of date.
+    expect(status(after, "biomes")).toBe("stale");
+  });
+
   it("a locked stage keeps its results through a run of everything", async () => {
     const e = await built();
     const before = (await e.frame(PREVIEW_N)).rasters["crust.mask"]!;

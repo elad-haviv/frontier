@@ -12,7 +12,10 @@ import {
 import {
   addPlaceIn,
   deleteIn,
+  depositCounts,
+  depositLine,
   describe as describeKind,
+  detailLine,
   groupRows,
   hiddenOf,
   kindOfId,
@@ -21,6 +24,7 @@ import {
   nameOne,
   restoreIn,
   rowsOf,
+  sectionsOf,
   setEntryIn,
   setLockIn,
   setNameIn,
@@ -213,5 +217,97 @@ describe("placing, moving, hiding, locking", () => {
   it("reads the kind out of an id", () => {
     expect(kindOfId("river-mouth-1a2b3c4d")).toBe("river-mouth");
     expect(kindOfId("ice-cap-1a2b3c4d-2")).toBe("ice-cap");
+  });
+});
+
+describe("naming places by what they are", () => {
+  it("gives an oasis no area, only what feeds it", () => {
+    expect(describeKind("oasis", { source: "lake", areaKm2: 123703 })).toBe("Oasis, lake-fed");
+    expect(describeKind("oasis", { source: "spring" })).toBe("Oasis, spring-fed");
+  });
+  it("gives a glacier its ice, not an area, and an ice cap its area", () => {
+    expect(describeKind("glacier", { thicknessM: 1200, areaKm2: 1382814 })).toBe(
+      "Glacier, 1,200 m of ice",
+    );
+    expect(describeKind("ice-cap", { areaKm2: 1382814, thicknessM: 2100 })).toBe(
+      "Ice cap, 1,382,814 km\u00b2, 2,100 m of ice",
+    );
+  });
+  it("says a deposit's richness and what it holds, and the reason, never its area", () => {
+    const props = {
+      richness: "rich",
+      areaKm2: 300000,
+      reasons: "a mountain belt cut open by rivers",
+    };
+    expect(describeKind("ore-deposit", props)).toBe("Ore deposit, rich metal ores");
+    expect(detailLine("ore-deposit", props)).toBe(
+      "Rich metal ores \u00b7 a mountain belt cut open by rivers",
+    );
+    expect(detailLine("coal-field", { richness: "modest", reasons: "x" })).toBe(
+      "Modest coal \u00b7 x",
+    );
+    // A settlement still says what it was sited for.
+    expect(detailLine("settlement", { size: "town", reasons: "fresh water near" })).toBe(
+      "Settlement, town \u00b7 sited for: fresh water near",
+    );
+  });
+});
+
+describe("the list in five sections", () => {
+  const f = (kind: string, n: number) =>
+    Array.from({ length: n }, (_, k) =>
+      point(`${kind}-${String(k).padStart(8, "0")}`, kind, [0, 0, 1]),
+    );
+  const rows = (...parts: [string, number][]) =>
+    rowsOf(
+      parts.flatMap(([k, n]) => f(k, n)),
+      inputs(),
+    );
+  it("puts settlements, land, water, ice and resources in that order, the biggest group first", () => {
+    const groups = groupRows(
+      rows(
+        ["ore-deposit", 6],
+        ["glacier", 2],
+        ["lake", 9],
+        ["settlement", 14],
+        ["peak", 5],
+        ["range", 4],
+        ["river", 20],
+        ["ice-cap", 1],
+        ["oasis", 2],
+        ["coal-field", 6],
+      ),
+      "",
+    );
+    const sections = sectionsOf(groups);
+    expect(sections.map((s) => s.title)).toEqual([
+      "Settlements",
+      "Land",
+      "Water",
+      "Ice",
+      "Resources",
+    ]);
+    expect(sections[1]!.groups.map((g) => g.kind)).toEqual(["peak", "range"]);
+    expect(sections[2]!.groups.map((g) => g.kind)).toEqual(["river", "lake", "oasis"]);
+    expect(sections[3]!.groups.map((g) => g.kind)).toEqual(["glacier", "ice-cap"]);
+    expect(sections[4]!.groups.map((g) => g.kind)).toEqual(["ore-deposit", "coal-field"]);
+  });
+  it("leaves an empty section out and puts the author's own kinds last", () => {
+    const sections = sectionsOf(groupRows(rows(["custom", 1], ["range", 2]), ""));
+    expect(sections.map((s) => s.title)).toEqual(["Land", "Other"]);
+  });
+});
+
+describe("how many deposits are named", () => {
+  it("says the richest few of all there are", () => {
+    const fs = [
+      ...Array.from({ length: 6 }, () => ({ kind: "ore-deposit", props: { of: 41 } })),
+      { kind: "salt-flat", props: { of: 1 } },
+    ];
+    const counts = depositCounts(fs);
+    expect(counts.map(depositLine)).toEqual([
+      "Showing the 6 richest of 41 ore deposits.",
+      "Showing the one salt flat.",
+    ]);
   });
 });
