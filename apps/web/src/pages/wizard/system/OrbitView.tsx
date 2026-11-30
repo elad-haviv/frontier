@@ -1,0 +1,248 @@
+/**
+ * The orbit view: the system seen from above, star at the middle. Orbits are drawn as true
+ * ellipses, the habitable zone is a band and the frost line a dashed ring, planets are coloured
+ * dots (the world being built has a ring), and a planet can be dragged toward or away from the
+ * star to change its distance. The picture is not read by a screen reader as such: the list of
+ * bodies beside it and the sliders do the same jobs by keyboard.
+ */
+import { useRef } from "react";
+import {
+  type PlanetBody,
+  type SystemInputs,
+  type SystemSources,
+  planetColor,
+} from "../../../wizard/system/index.ts";
+import {
+  RADIUS,
+  SIZE,
+  type ViewScale,
+  angleOfPoint,
+  auOfRadius,
+  binaryPositions,
+  orbitPath,
+  planetAt,
+  pointAt,
+  radiusOfAU,
+  ringPath,
+} from "./orbitGeometry.ts";
+
+export interface OrbitViewProps {
+  system: SystemInputs;
+  sources: SystemSources;
+  scale: ViewScale;
+  /** Years since the start. */
+  t: number;
+  /** "star", "companion" or a planet id. */
+  selected: string;
+  hostLabel: string;
+  unstable: ReadonlySet<string>;
+  placing: boolean;
+  onSelect: (id: string) => void;
+  /** A planet was dragged: its new distance in AU (already clamped by the caller). */
+  onDistance: (id: string, au: number) => void;
+  onPlace: (at: { aAU: number; phaseDeg: number }) => void;
+  labelOf: (p: PlanetBody) => string;
+}
+
+const starRadius = (mass: number) => 3 + 4.2 * Math.pow(Math.max(mass, 0.05), 0.35);
+
+export function OrbitView(props: OrbitViewProps) {
+  const { system, sources, scale, t, selected, placing, unstable } = props;
+  const svg = useRef<SVGSVGElement>(null);
+  const drag = useRef<string | null>(null);
+
+  /** A pointer position in the view's own units, star at 0,0. */
+  const local = (e: { clientX: number; clientY: number }): [number, number] => {
+    const el = svg.current;
+    const m = el?.getScreenCTM();
+    if (!el || !m) return [0, 0];
+    const pt = el.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const q = pt.matrixTransform(m.inverse());
+    return [q.x, q.y];
+  };
+
+  const hz = sources.habitableZoneAU;
+  const frost = radiusOfAU(sources.frostLineAU, scale);
+  const hostId = system.hostId;
+  const c = system.companion;
+  const binary = c && sources.mode === "both" ? binaryPositions(sources, c, t) : null;
+
+  const starAt = (which: "primary" | "secondary"): [number, number] => {
+    if (binary) {
+      const q = binary[which];
+      return pointAt(q.r, q.theta, scale);
+    }
+    if (which === "primary") return [0, 0];
+    const rel = c
+      ? planetAt(
+          {
+            semiMajorAU: c.separationAU,
+            eccentricity: c.eccentricity,
+            periapsisDeg: 0,
+            phaseDeg: c.phaseDeg,
+          },
+          sources.centralMassSolar + (sources.secondary?.massSolar ?? 0),
+          t,
+        )
+      : { r: 0, theta: 0 };
+    return pointAt(rel.r, rel.theta, scale);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const target = (e.target as Element).closest<SVGElement>("[data-body]");
+    const id = target?.dataset.body;
+    if (placing && !id) {
+      const [x, y] = local(e);
+      props.onPlace({
+        aAU: auOfRadius(Math.hypot(x, y), scale),
+        phaseDeg: ((angleOfPoint(x, y) * 180) / Math.PI + 360) % 360,
+      });
+      return;
+    }
+    if (!id) return;
+    props.onSelect(id);
+    if (system.planets.some((p) => p.id === id)) {
+      drag.current = id;
+      svg.current?.setPointerCapture(e.pointerId);
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const id = drag.current;
+    if (!id) return;
+    const [x, y] = local(e);
+    props.onDistance(id, auOfRadius(Math.hypot(x, y), scale));
+  };
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (drag.current) svg.current?.releasePointerCapture(e.pointerId);
+    drag.current = null;
+  };
+
+  const primaryColour = sources.primary.colour;
+  const pr = starRadius(sources.primary.massSolar);
+  const sr = sources.secondary ? starRadius(sources.secondary.massSolar) : 0;
+  const [p1x, p1y] = starAt("primary");
+  const [p2x, p2y] = starAt("secondary");
+
+  return (
+    <svg
+      ref={svg}
+      className={`ws-orbit${placing ? " is-placing" : ""}`}
+      viewBox={`${-SIZE} ${-SIZE} ${2 * SIZE} ${2 * SIZE}`}
+      role="img"
+      aria-label={`Orbit view: ${system.planets.length} planets around ${
+        c ? "two stars" : "one star"
+      }`}
+      data-testid="orbit-view"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      <defs>
+        <radialGradient id="ws-glow-1">
+          <stop offset="0" stopColor={primaryColour} stopOpacity="0.9" />
+          <stop offset="0.4" stopColor={primaryColour} stopOpacity="0.25" />
+          <stop offset="1" stopColor={primaryColour} stopOpacity="0" />
+        </radialGradient>
+        {sources.secondary && (
+          <radialGradient id="ws-glow-2">
+            <stop offset="0" stopColor={sources.secondary.colour} stopOpacity="0.9" />
+            <stop offset="0.4" stopColor={sources.secondary.colour} stopOpacity="0.25" />
+            <stop offset="1" stopColor={sources.secondary.colour} stopOpacity="0" />
+          </radialGradient>
+        )}
+      </defs>
+
+      {/* Habitable zone and frost line. */}
+      <path className="ws-hz" d={ringPath(hz.inner, hz.outer, scale)} fillRule="evenodd" />
+      <circle className="ws-frost" r={frost} />
+      <text className="ws-label ws-label-frost" x={0} y={-frost - 2} textAnchor="middle">
+        frost line
+      </text>
+
+      {/* Orbits. */}
+      {system.planets.map((p) => (
+        <path
+          key={p.id}
+          className={`ws-orbit-line${selected === p.id ? " is-selected" : ""}${
+            unstable.has(p.id) ? " is-unstable" : ""
+          }`}
+          d={orbitPath(p, scale)}
+        />
+      ))}
+
+      {/* The companion's own path when it is far away. */}
+      {c && !binary && (
+        <path
+          className="ws-orbit-line ws-orbit-companion"
+          d={orbitPath(
+            { semiMajorAU: c.separationAU, eccentricity: c.eccentricity, periapsisDeg: 0 },
+            scale,
+          )}
+        />
+      )}
+
+      {/* Stars. */}
+      <g data-body="star" className={`ws-star${selected === "star" ? " is-selected" : ""}`}>
+        <circle cx={p1x} cy={p1y} r={pr * 2.6} fill="url(#ws-glow-1)" />
+        <circle cx={p1x} cy={p1y} r={pr} fill={primaryColour} />
+        {selected === "star" && <circle className="ws-select-ring" cx={p1x} cy={p1y} r={pr + 3} />}
+      </g>
+      {sources.secondary && (
+        <g
+          data-body="companion"
+          className={`ws-star${selected === "companion" ? " is-selected" : ""}`}
+        >
+          <circle cx={p2x} cy={p2y} r={sr * 2.6} fill="url(#ws-glow-2)" />
+          <circle cx={p2x} cy={p2y} r={sr} fill={sources.secondary.colour} />
+          {selected === "companion" && (
+            <circle className="ws-select-ring" cx={p2x} cy={p2y} r={sr + 3} />
+          )}
+        </g>
+      )}
+
+      {/* Planets. */}
+      {system.planets.map((p) => {
+        const pos = planetAt(p, sources.centralMassSolar, t);
+        const [x, y] = pointAt(pos.r, pos.theta, scale);
+        const size = p.type === "gas-giant" ? 4.4 : p.type === "ice-giant" ? 3.6 : 2.4;
+        return (
+          <g
+            key={p.id}
+            data-body={p.id}
+            data-planet={p.id}
+            data-a={p.semiMajorAU}
+            className={`ws-planet${selected === p.id ? " is-selected" : ""}`}
+            transform={`translate(${x.toFixed(2)} ${y.toFixed(2)})`}
+          >
+            <circle className="ws-hit" r={8} />
+            {p.id === hostId && <circle className="ws-host-ring" r={size + 2.6} />}
+            <circle className="ws-dot" r={size} fill={planetColor(p)} />
+            {selected === p.id && <circle className="ws-select-ring" r={size + 5} />}
+            {unstable.has(p.id) && (
+              <text className="ws-warn-mark" x={size + 2} y={-size - 1}>
+                !
+              </text>
+            )}
+            <text className="ws-label" x={0} y={size + 8} textAnchor="middle">
+              {props.labelOf(p)}
+            </text>
+          </g>
+        );
+      })}
+      <text className="ws-label ws-label-scale" x={-SIZE + 3} y={SIZE - 3}>
+        {scale.mode === "scale"
+          ? "to scale, r ∝ AU"
+          : scale.power >= 0.5
+            ? "readable, r ∝ √AU"
+            : `readable, r ∝ AU^${scale.power.toFixed(2)}`}
+      </text>
+      <text className="ws-label ws-label-scale" x={SIZE - 3} y={SIZE - 3} textAnchor="end">
+        {`edge ${scale.maxAU.toPrecision(2)} AU`}
+      </text>
+      <circle className="ws-edge" r={RADIUS} />
+    </svg>
+  );
+}

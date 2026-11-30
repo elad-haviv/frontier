@@ -27,6 +27,7 @@ import {
   TUNDRA,
   WETLAND,
 } from "./biomes.ts";
+import { heightsOf } from "./erosion.ts";
 import { pickSpaced } from "./landmarks.ts";
 
 /** Ground higher than this above the sea is never a settlement site (metres). */
@@ -76,7 +77,21 @@ export interface SiteInput {
   river: Uint8Array;
   to: Float32Array;
   lake: Uint8Array;
+  /**
+   * The resource maps (percent) of the resources stage, when it has run: fertile soil, fresh
+   * water and the deposits that make a site worth having. Without them the biome says all there is.
+   */
+  resources?: Partial<Record<"fertile" | "water" | "metals" | "coal" | "salt" | "stone", Uint8Array>>;
 }
+
+/** A deposit within a cell or its neighbours counts at this percent or more. */
+const NEAR_DEPOSIT_PCT = 55;
+const DEPOSIT_WORDS = {
+  metals: "near ore",
+  coal: "near coal",
+  salt: "near salt",
+  stone: "near stone",
+} as const;
 
 /** The habitability of every cell, 0..1 (0 for sea, ice, lakes and high mountains), and the reasons for it. */
 export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string[][] } {
@@ -99,7 +114,10 @@ export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string
     if (alt > SETTLE_MAX_ALT_M || b === ICE || b === OCEAN) continue;
     const t = s.tempMean[i]!;
     const mild = clamp01(1 - Math.abs(t - 15) / 22);
-    const fertile = fertilityOf(b);
+    const res = s.resources;
+    // The biome's fertility, made more exact by the soil map when the resources stage has run.
+    const soil = res?.fertile ? res.fertile[i]! / 100 : null;
+    const fertile = soil === null ? fertilityOf(b) : 0.35 * fertilityOf(b) + 0.65 * soil;
     if (fertile <= 0.04 && mild < 0.2) continue;
 
     let coast = false;
@@ -134,6 +152,7 @@ export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string
     if (sheltered) water.push({ v: 0.75, why: "sheltered coast" });
     else if (coast) water.push({ v: 0.5, why: "coast" });
     if (s.precip[i]! > 600) water.push({ v: 0.3, why: "rain" });
+    if (res?.water && res.water[i]! >= 60) water.push({ v: 0.25 + 0.5 * (res.water[i]! / 100), why: "fresh water" });
     if (water.length === 0) continue;
     water.sort((a, b2) => b2.v - a.v);
     const best = water[0]!;
@@ -144,10 +163,30 @@ export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string
       alt > SETTLE_HIGH_ALT_M
         ? 1 - (alt - SETTLE_HIGH_ALT_M) / (SETTLE_MAX_ALT_M - SETTLE_HIGH_ALT_M)
         : 1;
-    score[i] = waterScore * (0.35 + 0.65 * mild) * (0.15 + 0.85 * fertile) * clamp01(high);
+    // A deposit close by (ore, coal, salt or stone) makes a site worth more, and is said so.
+    let deposit: string | null = null;
+    if (res) {
+      for (const [key, words] of Object.entries(DEPOSIT_WORDS)) {
+        const map = res[key as keyof typeof DEPOSIT_WORDS];
+        if (!map) continue;
+        let best = map[i]!;
+        for (let k = 0; k < 8; k++) {
+          const j = g.nbr8[i * 8 + k]!;
+          if (j !== i) best = Math.max(best, map[j]!);
+        }
+        // The first of ore, coal, salt and stone that is there: the rarer ones are named first.
+        if (best >= NEAR_DEPOSIT_PCT && deposit === null) {
+          deposit = words;
+        }
+      }
+    }
+    const depositBonus = deposit ? 1.12 : 1;
+    score[i] =
+      Math.min(1, waterScore * (0.35 + 0.65 * mild) * (0.15 + 0.85 * fertile) * clamp01(high) * depositBonus);
     const why = water.slice(0, 2).map((w) => w.why);
     if (mild >= 0.6) why.push("mild");
-    if (fertile >= 0.6) why.push("fertile");
+    if (fertile >= 0.6) why.push(soil !== null ? "fertile soil" : "fertile");
+    if (deposit) why.push(deposit);
     if (alt < 300) why.push("low ground");
     reasons[i] = why;
   }
@@ -195,6 +234,7 @@ export const civilisationsStage: StageDef = {
   number: 11,
   title: "Civilisations",
   deps: ["height", "climate", "water", "biomes"],
+  optionalDeps: ["erosion", "resources"],
   built: true,
   mvp: true,
   inputsOf: (i) => ({
@@ -207,7 +247,7 @@ export const civilisationsStage: StageDef = {
     ctx.progress(0, "Scoring where people could live");
     const g = ctx.grid;
     const sea = ctx.inputs.planet.seaLevelM;
-    const height = ctx.raster("height.v0") as Float32Array;
+    const height = heightsOf(ctx);
     const scored = scoreSites({
       grid: g,
       height,
@@ -218,6 +258,20 @@ export const civilisationsStage: StageDef = {
       river: ctx.raster("water.river") as Uint8Array,
       to: ctx.raster("water.to") as Float32Array,
       lake: ctx.raster("water.lake") as Uint8Array,
+      ...(ctx.has("resources")
+        ? {
+            resources: Object.fromEntries(
+              (["fertile", "water", "metals", "coal", "salt", "stone"] as const).flatMap((k) => {
+                try {
+                  return [[k, ctx.raster(`resources.${k}`) as Uint8Array]];
+                } catch {
+                  // A resource the planet cannot have (no life, no soil) has no map.
+                  return [];
+                }
+              }),
+            ),
+          }
+        : {}),
     });
     ctx.throwIfCancelled();
     ctx.progress(0.7, "Choosing sites");

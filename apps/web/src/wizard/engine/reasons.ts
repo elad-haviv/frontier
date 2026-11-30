@@ -31,6 +31,9 @@ const WORDS: Record<string, string> = {
   model: "biome model",
   biosphere: "biosphere",
   userFeatures: "placed features",
+  tidallyLocked: "tidal locking",
+  star: "the star",
+  orbit: "the orbit",
 };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -100,7 +103,13 @@ function valueAt(slice: unknown, key: string): unknown {
  * "Heights edited by hand", or null if unclear.
  */
 export function explainStale(f: StaleFacts): string | null {
-  const keys = changedKeys(f.before, f.after);
+  let keys = changedKeys(f.before, f.after);
+  // The solar system explains the card values it derives: "The star changed", not "Stellar flux".
+  if (keys.includes("star") || keys.includes("orbit")) {
+    keys = keys.filter(
+      (k) => !["fluxEarth", "eccentricity", "dayHours", "tidallyLocked"].includes(k),
+    );
+  }
   const own = [...new Set(keys.map((k) => WORDS[k] ?? k))];
   if (f.seedBefore !== undefined && f.seedBefore !== f.seedAfter) own.unshift("world seed");
   if (own.length === 1 && keys[0] === "mythMode") {

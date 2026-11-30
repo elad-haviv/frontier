@@ -16,6 +16,8 @@ import { z } from "zod";
 import type { Raster } from "./grid.ts";
 import { NOISE_PRESETS, noiseLayerSchema } from "./noise.ts";
 import { type Vec3, hashText } from "./util.ts";
+import { defaultSystemFor, normaliseSystem } from "../system/link.ts";
+import { systemSchema } from "../system/schema.ts";
 
 // ---- Stages -----------------------------------------------------------------------------------------
 
@@ -86,6 +88,14 @@ export const planetSchema = z.object({
   seaLevelM: num(0, -20000, 20000),
   /** How much life has had: shapes what the biome stage may produce. */
   biosphere: z.enum(["none", "microbial", "complex"]).catch("complex"),
+  /**
+   * Tidally locked: one face always to the star (a permanent day side and night side). Worked out
+   * by the solar system (system/derive.ts) and written here. Worlds saved without it fall back to
+   * the old sign: a day of 50000 hours or more (see `isTidallyLocked` in the climate stage).
+   */
+  tidallyLocked: z.boolean().optional().catch(undefined),
+  /** Length of the year in Earth days, from the orbit. Written by the solar system; display only. */
+  yearDays: z.number().min(0).optional().catch(undefined),
 });
 export type PlanetCard = z.infer<typeof planetSchema>;
 
@@ -169,6 +179,12 @@ export const climateSettingsSchema = z.object({
   tempOffsetC: num(0, -60, 60),
   /** Multiplies precipitation (1 = as simulated). */
   precipScale: num(1, 0, 4),
+  /**
+   * An ice age, 0 (none) to 1 (a glacial maximum): the whole world is colder, so ice sheets grow.
+   * It never moves the sea by itself: the stage shows how far the sea would fall and the author
+   * sets the sea level on the planet card.
+   */
+  iceAge: num(0, 0, 1),
 });
 export type ClimateSettings = z.infer<typeof climateSettingsSchema>;
 
@@ -180,6 +196,27 @@ export const waterSettingsSchema = z.object({
   riverThresholdPct: num(0.1, 0.001, 10),
 });
 export type WaterSettings = z.infer<typeof waterSettingsSchema>;
+
+export const erosionSettingsSchema = z.object({
+  /** How hard running water cuts into the ground (1 = usual). */
+  strength: num(1, 0, 3),
+  /** How long erosion runs (1 = usual); longer rounds mountains off. Not a time in world years. */
+  years: num(1, 0.1, 3),
+  /** How much of what is carried is laid down again in lowlands and deltas (1 = usual). */
+  deposition: num(1, 0, 2),
+  /** How strongly steep slopes crumble (1 = usual). */
+  slopes: num(1, 0, 2),
+});
+export type ErosionSettings = z.infer<typeof erosionSettingsSchema>;
+
+/** How plentiful natural resources are: few and far between, as the world makes them, or many. */
+export const RESOURCE_ABUNDANCE = ["scarce", "normal", "rich"] as const;
+export type ResourceAbundance = (typeof RESOURCE_ABUNDANCE)[number];
+
+export const resourceSettingsSchema = z.object({
+  abundance: z.enum(RESOURCE_ABUNDANCE).catch("normal"),
+});
+export type ResourceSettings = z.infer<typeof resourceSettingsSchema>;
 
 export const biomeSettingsSchema = z.object({
   model: z.enum(["whittaker", "koppen"]).catch("whittaker"),
@@ -405,7 +442,9 @@ const stagesSchema = z.object({
   height: section(heightSettingsSchema),
   climate: section(climateSettingsSchema),
   water: section(waterSettingsSchema),
+  erosion: section(erosionSettingsSchema),
   biomes: section(biomeSettingsSchema),
+  resources: section(resourceSettingsSchema),
   landmarks: section(landmarkSettingsSchema),
   civilisations: section(civilisationSettingsSchema),
 });
@@ -417,6 +456,12 @@ export const worldInputsSchema = z.object({
   /** The world seed: with everything else in the inputs it fixes every generated value. */
   seed: z.number().int().catch(1),
   planet: section(planetSchema),
+  /**
+   * The solar system this world is a planet of (see wizard/system). Null in a record saved before
+   * it existed: `parseInputs` then builds a default one around the planet card, so this is only
+   * null for objects that did not come through `parseInputs` / `defaultInputs`.
+   */
+  system: systemSchema.nullable().catch(null),
   /** Myth mode: physics constraints off (flat worlds, huge mountains, young worlds). */
   mythMode: bool(false),
   stages: section(stagesSchema),
@@ -430,10 +475,12 @@ export type WorldInputs = z.infer<typeof worldInputsSchema>;
 
 /** A new world with every setting at its default, ready to run. */
 export function defaultInputs(seed: number, name = "Untitled world"): WorldInputs {
-  return {
+  const inputs = {
     ...worldInputsSchema.parse({ seed, name }),
     id: `world-${hashText(`${seed}:${name}`).slice(0, 8)}`,
   };
+  inputs.system = defaultSystemFor(inputs.planet, name);
+  return inputs;
 }
 
 /**
@@ -449,7 +496,12 @@ export function parseInputs(json: unknown): WorldInputs {
       raw = {};
     }
   }
-  return worldInputsSchema.parse(raw && typeof raw === "object" ? raw : {});
+  const inputs = worldInputsSchema.parse(raw && typeof raw === "object" ? raw : {});
+  // A world saved before the solar system existed: a skeleton built around its own planet card.
+  if (inputs.system && inputs.system.planets.length === 0) inputs.system = null;
+  inputs.system ??= defaultSystemFor(inputs.planet, inputs.name);
+  normaliseSystem(inputs.system);
+  return inputs;
 }
 
 /** The inputs as JSON text, with a stable key order so equal inputs save as equal text. */

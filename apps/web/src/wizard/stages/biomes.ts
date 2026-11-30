@@ -13,6 +13,7 @@ import { BIOME_KINDS, type BiomeKind } from "@frontier/schema";
 import { type Grid, type Raster } from "../core/grid.ts";
 import { type StageDef } from "../core/pipeline.ts";
 import { monthLayerId } from "../core/worldState.ts";
+import { heightsOf } from "./erosion.ts";
 import { petMonthMm } from "./water.ts";
 
 const kind = (k: BiomeKind): number => BIOME_KINDS.indexOf(k);
@@ -326,6 +327,7 @@ export const biomesStage: StageDef = {
   number: 7,
   title: "Biomes",
   deps: ["height", "climate", "water"],
+  optionalDeps: ["erosion"],
   built: true,
   mvp: true,
   inputsOf: (i) => ({
@@ -341,7 +343,7 @@ export const biomesStage: StageDef = {
     const sea = ctx.inputs.planet.seaLevelM;
     const biosphere = ctx.inputs.planet.biosphere;
     const model = ctx.inputs.stages.biomes.model;
-    const height = ctx.raster("height.v0");
+    const height = heightsOf(ctx);
     const tMean = ctx.raster("climate.temp.mean");
     const tMinR = ctx.raster("climate.temp.min");
     const tMaxR = ctx.raster("climate.temp.max");

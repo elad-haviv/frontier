@@ -1,73 +1,84 @@
 /**
- * The planet card: the one place a planet's physical values live. Changing a value marks the
- * stages that read it out of date; nothing is re-run by itself.
+ * The planet card: the one place a planet's physical values live. Most of them now come from the
+ * solar system (stage 4 of that level): the card shows them and sends you there to change them.
+ * The values that belong to the surface alone (greenhouse offset, biosphere) are edited here.
+ * Changing a value marks the stages that read it out of date; nothing is re-run by itself.
  */
 import { type WorldInputs, maxMountainM } from "../../wizard/index.ts";
 import { Check, Choice, Slider, rand } from "./Fields.tsx";
 import type { Edit } from "./StageControls.tsx";
 
-type Num =
-  | "radiusEarth"
-  | "gravityG"
-  | "axialTiltDeg"
-  | "dayHours"
-  | "fluxEarth"
-  | "eccentricity"
-  | "greenhouseOffsetC";
-
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const show = (v: number, digits = 3) => String(Number(v.toPrecision(digits)));
 
-export function PlanetCard({ inputs, edit }: { inputs: WorldInputs; edit: Edit }) {
+export function PlanetCard({
+  inputs,
+  edit,
+  openSystem,
+}: {
+  inputs: WorldInputs;
+  edit: Edit;
+  /** Opens the solar-system level, where the values that come from it are edited. */
+  openSystem: () => void;
+}) {
   const p = inputs.planet;
-  const num = (
-    key: Num,
-    label: string,
-    min: number,
-    max: number,
-    step: number,
-    unit: string,
-    random: [number, number],
-    scale: "linear" | "log" = "linear",
-  ) => (
-    <Slider
-      label={label}
-      value={p[key]}
-      min={min}
-      max={max}
-      step={step}
-      scale={scale}
-      format={(v) => `${v}${unit}`}
-      onChange={(v) => edit(label, (d) => void (d.planet[key] = v), `planet.${key}`)}
-      random={() => r2(rand(random[0], random[1]))}
-    />
-  );
+  // A world saved before the flag existed falls back to the old sign: a very long day.
+  const locked = p.tidallyLocked ?? p.dayHours >= 50000;
+  const fromSystem: { k: string; v: string }[] = [
+    { k: "Radius", v: `${show(p.radiusEarth)} × Earth` },
+    { k: "Gravity", v: `${show(p.gravityG)} g` },
+    { k: "Axial tilt", v: `${show(p.axialTiltDeg)}°` },
+    {
+      k: "Day length",
+      v: `${show(p.dayHours)} h${locked ? " (tidally locked: the day is the year)" : ""}`,
+    },
+    { k: "Spin direction", v: p.spin === "prograde" ? "Prograde" : "Retrograde" },
+    { k: "Starlight", v: `${show(p.fluxEarth)} × Earth` },
+    { k: "Eccentricity", v: show(p.eccentricity) },
+    ...(p.yearDays !== undefined ? [{ k: "Year", v: `${show(p.yearDays)} days` }] : []),
+    { k: "Tidal locking", v: locked ? "Locked" : "Not locked" },
+  ];
   return (
     <div className="ww-planet">
       <p className="ww-hint">
         Changing a value marks the stages that read it as out of date. Nothing is re-run until you
         do.
       </p>
-      {num("radiusEarth", "Radius", 0.1, 5, 0.05, " × Earth", [0.6, 1.6], "log")}
-      {num("gravityG", "Gravity", 0.1, 5, 0.05, " g", [0.5, 1.6], "log")}
-      <p className="ww-hint">
-        {inputs.mythMode
-          ? "No limit (myth mode)."
-          : `Tallest mountain this gravity allows: about ${maxMountainM(p, false).toLocaleString()} m.`}
-      </p>
-      {num("axialTiltDeg", "Axial tilt", 0, 90, 0.5, "°", [0, 45])}
-      {num("dayHours", "Day length", 1, 1000, 1, " h", [10, 60], "log")}
-      <Choice
-        label="Spin direction"
-        value={p.spin}
-        options={[
-          { id: "prograde", title: "Prograde", note: "West to east, as Earth" },
-          { id: "retrograde", title: "Retrograde", note: "East to west" },
-        ]}
-        onChange={(v) => edit("Spin direction", (d) => void (d.planet.spin = v))}
+      <section aria-labelledby="ww-card-sys" className="ww-card-sys">
+        <h3 id="ww-card-sys">From the solar system</h3>
+        <dl className="ww-card-list" data-testid="card-from-system">
+          {fromSystem.map((r) => (
+            <div key={r.k}>
+              <dt>{r.k}</dt>
+              <dd>{r.v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="ww-hint">
+          {inputs.mythMode
+            ? "No mountain limit (myth mode)."
+            : `Tallest mountain this gravity allows: about ${maxMountainM(p, false).toLocaleString()} m.`}
+        </p>
+        <button type="button" className="ww-ghost" onClick={openSystem}>
+          Edit in System
+        </button>
+      </section>
+      <Slider
+        label="Greenhouse offset"
+        value={p.greenhouseOffsetC}
+        min={-50}
+        max={100}
+        step={1}
+        format={(v) => `${v} °C`}
+        onChange={(v) =>
+          edit(
+            "Greenhouse offset",
+            (d) => void (d.planet.greenhouseOffsetC = v),
+            "planet.greenhouseOffsetC",
+          )
+        }
+        random={() => r2(rand(-10, 30))}
       />
-      {num("fluxEarth", "Stellar flux", 0.1, 5, 0.05, " × Earth", [0.7, 1.3], "log")}
-      {num("eccentricity", "Eccentricity", 0, 0.5, 0.005, "", [0, 0.2])}
-      {num("greenhouseOffsetC", "Greenhouse offset", -50, 100, 1, " °C", [-10, 30])}
       <Choice
         label="Biosphere"
         value={p.biosphere}

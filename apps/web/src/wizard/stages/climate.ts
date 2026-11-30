@@ -8,13 +8,29 @@
  * Everything is worked out on the cube-sphere through neighbour lists, never along grid rows, so
  * it behaves the same at the poles, across face edges and at any resolution.
  *
- * Not built yet (deferred by the spec for the MVP): ice and sea-level feedback, ocean currents,
- * storms, fantasy precipitation.
+ * Also writes the snow and ice of each month (`climate.snow.MM` and `climate.seaice.MM`, percent
+ * cover) and the permanent land ice (`climate.ice.thickness`, metres): see ice.ts. Seasons follow
+ * the tilt and the orbit (the hemispheres are opposite; an eccentric orbit makes the summer of
+ * the hemisphere that leans toward the star at perihelion hotter and shorter), the rain belts and
+ * winds follow the sun, and monsoons reverse the wind between land and sea through the year. A
+ * tidally locked planet has no seasons.
+ *
+ * Not built (deferred by the spec): ice-albedo and sea-level feedback loops (the cold extra over
+ * the poles in `annualTemp` stands in for the albedo; an ice age is an explicit setting), ocean
+ * currents, storms, fantasy precipitation.
  */
-import { type Grid, makeGrid, resample } from "../core/grid.ts";
+import { type Grid, type Raster, makeGrid, resample } from "../core/grid.ts";
 import { listStages, type StageContext, type StageDef } from "../core/pipeline.ts";
 import { clamp, latLonToVec } from "../core/util.ts";
 import { type PlanetCard, monthLayerId } from "../core/worldState.ts";
+import { systemKeys } from "../system/link.ts";
+import {
+  ICE_AGE_COOLING_C,
+  landIce,
+  seaIceCover,
+  snowCover,
+  snowShare,
+} from "./ice.ts";
 
 // ---- Tunable constants ---------------------------------------------------------------------------
 // Chosen so Earth-like defaults give: equator ~27 C, 60 deg ~0 C, poles well below freezing;
@@ -43,6 +59,16 @@ const SWING_SOFT_MAX_C = 28;
 const LAPSE_C_PER_KM = 6.5;
 /** How far (radians) "sea or land nearby" is blurred to decide continentality. */
 const CONTINENTALITY_RADIUS = 0.2;
+
+/**
+ * Monsoons: land warms and cools more than the sea nearby, so for part of the year the air flows
+ * from the sea to the warm land (wet) and for part of it back out (dry). The wind added is
+ * proportional to the seasonal part of the smoothed land/sea temperature difference.
+ */
+const MONSOON_RADIUS = 0.25;
+/** m/s of wind per deg C of seasonal anomaly per radian. */
+const MONSOON_GAIN = 0.05;
+const MONSOON_MAX_MS = 5;
 
 /**
  * A day this long or longer means the planet is tidally locked (one face to its star). The planet
@@ -77,7 +103,7 @@ const RAIN_OUT_RISING = 14;
 /** Orographic rain-out: fraction not lost over a rise of H metres is exp(-H / this). */
 const OROGRAPHY_SCALE_M = 1500;
 /** Calibration of moisture flux to mm/month. */
-const PRECIP_CAL = 1.8;
+const PRECIP_CAL = 1.45;
 const SECONDS_PER_MONTH = 30.44 * 86400;
 const EARTH_RADIUS_M = 6.371e6;
 
@@ -87,8 +113,12 @@ const LAT_STEPS = 360;
 // ---- Planet regimes --------------------------------------------------------------------------------
 
 /** True for a tidally locked planet (permanent day side and night side). */
-export function isTidallyLocked(planet: Pick<PlanetCard, "dayHours">): boolean {
-  return planet.dayHours >= TIDALLY_LOCKED_DAY_HOURS;
+export function isTidallyLocked(
+  planet: Pick<PlanetCard, "dayHours"> & { tidallyLocked?: boolean | undefined },
+): boolean {
+  // The solar system writes an explicit flag; a world saved before it has none and falls back to
+  // the old sign (a day this long).
+  return planet.tidallyLocked ?? planet.dayHours >= TIDALLY_LOCKED_DAY_HOURS;
 }
 
 /**
@@ -127,7 +157,7 @@ function annualTemp(q: number): number {
 }
 
 /** The most a month of rain tends toward (mm); heavier falls are squeezed toward it. */
-const PRECIP_SOFT_CAP_MM = 500;
+const PRECIP_SOFT_CAP_MM = 300;
 const softCap = (mm: number): number => PRECIP_SOFT_CAP_MM * Math.tanh(mm / PRECIP_SOFT_CAP_MM);
 
 /** Saturated column water (mm) at an air temperature. */
@@ -201,15 +231,12 @@ function geometry(grid: Grid): Geo {
 
 // ---- Land blur (continentality) --------------------------------------------------------------------
 
-/** How land-like the surroundings are, 0 (open ocean) to 1 (deep inland), blurred over a few hundred km. */
-function landness(grid: Grid, land: Float32Array): Float32Array {
+/** A field smoothed over about `radius` radians (done on a coarse grid, then put back). */
+export function blurred(grid: Grid, field: Float32Array, radius: number): Float32Array {
   const coarse = makeGrid(Math.min(grid.n, 32));
-  let f: Float32Array = grid.n === coarse.n ? land.slice() : resample(grid, coarse, land);
+  let f: Float32Array = grid.n === coarse.n ? field.slice() : resample(grid, coarse, field);
   // Each pass of a 9-cell average spreads about 0.82 cell; enough passes for the wanted radius.
-  const passes = Math.max(
-    1,
-    Math.round(Math.pow(CONTINENTALITY_RADIUS / coarse.cellWidth, 2) / 0.67),
-  );
+  const passes = Math.max(1, Math.round(Math.pow(radius / coarse.cellWidth, 2) / 0.67));
   let g: Float32Array = new Float32Array(coarse.count);
   for (let p = 0; p < passes; p++) {
     for (let i = 0; i < coarse.count; i++) {
@@ -226,9 +253,93 @@ function landness(grid: Grid, land: Float32Array): Float32Array {
     }
     [f, g] = [g, f];
   }
-  const out = grid.n === coarse.n ? f : resample(coarse, grid, f);
+  return grid.n === coarse.n ? f : resample(coarse, grid, f);
+}
+
+/** How land-like the surroundings are, 0 (open ocean) to 1 (deep inland), blurred over a few hundred km. */
+function landness(grid: Grid, land: Float32Array): Float32Array {
+  const out = blurred(grid, land, CONTINENTALITY_RADIUS);
   for (let i = 0; i < out.length; i++) out[i] = clamp(out[i]!, 0, 1);
   return out;
+}
+
+/** The seasonal monsoon wind (east, north) of each month, m/s, from the temperatures. */
+function monsoonWinds(
+  grid: Grid,
+  geo: Geo,
+  temps: readonly Float32Array[],
+  rise: Float32Array,
+): { u: Float32Array; v: Float32Array }[] {
+  const n = grid.count;
+  const BINS = 90;
+  // Temperatures at sea level, smoothed, with the zonal mean taken away: what is left is where it
+  // is warmer or cooler than other places at the same latitude (land against sea).
+  const anomaly: Float32Array[] = [];
+  for (const t of temps) {
+    const flat = new Float32Array(n);
+    for (let i = 0; i < n; i++) flat[i] = t[i]! + (rise[i]! / 1000) * LAPSE_C_PER_KM;
+    const smooth = blurred(grid, flat, MONSOON_RADIUS);
+    const sum = new Float64Array(BINS);
+    const w = new Float64Array(BINS);
+    const bin = (i: number) =>
+      Math.min(BINS - 1, Math.floor(((grid.lat[i]! / DEG + 90) / 180) * BINS));
+    for (let i = 0; i < n; i++) {
+      sum[bin(i)] = sum[bin(i)]! + smooth[i]! * grid.area[i]!;
+      w[bin(i)] = w[bin(i)]! + grid.area[i]!;
+    }
+    for (let i = 0; i < n; i++) smooth[i] = smooth[i]! - sum[bin(i)]! / (w[bin(i)]! || 1);
+    anomaly.push(smooth);
+  }
+  // Only the part that changes through the year drives a monsoon.
+  const mean = new Float32Array(n);
+  for (const a of anomaly) for (let i = 0; i < n; i++) mean[i] = mean[i]! + a[i]! / anomaly.length;
+  return anomaly.map((a) => {
+    const u = new Float32Array(n);
+    const v = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const aLat = Math.abs(grid.lat[i]!) / DEG;
+      const band = smoothstepRange(aLat, 3, 10) * (1 - smoothstepRange(aLat, 22, 36));
+      if (band <= 0) continue;
+      // Slope of the seasonal anomaly in the cell's own east/north frame (least squares).
+      let sxx = 0;
+      let sxy = 0;
+      let syy = 0;
+      let sxh = 0;
+      let syh = 0;
+      const here = a[i]! - mean[i]!;
+      for (let k = 0; k < 8; k++) {
+        const ang = geo.angle[i * 8 + k]!;
+        if (Number.isNaN(ang)) continue;
+        const j = grid.nbr8[i * 8 + k]!;
+        const d = geo.dist[i * 8 + k]!;
+        const c = Math.cos(ang) * d;
+        const s = Math.sin(ang) * d;
+        const dh = a[j]! - mean[j]! - here;
+        sxx += c * c;
+        sxy += c * s;
+        syy += s * s;
+        sxh += c * dh;
+        syh += s * dh;
+      }
+      const det = sxx * syy - sxy * sxy;
+      if (det < 1e-12) continue;
+      const gE = (sxh * syy - syh * sxy) / det;
+      const gN = (syh * sxx - sxh * sxy) / det;
+      // Air moves toward the warm side (low pressure), by an amount that levels off.
+      const mag = Math.hypot(gE, gN) * MONSOON_GAIN;
+      if (mag < 1e-9) continue;
+      const cap = MONSOON_MAX_MS * Math.tanh(mag / MONSOON_MAX_MS);
+      u[i] = ((gE * MONSOON_GAIN) / mag) * cap * band;
+      v[i] = ((gN * MONSOON_GAIN) / mag) * cap * band;
+    }
+    return { u, v };
+  });
+}
+
+/** 0 below `lo`, 1 above `hi`, smooth between. */
+function smoothstepRange(x: number, lo: number, hi: number): number {
+  const t = clamp((x - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 // ---- Wind -----------------------------------------------------------------------------------------
@@ -285,6 +396,9 @@ export const climateStage: StageDef = {
       eccentricity: i.planet.eccentricity,
       greenhouseOffsetC: i.planet.greenhouseOffsetC,
       seaLevelM: i.planet.seaLevelM,
+      tidallyLocked: isTidallyLocked(i.planet),
+      // What the star and the orbit changed, so a stale climate can say "The star changed".
+      ...systemKeys(i),
     },
   }),
   run: (ctx) => runClimate(ctx),
@@ -376,21 +490,15 @@ function runClimate(ctx: StageContext) {
   const qs = new Float32Array(n);
   let primed = false;
 
+  // ---- Temperature of every month first: the monsoons need all of them ----
+  const iceAgeCool = ICE_AGE_COOLING_C * settings.iceAge;
+  const tempAll: Float32Array[] = [];
   for (let m = 0; m < 12; m++) {
-    ctx.throwIfCancelled();
-    const dec = monthDec[m]!;
     const temp = new Float32Array(n);
-    const precip = new Float32Array(n);
-    const wu = new Float32Array(n);
-    const wv = new Float32Array(n);
-    const belt = new Float32Array(n); // rising-air weight 0..1
-
     for (let i = 0; i < n; i++) {
       const lat = grid.lat[i]!;
       const land = isLand[i] === 1;
       const L = inland[i]!;
-
-      // ---- Temperature ----
       let tc: number;
       if (locked) {
         tc = annualTemp(lockedQ(i));
@@ -406,8 +514,27 @@ function runClimate(ctx: StageContext) {
       tc +=
         planet.greenhouseOffsetC +
         settings.tempOffsetC -
+        iceAgeCool -
         (land ? (rise[i]! / 1000) * LAPSE_C_PER_KM : 0);
       temp[i] = tc;
+    }
+    tempAll.push(temp);
+  }
+  const monsoon = locked ? null : monsoonWinds(grid, geo, tempAll, rise);
+
+  for (let m = 0; m < 12; m++) {
+    ctx.throwIfCancelled();
+    const dec = monthDec[m]!;
+    const temp = tempAll[m]!;
+    const precip = new Float32Array(n);
+    const wu = new Float32Array(n);
+    const wv = new Float32Array(n);
+    const belt = new Float32Array(n); // rising-air weight 0..1
+
+    for (let i = 0; i < n; i++) {
+      const lat = grid.lat[i]!;
+      const land = isLand[i] === 1;
+      const L = inland[i]!;
 
       // ---- Wind and the rising-air belts ----
       if (locked) {
@@ -431,8 +558,9 @@ function runClimate(ctx: StageContext) {
       } else {
         const shiftW = clamp(BELT_SHIFT_WIND * dec, -BELT_SHIFT_MAX, BELT_SHIFT_MAX);
         const [u, v] = bandedWind(lat - shiftW * Math.cos(lat), windParams);
-        wu[i] = u;
-        wv[i] = v;
+        // The monsoon is added to the belts' wind: onshore in the warm season, offshore in the cool.
+        wu[i] = u + (monsoon ? monsoon[m]!.u[i]! : 0);
+        wv[i] = v + (monsoon ? monsoon[m]!.v[i]! : 0);
         const k = land
           ? BELT_SHIFT_RAIN_SEA + (BELT_SHIFT_RAIN_LAND - BELT_SHIFT_RAIN_SEA) * L
           : BELT_SHIFT_RAIN_SEA;
@@ -539,7 +667,7 @@ function runClimate(ctx: StageContext) {
     ctx.progress((m + 1) / 12, `climate month ${m + 1}`);
   }
 
-  const rasters: Record<string, Float32Array> = {};
+  const rasters: Record<string, Raster> = {};
   const mean = new Float32Array(n);
   const tmin = new Float32Array(n).fill(Infinity);
   const tmax = new Float32Array(n).fill(-Infinity);
@@ -561,5 +689,28 @@ function runClimate(ctx: StageContext) {
   rasters["climate.temp.min"] = tmin;
   rasters["climate.temp.max"] = tmax;
   rasters["climate.precip.annual"] = annual;
+
+  // ---- Snow and ice, from the year's temperatures and rain ----
+  const snowYear = new Float32Array(n);
+  for (let m = 0; m < 12; m++) {
+    const p = precipM[m]!;
+    const t = tempM[m]!;
+    const snow = new Uint8Array(n);
+    const seaIce = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      snowYear[i] = snowYear[i]! + p[i]! * snowShare(t[i]!);
+      if (isLand[i] === 1) snow[i] = Math.round(100 * snowCover(t[i]!));
+      else seaIce[i] = Math.round(100 * seaIceCover(t[i]!));
+    }
+    rasters[monthLayerId("climate", "snow", m + 1)] = snow;
+    rasters[monthLayerId("climate", "seaice", m + 1)] = seaIce;
+  }
+  const ice = landIce({ grid, land: isLand, tempMax: tmax, snowMm: snowYear });
+  rasters["climate.ice.thickness"] = ice;
+  // Ice that lasts the year is snow cover in every month.
+  for (let m = 1; m <= 12; m++) {
+    const snow = rasters[monthLayerId("climate", "snow", m)] as Uint8Array;
+    for (let i = 0; i < n; i++) if (ice[i]! > 0) snow[i] = 100;
+  }
   return { rasters, features: [] };
 }

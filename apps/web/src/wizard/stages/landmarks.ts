@@ -18,6 +18,7 @@ import { type StageContext, type StageDef, listStages } from "../core/pipeline.t
 import { type Vec3, clamp, normalise } from "../core/util.ts";
 import { type Feature, type LandmarkAmount } from "../core/worldState.ts";
 import { FOREST, ICE, JUNGLE, ROCK, SAND, TAIGA } from "./biomes.ts";
+import { heightsOf } from "./erosion.ts";
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -424,6 +425,7 @@ export const landmarksStage: StageDef = {
   number: 9,
   title: "Landmarks",
   deps: ["height", "climate", "water", "biomes"],
+  optionalDeps: ["erosion"],
   built: true,
   mvp: true,
   inputsOf: (i) => ({ amount: i.stages.landmarks.amount, seaLevelM: i.planet.seaLevelM }),
@@ -431,7 +433,7 @@ export const landmarksStage: StageDef = {
     ctx.progress(0, "Looking for landmarks");
     const t: Terrain = {
       grid: ctx.grid,
-      height: ctx.raster("height.v0") as Float32Array,
+      height: heightsOf(ctx),
       sea: ctx.inputs.planet.seaLevelM,
       radiusKm: EARTH_RADIUS_KM * ctx.inputs.planet.radiusEarth,
       biome: optional(ctx, "biomes.class") as Uint8Array | null,

@@ -12,7 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useDialogs } from "../../components/Dialogs.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Check } from "./Fields.tsx";
@@ -44,6 +44,7 @@ import {
 } from "./features/index.tsx";
 import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
+import { SystemScreen } from "./system/SystemScreen.tsx";
 import {
   STAGE_SUB,
   STAGE_VIEW,
@@ -188,6 +189,11 @@ function Wizard({ session }: { session: WizardSession }) {
   const phone = layout === "phone";
   const wide = layout === "wide";
   const [selected, setSelected] = useState<StageId | "planet">("crust");
+  // The level: the surface (the default) or the solar system above it (`?level=system`).
+  const [params, setParams] = useSearchParams();
+  const level = params.get("level") === "system" ? "system" : "surface";
+  const setLevel = (l: "surface" | "system") =>
+    setParams(l === "system" ? { level: "system" } : {});
   // A new world shows how the wizard works until a stage is chosen by hand.
   const [picked, setPicked] = useState(false);
   const [view, setView] = useState<ViewId>("satellite");
@@ -286,7 +292,7 @@ function Wizard({ session }: { session: WizardSession }) {
   useShortcut("world.prevMonth", () => (monthsReady ? setMonth((m) => stepMonth(m, -1)) : false));
   useShortcut("world.nextMonth", () => (monthsReady ? setMonth((m) => stepMonth(m, 1)) : false));
   useShortcut("world.run", () => {
-    if (!selectedRow?.built || working) return false;
+    if (level === "system" || !selectedRow?.built || working) return false;
     run(selectedRow.id);
   });
   useShortcut("world.undo", () => void session.undo());
@@ -304,6 +310,20 @@ function Wizard({ session }: { session: WizardSession }) {
           <Link to="/worlds">Back to the worlds</Link>
         </p>
       </div>
+    );
+  }
+
+  if (level === "system") {
+    return (
+      <SystemScreen
+        session={session}
+        state={state}
+        onSurface={() => setLevel("surface")}
+        onOpenCard={() => {
+          pick("planet");
+          setLevel("surface");
+        }}
+      />
     );
   }
 
@@ -482,9 +502,14 @@ function Wizard({ session }: { session: WizardSession }) {
       <div className="ww-page">
         <header className="ww-head">
           {phone ? (
-            <Link to="/worlds" className="ww-back">
-              &lsaquo; Worlds
-            </Link>
+            <div className="ww-head-links">
+              <Link to="/worlds" className="ww-back">
+                &lsaquo; Worlds
+              </Link>
+              <button type="button" className="ww-ghost" onClick={() => setLevel("system")}>
+                System &rsaquo;
+              </button>
+            </div>
           ) : (
             <nav className="ww-crumbs" aria-label="Where you are">
               <ol>
@@ -497,12 +522,14 @@ function Wizard({ session }: { session: WizardSession }) {
                   </span>
                 </li>
                 <li>
-                  <span
-                    className="ww-later"
-                    title="The solar system level comes later. It will be made for you, with defaults like Earth's."
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the solar system this world belongs to"
+                    onClick={() => setLevel("system")}
                   >
                     System
-                  </span>
+                  </button>
                 </li>
                 <li>
                   <button
@@ -723,7 +750,7 @@ function Wizard({ session }: { session: WizardSession }) {
                   The physical values of this world. Both this screen and the solar system map read
                   them.
                 </p>
-                <PlanetCard inputs={inputs} edit={edit} />
+                <PlanetCard inputs={inputs} edit={edit} openSystem={() => setLevel("system")} />
               </section>
             ) : (
               selectedRow && (

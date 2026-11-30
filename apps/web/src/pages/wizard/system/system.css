@@ -1,0 +1,674 @@
+/* The solar-system level of the World Wizard. Paper and ink like the rest; the orbit view is dark
+   in both themes, as the map is. The layout follows the room the screen has (a container query),
+   not the window: wide is three columns, narrow is one. Nothing scrolls sideways. */
+.ws {
+  container-type: inline-size;
+  container-name: ws;
+  height: 100%;
+  min-width: 0;
+}
+.ws-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 100%;
+  padding: 0.6rem 0.9rem 1.2rem;
+  min-width: 0;
+}
+.ws-head {
+  display: grid;
+  gap: 0.35rem;
+}
+.ws-back {
+  display: none;
+}
+.ws-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+}
+.ws-h1 {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.35rem;
+  font-family: var(--serif);
+  overflow-wrap: anywhere;
+}
+.ws-tools,
+.ws-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+}
+.ws-generate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ws-stale {
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--warn, #b7791f);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  font-size: 0.88rem;
+}
+.ws-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ---- Layout ----------------------------------------------------------------------------- */
+.ws-body {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "center" "pipeline" "inspector";
+  min-width: 0;
+}
+.ws-pipeline {
+  grid-area: pipeline;
+  min-width: 0;
+}
+.ws-center {
+  grid-area: center;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ws-inspector {
+  grid-area: inspector;
+  min-width: 0;
+}
+@container ws (min-width: 40rem) {
+  .ws-body {
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    grid-template-areas: "pipeline center" "inspector inspector";
+    align-items: start;
+  }
+}
+@container ws (min-width: 62rem) {
+  .ws-body {
+    grid-template-columns: 14rem minmax(0, 1fr) 21rem;
+    grid-template-areas: "pipeline center inspector";
+  }
+}
+
+/* ---- Pipeline ----------------------------------------------------------------------------- */
+.ws-pipeline h2 {
+  margin: 0 0 0.3rem;
+}
+.ws-pipeline ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+}
+.ws-stage .ww-stage-pick {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.ws-stage.is-later .ww-stage-pick {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: grid;
+  align-items: center;
+  padding: 0.25rem 0.55rem;
+  min-height: 2rem;
+  gap: 0 0.5rem;
+}
+.ws-hint,
+.ws-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+/* Narrow: the stages are a row of numbered circles; each still has its name for a screen reader. */
+@container ws (max-width: 39.99rem) {
+  .ws-pipeline h2,
+  .ws-pipeline .ws-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ws-pipeline ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .ws-stage {
+    position: relative;
+    display: block;
+    border: 0;
+    background: none;
+  }
+  .ws-stage .ww-stage-pick,
+  .ws-stage.is-later .ww-stage-pick {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--ink-faint);
+    background: var(--paper-raised);
+    grid-template-columns: 1fr;
+  }
+  .ws-stage[data-status="generated"] .ww-stage-pick {
+    border-color: #3f8a52;
+  }
+  .ws-stage[data-status="edited"] .ww-stage-pick {
+    border-color: #7b4a8c;
+  }
+  .ws-stage[data-status="locked"] .ww-stage-pick {
+    border-color: var(--ink-soft);
+  }
+  .ws-stage.is-later .ww-stage-pick {
+    border-style: dotted;
+  }
+  .ws-stage.is-selected .ww-stage-pick {
+    background: var(--accent);
+    color: var(--paper-raised);
+  }
+  .ws-stage .ww-num {
+    border: 0;
+    font-size: 1rem;
+    width: auto;
+    height: auto;
+  }
+  .ws-stage .ww-stage-title,
+  .ws-stage .ww-stage-sub .ww-chip-word,
+  .ws-stage.is-later .ww-chip {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .ws-stage .ww-stage-sub {
+    position: absolute;
+    top: -0.1rem;
+    right: -0.1rem;
+    padding: 0.12rem;
+    border-radius: 50%;
+    background: var(--paper);
+    pointer-events: none;
+  }
+  .ws-stage .ww-lock {
+    position: absolute;
+    bottom: -0.5rem;
+    right: -0.5rem;
+    width: 1.6rem;
+    height: 1.6rem;
+    background: var(--paper);
+    border-radius: 50%;
+  }
+  .ws-back {
+    display: inline-flex;
+  }
+}
+
+/* ---- Orbit view --------------------------------------------------------------------------- */
+.ws-view {
+  position: relative;
+  background: var(--map-bg, #11151c);
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+.ws-orbit {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 70vh;
+  margin-inline: auto;
+  touch-action: none;
+  user-select: none;
+  color: var(--map-ink, #e9e6df);
+}
+.ws-orbit.is-placing {
+  cursor: crosshair;
+}
+.ws-hz {
+  fill: rgb(80 200 170 / 0.16);
+  stroke: none;
+}
+.ws-frost {
+  fill: none;
+  stroke: rgb(159 216 255 / 0.65);
+  stroke-width: 0.4;
+  stroke-dasharray: 2 2;
+}
+.ws-edge {
+  fill: none;
+  stroke: none;
+}
+.ws-orbit-line {
+  fill: none;
+  stroke: rgb(233 230 223 / 0.28);
+  stroke-width: 0.35;
+}
+.ws-orbit-line.is-selected {
+  stroke: rgb(233 230 223 / 0.95);
+  stroke-width: 0.6;
+}
+.ws-orbit-line.is-unstable {
+  stroke: rgb(245 181 68 / 0.6);
+}
+.ws-orbit-companion {
+  stroke-dasharray: 1.5 2;
+}
+.ws-label {
+  font-size: 3.6px;
+  fill: rgb(233 230 223 / 0.85);
+  paint-order: stroke;
+  stroke: #11151c;
+  stroke-width: 1px;
+  pointer-events: none;
+  font-family: var(--sans);
+}
+.ws-label-frost {
+  fill: rgb(159 216 255 / 0.9);
+}
+.ws-label-scale {
+  fill: rgb(233 230 223 / 0.6);
+  font-size: 3px;
+}
+.ws-planet,
+.ws-star {
+  cursor: pointer;
+}
+.ws-hit {
+  fill: transparent;
+}
+.ws-dot {
+  stroke: rgb(0 0 0 / 0.45);
+  stroke-width: 0.4;
+}
+.ws-host-ring {
+  fill: none;
+  stroke: #f5b544;
+  stroke-width: 0.6;
+}
+.ws-select-ring {
+  fill: none;
+  stroke: #e9e6df;
+  stroke-width: 0.6;
+  stroke-dasharray: 1.2 1;
+}
+.ws-warn-mark {
+  font-size: 5px;
+  font-weight: 700;
+  fill: #f5b544;
+  pointer-events: none;
+}
+.ws-keys {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.75rem;
+  color: rgb(233 230 223 / 0.85);
+  background: var(--map-panel, rgb(14 18 26 / 0.8));
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.ws-keys i {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.5rem;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+.ws-key-hz {
+  background: rgb(80 200 170 / 0.4);
+  border: 1px solid rgb(80 200 170 / 0.7);
+}
+.ws-key-frost {
+  border-top: 2px dashed rgb(159 216 255 / 0.8);
+  height: 0 !important;
+}
+.ws-key-host {
+  border: 2px solid #f5b544;
+  border-radius: 50%;
+  width: 0.55rem !important;
+  height: 0.55rem !important;
+}
+
+/* ---- Time strip and bodies ------------------------------------------------------------------- */
+.ws-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.7rem;
+}
+.ws-time {
+  flex: 1 1 10rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.ws-time input {
+  width: 100%;
+}
+.ws-time output {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ws-strip .is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.ws-bodies {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+}
+.ws-bodies li {
+  min-width: 0;
+}
+.ws-bodies button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.45rem;
+  align-items: center;
+  text-align: left;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  max-width: 100%;
+}
+.ws-bodies button.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ws-bodies i {
+  grid-row: span 2;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  border: 1px solid rgb(0 0 0 / 0.3);
+}
+.ws-body-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.ws-body-sub {
+  grid-column: 2;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+}
+.ws-add {
+  border-style: dashed !important;
+  color: var(--ink-soft) !important;
+}
+
+/* ---- Inspector -------------------------------------------------------------------------------- */
+.ws-insp-h {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+.ws-insp-h:focus {
+  outline: none;
+}
+.ws-insp-h:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ws-panel {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.ws-panel h3 {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1.05rem;
+  font-family: var(--serif);
+}
+.ws-tag {
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.05rem 0.5rem;
+  border-radius: 99px;
+  border: 1px solid #f5b544;
+  color: var(--ink);
+}
+.ws-readout {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+}
+.ws-warning {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-left: 3px solid #b7791f;
+  font-size: 0.82rem;
+  background: var(--paper-raised);
+}
+.ws-facts {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.ws-fact {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.5rem;
+  border-bottom: 1px dotted var(--rule);
+  padding-block: 0.15rem;
+}
+.ws-fact dt {
+  color: var(--ink-soft);
+}
+.ws-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ws-swatch {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  vertical-align: -0.1rem;
+  border: 1px solid rgb(0 0 0 / 0.3);
+}
+.ws-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.ws-marks button {
+  min-height: 2rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 0.78rem;
+}
+.ws-marks button.is-near {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ws-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.ws-actions button,
+.ws-panel > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.4rem;
+}
+.ws-nums {
+  display: grid;
+  gap: 0.4rem;
+}
+.ws-num,
+.ws-color,
+.ws-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+.ws-num label,
+.ws-color label,
+.ws-name label {
+  min-width: 5.5rem;
+  color: var(--ink-soft);
+}
+.ws-num input,
+.ws-name input {
+  min-height: 2.4rem;
+  min-width: 0;
+  width: 7rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+.ws-name input {
+  width: min(14rem, 100%);
+}
+.ws-color input[type="color"] {
+  width: 3rem;
+  height: 2.4rem;
+  padding: 0.1rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+}
+.ws-unit {
+  color: var(--ink-faint);
+}
+.ws-hr {
+  margin: 0;
+}
+.ws-hr svg {
+  width: 100%;
+  max-width: 18rem;
+  display: block;
+  background: var(--map-bg, #11151c);
+  border-radius: 8px;
+}
+.ws-hr figcaption {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  margin-top: 0.2rem;
+}
+.ws-hr-curve {
+  fill: none;
+  stroke: rgb(233 230 223 / 0.45);
+  stroke-width: 1;
+}
+.ws-hr-mark {
+  fill: rgb(233 230 223 / 0.7);
+}
+.ws-hr-star {
+  stroke: #fff;
+  stroke-width: 0.8;
+}
+.ws-hr-label {
+  font-size: 7px;
+  fill: rgb(233 230 223 / 0.7);
+}
+.ws-lock {
+  margin-top: 0.2rem;
+}
+
+@container ws (max-width: 39.99rem) {
+  .ws-bodies button,
+  .ws-marks button {
+    min-height: 2.75rem;
+  }
+  .ws-actions button,
+  .ws-panel > button {
+    min-height: 2.75rem;
+  }
+  .ws-play {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .ws-time input[type="range"] {
+    min-height: 2.75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-orbit * {
+    transition: none !important;
+  }
+}
+
+/* ---- The surface's planet card, where values from the solar system are listed ---------------- */
+.ww-card-sys h3 {
+  margin: 0.2rem 0;
+  font-size: 0.95rem;
+}
+.ww-card-list {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0 0 0.3rem;
+  font-size: 0.88rem;
+}
+.ww-card-list > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.5rem;
+  border-bottom: 1px dotted var(--rule);
+  padding-block: 0.12rem;
+}
+.ww-card-list dt {
+  color: var(--ink-soft);
+}
+.ww-card-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ww-head-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}

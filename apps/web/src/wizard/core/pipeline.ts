@@ -97,6 +97,8 @@ export interface StageContext {
   readonly rng: Rng;
   /** The finished outputs of a stage this one declared as a dependency. Throws if it is not one. */
   upstream(dep: StageId): StageOutputs;
+  /** Whether a declared dependency (an optional one, usually) has results to read. */
+  has(dep: StageId): boolean;
   /** A raster by layer id from any declared dependency (e.g. "height.v0"). Throws if missing. */
   raster(layer: string): Raster;
   /** Reports progress, 0..1, with an optional label. */
@@ -118,6 +120,13 @@ export interface StageDef {
   title: string;
   /** Stages whose outputs this one reads. Defines the DAG. */
   deps: readonly StageId[];
+  /**
+   * Stages this one reads when they have results, and does without when they have none (the
+   * eroded heights, for the stages that read heights). They are never run for it, but they sit
+   * before it in the order, they are part of what it was made from (so running one later makes
+   * this stage out of date), and they count as upstream for "re-run what is downstream".
+   */
+  optionalDeps?: readonly StageId[];
   /** False until the stage has a real `run`. The UI can grey it out; batch runs skip it. */
   built: boolean;
   /** True for the stages in the MVP. */
@@ -435,7 +444,7 @@ export class Pipeline {
         id: d.id,
         number: d.number,
         title: d.title,
-        deps: d.deps,
+        deps: allDeps(d),
         built: d.built,
         mvp: d.mvp,
         status: this.status(d.id, n),
@@ -452,7 +461,7 @@ export class Pipeline {
   dependents(id: StageId): StageId[] {
     const set = new Set<StageId>([id]);
     for (const s of this.order) {
-      if (this.def(s).deps.some((d) => set.has(d))) set.add(s);
+      if (allDeps(this.def(s)).some((d) => set.has(d))) set.add(s);
     }
     set.delete(id);
     return this.order.filter((s) => set.has(s));
@@ -474,7 +483,13 @@ export class Pipeline {
       const def = this.def(id);
       map.set(
         id,
-        hashes(this.current, def, (d) => map.get(d)?.final ?? null),
+        hashes(
+          this.current,
+          def,
+          (d) => map.get(d)?.final ?? null,
+          // An optional stage that has no results is not part of what this one was made from.
+          (d) => (entries?.get(d) ? (map.get(d)?.final ?? null) : null),
+        ),
       );
     }
     this.expectedCache = { inputs: this.current, version: this.version, n, map };
@@ -484,7 +499,8 @@ export class Pipeline {
   /** The hashes this stage would have if it ran now, using what its dependencies actually hold. */
   private actual(id: StageId, n: number): Expected {
     const entries = this.entries.get(n);
-    return hashes(this.current, this.def(id), (d) => entries?.get(d)?.finalHash ?? null);
+    const held = (d: StageId) => entries?.get(d)?.finalHash ?? null;
+    return hashes(this.current, this.def(id), held, held);
   }
 
   status(id: StageId, n = this.resolution): StageStatus {
@@ -792,16 +808,17 @@ export class Pipeline {
         slice,
         rng: makeRng(this.current.seed, id),
         upstream: (dep) => {
-          if (!def.deps.includes(dep))
+          if (!allDeps(def).includes(dep))
             throw new Error(`stage "${id}" did not declare "${dep}" as a dependency`);
           const o = entries.get(dep)?.outputs;
           if (!o) throw new Error(`stage "${dep}" has no results`);
           return o;
         },
+        has: (dep) => allDeps(def).includes(dep) && !!entries.get(dep),
         raster: (layer) => {
           const owner = stageOfLayer(layer);
           const r =
-            owner && def.deps.includes(owner)
+            owner && allDeps(def).includes(owner)
               ? entries.get(owner)?.outputs.rasters[layer]
               : undefined;
           if (!r) throw new Error(`layer "${layer}" is not available to stage "${id}"`);
@@ -875,10 +892,15 @@ interface Expected {
   final: string;
 }
 
+/** Every stage a stage reads, the ones it needs and the ones it uses when they are there. */
+const allDeps = (d: StageDef): readonly StageId[] =>
+  d.optionalDeps && d.optionalDeps.length > 0 ? [...d.deps, ...d.optionalDeps] : d.deps;
+
 function hashes(
   inputs: WorldInputs,
   def: StageDef,
   depFinal: (dep: StageId) => string | null,
+  optionalFinal: (dep: StageId) => string | null,
 ): Expected {
   const gen = stableHash({
     v: HASH_VERSION,
@@ -886,6 +908,10 @@ function hashes(
     seed: inputs.seed,
     slice: def.inputsOf(inputs) ?? null,
     deps: def.deps.map((d) => [d, depFinal(d)]),
+    // Left out when there are none, so stages without optional parts hash as they always did.
+    ...(def.optionalDeps && def.optionalDeps.length > 0
+      ? { optional: def.optionalDeps.map((d) => [d, optionalFinal(d)]) }
+      : {}),
   });
   const edits = stableHash(editsOf(inputs, def.id));
   return { gen, edits, final: stableHash({ gen, edits }) };
@@ -901,7 +927,11 @@ function topoOrder(defs: Map<StageId, StageDef>): StageId[] {
     const def = defs.get(id);
     if (!def) throw new Error(`stage "${id}" is depended on but not registered`);
     state.set(id, 1);
-    for (const d of def.deps) visit(d, [...path, id]);
+    for (const d of allDeps(def)) {
+      // An optional stage that is not in this pipeline is simply not there to be read.
+      if (!def.deps.includes(d) && !defs.has(d)) continue;
+      visit(d, [...path, id]);
+    }
     state.set(id, 2);
     out.push(id);
   };

@@ -7,9 +7,11 @@ import { registerStage } from "../core/pipeline.ts";
 import { biomesStage } from "./biomes.ts";
 import { climateStage } from "./climate.ts";
 import { crustStage } from "./crust.ts";
+import { erosionStage } from "./erosion.ts";
 import { civilisationsStage } from "./civilisations.ts";
 import { heightStage } from "./height.ts";
 import { landmarksStage } from "./landmarks.ts";
+import { resourcesStage } from "./resources.ts";
 import { waterStage } from "./water.ts";
 
 export {
@@ -17,19 +19,23 @@ export {
   civilisationsStage,
   climateStage,
   crustStage,
+  erosionStage,
   heightStage,
   landmarksStage,
+  resourcesStage,
   waterStage,
 };
 
-/** Registers crust, heights, climate, water, biomes, landmarks and civilisations (settlement sites). Safe to call more than once (registering replaces the earlier entry, and it also puts the stages back after a test reset the registry). */
+/** Registers crust, heights, climate, water, erosion, biomes, resources, landmarks and civilisations (settlement sites). Safe to call more than once (registering replaces the earlier entry, and it also puts the stages back after a test reset the registry). */
 export function registerWizardStages(): void {
   for (const def of [
     crustStage,
     heightStage,
     climateStage,
     waterStage,
+    erosionStage,
     biomesStage,
+    resourcesStage,
     landmarksStage,
     civilisationsStage,
   ]) {

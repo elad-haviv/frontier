@@ -81,6 +81,7 @@ export function runStage(
     slice: def.inputsOf(inputs),
     rng: makeRng(inputs.seed, def.id),
     upstream: () => ({ rasters: upstream, features: [] }),
+    has: (dep) => Object.keys(upstream).some((k) => k.startsWith(`${dep}.`)),
     raster: (layer) => {
       const r = upstream[layer];
       if (!r) throw new Error(`missing layer ${layer}`);
