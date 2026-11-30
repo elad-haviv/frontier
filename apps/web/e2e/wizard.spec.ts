@@ -344,7 +344,7 @@ test("the planet card marks stages stale without running them, and the world sur
     .or(page.getByRole("button", { name: "Planet card", exact: true }))
     .click();
   await expect(page.getByRole("heading", { name: "Planet card" })).toBeFocused();
-  await page.getByRole("slider", { name: "Axial tilt" }).fill("40");
+  await page.getByRole("slider", { name: "Greenhouse offset" }).fill("40");
   for (const t of ["Climate", "Water", "Biomes"])
     await expect(chip(page, t)).toHaveText("Out of date");
   await expect(chip(page, "Heights")).toHaveText("Generated");
@@ -366,7 +366,7 @@ test("the planet card marks stages stale without running them, and the world sur
     .getByRole("button", { name: "Reloaded world", exact: true })
     .or(page.getByRole("button", { name: "Planet card", exact: true }))
     .click();
-  await expect(page.getByRole("slider", { name: "Axial tilt" })).toHaveValue("40");
+  await expect(page.getByRole("slider", { name: "Greenhouse offset" })).toHaveValue("40");
 });
 
 test("saving from a stale copy says another device changed the world and offers its version", async ({

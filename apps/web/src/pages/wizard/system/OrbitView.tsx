@@ -125,6 +125,28 @@ export function OrbitView(props: OrbitViewProps) {
   const [p1x, p1y] = starAt("primary");
   const [p2x, p2y] = starAt("secondary");
 
+  // The frost line's label goes where no planet or its name is (the first free direction).
+  const taken: [number, number][] = system.planets.map((p) => {
+    const q = planetAt(p, sources.centralMassSolar, t);
+    const [x, y] = pointAt(q.r, q.theta, scale);
+    return [x, y + 4];
+  });
+  const frostLabel = ((): [number, number] => {
+    let best: [number, number] = [0, -frost - 2];
+    let bestGap = -1;
+    for (const deg of [-90, -60, -120, -30, -150, 60, 120, 30, 150, 90]) {
+      const a = (deg * Math.PI) / 180;
+      const pt: [number, number] = [(frost + 3) * Math.cos(a), (frost + 3) * Math.sin(a)];
+      const gap = Math.min(...taken.map(([x, y]) => Math.hypot(x - pt[0], y - pt[1])), 99);
+      if (gap > bestGap) {
+        best = pt;
+        bestGap = gap;
+      }
+      if (gap >= 16) break;
+    }
+    return best;
+  })();
+
   return (
     <svg
       ref={svg}
@@ -158,7 +180,12 @@ export function OrbitView(props: OrbitViewProps) {
       {/* Habitable zone and frost line. */}
       <path className="ws-hz" d={ringPath(hz.inner, hz.outer, scale)} fillRule="evenodd" />
       <circle className="ws-frost" r={frost} />
-      <text className="ws-label ws-label-frost" x={0} y={-frost - 2} textAnchor="middle">
+      <text
+        className="ws-label ws-label-frost"
+        x={frostLabel[0]}
+        y={frostLabel[1]}
+        textAnchor="middle"
+      >
         frost line
       </text>
 

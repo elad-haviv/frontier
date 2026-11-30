@@ -520,7 +520,11 @@ function Wizard({ session }: { session: WizardSession }) {
               <Link to="/worlds" className="ww-back">
                 &lsaquo; Worlds
               </Link>
-              <button type="button" className="ww-ghost" onClick={() => setLevel("system")}>
+              <button
+                type="button"
+                className="ww-back ww-back-btn"
+                onClick={() => setLevel("system")}
+              >
                 System &rsaquo;
               </button>
             </div>

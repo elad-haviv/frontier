@@ -300,39 +300,41 @@ export function SystemScreen({
     <div className="ww ws" data-level="system" data-planet-count={system.planets.length}>
       <div className="ws-page">
         <header className="ws-head">
-          <Link to="/worlds" className="ww-back ws-back">
-            &lsaquo; Worlds
-          </Link>
-          <nav className="ww-crumbs" aria-label="Where you are">
-            <ol>
-              <li>
-                <span
-                  className="ww-later"
-                  title="The space level comes later. It will be made for you, with defaults like Earth's."
-                >
-                  Space
-                </span>
-              </li>
-              <li>
-                <b aria-current="page">System</b>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className="ww-crumb"
-                  title="Open the planet card"
-                  onClick={onOpenCard}
-                >
-                  {inputs.name}
-                </button>
-              </li>
-              <li>
-                <button type="button" className="ww-crumb" onClick={onSurface}>
-                  Surface
-                </button>
-              </li>
-            </ol>
-          </nav>
+          <div className="ws-nav">
+            <Link to="/worlds" className="ww-back ws-back">
+              &lsaquo; Worlds
+            </Link>
+            <nav className="ww-crumbs" aria-label="Where you are">
+              <ol>
+                <li>
+                  <span
+                    className="ww-later"
+                    title="The space level comes later. It will be made for you, with defaults like Earth's."
+                  >
+                    Space
+                  </span>
+                </li>
+                <li>
+                  <b aria-current="page">System</b>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the planet card"
+                    onClick={onOpenCard}
+                  >
+                    {inputs.name}
+                  </button>
+                </li>
+                <li>
+                  <button type="button" className="ww-crumb" onClick={onSurface}>
+                    Surface
+                  </button>
+                </li>
+              </ol>
+            </nav>
+          </div>
           <div className="ws-title">
             <h1 className="ws-h1">Solar system of {inputs.name}</h1>
             <div className="ws-tools">
@@ -384,9 +386,9 @@ export function SystemScreen({
               onChange={toggleSimple}
             />
             <Check
-              label="Myth mode (physics limits off)"
+              label="Myth mode"
               checked={inputs.mythMode}
-              note="Any star, any orbit, any amount of light"
+              note="Physics limits off: any star, any orbit, any amount of light"
               onChange={(v) => void session.edit("Myth mode", (d) => void (d.mythMode = v))}
             />
           </div>
@@ -394,8 +396,7 @@ export function SystemScreen({
 
         {staleN > 0 && (
           <p className="ws-stale" role="status" data-testid="surface-stale">
-            The surface is out of date{staleWhy ? `: ${staleWhy.toLowerCase()}` : ""} ({staleN}{" "}
-            {staleN === 1 ? "stage" : "stages"}). Nothing re-runs by itself.{" "}
+            Surface out of date{staleWhy ? `: ${staleWhy.toLowerCase()}` : ""}.{" "}
             <button type="button" className="ws-link" onClick={onSurface}>
               Go to the surface
             </button>

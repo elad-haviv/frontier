@@ -18,7 +18,7 @@ async function ownProject(page: Page, name: string, run: string): Promise<string
   return slug;
 }
 
-async function makeWorld(page: Page, project: string, name = "Systemworld"): Promise<string> {
+async function makeWorld(page: Page, project: string, name = "Aldmere"): Promise<string> {
   const res = await page.request.post(`/api/p/${project}/worlds`, {
     data: { name, inputs: { seed: 48213 } },
   });
@@ -37,8 +37,10 @@ async function openSurface(page: Page, project: string, id: string): Promise<voi
 
 /** The System level, reached the way a person does: the breadcrumb (a button on a phone's header). */
 async function openSystem(page: Page): Promise<void> {
+  // The breadcrumb's "System" on a wide screen; "System ›" in the header row of a phone.
   await page
-    .getByRole("button", { name: /^System/ })
+    .getByRole("button", { name: "System", exact: true })
+    .or(page.getByRole("button", { name: /^System ›/ }))
     .first()
     .click();
   await expect(page.getByRole("heading", { level: 1, name: /Solar system of/ })).toBeVisible();
@@ -90,6 +92,7 @@ test("System opens from the breadcrumb with its stages, orbit view and a default
   // The skeleton: the Sun and this world.
   await expect(bodies(page).first()).toContainText("G2");
   await expect(page.locator("[data-planet]")).toHaveCount(1);
+  await bodies(page).nth(1).getByRole("button").click();
   await expect(readout(page)).toContainText("Flux 1.00 of Earth's");
   await expect(readout(page)).toContainText("inside the habitable zone");
   await noSidewaysScroll(page);
