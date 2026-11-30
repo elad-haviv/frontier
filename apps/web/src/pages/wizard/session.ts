@@ -540,8 +540,7 @@ export class WizardSession {
           stage: summary.stage,
           title,
           summary,
-          erosion:
-            summary.stage === "erosion" ? erosionSummary(grid, rasterOf, sea) : null,
+          erosion: summary.stage === "erosion" ? erosionSummary(grid, rasterOf, sea) : null,
           landShare: landShareOf(grid, rasterOf("height.v0"), sea),
           noLife: summary.stage === "civilisations" && settlementsSkipped(inputs) !== null,
         });
@@ -638,11 +637,7 @@ export class WizardSession {
   private wordsFor(stage: StageId, summary: PreviewSummary, after: Frame): PreviewWords {
     const inputs = this.state.inputs;
     if (stage === "erosion") {
-      const e = erosionSummary(
-        makeGrid(after.n),
-        (l) => after.rasters[l],
-        inputs.planet.seaLevelM,
-      );
+      const e = erosionSummary(makeGrid(after.n), (l) => after.rasters[l], inputs.planet.seaLevelM);
       if (e) return { lines: [erosionSentence(e)], nothing: false };
     }
     if (stage === "civilisations" && settlementsSkipped(inputs) !== null) {

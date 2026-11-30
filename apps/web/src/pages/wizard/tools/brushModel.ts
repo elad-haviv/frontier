@@ -50,8 +50,15 @@ export const STAGE_BRUSHES: Partial<Record<StageId, StageBrush>> = {
 
 const NO_BRUSH_WHY: Partial<Record<StageId, string>> = {
   climate:
-    "Climate is worked out from the heights and the planet card. Change those, or its sliders, instead.",
-  water: "Rivers follow the heights. Change the heights and run Water again.",
+    "Climate cannot be painted. It is worked out from the heights and the planet card: change those, or its sliders, instead.",
+  water:
+    "Water cannot be painted. Rivers follow the heights: change the heights and run Water again.",
+  erosion: "Erosion cannot be painted. Paint Heights instead.",
+  resources:
+    "Resources cannot be painted. They follow the ground, the climate and the rivers: change those instead.",
+  landmarks: "Landmarks cannot be painted. Add, move or hide places in the Places list instead.",
+  civilisations:
+    "Settlements cannot be painted. Add, move or hide places in the Places list instead.",
 };
 
 export type Availability = { ok: true; brush: StageBrush } | { ok: false; reason: string };

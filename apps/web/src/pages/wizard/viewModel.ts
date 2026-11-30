@@ -254,5 +254,7 @@ export function staleChain(stages: readonly StageRow[], selected: StageId): Stag
 /** "Run Climate → Erosion (3)": what the primary button says for a chain of out-of-date stages. */
 export function chainLabel(chain: readonly StageRow[], picked: StageRow): string {
   const first = chain[0];
-  return first ? `Run ${first.title} → ${picked.title} (${chain.length + 1})` : `Run ${picked.title}`;
+  return first
+    ? `Run ${first.title} → ${picked.title} (${chain.length + 1})`
+    : `Run ${picked.title}`;
 }

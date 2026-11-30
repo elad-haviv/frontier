@@ -1483,11 +1483,7 @@
   background-size: 3px 3px;
 }
 .ww-swatches i.is-hatch {
-  background-image: repeating-linear-gradient(
-    45deg,
-    rgb(0 0 0 / 0.35) 0 1px,
-    transparent 1px 3px
-  );
+  background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px);
 }
 
 /* The seasons: the whole year at the left end, then the months, marked under the track. */

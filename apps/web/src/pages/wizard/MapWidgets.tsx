@@ -202,7 +202,9 @@ export function Legend({
     <details className="ww-legend" open={open}>
       <summary>
         <span>{legend.title}</span>
-        {view === "height" && afterErosion && <small className="ww-legend-sub"> after erosion</small>}
+        {view === "height" && afterErosion && (
+          <small className="ww-legend-sub"> after erosion</small>
+        )}
       </summary>
       {legend.kind === "ramp" ? (
         <div className="ww-ramp">

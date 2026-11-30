@@ -25,7 +25,7 @@ test("shots", async ({ page }, info) => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/${tag}-3-planet.png` });
     await bodies(page).nth(0).getByRole("button").click();
-    await page.getByRole("button", { name: "Add a second star" }).click();
+    if (await page.getByRole("button", { name: "Add a second star" }).count()) await page.getByRole("button", { name: "Add a second star" }).click();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/${tag}-4-star-second.png` });
     await page.getByRole("button", { name: /^Second star/ }).first().click();

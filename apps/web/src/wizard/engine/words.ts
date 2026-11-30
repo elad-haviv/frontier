@@ -271,7 +271,8 @@ export function stageLine(i: StageLineInput): StageLine {
     }
     const t = tN > 0 ? tDelta / tN : 0;
     const r = rBefore > 0 ? rDelta / rBefore : 0;
-    if (Math.abs(t) >= 0.05) facts.push(`${Math.abs(t).toFixed(1)} \u00b0C ${t < 0 ? "cooler" : "warmer"}`);
+    if (Math.abs(t) >= 0.05)
+      facts.push(`${Math.abs(t).toFixed(1)} \u00b0C ${t < 0 ? "cooler" : "warmer"}`);
     if (Math.abs(r) >= 0.005) facts.push(`rain ${signed(r * 100, Math.abs(r) < 0.1 ? 1 : 0)}%`);
     if (facts.length === 0 && share((l) => l.startsWith("climate.")) >= NOTICEABLE) {
       facts.push(`ice and snow changed ${ofSurface(share((l) => l.startsWith("climate.")))}`);
@@ -287,7 +288,9 @@ export function stageLine(i: StageLineInput): StageLine {
     if (c >= NOTICEABLE) {
       const land = i.landShare && i.landShare > 0 ? Math.min(1, c / i.landShare) : null;
       facts.push(
-        land !== null ? `${percent(land)} of the land changed` : `${percent(c)} of the surface changed`,
+        land !== null
+          ? `${percent(land)} of the land changed`
+          : `${percent(c)} of the surface changed`,
       );
     }
   } else if (i.stage === "water") {

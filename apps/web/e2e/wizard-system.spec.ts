@@ -205,7 +205,7 @@ test("Simple mode really reduces the screen and keeps mass, distance, tilt and d
   await expect(adv).toHaveCount(0);
   await expect(stages).toHaveCount(0);
   await expect(page.getByLabel("Hertzsprung-Russell diagram")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Speed" })).toHaveCount(0);
+  await expect(page.getByLabel("Speed")).toHaveCount(0);
   await expect(page.getByRole("slider", { name: "Mass" })).toBeVisible();
   await expect(page.getByText("Habitable zone").first()).toBeVisible();
   await expect(page.getByText("Luminosity")).toHaveCount(0);

@@ -259,10 +259,10 @@ export function OrbitView(props: OrbitViewProps) {
           </g>
         );
       })}
-      <text className="ws-label ws-label-scale" x={-SIZE + 3} y={SIZE - 3}>
+      <text className="ws-label ws-label-scale" x={-SIZE + 3} y={SIZE - 12}>
         {scale.mode === "scale" ? "to scale, r ∝ AU" : "Distances not to scale"}
       </text>
-      <text className="ws-label ws-label-scale" x={SIZE - 3} y={SIZE - 3} textAnchor="end">
+      <text className="ws-label ws-label-scale" x={SIZE - 3} y={SIZE - 12} textAnchor="end">
         {`edge ${scale.maxAU.toPrecision(2)} AU`}
       </text>
       <circle className="ws-edge" r={RADIUS} />

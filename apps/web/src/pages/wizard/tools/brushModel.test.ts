@@ -54,7 +54,7 @@ describe("brushFor", () => {
   it("says why there is none", () => {
     const why = (r: ReturnType<typeof brushFor>) => (r.ok ? "" : r.reason);
     expect(why(brushFor("planet", [], has))).toMatch(/stage/);
-    expect(why(brushFor("climate", [row("climate")], has))).toMatch(/Climate is worked out/);
+    expect(why(brushFor("climate", [row("climate")], has))).toMatch(/Climate cannot be painted/);
     expect(why(brushFor("water", [row("water")], has))).toMatch(/Rivers follow/);
     expect(
       why(brushFor("height", [row("height", { hasOutputs: false, status: "empty" })], has)),

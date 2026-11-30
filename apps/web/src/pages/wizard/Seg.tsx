@@ -33,6 +33,8 @@ export interface SegItem {
   ariaDisabled?: boolean | undefined;
   className?: string | undefined;
   describedBy?: string | undefined;
+  /** A longer description for a screen reader (`aria-description`). */
+  description?: string | undefined;
 }
 
 /** The index to land on: the first pressed button, or the first. */
@@ -63,6 +65,7 @@ export function Seg({
           aria-pressed={it.on}
           aria-disabled={it.ariaDisabled ? true : undefined}
           aria-describedby={it.describedBy}
+          {...(it.description ? { "aria-description": it.description } : {})}
           title={it.title}
           className={it.className}
           onClick={it.onClick}

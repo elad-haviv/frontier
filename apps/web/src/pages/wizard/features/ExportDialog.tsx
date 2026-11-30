@@ -31,6 +31,7 @@ import {
 } from "./exportToFrontier.ts";
 import { saveFile } from "./png.ts";
 import { noteFilesMade } from "./store.ts";
+import { staleCount } from "../viewModel.ts";
 
 const SIZES = [2048, 4096] as const;
 
@@ -199,6 +200,7 @@ export function ExportDialog({
 
   const parts = plan.parts;
   const range = prepared?.heightRange;
+  const outOfDate = staleCount(state.stages);
   return (
     <DialogFrame
       title="Make maps from this world"
@@ -206,6 +208,23 @@ export function ExportDialog({
       onSubmit={() => void make()}
       className="wf-export"
     >
+      {outOfDate > 0 && (
+        <div className="ww-stale-note wf-stale" role="status">
+          <p>
+            {outOfDate} {outOfDate === 1 ? "stage is" : "stages are"} out of date. The maps will
+            show the world as it was last run.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              void session.rerunDownstream();
+            }}
+          >
+            Run them first
+          </button>
+        </div>
+      )}
       <p className="muted">
         Makes a <b>new globe map</b> in this project from the world as it is now (each time you do
         this, another new map: nothing made earlier is changed). It arrives as unsaved changes for

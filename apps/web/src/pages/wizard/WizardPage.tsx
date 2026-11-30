@@ -694,7 +694,9 @@ function Wizard({ session }: { session: WizardSession }) {
                   type="button"
                   className="ww-icon"
                   aria-label="Undo"
-                  title="Undo (Ctrl+Z)"
+                  title={
+                    state.canUndo ? "Undo (Ctrl+Z)" : "Nothing to undo since you opened this world"
+                  }
                   disabled={!state.canUndo || working}
                   onClick={() => void session.undo()}
                 >

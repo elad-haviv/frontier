@@ -7,7 +7,7 @@ import type { ControlsProps } from "../StageControls.tsx";
 
 export const FEATURE_STAGE_ABOUT = {
   landmarks:
-    "The places worth a name, picked from the world: the highest ranges, the great rivers' mouths and sources, waterfalls, islands, capes, bays, straits, the middle of the biggest desert, forest and ice cap, and glaciers, canyons, badlands, floodplains and oases from the ice, the erosion and the water. In myth mode, the world's natural wonders too. The biggest lakes and the resource deposits are listed under Places too.",
+    "The places worth a name, picked from the world: ranges, river mouths and sources, waterfalls, islands, capes, bays and straits; deserts, forests and ice caps; glaciers, canyons, badlands, floodplains and oases. In myth mode, natural wonders too.",
   civilisations:
     "Settlement sites only for now: where people could best live (fresh water near, a river mouth, a sheltered coast, mild and fertile ground, not too high), each marked town, city or capital candidate with the reasons.",
 } as const;

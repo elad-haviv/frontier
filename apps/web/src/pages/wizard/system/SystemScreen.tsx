@@ -479,15 +479,19 @@ export function SystemScreen({
               </label>
               {!simple && (
                 <>
-                  <Seg
-                    label="Speed"
-                    items={SPEEDS.map((s) => ({
-                      id: s.id,
-                      text: s.text,
-                      on: speed === s.id,
-                      onClick: () => setSpeed(s.id),
-                    }))}
-                  />
+                  <label className="ws-speed">
+                    <span>Speed</span>
+                    <select
+                      value={speed}
+                      onChange={(e) => setSpeed(e.target.value as (typeof SPEEDS)[number]["id"])}
+                    >
+                      {SPEEDS.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <Seg
                     label="Scale"
                     items={[

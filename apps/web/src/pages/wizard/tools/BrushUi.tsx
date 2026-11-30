@@ -62,9 +62,10 @@ export function BrushToolbar({ ctx }: { ctx: ExtensionContext }) {
           { id: "move", text: "Move", on: !on, onClick: () => setTools({ brushOn: false }) },
           {
             id: "brush",
-            text: "Brush",
+            text: reason && ctx.phone ? "Brush (not here)" : "Brush",
             on,
             ariaDisabled: !!reason,
+            description: reason ?? undefined,
             describedBy: reason && asked ? "ww-brush-why" : undefined,
             title: reason ?? "Paint on the map (B)",
             className: reason ? "is-off" : undefined,

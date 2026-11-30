@@ -256,3 +256,15 @@
     align-items: center;
   }
 }
+
+.wf-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  border-left-color: var(--warn, #b7791f);
+}
+.wf-stale p {
+  margin: 0;
+  flex: 1 1 14rem;
+}

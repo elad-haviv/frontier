@@ -507,8 +507,8 @@ export class EngineHost {
         : req.scope === "stages"
           ? [...(req.stages ?? [])]
           : req.stage
-          ? [req.stage, ...p.dependents(req.stage)]
-          : [];
+            ? [req.stage, ...p.dependents(req.stage)]
+            : [];
     const was = new Map(list.map((id) => [id, p.outputs(id, n)]));
     const before = this.frame(n);
     const restoreResults = p.checkpoint(n);

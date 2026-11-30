@@ -461,7 +461,9 @@ export interface DepositCount {
 }
 
 /** For each kind of deposit that was named: how many are shown and how many the world has. */
-export function depositCounts(features: readonly Pick<Feature, "kind" | "props">[]): DepositCount[] {
+export function depositCounts(
+  features: readonly Pick<Feature, "kind" | "props">[],
+): DepositCount[] {
   const out: DepositCount[] = [];
   for (const [kind, def] of Object.entries(DEPOSIT_KINDS)) {
     const mine = features.filter((f) => f.kind === kind);

@@ -354,7 +354,7 @@ test("Alt does the opposite, and the brush follows the stage and says why it is 
   await pickStage(page, "Climate");
   await expect(brushButton(page)).toHaveAttribute("aria-disabled", "true");
   await brushButton(page).click({ force: true });
-  await expect(page.locator(".ww-brush-why")).toContainText("Climate is worked out");
+  await expect(page.locator(".ww-brush-why")).toContainText("Climate cannot be painted");
   await pickStage(page, "Water");
   await brushButton(page).click({ force: true });
   await expect(page.locator(".ww-brush-why")).toContainText("Rivers follow the heights");
