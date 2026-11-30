@@ -32,6 +32,7 @@ export const SCOPES = [
   "chronicle",
   "map",
   "maps",
+  "world",
   "graph",
   "trees",
   "tree",
@@ -48,6 +49,7 @@ export const SCOPE_NAMES: Record<Scope, string> = {
   chronicle: "Chronicle",
   map: "Map",
   maps: "List of maps",
+  world: "World Wizard",
   graph: "Graph",
   trees: "List of trees",
   tree: "Tree",
@@ -779,6 +781,23 @@ keys.register(
   // The list of maps
   { id: "maps.find", keys: ["/"], scope: "maps", label: "Find a map" },
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
+
+  // The World Wizard (stage 36): the map, the months and the pipeline. The layer keys are 1 to 8, in
+  // the order of the layer switcher.
+  { id: "world.view", keys: ["v"], scope: "world", label: "Globe or flat map" },
+  { id: "world.prevMonth", keys: ["["], scope: "world", label: "Previous month" },
+  { id: "world.nextMonth", keys: ["]"], scope: "world", label: "Next month" },
+  { id: "world.run", keys: ["r"], scope: "world", label: "Run the selected stage" },
+  { id: "world.undo", keys: ["Mod-z"], scope: "world", label: "Undo" },
+  { id: "world.redo", keys: ["Shift-Mod-z", "Mod-y"], scope: "world", label: "Redo" },
+  ...["Satellite", "Crust", "Height", "Temperature", "Rainfall", "Wind", "Water", "Biomes"].map(
+    (name, i) => ({
+      id: `world.layer${i + 1}`,
+      keys: [String(i + 1)],
+      scope: "world" as const,
+      label: `Show the ${name} layer`,
+    }),
+  ),
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },

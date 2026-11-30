@@ -339,7 +339,6 @@ export function routeWater(input: WaterInput): WaterResult {
   for (const patch of patches) {
     // Until it proves to be a lake, the water in a patch is only the ground.
     for (const c of patch.cells) lvl[c] = h[c]!;
-    console.log("PATCH", patch.cells.length, patch.area, patch.evap, patch.inflow, patch.closed);
     // Closed when, after the lake has taken what its surface gives to the air, nothing leaves.
     patch.closed = patch.outflow <= 0;
     const live = patch.cells.filter((c) => !frozen[c]);
