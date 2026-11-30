@@ -91,6 +91,8 @@ export interface SessionState {
   /** The sea level being dragged, before it is let go. */
   liveSeaM: number | null;
   compare: Compare | null;
+  /** How the last comparison ended, so the screen can go back to what it showed before it. */
+  compareEnded: "kept" | "cancelled" | null;
   save: { state: SaveState; message: string };
   /** A sentence for a polite live region. */
   notice: string;
@@ -204,6 +206,7 @@ export class WizardSession {
       refining: null,
       liveSeaM: null,
       compare: null,
+      compareEnded: null,
       save: { state: "saved", message: "Saved" },
       notice: "",
       missingImports: [],
@@ -610,6 +613,7 @@ export class WizardSession {
       this.dataVersion = snap.version;
       this.set({
         compare: null,
+        compareEnded: "kept",
         stages: snap.stages,
         ran: snap.ran,
         frame,
@@ -623,7 +627,7 @@ export class WizardSession {
   cancelCompare(): Promise<void> {
     const c = this.state.compare;
     if (!c) return Promise.resolve();
-    this.set({ compare: null, notice: "Kept the old version." });
+    this.set({ compare: null, compareEnded: "cancelled", notice: "Kept the old version." });
     return this.queue(async () => {
       const snap = c.batch
         ? await this.o.engine.revertBatch()

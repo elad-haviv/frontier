@@ -776,6 +776,19 @@ test("a picture that is gone says so, and the stage can be picked again or made 
       timeout: 15_000,
     })
     .toContain("gone.png");
+  // What the stages last ran with is saved once the choice is kept: the land mask ran with the
+  // picture, so there is nothing out of date to remember for it.
+  await expect
+    .poll(
+      async () => {
+        const wizard = (await saved(page, project, id))["wizard"] as {
+          ran?: { stages?: Record<string, unknown> };
+        };
+        return wizard?.ran?.stages?.["crust"] === undefined && wizard?.ran !== undefined;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 
   await page.route(/\/images\?path=/, (route) => route.fulfill({ status: 404, body: "gone" }));
   await page.reload();

@@ -250,11 +250,21 @@ function Wizard({ session }: { session: WizardSession }) {
 
   // A comparison shows the layer the stage makes.
   const compareStage = compare?.stage;
+  const viewBefore = useRef<ViewId | null>(null);
   useEffect(() => {
     const v = compareStage ? STAGE_VIEW[compareStage] : undefined;
-    if (v) setView(v);
+    if (v) {
+      if (viewBefore.current === null) viewBefore.current = view;
+      setView(v);
+    }
     setShow("split");
   }, [compareStage]);
+  // Cancel puts the screen back on the layer it showed before the comparison.
+  useEffect(() => {
+    if (compare) return;
+    if (state.compareEnded === "cancelled" && viewBefore.current) setView(viewBefore.current);
+    viewBefore.current = null;
+  }, [compare, state.compareEnded]);
 
   // Playing steps through the months.
   useEffect(() => {

@@ -217,6 +217,29 @@ describe("imported pictures", () => {
     expect(Array.from(again.state.frame!.rasters["crust.mask"]!)).not.toEqual(old);
   });
 
+  it("a picture that is gone: the stage is built without it and reads generated, with the picture named missing", async () => {
+    const s = await open(withImport(), async () => null);
+    expect(s.state.missingImports).toEqual(["uploads/mask.png"]);
+    for (const id of ["crust", "height", "climate", "water", "biomes"]) {
+      expect(status(s, id)).toBe("generated");
+    }
+    // The input is still the picture: Pick it again takes it, no re-run needed to know that.
+    expect(s.state.inputs.stages.crust.import?.assetId).toBe("uploads/mask.png");
+  });
+
+  it("a picture that is gone and a stage that was out of date when saved: it stays out of date", async () => {
+    const pics: Record<string, ImportPicture | null> = { "uploads/mask.png": picture };
+    const first = await open(withImport(), async (r) => pics[r.assetId] ?? null);
+    await first.edit("Sea", (d) => void (d.planet.seaLevelM = 700));
+    await first.flushSave();
+    const record = lastApi!.saved();
+    pics["uploads/mask.png"] = null;
+    const again = await open(record, async (r) => pics[r.assetId] ?? null);
+    expect(again.state.missingImports).toEqual(["uploads/mask.png"]);
+    expect(status(again, "crust")).toBe("generated");
+    expect(status(again, "climate")).toBe("stale");
+  });
+
   it("a thrown fetch counts as missing", async () => {
     const s = await open(withImport(), async () => {
       throw new Error("offline");
