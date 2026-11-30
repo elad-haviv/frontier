@@ -31,9 +31,12 @@ import {
   type ImportPicture,
   type PreviewSummary,
   type PreviewWords,
+  type RanRecord,
   type Snapshot,
   type StageRow,
   type WizardEngine,
+  EMPTY_RAN,
+  applyPatch,
   describePreview,
   isCancelled,
 } from "../../wizard/engine/index.ts";
@@ -45,12 +48,24 @@ export interface WorldsApi {
 
 export type SaveState = "saved" | "saving" | "failed" | "stale";
 
+/** What one stage changed in a run of several. */
+export interface BatchPart {
+  stage: StageId;
+  title: string;
+  changed: boolean;
+  /** "Climate: Temperature changed over 12% of the surface." */
+  line: string;
+}
+
 export interface Compare {
+  /** The stage whose layer the map shows (for a run of several, the one that changed most). */
   stage: StageId;
   summary: PreviewSummary;
   words: PreviewWords;
   before: Frame;
   after: Frame;
+  /** Present when several stages were run together: one comparison, one Confirm or Cancel. */
+  batch?: { parts: BatchPart[] };
 }
 
 export interface SessionState {
@@ -61,6 +76,8 @@ export interface SessionState {
   canUndo: boolean;
   canRedo: boolean;
   stages: StageRow[];
+  /** What each stage that is out of date last ran with (saved with the world, see engine/ran.ts). */
+  ran: RanRecord;
   /** The world has been built at least once, so reopening it builds it again. */
   built: boolean;
   /** What the map draws: the coarse world, then the full one. Null before anything is built. */
@@ -97,9 +114,37 @@ export function hasManualWork(inputs: WorldInputs): boolean {
   );
 }
 
-/** The record the server keeps: the inputs, plus what the page remembers beside them. */
-export function recordOf(inputs: WorldInputs, built: boolean): Record<string, unknown> {
-  return { ...(JSON.parse(serialiseInputs(inputs)) as Record<string, unknown>), wizard: { built } };
+/**
+ * The record the server keeps: the inputs, plus what the page remembers beside them. `have` is
+ * the stages that had results and `ran` what the ones that are out of date last ran with; without
+ * them (a world saved by an older version, or a new one) everything is built from the inputs.
+ */
+export function recordOf(
+  inputs: WorldInputs,
+  built: boolean,
+  parts?: { have: readonly StageId[]; ran: RanRecord },
+): Record<string, unknown> {
+  const wizard: Record<string, unknown> = { built };
+  if (parts && built) {
+    wizard.have = parts.have;
+    if (parts.ran.versions.length > 0) wizard.ran = parts.ran;
+  }
+  return { ...(JSON.parse(serialiseInputs(inputs)) as Record<string, unknown>), wizard };
+}
+
+/** The stages that have results, for `recordOf`. */
+export function stagesWithResults(rows: readonly StageRow[]): StageId[] {
+  return rows.filter((r) => r.built && r.hasOutputs).map((r) => r.id);
+}
+
+/** Reads the saved part of `recordOf` back; null for a record that has none. */
+function savedParts(raw: unknown): { have: StageId[]; ran: RanRecord } | null {
+  const w = (raw as { wizard?: { have?: unknown; ran?: unknown } } | null)?.wizard;
+  if (!w || !Array.isArray(w.have)) return null;
+  const ran = w.ran as RanRecord | undefined;
+  const ok =
+    ran && Array.isArray(ran.versions) && ran.stages && typeof ran.stages === "object" ? ran : null;
+  return { have: w.have.filter((x): x is StageId => typeof x === "string"), ran: ok ?? EMPTY_RAN };
 }
 
 const failureText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -126,6 +171,8 @@ export class WizardSession {
   private refineJob: { cancel(): void; done: Promise<unknown> } | null = null;
   private busyJob: { cancel(): void } | null = null;
   private dataVersion = "";
+  /** What a saved world said it had, until it has been built again (so a failed open loses nothing). */
+  private opened: { have: StageId[]; ran: RanRecord } | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saving = false;
   private dirty = false;
@@ -145,6 +192,7 @@ export class WizardSession {
       canUndo: false,
       canRedo: false,
       stages: [],
+      ran: EMPTY_RAN,
       built: false,
       frame: null,
       busy: null,
@@ -200,6 +248,8 @@ export class WizardSession {
   /** Takes a server record as the world: inputs, name, revision; builds it again if it was built. */
   private async adopt(world: WorldResponse["world"]): Promise<void> {
     const raw = world.inputs as { wizard?: { built?: boolean } };
+    const parts = savedParts(world.inputs);
+    this.opened = parts;
     let inputs = parseInputs(world.inputs);
     inputs = updateInputs(inputs, (d) => {
       d.name = world.name;
@@ -208,7 +258,7 @@ export class WizardSession {
     this.history = new History(inputs);
     this.cancelRefine();
     // Imported pictures come first: the first build must find them.
-    const missing = await this.restoreImports(inputs);
+    const missing = await this.restoreImports(inputs, parts?.ran);
     const snap = await this.o.engine.setInputs(inputs);
     const built = raw.wizard?.built === true;
     this.dataVersion = snap.version;
@@ -220,21 +270,35 @@ export class WizardSession {
       canUndo: false,
       canRedo: false,
       stages: snap.stages,
+      ran: snap.ran,
       built,
       frame: null,
       compare: null,
       missingImports: missing,
       save: { state: "saved", message: "Saved" },
     });
-    if (built) await this.buildCoarse({ scope: "all" }, "Opening the world");
+    if (built) {
+      // Each stage is built as it was when the world was saved: the ones whose inputs have
+      // changed since stay out of date, showing their old results, until the person re-runs them.
+      await this.buildCoarse(
+        parts ? { scope: "restore", ...parts } : { scope: "all" },
+        "Opening the world",
+      );
+    }
   }
 
   // ---- Imported pictures ---------------------------------------------------------------------------------
 
   /** Fetches every imported picture the inputs refer to and gives it to the engine. Returns the ones that failed. */
-  private async restoreImports(inputs: WorldInputs): Promise<string[]> {
+  private async restoreImports(inputs: WorldInputs, ran?: RanRecord): Promise<string[]> {
     const missing: string[] = [];
-    for (const ref of importRefs(inputs)) {
+    // The pictures that stages that are out of date were built from count too.
+    const refs = new Map<string, ImportRef>();
+    for (const r of importRefs(inputs)) refs.set(r.assetId, r);
+    for (const v of ran?.versions ?? []) {
+      for (const r of importRefs(applyPatch(inputs, v))) if (!refs.has(r.assetId)) refs.set(r.assetId, r);
+    }
+    for (const ref of refs.values()) {
       let picture: ImportPicture | null = null;
       try {
         picture = (await this.o.loadImport?.(ref)) ?? null;
@@ -270,35 +334,46 @@ export class WizardSession {
   }
 
   private async buildCoarse(
-    req: { scope: "stage" | "from" | "all" | "stages"; stage?: StageId; stages?: StageId[] },
+    req:
+      | { scope: "stage" | "from" | "all" | "stages"; stage?: StageId; stages?: StageId[] }
+      | { scope: "restore"; have: StageId[]; ran: RanRecord },
     label: string,
   ): Promise<boolean> {
     this.cancelRefine();
     this.set({ busy: { label, fraction: 0 }, notice: `${label}…` });
-    const job = this.o.engine.run({ ...req, n: PREVIEW_N }, (p) =>
+    const onProgress = (p: { stage: StageId; overall: number }) =>
       this.set({
         busy: { label: stageName(this.state.stages, p.stage, label), fraction: p.overall },
-      }),
-    );
+      });
+    const job =
+      req.scope === "restore"
+        ? this.o.engine.restore({ have: req.have, ran: req.ran, n: PREVIEW_N }, onProgress)
+        : this.o.engine.run({ ...req, n: PREVIEW_N }, onProgress);
     this.busyJob = job;
     try {
       const { snapshot } = await job.done;
       this.busyJob = null;
       const frame = await this.o.engine.frame(PREVIEW_N);
       this.dataVersion = snapshot.version;
+      this.opened = null;
       const wasBuilt = this.state.built;
-      this.set({ busy: null, stages: snapshot.stages, frame, built: true, notice: "Built." });
-      if (!wasBuilt) this.scheduleSave();
+      this.set({
+        busy: null,
+        stages: snapshot.stages,
+        ran: snapshot.ran,
+        frame,
+        built: true,
+        notice: "Built.",
+      });
+      // What each stage last ran with is saved too, so a run is saved even when it is not the first.
+      if (!wasBuilt || req.scope !== "restore") this.scheduleSave();
       this.startRefine();
       return true;
     } catch (e) {
       this.busyJob = null;
       if (isCancelled(e)) {
-        this.set({
-          busy: null,
-          notice: "Stopped.",
-          stages: (await this.o.engine.snapshot()).stages,
-        });
+        const snap = await this.o.engine.snapshot();
+        this.set({ busy: null, notice: "Stopped.", stages: snap.stages, ran: snap.ran });
         return false;
       }
       this.set({ busy: null, notice: `Could not build: ${failureText(e)}` });
@@ -343,18 +418,120 @@ export class WizardSession {
     );
   }
 
-  /** The linear first run, and "Run everything". */
+  /** The linear first run: builds everything at once, with nothing to compare. */
   runAll(): Promise<boolean> {
     return this.queue(() => this.buildCoarse({ scope: "all" }, "Building the world"));
   }
 
-  /** Re-runs every stale stage, in order. */
+  /**
+   * "Run everything": the first build goes straight in; when stages already have results the new
+   * ones are compared with them first, in one comparison for all the stages made again.
+   */
+  runEverything(): Promise<boolean> {
+    const have = this.state.stages.some((s) => s.built && s.hasOutputs && !s.locked);
+    if (!have) return this.runAll();
+    return this.queue(() => this.previewBatch("all", undefined, "Running everything"));
+  }
+
+  /** Re-runs every stale stage, in order, with one comparison of what changed when any had results. */
   rerunDownstream(): Promise<boolean> {
     const first = this.state.stages.find((s) => s.built && s.status === "stale");
     if (!first) return Promise.resolve(true);
-    return this.queue(() =>
-      this.buildCoarse({ scope: "from", stage: first.id }, "Re-running what follows"),
+    // The stale stage and what follows it.
+    const follows = new Set<StageId>([first.id]);
+    for (const r of this.state.stages) if (r.deps.some((d) => follows.has(d))) follows.add(r.id);
+    const have = this.state.stages.some(
+      (s) => follows.has(s.id) && s.built && s.hasOutputs && !s.locked,
     );
+    if (!have) {
+      return this.queue(() =>
+        this.buildCoarse({ scope: "from", stage: first.id }, "Re-running what follows"),
+      );
+    }
+    return this.queue(() => this.previewBatch("from", first.id, "Re-running what follows"));
+  }
+
+  /** Runs several stages so that the person sees what changed before keeping it. */
+  private async previewBatch(
+    scope: "from" | "all",
+    stage: StageId | undefined,
+    label: string,
+  ): Promise<boolean> {
+    this.cancelRefine();
+    this.set({ busy: { label, fraction: 0 }, notice: `${label}…` });
+    const job = this.o.engine.previewBatch(
+      { scope, ...(stage ? { stage } : {}), n: PREVIEW_N },
+      (p) =>
+        this.set({
+          busy: { label: stageName(this.state.stages, p.stage, label), fraction: p.overall },
+        }),
+    );
+    this.busyJob = job;
+    try {
+      const res = await job.done;
+      this.busyJob = null;
+      if (res.summaries.length === 0) {
+        // Nothing was made again: there is nothing to compare.
+        const snap = await this.o.engine.keepBatch();
+        const frame = await this.o.engine.frame(PREVIEW_N);
+        this.dataVersion = snap.version;
+        this.set({
+          busy: null,
+          stages: snap.stages,
+          ran: snap.ran,
+          frame,
+          notice: "Nothing needed running.",
+        });
+        this.scheduleSave();
+        this.startRefine();
+        return true;
+      }
+      const titleOf = (id: StageId) => this.state.stages.find((r) => r.id === id)?.title ?? id;
+      const parts: BatchPart[] = res.summaries.map((summary) => {
+        const w = describePreview(summary);
+        const title = titleOf(summary.stage);
+        const said = w.lines.map((l) => l.replace(/\.$/, "")).join("; ");
+        return {
+          stage: summary.stage,
+          title,
+          changed: !w.nothing,
+          line: w.nothing ? `${title}: no change.` : `${title}: ${said}.`,
+        };
+      });
+      const share = (s: PreviewSummary) =>
+        Math.max(0, ...s.layers.map((l) => (Number.isFinite(l.changedFraction) ? l.changedFraction : 1)));
+      const main = res.summaries.reduce((a, b) => (share(b) > share(a) ? b : a));
+      const changed = parts.filter((p) => p.changed);
+      this.set({
+        busy: null,
+        compare: {
+          stage: main.stage,
+          summary: main,
+          words: {
+            lines: (changed.length > 0 ? changed : parts).map((p) => p.line),
+            nothing: changed.length === 0,
+          },
+          before: res.before,
+          after: res.after,
+          batch: { parts },
+        },
+        notice:
+          changed.length === 0
+            ? "Nothing changed."
+            : "Compare before and after, then confirm or cancel.",
+      });
+      return true;
+    } catch (e) {
+      this.busyJob = null;
+      const snap = await this.o.engine.snapshot();
+      this.set({
+        busy: null,
+        stages: snap.stages,
+        ran: snap.ran,
+        notice: isCancelled(e) ? "Stopped." : `Could not run: ${failureText(e)}`,
+      });
+      return false;
+    }
   }
 
   /** "Run" on one stage: the first run goes straight in; a re-run shows before and after. */
@@ -403,10 +580,19 @@ export class WizardSession {
     const c = this.state.compare;
     if (!c) return Promise.resolve();
     return this.queue(async () => {
-      const snap = await this.o.engine.commit(c.stage, c.summary.n);
+      const snap = c.batch
+        ? await this.o.engine.keepBatch()
+        : await this.o.engine.commit(c.stage, c.summary.n);
       const frame = await this.o.engine.frame(PREVIEW_N);
       this.dataVersion = snap.version;
-      this.set({ compare: null, stages: snap.stages, frame, notice: "Kept the new version." });
+      this.set({
+        compare: null,
+        stages: snap.stages,
+        ran: snap.ran,
+        frame,
+        notice: "Kept the new version.",
+      });
+      this.scheduleSave();
       this.startRefine();
     });
   }
@@ -416,8 +602,10 @@ export class WizardSession {
     if (!c) return Promise.resolve();
     this.set({ compare: null, notice: "Kept the old version." });
     return this.queue(async () => {
-      const snap = await this.o.engine.discard(c.stage, c.summary.n);
-      this.set({ stages: snap.stages });
+      const snap = c.batch
+        ? await this.o.engine.revertBatch()
+        : await this.o.engine.discard(c.stage, c.summary.n);
+      this.set({ stages: snap.stages, ran: snap.ran });
     });
   }
 
@@ -439,6 +627,7 @@ export class WizardSession {
       inputs: next,
       name: next.name,
       stages: snap.stages,
+      ran: snap.ran,
       frame,
       compare: null,
       canUndo: this.history.canUndo,
@@ -634,7 +823,11 @@ export class WizardSession {
       const s = this.state;
       const res = await this.o.api.saveWorld(this.o.worldId, {
         name: s.name,
-        inputs: recordOf(s.inputs, s.built),
+        inputs: recordOf(
+          s.inputs,
+          s.built,
+          this.opened ?? { have: stagesWithResults(s.stages), ran: s.ran },
+        ),
         revision: this.revision,
       });
       this.revision = res.world.revision;

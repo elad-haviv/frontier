@@ -1,23 +1,49 @@
 /**
  * The pipeline: all eleven stages in order, each with its status. The stages that are built can be
- * selected, locked and run; the rest are listed greyed with "Later". On a desktop it is a column;
- * on a phone it is a strip of chips above the selected stage's controls.
+ * selected, locked and run; the rest are listed greyed as "Coming later". On a desktop it is a
+ * column of two-line rows; on a phone it is one row of numbered circles under the map, coloured
+ * by status, with the selected stage named below them.
  */
 import { Lock, LockOpen } from "lucide-react";
-import type { StageId } from "../../wizard/index.ts";
+import type { StageId, StageStatus } from "../../wizard/index.ts";
 import type { StageRow } from "../../wizard/engine/index.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
+import { onRovingKey } from "./Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS } from "./viewModel.ts";
 
 export function StatusChip({ row }: { row: StageRow }) {
-  // Locked with nothing built yet reads as empty: the lock icon beside it says the rest.
   const status = row.status;
   return (
     <span className={`ww-chip is-${status}`} title={STATUS_HELP[status]} data-status={status}>
       <i aria-hidden="true" />
-      {STATUS_WORDS[status]}
+      <span className="ww-chip-word">{STATUS_WORDS[status]}</span>
     </span>
   );
+}
+
+const KEY: StageStatus[] = ["empty", "generated", "edited", "stale", "locked"];
+
+/** What each status looks like and means: the same dots and shapes as the rows, said in words. */
+export function StatusKey() {
+  return (
+    <ul className="ww-status-key" aria-label="What the statuses mean">
+      {KEY.map((k) => (
+        <li key={k} title={STATUS_HELP[k]}>
+          <span className={`ww-chip is-${k}`}>
+            <i aria-hidden="true" />
+            <span className="ww-chip-word">{STATUS_WORDS[k]}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The reason a row gives for being out of date: in full for the cause and the picked stage. */
+function reasonOf(s: StageRow, stages: StageRow[], selected: boolean): string | null {
+  if (s.status !== "stale" || !s.reason) return null;
+  const downstream = s.deps.some((d) => stages.find((r) => r.id === d)?.status === "stale");
+  return selected || !downstream ? s.reason : null;
 }
 
 export function PipelinePanel({
@@ -26,59 +52,159 @@ export function PipelinePanel({
   onSelect,
   onToggleLock,
   busy,
+  phone,
 }: {
   stages: StageRow[];
   selected: StageId | "planet" | null;
   onSelect: (id: StageId) => void;
   onToggleLock: (id: StageId) => void;
   busy: boolean;
+  phone: boolean;
 }) {
-  return (
-    <nav className="ww-pipeline" aria-label="Pipeline">
-      <h2>Pipeline</h2>
-      <ol>
-        {stages.map((s) =>
-          s.built ? (
-            <li key={s.id} className={`ww-stage${selected === s.id ? " is-selected" : ""}`}>
+  const built = stages.filter((s) => s.built);
+  const later = stages.filter((s) => !s.built);
+  const stop = built.some((s) => s.id === selected) ? selected : built[0]?.id;
+  const picked = stages.find((s) => s.id === selected);
+
+  const lock = (s: StageRow, tabIndex?: number) => (
+    <button
+      type="button"
+      className="ww-lock"
+      aria-pressed={s.locked}
+      aria-label={`Lock ${s.title}`}
+      title={s.locked ? "Locked: running everything leaves it alone" : "Lock this stage"}
+      disabled={busy}
+      tabIndex={tabIndex}
+      onClick={() => onToggleLock(s.id)}
+    >
+      <Icon icon={s.locked ? Lock : LockOpen} size="sm" />
+    </button>
+  );
+
+  const laterRow = (s: StageRow) => (
+    <li key={s.id} className="ww-stage is-later" title="Comes in a later version">
+      <span className="ww-stage-pick" aria-disabled="true">
+        <b className="ww-num" aria-hidden="true">
+          {s.number}
+        </b>
+        <span className="ww-stage-title">{s.title}</span>
+        <span className="ww-chip is-later">
+          <span className="ww-chip-word">Coming later</span>
+        </span>
+      </span>
+    </li>
+  );
+
+  if (phone) {
+    return (
+      <nav className="ww-pipeline is-phone" aria-label="Pipeline">
+        <h2 className="ww-sr">Pipeline</h2>
+        <ol className="ww-dots" onKeyDown={onRovingKey}>
+          {built.map((s) => (
+            <li
+              key={s.id}
+              data-status={s.status}
+              className={`ww-stage${selected === s.id ? " is-selected" : ""}`}
+            >
               <button
                 type="button"
                 className="ww-stage-pick"
+                data-roving=""
+                tabIndex={s.id === stop ? 0 : -1}
                 aria-current={selected === s.id ? "step" : undefined}
-                aria-label={`${s.number} ${s.title}`}
+                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[s.status]}`}
+                onClick={() => onSelect(s.id)}
+              >
+                <b className="ww-num" aria-hidden="true">
+                  {s.number}
+                </b>
+                <span className="ww-sr-text">{s.title}</span>
+                <StatusChip row={s} />
+              </button>
+            </li>
+          ))}
+          {/* Still listed, for a screen reader, so the pipeline reads whole. */}
+          {later.map((s) => (
+            <li
+              key={s.id}
+              className="ww-stage is-later ww-sr-text"
+              title="Comes in a later version"
+            >
+              {s.number} {s.title}, coming later
+              <span className="ww-chip is-later">Coming later</span>
+            </li>
+          ))}
+        </ol>
+        <div className="ww-dots-foot">
+          <StatusFold />
+          {later.length > 0 && <span className="ww-later-count">+{later.length} later</span>}
+        </div>
+        {picked && (
+          <div className="ww-picked">
+            <p>
+              <b>
+                {picked.number}. {picked.title}
+              </b>
+              <span className="ww-picked-status">
+                {STATUS_WORDS[picked.status]}
+                {reasonOf(picked, stages, true) ? ` · ${reasonOf(picked, stages, true)}` : ""}
+              </span>
+            </p>
+            {lock(picked)}
+          </div>
+        )}
+      </nav>
+    );
+  }
+
+  return (
+    <nav className="ww-pipeline" aria-label="Pipeline">
+      <h2>Pipeline</h2>
+      <StatusKey />
+      <ol onKeyDown={onRovingKey}>
+        {stages.map((s) => {
+          if (!s.built) return laterRow(s);
+          const isSel = selected === s.id;
+          const reason = reasonOf(s, stages, isSel);
+          return (
+            <li
+              key={s.id}
+              data-status={s.status}
+              className={`ww-stage${isSel ? " is-selected" : ""}`}
+            >
+              <button
+                type="button"
+                className="ww-stage-pick"
+                data-roving=""
+                tabIndex={s.id === stop ? 0 : -1}
+                aria-current={isSel ? "step" : undefined}
+                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[s.status]}`}
                 onClick={() => onSelect(s.id)}
               >
                 <b className="ww-num" aria-hidden="true">
                   {s.number}
                 </b>
                 <span className="ww-stage-title">{s.title}</span>
-                <StatusChip row={s} />
+                <span className="ww-stage-sub">
+                  <StatusChip row={s} />
+                  {reason && <span className="ww-reason">{reason}</span>}
+                </span>
               </button>
-              <button
-                type="button"
-                className="ww-lock"
-                aria-pressed={s.locked}
-                aria-label={`Lock ${s.title}`}
-                title={s.locked ? "Locked: running everything leaves it alone" : "Lock this stage"}
-                disabled={busy}
-                onClick={() => onToggleLock(s.id)}
-              >
-                <Icon icon={s.locked ? Lock : LockOpen} size="sm" />
-              </button>
-              {s.status === "stale" && s.reason && <p className="ww-reason">{s.reason}</p>}
+              {lock(s, isSel ? 0 : -1)}
             </li>
-          ) : (
-            <li key={s.id} className="ww-stage is-later" title="Comes in a later version">
-              <span className="ww-stage-pick" aria-disabled="true">
-                <b className="ww-num" aria-hidden="true">
-                  {s.number}
-                </b>
-                <span className="ww-stage-title">{s.title}</span>
-                <span className="ww-chip is-later">Later</span>
-              </span>
-            </li>
-          ),
-        )}
+          );
+        })}
       </ol>
     </nav>
+  );
+}
+
+/** On a phone the key is folded away, a tap from being read. */
+function StatusFold() {
+  return (
+    <details className="ww-key-fold">
+      <summary>What the dots mean</summary>
+      <StatusKey />
+    </details>
   );
 }

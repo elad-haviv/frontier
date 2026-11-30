@@ -43,7 +43,7 @@ import {
   splitBuffers,
 } from "./mapDraw.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
-import { type MapPins, drawPins, lookAt, nearestPin } from "./features/mapPins.ts";
+import { type MapPins, drawPins, lookAt, nearestPin, pressOutcome } from "./features/mapPins.ts";
 import {
   type LockMask,
   type MapPaint,
@@ -255,18 +255,23 @@ export function MapView(props: MapViewProps) {
     pins?.selected,
   ]);
 
+  // The observer outlives every render, so it calls the latest `draw` (the first render's would
+  // see no world and leave only the grid after a resize).
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
   useEffect(() => {
-    const el = box.current;
+    // The canvas is the map less the strip the sea-level handle sits in, so the globe's disc
+    // never goes under the handle.
+    const el = canvas.current;
     if (!el) return;
     const measure = () => {
       size.current = { w: el.clientWidth, h: el.clientHeight };
-      draw("good");
+      drawRef.current("good");
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-    // `draw` reads everything through refs and the latest props at the time of the call.
   }, []);
 
   /** Redraws now at gesture quality, and properly shortly after the gesture stops. */
@@ -386,7 +391,13 @@ export function MapView(props: MapViewProps) {
     if (pins && !paint?.on && pointers.current.size === 1 && e.button === 0) {
       const rect = e.currentTarget.getBoundingClientRect();
       const hit = nearestPin(markers.current, e.clientX - rect.left, e.clientY - rect.top);
-      press.current = { id: hit?.id ?? null, x: e.clientX, y: e.clientY, moved: false };
+      // While a place is being added every click is for the map, a pin under it or not.
+      press.current = {
+        id: pins.placing ? null : (hit?.id ?? null),
+        x: e.clientX,
+        y: e.clientY,
+        moved: false,
+      };
     } else press.current = null;
     if (paint?.on && pointers.current.size === 1 && (e.button === 0 || e.pointerType === "touch")) {
       stroking.current = true;
@@ -427,7 +438,9 @@ export function MapView(props: MapViewProps) {
       if (!pr.moved && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 4) pr.moved = true;
       // The picked pin follows the pointer; any other press turns the map as before.
       const pin =
-        pr.moved && pr.id === pins?.selected ? pins?.points.find((p) => p.id === pr.id) : null;
+        pr.moved && pr.id && pr.id === pins?.selected
+          ? pins?.points.find((p) => p.id === pr.id)
+          : null;
       if (pin?.movable) {
         const at = pointAt(e);
         if (at) {
@@ -454,16 +467,21 @@ export function MapView(props: MapViewProps) {
       press.current = null;
       const dragged = dragPin.current;
       dragPin.current = null;
-      if (dragged) {
+      const out = pressOutcome({
+        pinId: pr.id,
+        moved: pr.moved,
+        dragging: dragged?.id ?? null,
+        placing: pins.placing,
+        selected: pins.selected,
+      });
+      if (out.kind === "move" && dragged) {
         pins.onMove(dragged.id, dragged.position);
         draw("good");
-      } else if (!pr.moved) {
-        if (pr.id) pins.onPick(pr.id);
-        else if (pins.placing) {
-          const at = pointAt(e);
-          if (at) pins.onPlace(at);
-        } else if (pins.selected) pins.onPick(null);
-      }
+      } else if (out.kind === "pick") pins.onPick(out.id);
+      else if (out.kind === "place") {
+        const at = pointAt(e);
+        if (at) pins.onPlace(at);
+      } else if (out.kind === "unpick") pins.onPick(null);
     }
     pointers.current.delete(e.pointerId);
     pinch.current = 0;
@@ -535,7 +553,10 @@ export function MapView(props: MapViewProps) {
 function SplitHandle({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const drag = useRef(false);
   const set = (e: ReactPointer<HTMLDivElement>) => {
-    const parent = e.currentTarget.parentElement!.getBoundingClientRect();
+    // The split runs across the picture, which stops short of the sea-level strip.
+    const parent = (
+      e.currentTarget.parentElement!.querySelector(".ww-canvas") ?? e.currentTarget.parentElement!
+    ).getBoundingClientRect();
     onChange(clamp((e.clientX - parent.left) / parent.width, 0.02, 0.98));
   };
   return (
@@ -550,7 +571,7 @@ function SplitHandle({ value, onChange }: { value: number; onChange: (v: number)
       aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}
       aria-valuetext={`${Math.round(value * 100)}% before`}
-      style={{ left: `${value * 100}%` }}
+      style={{ left: `calc((100% - var(--sea-room, 0px)) * ${value})` }}
       onPointerDown={(e) => {
         drag.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);

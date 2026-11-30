@@ -60,12 +60,15 @@ export function areaQuantileWhere(
   return field[sorted[0]! % QUANT]!;
 }
 
+/** The noise stack that makes the generated field: the person's own if they chose one, else the preset's. */
+function effectiveStack(s: WorldInputs["stages"]["crust"]) {
+  return s.source === "stack" && s.stack.length > 0 ? s.stack : presetById(s.presetId).stack;
+}
+
 /** The generated field for the chosen source (always available, also behind an import). */
 function generatedField(inputs: WorldInputs, grid: Grid): Float32Array {
   const s = inputs.stages.crust;
-  const seed = inputs.seed + s.seedOffset;
-  const stack = s.source === "stack" && s.stack.length > 0 ? s.stack : presetById(s.presetId).stack;
-  return evalStack(stack, seed, grid);
+  return evalStack(effectiveStack(s), inputs.seed + s.seedOffset, grid);
 }
 
 /** Cuts a field so that `fraction` of the globe's area is above the cut (1 there, 0 elsewhere). */
@@ -85,15 +88,16 @@ export const crustStage: StageDef = {
   deps: [],
   built: true,
   mvp: true,
-  // Only what the chosen source reads, so editing an unused stack does not make the world stale.
+  // Only what the field is made from: the noise stack that is in effect (a preset and an
+  // identical stack of one's own give the same land, so switching between them changes nothing),
+  // and the picture when one is used. The layer ids are the editor's, not part of the land.
   inputsOf: (i) => {
     const s = i.stages.crust;
     return {
-      source: s.source,
+      source: s.source === "import" ? "import" : "generated",
       landFraction: s.landFraction,
       seedOffset: s.seedOffset,
-      preset: s.source === "stack" && s.stack.length > 0 ? null : s.presetId,
-      stack: s.source === "stack" ? s.stack : null,
+      stack: effectiveStack(s).map(({ id: _id, ...rest }) => rest),
       import: s.source === "import" ? s.import : null,
     };
   },

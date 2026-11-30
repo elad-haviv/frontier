@@ -1,7 +1,7 @@
 /**
  * The controls of one built stage. Each parameter has a default and a dice; the complex ones sit
  * under Advanced. Changing a value never runs anything: the stage and what depends on it turn
- * stale, and Run (below) shows what the new value does.
+ * out of date, and Run (below) shows what the new value does.
  */
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
@@ -43,6 +43,16 @@ export interface ControlsProps {
   openPlanet: () => void;
 }
 
+/** The blend modes as people say them (the noise engine's names are camel-cased code). */
+const BLEND_NAMES: Record<string, string> = {
+  normal: "Normal",
+  add: "Add",
+  multiply: "Multiply",
+  overlay: "Overlay",
+  softLight: "Soft light",
+  hardLight: "Hard light",
+};
+
 export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
   crust:
     "Where the planet has continental crust and where it has oceanic crust. This is crust, not the coastline: the coast is where the heights meet sea level.",
@@ -57,10 +67,18 @@ const roll = () => Math.floor(Math.random() * 100000);
 
 export function CrustControls({ inputs, edit }: ControlsProps) {
   const s = inputs.stages.crust;
+  const imp = s.source === "import" ? s.import : undefined;
+  const wholeGlobe =
+    !!imp &&
+    imp.latMinDeg <= -90 &&
+    imp.latMaxDeg >= 90 &&
+    imp.lonMinDeg <= -180 &&
+    imp.lonMaxDeg >= 180;
   return (
     <>
       <Slider
         label="Land share"
+        disabled={wholeGlobe}
         value={s.landFraction}
         min={0.05}
         max={0.8}
@@ -70,7 +88,13 @@ export function CrustControls({ inputs, edit }: ControlsProps) {
           edit("Land share", (d) => void (d.stages.crust.landFraction = v), "crust.landFraction")
         }
         random={() => Math.round(rand(0.15, 0.5) * 100) / 100}
-        hint="How much of the surface is continental crust."
+        hint={
+          wholeGlobe
+            ? "Set by the imported mask."
+            : imp
+              ? "Applies to the part of the globe the picture does not cover."
+              : "How much of the surface is continental crust."
+        }
       />
       <Choice
         label="Where the shape comes from"
@@ -395,7 +419,7 @@ function NoiseStackEditor({
                   >
                     {BLEND_MODES.map((b) => (
                       <option key={b} value={b}>
-                        {b}
+                        {BLEND_NAMES[b] ?? b}
                       </option>
                     ))}
                   </select>

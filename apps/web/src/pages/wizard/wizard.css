@@ -6,6 +6,11 @@
   --map-panel: rgb(14 18 26 / 0.8);
   container-type: inline-size;
   container-name: ww;
+  height: 100%;
+}
+/* The page inside the container: a container query never styles the container itself, so the
+   wide layout's height lives on this box. */
+.ww-page {
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -18,13 +23,18 @@
 .ww h4 {
   font-family: var(--sans);
 }
-.ww-sr {
+.ww-sr,
+.ww-sr-text {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+  margin: 0;
+}
+
+.ww-sr p {
   margin: 0;
 }
 
@@ -94,6 +104,16 @@
 .ww-name input:hover {
   border-color: var(--rule);
 }
+.ww-head-row {
+  display: contents;
+}
+.ww-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+  white-space: nowrap;
+}
 .ww-seed,
 .ww-undo {
   display: inline-flex;
@@ -116,6 +136,13 @@
   background: var(--paper-raised);
   color: var(--ink);
   padding: 0;
+}
+.ww-roll {
+  width: auto;
+  gap: 0.3rem;
+  padding: 0 0.5rem;
+  display: inline-flex;
+  align-items: center;
 }
 .ww-icon:disabled {
   opacity: 0.45;
@@ -205,7 +232,7 @@
 }
 /* Wide: three columns that fill the height, each scrolling by itself. */
 @container ww (min-width: 62rem) {
-  .ww {
+  .ww-page {
     height: 100%;
     padding-bottom: 0.6rem;
   }
@@ -229,9 +256,14 @@
     padding: 0;
     flex-direction: column;
   }
-  .ww-map {
-    height: auto;
+  /* The map takes what the toolbar, the month control and a comparison leave, so nothing scrolls. */
+  .ww-center {
     min-height: 0;
+  }
+  .ww-map {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 14rem;
   }
 }
 
@@ -243,6 +275,14 @@
   text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
+}
+.ww-status-key {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.7rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
 }
 .ww-pipeline ol {
   list-style: none;
@@ -269,10 +309,12 @@
   border-style: dashed;
   color: var(--ink-faint);
 }
+/* Two lines: the number, the full title and the lock; then the status and, if there is one, why. */
 .ww-stage-pick {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.05rem 0.5rem;
   padding: 0.4rem 0.55rem;
   min-height: 2.4rem;
   background: none;
@@ -282,12 +324,15 @@
   color: inherit;
 }
 .ww-stage-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+.ww-stage-sub {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.4rem;
 }
 .ww-num {
   display: inline-grid;
@@ -313,10 +358,7 @@
   color: var(--accent);
 }
 .ww-reason {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: 0 0.6rem 0.4rem 2.4rem;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 .ww-chip {
@@ -324,10 +366,7 @@
   align-items: center;
   gap: 0.3rem;
   flex: none;
-  font-size: 0.72rem;
-  padding: 0.08rem 0.45rem;
-  border-radius: 99px;
-  border: 1px solid var(--rule);
+  font-size: 0.75rem;
   color: var(--ink-soft);
   white-space: nowrap;
 }
@@ -336,6 +375,7 @@
   height: 0.5rem;
   border-radius: 50%;
   border: 1.5px solid var(--ink-faint);
+  flex: none;
 }
 .ww-chip.is-generated i {
   background: #3f8a52;
@@ -347,7 +387,6 @@
   border-radius: 2px;
 }
 .ww-chip.is-stale {
-  border-color: #b7791f;
   color: var(--ink);
 }
 .ww-chip.is-stale i {
@@ -362,7 +401,19 @@
   border-radius: 1px;
 }
 .ww-chip.is-later {
-  border-style: dashed;
+  font-style: italic;
+}
+.ww-stage.is-later .ww-chip {
+  grid-column: 2;
+}
+
+/* How this works, on a world that has not been built. */
+.ww-how ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
 }
 
 /* ---- Map ----------------------------------------------------------------------------- */
@@ -406,7 +457,64 @@
 }
 .ww-toolbar-slot {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
+}
+.ww-toolbar-row {
+  display: contents;
+}
+.ww-toolbar-slot > span {
+  display: contents;
+}
+
+/* A small menu: the phone's Overlays and More. */
+.ww-menu {
+  position: relative;
+}
+.ww-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--paper-raised);
+  font-size: 0.88rem;
+}
+.ww-menu-list {
+  position: absolute;
+  z-index: calc(var(--layer-sticky, 10) + 1);
+  min-width: 11rem;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+}
+.ww-menu-list.is-up {
+  bottom: calc(100% + 0.4rem);
+  right: 0;
+}
+.ww-menu-list.is-down {
+  top: calc(100% + 0.3rem);
+  left: 0;
+}
+.ww-menu-list button {
+  min-height: 2.75rem;
+  text-align: left;
+  padding: 0.3rem 0.7rem;
+}
+.ww-menu-list .ww-seg {
+  border: 0;
+  background: none;
+  flex-direction: column;
+}
+.ww-menu-list .ww-seg button {
+  border: 0;
 }
 
 .ww-map {
@@ -421,10 +529,15 @@
   color: var(--map-ink);
   user-select: none;
 }
+/* The picture stops short of the sea-level strip, so the globe's disc is never under it. */
+.ww-map {
+  --sea-room: 3.8rem;
+}
 .ww-canvas {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  left: 0;
+  top: 0;
+  width: calc(100% - var(--sea-room));
   height: 100%;
   display: block;
 }
@@ -549,7 +662,7 @@
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   text-align: center;
   background: var(--map-panel);
   border-radius: 8px;
@@ -579,8 +692,7 @@
 .ww-sea-tick {
   position: absolute;
   left: 0;
-  font-size: 0.62rem;
-  opacity: 0.75;
+  font-size: 0.75rem;
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -689,7 +801,16 @@
   flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+}
+.ww-compare-choose {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+.ww-compare-choose button {
+  min-height: 2.4rem;
+  padding: 0.3rem 1rem;
 }
 .ww-compare-actions button.primary,
 .ww-compare-actions button.quiet {
@@ -708,6 +829,11 @@
 }
 .ww-controls h2:focus-visible {
   outline: 2px solid var(--accent);
+}
+.ww-sub {
+  margin: -0.2rem 0 0.2rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
 }
 .ww-hint {
   margin: 0.15rem 0 0.5rem;
@@ -753,6 +879,9 @@
   border-radius: 6px;
   background: var(--paper-raised);
   padding: 0;
+}
+.ww-dice-word {
+  display: none;
 }
 .ww-choice {
   border: 0;
@@ -917,65 +1046,268 @@
   text-align: right;
 }
 
-/* ---- Phone: the pipeline is a strip of chips above the controls ------------------------ */
+/* ---- Phone ------------------------------------------------------------------------------ */
 @container ww (max-width: 39.99rem) {
-  /* The layer, projection and overlay switches are single rows that scroll by themselves. */
+  .ww-map {
+    --sea-room: 3.4rem;
+  }
+  /* The header: back link and name, then the seed, undo and save on one row. */
+  .ww-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.4rem;
+  }
+  .ww-title {
+    display: contents;
+  }
+  .ww-head-row {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.5rem;
+  }
+  .ww-name {
+    flex: none;
+    font-size: 1.15rem;
+  }
+  .ww-icon,
+  .ww-lock,
+  .ww-dice {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .ww-roll {
+    width: auto;
+    font-size: 0.85rem;
+  }
+  .ww-dice {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0 0.6rem;
+    font-size: 0.85rem;
+  }
+  .ww-dice-word {
+    display: inline;
+  }
+  /* The toolbar: layers on a row of their own (they scroll, with a fade at the edge), then the
+     projection, overlays and pointer tool. */
   .ww-toolbar {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .ww-toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+    align-items: center;
+    flex: 1 0 100%;
+  }
+  .ww-layers {
+    flex: 1 0 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding-bottom: 0.15rem;
+    scrollbar-width: none;
   }
-  .ww-layers,
-  .ww-seg {
-    flex-wrap: nowrap;
+  .ww-layers::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    flex: 0 0 1.5rem;
+    background: linear-gradient(to right, transparent, var(--paper-raised));
+    pointer-events: none;
+  }
+  .ww-layers button {
     flex: none;
+    white-space: nowrap;
+  }
+  .ww-layers button,
+  .ww-seg button,
+  .ww-segment label,
+  .ww-ghost,
+  .ww-gallery-preset select,
+  .ww-mini select,
+  .ww-num-input,
+  .ww-layer select,
+  .ww-advanced summary {
+    min-height: 2.75rem;
   }
   .ww-toolbar-slot:empty {
     display: none;
   }
-  .ww-actions > button {
-    flex: 1 1 9rem;
-    min-height: 2.5rem;
-    font-size: 0.92rem;
+  .ww-check {
+    min-height: 2.75rem;
+  }
+  .ww-check input {
+    width: 1.4rem;
+    height: 1.4rem;
   }
   .ww-legend {
     max-width: calc(100% - 4.4rem);
   }
+  .ww-legend summary {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
   .ww-swatches {
     max-height: 4.5rem;
   }
-  .ww-pipeline h2 {
-    display: none;
+  .ww-play {
+    width: 2.75rem;
+    height: 2.75rem;
   }
-  .ww-pipeline ol {
-    display: flex;
-    overflow-x: auto;
-    gap: 0.35rem;
-    padding-bottom: 0.3rem;
-    scroll-snap-type: x proximity;
-  }
-  .ww-stage {
-    flex: none;
-    scroll-snap-align: start;
-    grid-template-columns: auto auto;
-  }
-  .ww-stage-title {
-    max-width: 7.5rem;
-  }
-  .ww-reason {
-    display: none;
-  }
-  .ww-name {
-    font-size: 1.15rem;
+  .ww-months input[type="range"],
+  .ww-mini input[type="range"],
+  .ww-field input[type="range"] {
+    min-height: 2.75rem;
   }
   .ww-sea {
     width: 2.9rem;
   }
-}
+  .ww-sea-thumb {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    display: grid;
+    place-items: center;
+  }
+  .ww-refine button {
+    min-height: 2.75rem;
+  }
 
-.ww-compare-line {
-  flex: 1 0 100%;
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--ink-soft);
+  /* The pipeline under the map: a row of numbered circles, coloured by status. */
+  .ww-pipeline.is-phone ol {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .ww-dots .ww-stage {
+    display: block;
+    border: 0;
+    background: none;
+    position: relative;
+  }
+  .ww-dots .ww-stage-pick {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--ink-faint);
+    background: var(--paper-raised);
+  }
+  .ww-dots .ww-num {
+    border: 0;
+    width: auto;
+    height: auto;
+    font-size: 1rem;
+  }
+  .ww-dots .ww-stage[data-status="generated"] .ww-stage-pick {
+    border-color: #3f8a52;
+  }
+  .ww-dots .ww-stage[data-status="edited"] .ww-stage-pick {
+    border-color: #7b4a8c;
+  }
+  .ww-dots .ww-stage[data-status="stale"] .ww-stage-pick {
+    border-color: #b7791f;
+    border-style: dashed;
+  }
+  .ww-dots .ww-stage[data-status="locked"] .ww-stage-pick {
+    border-color: var(--ink-soft);
+  }
+  .ww-dots .ww-stage[data-status="empty"] .ww-stage-pick {
+    border-style: dotted;
+  }
+  .ww-dots .ww-stage.is-selected .ww-stage-pick {
+    background: var(--accent);
+    color: var(--paper-raised);
+  }
+  /* The status shape sits on the circle's corner; its word is for a screen reader. */
+  .ww-dots .ww-chip {
+    position: absolute;
+    top: -0.1rem;
+    right: -0.1rem;
+    padding: 0.12rem;
+    border-radius: 50%;
+    background: var(--paper);
+    pointer-events: none;
+  }
+  .ww-dots .ww-chip-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ww-dots-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.2rem 0.6rem;
+    margin-top: 0.2rem;
+  }
+  .ww-key-fold {
+    flex: 1 1 auto;
+    font-size: 0.8rem;
+  }
+  .ww-key-fold summary {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    cursor: pointer;
+    color: var(--ink-soft);
+  }
+  .ww-later-count {
+    font-size: 0.78rem;
+    color: var(--ink-faint);
+    border: 1px dashed var(--rule);
+    border-radius: 99px;
+    padding: 0.15rem 0.6rem;
+  }
+  .ww-picked {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 8px;
+    padding: 0 0.2rem 0 0.7rem;
+  }
+  .ww-picked p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    display: grid;
+    font-size: 0.92rem;
+  }
+  .ww-picked-status {
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+  }
+
+  /* The Run bar: one row, the action that matters and a More menu. */
+  .ww-actions {
+    flex-wrap: wrap;
+    align-items: center;
+    padding-top: 0.3rem;
+    padding-bottom: max(0.3rem, env(safe-area-inset-bottom));
+  }
+  .ww-actions > button {
+    flex: 1 1 8rem;
+    min-height: 2.75rem;
+    font-size: 0.95rem;
+  }
+  .ww-actions > .ww-more {
+    flex: none;
+  }
+  .ww-actions:has(.ww-brushbar) > button,
+  .ww-actions:has(.ww-brushbar) > .ww-more {
+    display: none;
+  }
 }

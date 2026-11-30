@@ -6,13 +6,14 @@
  */
 import { registerWizardExtension } from "../extensions.ts";
 import "./tools.css";
-import { BrushToolbar, HandWorkPanel } from "./BrushUi.tsx";
+import { BrushSheet, BrushToolbar, HandWorkPanel } from "./BrushUi.tsx";
 import { ImportCard, ImportHost } from "./ImportUi.tsx";
 import { SeedBrowser } from "./QuickStartUi.tsx";
 
 registerWizardExtension({
   id: "map-tools",
   toolbar: (ctx) => <BrushToolbar ctx={ctx} />,
+  sheet: (ctx) => <BrushSheet ctx={ctx} />,
   sidePanel: (ctx) => (
     <>
       <HandWorkPanel ctx={ctx} />

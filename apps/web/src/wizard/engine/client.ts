@@ -10,6 +10,7 @@
 import type { StageId, WorldInputs } from "../core/index.ts";
 import { EngineHost } from "./host.ts";
 import type {
+  BatchPreviewResult,
   Envelope,
   Frame,
   ImportPicture,
@@ -17,6 +18,7 @@ import type {
   Progress,
   Reply,
   Request,
+  RestoreRequest,
   RunRequest,
   RunResult,
   Snapshot,
@@ -45,6 +47,18 @@ export interface WizardEngine {
   snapshot(): Promise<Snapshot>;
   /** Builds a stage, a stage and what follows, or everything, at a grid size. */
   run(request: RunRequest, onProgress?: (p: Progress) => void): Job<RunResult>;
+  /** Builds the stages that had results when the world was saved, each as it was then. */
+  restore(request: RestoreRequest, onProgress?: (p: Progress) => void): Job<RunResult>;
+  /**
+   * Runs a stage and what follows (or everything) and keeps the results only once `keepBatch` is
+   * called; `revertBatch` puts the world back as it was.
+   */
+  previewBatch(
+    request: { scope: "from" | "all"; stage?: StageId; n: number },
+    onProgress?: (p: Progress) => void,
+  ): Job<BatchPreviewResult>;
+  keepBatch(): Promise<Snapshot>;
+  revertBatch(): Promise<Snapshot>;
   /** Re-runs a stage that has results without committing: follow with `commit` or `discard`. */
   preview(stage: StageId, n: number, onProgress?: (p: Progress) => void): Job<PreviewResult>;
   /** The world's rasters and features at a grid size, as copies the caller keeps. */
@@ -167,6 +181,11 @@ export function createEngine(options: EngineOptions = {}): WizardEngine {
     },
     snapshot: () => call<Snapshot>({ type: "snapshot" }),
     run: (request, onProgress) => send<RunResult>({ type: "run", ...request }, onProgress),
+    restore: (request, onProgress) => send<RunResult>({ type: "restore", ...request }, onProgress),
+    previewBatch: (request, onProgress) =>
+      send<BatchPreviewResult>({ type: "previewBatch", ...request }, onProgress),
+    keepBatch: () => call<Snapshot>({ type: "keepBatch" }),
+    revertBatch: () => call<Snapshot>({ type: "revertBatch" }),
     preview: (stage, n, onProgress) =>
       send<PreviewResult>({ type: "preview", stage, n }, onProgress),
     frame: (n) => call<Frame>({ type: "frame", n }),

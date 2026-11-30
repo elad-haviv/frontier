@@ -6,6 +6,7 @@ import { Pause, Play } from "lucide-react";
 import { type PointerEvent as ReactPointer, useRef, useState } from "react";
 import { type ViewId, legendOf } from "../../wizard/index.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
+import { Seg } from "./Seg.tsx";
 import {
   type LayerChoice,
   type MonthValue,
@@ -27,20 +28,18 @@ export function LayerBar({
   onChange: (v: ViewId) => void;
 }) {
   return (
-    <div className="ww-layers" role="group" aria-label="Layers">
-      {choices.map((c, i) => (
-        <button
-          key={c.id}
-          type="button"
-          aria-pressed={value === c.id}
-          aria-disabled={c.disabled ? true : undefined}
-          title={c.disabled ?? `${c.title} (${i + 1})`}
-          onClick={() => !c.disabled && onChange(c.id)}
-        >
-          {c.title}
-        </button>
-      ))}
-    </div>
+    <Seg
+      label="Layers"
+      className="ww-layers"
+      items={choices.map((c, i) => ({
+        id: c.id,
+        text: c.title,
+        on: value === c.id,
+        ariaDisabled: !!c.disabled,
+        title: c.disabled ?? `${c.title} (${i + 1})`,
+        onClick: () => !c.disabled && onChange(c.id),
+      }))}
+    />
   );
 }
 

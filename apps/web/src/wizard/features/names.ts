@@ -96,9 +96,12 @@ export function word(rng: ReturnType<typeof makeRng>, flavour: NameFlavour): str
     out += rng.pick(s.onset) + rng.pick(s.vowel) + (k < syllables - 1 ? rng.pick(s.coda) : "");
   }
   out += rng.pick(s.ending);
-  // Three of the same letter in a row, or a very short word, is not a name.
+  if (out.length < 3) out += rng.pick(s.ending);
+  // Three of the same letter in a row is not a name, nor are three vowels ("Husyiiel"): of a long
+  // run the last two stay, so the ending of the word does.
   out = out.replace(/(.)\1{2,}/g, "$1$1");
-  return out.length < 3 ? out + rng.pick(s.ending) : cap(out);
+  out = out.replace(/[aeiouyö]{3,}/g, (run) => run.slice(-2));
+  return cap(out);
 }
 
 export interface NameRequest {

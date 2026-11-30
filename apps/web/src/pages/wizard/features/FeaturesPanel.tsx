@@ -20,7 +20,9 @@ import {
   deleteIn,
   groupRows,
   kindWords,
+  listLabel,
   nameAllIn,
+  placeHeading,
   nameOne,
   restoreIn,
   setEntryIn,
@@ -158,11 +160,12 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
                     data-feature-id={r.id}
                     onClick={() => flyTo(r.id, r.position)}
                   >
-                    <span>{r.label}</span>
+                    <span>{listLabel(r)}</span>
                     {r.locked && <Icon icon={Lock} size="sm" />}
                     {r.user && <em>yours</em>}
                     {r.entryPath && <em>entry</em>}
                   </button>
+                  {r.id === ui.selected && <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />}
                 </li>
               ))}
             </ul>
@@ -191,7 +194,9 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
           </details>
         )}
 
-        {row && <FeatureDetail key={row.id} ctx={ctx} row={row} data={data} />}
+        {row && !groups.some((g) => g.rows.some((r) => r.id === row.id)) && (
+          <FeatureDetail key={row.id} ctx={ctx} row={row} data={data} />
+        )}
       </div>
     </details>
   );
@@ -224,10 +229,10 @@ function FeatureDetail({
   const why = typeof row.props["reasons"] === "string" ? String(row.props["reasons"]) : "";
 
   return (
-    <section className="wf-detail" aria-label={`The picked place: ${row.label}`}>
-      <h3>{kindWords(row.kind).singular}</h3>
+    <section className="wf-detail" aria-label={`The picked place: ${placeHeading(row)}`}>
+      <h3>{placeHeading(row)}</h3>
       <p className="ww-hint">
-        {row.name ? `${kindWords(row.kind).singular}` : row.label}
+        {row.name ? kindWords(row.kind).singular : listLabel(row).replace(/^Unnamed( · )?/, "")}
         {why && ` · sited for: ${why}`}
       </p>
       <div className="wf-name">

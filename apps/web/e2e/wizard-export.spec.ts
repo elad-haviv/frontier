@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
+import { compareButton, makeMapsButton, runBar } from "./wizardHelpers.ts";
 
 /**
  * The World Wizard's places and export (stages 9 and 11, the Places panel, entries, Make maps…):
@@ -45,7 +46,7 @@ async function open(page: Page, project: string, id: string): Promise<void> {
 
 /** Builds the world and waits for the seven built stages to read Generated, then for the full build. */
 async function build(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Build the world" }).click();
+  await page.getByRole("button", { name: /Build from seed/ }).click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
 }
@@ -79,7 +80,7 @@ test("Landmarks and Civilisations are built stages that make places, grouped by 
   const project = await ownProject(page, "Export stages", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  // Before anything is built, both are listed as ready to run, not as "Later".
+  // Before anything is built, both are listed as ready to run, not as "Coming later".
   for (const t of ["Landmarks", "Civilisations"]) await expect(chip(page, t)).toHaveText("Empty");
   await build(page);
 
@@ -118,13 +119,13 @@ test("a name given to a place stays when water is run again and everything after
   const threshold = page.getByRole("slider", { name: "River threshold" });
   await threshold.focus();
   for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowLeft");
-  await expect(chip(page, "Landmarks")).toHaveText("Stale");
-  await page.getByRole("button", { name: "Run Water" }).click();
+  await expect(chip(page, "Landmarks")).toHaveText("Out of date");
+  await (await runBar(page, "Run Water")).click();
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
-  await page.getByRole("button", { name: /Re-run what.s downstream/ }).click();
+  await compareButton(page, "Confirm").click();
+  await (await runBar(page, /Re-run what.s downstream/)).click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
 
   await page.getByRole("button", { name: "9 Landmarks" }).click();
@@ -239,7 +240,7 @@ test("Make maps… leaves a globe map with zones, rivers and markers among the u
     timeout: 20_000,
   });
 
-  await page.getByRole("button", { name: "Make maps…" }).click();
+  await (await makeMapsButton(page)).click();
   const dialog = page.getByRole("dialog", { name: "Make maps from this world" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("new globe map");
@@ -293,7 +294,7 @@ test("the dialog also saves the satellite picture, the height map and the featur
   await open(page, project, id);
   await build(page);
 
-  await page.getByRole("button", { name: "Make maps…" }).click();
+  await (await makeMapsButton(page)).click();
   const dialog = page.getByRole("dialog", { name: "Make maps from this world" });
   await dialog.getByLabel("Picture size").selectOption("2048");
   await expect(dialog).toContainText(/Will hold/, { timeout: 30_000 });

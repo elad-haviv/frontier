@@ -37,7 +37,7 @@ describe("saying what a re-run changed", () => {
     expect(w.nothing).toBe(false);
     expect(w.lines[0]).toBe("Land and sea changed over 50% of the surface.");
     expect(w.lines[1]).toBe("Heights changed over 2.0% of the surface.");
-    expect(w.lines[2]).toBe("Features: 4 kept, 3 added, 1 removed.");
+    expect(w.lines[2]).toBe("Places: 4 kept, 3 new, 1 gone.");
   });
   it("says nothing changed when nothing did", () => {
     expect(describePreview(summary({ layers: [layer("crust.mask", 0)] })).nothing).toBe(true);
@@ -61,7 +61,7 @@ describe("saying why a stage is stale", () => {
   const base = { before: {}, after: {}, seedBefore: 1, seedAfter: 1, upstream: [] as string[] };
   it("names the changed settings", () => {
     expect(explainStale({ ...base, before: { landFraction: 1 }, after: { landFraction: 2 } })).toBe(
-      "Land share changed",
+      "The land's shape changed",
     );
   });
   it("names the seed first", () => {
@@ -69,8 +69,28 @@ describe("saying why a stage is stale", () => {
       explainStale({ ...base, seedAfter: 2, before: { roughness: 1 }, after: { roughness: 2 } }),
     ).toBe("World seed, roughness changed");
   });
+  it("says myth mode was turned on or off, and names the land's shape once", () => {
+    expect(explainStale({ ...base, before: { mythMode: false }, after: { mythMode: true } })).toBe(
+      "Myth mode turned on",
+    );
+    expect(
+      explainStale({
+        ...base,
+        before: { s: { mythMode: true } },
+        after: { s: { mythMode: false } },
+      }),
+    ).toBe("Myth mode turned off");
+    expect(
+      explainStale({
+        ...base,
+        before: { source: 1, preset: 1, stack: [] },
+        after: { source: 2, preset: 2, stack: [1] },
+      }),
+    ).toBe("The land's shape changed");
+  });
   it("falls back to the upstream stage", () => {
-    expect(explainStale({ ...base, upstream: ["Heights"] })).toBe("Upstream changed: Heights");
+    expect(explainStale({ ...base, upstream: ["Heights"] })).toBe("Heights changed");
+    expect(explainStale({ ...base, edited: ["Heights"] })).toBe("Heights edited by hand");
     expect(explainStale(base)).toBeNull();
   });
 });

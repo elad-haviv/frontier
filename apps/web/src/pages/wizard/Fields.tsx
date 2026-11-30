@@ -62,7 +62,8 @@ export function Slider({
             disabled={disabled}
             onClick={() => onChange(random())}
           >
-            <Icon icon={Dices} size="sm" />
+            <Icon icon={Dices} size="md" />
+            <span className="ww-dice-word">Random</span>
           </button>
         )}
       </div>

@@ -522,6 +522,20 @@ export class Pipeline {
       .sort((a, b) => a - b);
   }
 
+  /**
+   * Remembers the results at a grid size; the function it returns puts them back (and drops open
+   * previews), for a run that can be taken back.
+   */
+  checkpoint(n = this.resolution): () => void {
+    const saved = new Map(this.entries.get(n) ?? []);
+    return () => {
+      if (saved.size > 0) this.entries.set(n, new Map(saved));
+      else this.entries.delete(n);
+      this.pending.clear();
+      this.changed();
+    };
+  }
+
   /** Forgets results (all, or one resolution). Inputs are untouched; stages become empty. */
   clear(n?: number): void {
     if (n === undefined) this.entries.clear();

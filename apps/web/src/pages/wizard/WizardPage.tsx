@@ -3,11 +3,19 @@
  * map in the middle, and the selected stage's controls. See session.ts for what happens behind it
  * and docs/designs/stage-36-world-wizard-spec-v2.html (mock-up 4) for what it follows.
  */
-import { Dices, Redo2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, Dices, LayoutGrid, Redo2, Undo2 } from "lucide-react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useParams } from "react-router-dom";
 import { useDialogs } from "../../components/Dialogs.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
+import { Check } from "./Fields.tsx";
 import { Problem } from "../../components/ui/Problem.tsx";
 import { Progress } from "../../components/ui/Progress.tsx";
 import { useScope, useShortcut } from "../../keys.ts";
@@ -17,16 +25,30 @@ import { type StageId, type ViewId, VIEW_IDS, makeGrid, worldOf } from "../../wi
 import { createEngine } from "../../wizard/engine/index.ts";
 import { PlanetCard } from "./PlanetCard.tsx";
 import { PipelinePanel } from "./PipelinePanel.tsx";
+import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
 import { LayerBar, Legend, MonthBar, SeaHandle } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
-import { MakeMaps, useFeaturePins } from "./features/index.tsx";
+import {
+  MakeMaps,
+  MakeMapsDialog,
+  makeMapsState,
+  openMakeMaps,
+  useFeaturePins,
+} from "./features/index.tsx";
 import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
-import { STAGE_VIEW, layerChoices, monthLabel, staleCount, stepMonth } from "./viewModel.ts";
+import {
+  STAGE_SUB,
+  STAGE_VIEW,
+  layerChoices,
+  monthLabel,
+  staleCount,
+  stepMonth,
+} from "./viewModel.ts";
 import "./wizard.css";
 
 function LayerKey({ n, onPress }: { n: number; onPress: () => void }) {
@@ -55,10 +77,116 @@ export function WizardPage() {
   return <Wizard key={id} session={session} />;
 }
 
+type Layout = "phone" | "tablet" | "wide";
+
+const layoutOf = (px: number, rem: number): Layout =>
+  px < 40 * rem ? "phone" : px < 62 * rem ? "tablet" : "wide";
+
+/** Which of the screen's three layouts fits the room it has (not the window: a library pane may take some). */
+function useLayout(root: React.RefObject<HTMLDivElement | null>): Layout {
+  const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const [layout, setLayout] = useState<Layout>(() => layoutOf(window.innerWidth, rem()));
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => setLayout(layoutOf(el.clientWidth, rem()));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [root]);
+  return layout;
+}
+
+/** A small menu opened by a button: closes on Escape, on a click elsewhere and on choosing. */
+function Menu({
+  label,
+  direction,
+  children,
+  className,
+}: {
+  label: string;
+  direction: "up" | "down";
+  children: (close: () => void) => React.ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  return (
+    <div
+      className={`ww-menu${className ? ` ${className}` : ""}`}
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="ww-menu-button"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={() => setOpen((o) => !o)}
+      >
+        {label} <Icon icon={ChevronDown} size="sm" />
+      </button>
+      {open && (
+        <div className={`ww-menu-list is-${direction}`}>{children(() => setOpen(false))}</div>
+      )}
+    </div>
+  );
+}
+
+const OVERLAYS = ["rivers", "wind", "graticule", "features"] as const;
+const OVERLAY_NAMES = {
+  rivers: "Rivers",
+  wind: "Wind arrows",
+  graticule: "Grid",
+  features: "Places",
+};
+
+function HowItWorks({ seed }: { seed: number }) {
+  return (
+    <section className="ww-controls ww-how" aria-labelledby="ww-how-h">
+      <h2 id="ww-how-h">How this works</h2>
+      <ol>
+        <li>
+          <b>Pick a start.</b> Choose one of the seeds on the map. The world is built from it in a
+          few seconds. (Or build from seed {seed}, below.)
+        </li>
+        <li>
+          <b>Look and change.</b> Pick a stage in the pipeline and change its settings, or paint on
+          the map with the brush. Nothing re-runs by itself.
+        </li>
+        <li>
+          <b>Run what changed.</b> A stage that depends on something you changed says &ldquo;Out of
+          date&rdquo;. Run it and compare before and after, then keep the result or cancel.
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 function Wizard({ session }: { session: WizardSession }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const dialogs = useDialogs();
+  const root = useRef<HTMLDivElement>(null);
+  const layout = useLayout(root);
+  const phone = layout === "phone";
+  const wide = layout === "wide";
   const [selected, setSelected] = useState<StageId | "planet">("crust");
+  // A new world shows how the wizard works until a stage is chosen by hand.
+  const [picked, setPicked] = useState(false);
   const [view, setView] = useState<ViewId>("satellite");
   const [month, setMonth] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -72,6 +200,9 @@ function Wizard({ session }: { session: WizardSession }) {
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const firstSelection = useRef(true);
+  // What the screen reader is told: each message is its own line, so one never replaces another.
+  const [said, setSaid] = useState<{ id: number; text: string }[]>([]);
+  const saidId = useRef(0);
 
   useScope("world");
 
@@ -84,6 +215,11 @@ function Wizard({ session }: { session: WizardSession }) {
   const selectedRow = selected === "planet" ? undefined : row(selected);
   const working = busy !== null;
 
+  const pick = (s: StageId | "planet") => {
+    setPicked(true);
+    setSelected(s);
+  };
+
   // When a stage is picked its heading takes the focus, so a keyboard or screen-reader user lands
   // on what they chose (not on the first load).
   useEffect(() => {
@@ -93,6 +229,14 @@ function Wizard({ session }: { session: WizardSession }) {
     }
     heading.current?.focus();
   }, [selected]);
+
+  useEffect(() => {
+    if (!state.notice) return;
+    const id = ++saidId.current;
+    setSaid((l) => [...l.slice(-2), { id, text: state.notice! }]);
+    const t = window.setTimeout(() => setSaid((l) => l.filter((x) => x.id !== id)), 8000);
+    return () => window.clearTimeout(t);
+  }, [state.notice]);
 
   // A comparison shows the layer the stage makes.
   const compareStage = compare?.stage;
@@ -146,8 +290,9 @@ function Wizard({ session }: { session: WizardSession }) {
   const fresh = !stages.some((s) => s.built && s.hasOutputs);
   const stale = staleCount(stages);
   const Controls = selected === "planet" ? null : CONTROLS[selected];
-  const ctx = { session, state, view, month, selected, setView };
+  const ctx = { session, state, view, month, selected, setView, phone };
   const extensions = wizardExtensions();
+  const maps = makeMapsState(state);
 
   async function reroll() {
     if (hasManualWork(inputs)) {
@@ -162,332 +307,449 @@ function Wizard({ session }: { session: WizardSession }) {
     await session.rerollSeed();
   }
 
-  return (
-    <div className="ww" data-resolution={frame?.n ?? 0}>
-      <header className="ww-head">
-        <nav className="ww-crumbs" aria-label="Where you are">
-          <ol>
-            <li>
-              <span
-                className="ww-later"
-                title="The space level comes later. It will be made for you, with defaults like Earth's."
-              >
-                Space
-              </span>
-            </li>
-            <li>
-              <span
-                className="ww-later"
-                title="The solar system level comes later. It will be made for you, with defaults like Earth's."
-              >
-                System
-              </span>
-            </li>
-            <li>
+  const pipeline = (
+    <PipelinePanel
+      stages={stages}
+      selected={selected}
+      busy={working}
+      phone={phone}
+      onSelect={pick}
+      onToggleLock={(s) => void session.toggleLock(s)}
+    />
+  );
+
+  // ---- The Run bar. On a wide screen it is a column under the pipeline; on a phone, one row. ----
+  const runTitle = selectedRow?.built ? `Run ${selectedRow.title}` : null;
+  const canRun = !!selectedRow?.built && !working && !selectedRow.locked;
+  const rerun = (
+    <button
+      type="button"
+      className={stale > 0 ? "primary" : ""}
+      disabled={working || stale === 0}
+      onClick={() => void session.rerunDownstream()}
+    >
+      Re-run what&rsquo;s downstream{stale > 0 ? ` (${stale})` : ""}
+    </button>
+  );
+  const runOne = selectedRow?.built && (
+    <button
+      type="button"
+      className={stale === 0 ? "primary" : ""}
+      disabled={working || selectedRow.locked}
+      title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
+      onClick={() => run(selectedRow.id)}
+    >
+      {runTitle}
+    </button>
+  );
+  const compareButtons = (
+    <>
+      <button type="button" onClick={() => void session.cancelCompare()}>
+        Cancel
+      </button>
+      <button type="button" className="primary" onClick={() => void session.confirmCompare()}>
+        Confirm
+      </button>
+    </>
+  );
+  const buildButton = (
+    <button type="button" disabled={working} onClick={() => void session.runAll()}>
+      Build from seed {inputs.seed}
+    </button>
+  );
+  const busyLine = busy && (
+    <div className="ww-busy" role="status">
+      <progress value={busy.fraction} max={1} aria-label={busy.label} />
+      <span>{busy.label}</span>
+      <button type="button" onClick={() => session.cancel()}>
+        Cancel
+      </button>
+    </div>
+  );
+
+  let actionButtons: React.ReactNode;
+  if (compare) actionButtons = wide ? null : compareButtons;
+  else if (fresh) actionButtons = buildButton;
+  else if (phone) {
+    const primary = stale > 0 ? rerun : runOne || rerun;
+    actionButtons = (
+      <>
+        {primary}
+        <Menu label="More" direction="up" className="ww-more">
+          {(close) => (
+            <>
+              {stale > 0 && runOne && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canRun}
+                  onClick={() => {
+                    close();
+                    run(selectedRow!.id);
+                  }}
+                >
+                  {runTitle}
+                </button>
+              )}
+              {primary !== rerun && (
+                <button type="button" role="menuitem" disabled>
+                  Re-run what&rsquo;s downstream
+                </button>
+              )}
               <button
                 type="button"
-                className="ww-crumb"
-                title="Open the planet card"
-                onClick={() => setSelected("planet")}
+                role="menuitem"
+                disabled={working}
+                onClick={() => {
+                  close();
+                  void session.runEverything();
+                }}
               >
-                {state.name}
+                Run everything
               </button>
-            </li>
-            <li>
-              <b aria-current="page">Surface</b>
-            </li>
-          </ol>
-        </nav>
-        <div className="ww-title">
-          <NameField name={state.name} onCommit={(n) => void session.rename(n)} />
-          <div className="ww-seed">
-            <span>
-              Seed <b>{inputs.seed}</b>
-            </span>
-            <button
-              type="button"
-              className="ww-icon"
-              aria-label="Roll a new seed"
-              title="Roll a new seed: every stage that is not locked is made again"
-              disabled={working}
-              onClick={() => void reroll()}
-            >
-              <Icon icon={Dices} size="sm" />
-            </button>
-            <button
-              type="button"
-              className="ww-ghost ww-browse-seeds"
-              disabled={working}
-              onClick={() => setTools({ browsing: true })}
-            >
-              Browse seeds…
-            </button>
-          </div>
-          <div className="ww-undo">
-            <button
-              type="button"
-              className="ww-icon"
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              disabled={!state.canUndo || working}
-              onClick={() => void session.undo()}
-            >
-              <Icon icon={Undo2} size="sm" />
-            </button>
-            <button
-              type="button"
-              className="ww-icon"
-              aria-label="Redo"
-              title="Redo (Ctrl+Shift+Z)"
-              disabled={!state.canRedo || working}
-              onClick={() => void session.redo()}
-            >
-              <Icon icon={Redo2} size="sm" />
-            </button>
-          </div>
-          <SaveLine session={session} />
-        </div>
-      </header>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!maps.ready || working}
+                title={maps.title}
+                onClick={() => {
+                  close();
+                  openMakeMaps();
+                }}
+              >
+                Make maps…
+              </button>
+            </>
+          )}
+        </Menu>
+      </>
+    );
+  } else {
+    actionButtons = (
+      <>
+        {runOne}
+        {rerun}
+        <button type="button" disabled={working} onClick={() => void session.runEverything()}>
+          Run everything
+        </button>
+      </>
+    );
+  }
+  const sheets = phone
+    ? extensions.map((x) => <Fragment key={x.id}>{x.sheet?.(ctx)}</Fragment>)
+    : null;
+  const showActions = !!busy || !!actionButtons || phone;
+  const actions = showActions && (
+    <div className="ww-actions" role="group" aria-label="Run">
+      {busyLine}
+      {sheets}
+      {actionButtons}
+    </div>
+  );
 
-      <div className="ww-body">
-        <div className="ww-left">
-          <PipelinePanel
-            stages={stages}
-            selected={selected}
-            busy={working}
-            onSelect={setSelected}
-            onToggleLock={(s) => void session.toggleLock(s)}
-          />
-        </div>
+  const overlayItems = OVERLAYS.map((k) => ({
+    id: k,
+    text: OVERLAY_NAMES[k],
+    on: overlays[k],
+    onClick: () => setOverlays({ ...overlays, [k]: !overlays[k] }),
+  }));
 
-        <section className="ww-center" aria-label="Map">
-          <div className="ww-toolbar" role="toolbar" aria-label="Map tools">
-            <LayerBar choices={choices} value={view} onChange={setView} />
-            <div className="ww-seg" role="group" aria-label="Projection">
-              {(["globe", "flat"] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
-                  {m === "globe" ? "Globe" : "Flat"}
-                </button>
-              ))}
-            </div>
-            <div className="ww-seg" role="group" aria-label="Overlays">
-              {(["rivers", "wind", "graticule", "features"] as const).map((k) => (
+  const showHow = fresh && !picked;
+
+  return (
+    <div className="ww" ref={root} data-resolution={frame?.n ?? 0} data-layout={layout}>
+      <div className="ww-page">
+        <header className="ww-head">
+          {phone ? (
+            <Link to="/worlds" className="ww-back">
+              &lsaquo; Worlds
+            </Link>
+          ) : (
+            <nav className="ww-crumbs" aria-label="Where you are">
+              <ol>
+                <li>
+                  <span
+                    className="ww-later"
+                    title="The space level comes later. It will be made for you, with defaults like Earth's."
+                  >
+                    Space
+                  </span>
+                </li>
+                <li>
+                  <span
+                    className="ww-later"
+                    title="The solar system level comes later. It will be made for you, with defaults like Earth's."
+                  >
+                    System
+                  </span>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the planet card"
+                    onClick={() => pick("planet")}
+                  >
+                    {state.name}
+                  </button>
+                </li>
+                <li>
+                  <b aria-current="page">Surface</b>
+                </li>
+              </ol>
+            </nav>
+          )}
+          <div className="ww-title">
+            <NameField name={state.name} onCommit={(n) => void session.rename(n)} />
+            <div className="ww-head-row">
+              <div className="ww-seed">
+                <span>
+                  Seed <b>{inputs.seed}</b>
+                </span>
                 <button
-                  key={k}
                   type="button"
-                  aria-pressed={overlays[k]}
-                  onClick={() => setOverlays({ ...overlays, [k]: !overlays[k] })}
+                  className="ww-icon ww-roll"
+                  aria-label="Random seed: roll a new seed"
+                  title="Roll a new seed: every stage that is not locked is made again"
+                  disabled={working}
+                  onClick={() => void reroll()}
                 >
-                  {{ rivers: "Rivers", wind: "Wind", graticule: "Grid", features: "Places" }[k]}
+                  <Icon icon={Dices} size="md" />
+                  {phone && <span>Random</span>}
                 </button>
-              ))}
-            </div>
-            {/* Extension point: other parts of the wizard add their tools here. */}
-            <div className="ww-toolbar-slot" data-slot="toolbar">
-              {extensions.map((x) => (
-                <span key={x.id}>{x.toolbar?.(ctx)}</span>
-              ))}
+                <button
+                  type="button"
+                  className={phone ? "ww-icon" : "ww-ghost ww-browse-seeds"}
+                  aria-label="Browse seeds…"
+                  title="Browse seeds"
+                  disabled={working}
+                  onClick={() => setTools({ browsing: true })}
+                >
+                  {phone ? <Icon icon={LayoutGrid} size="md" /> : "Browse seeds…"}
+                </button>
+                {phone ? (
+                  <MakeMapsDialog session={session} state={state} />
+                ) : (
+                  <MakeMaps session={session} state={state} />
+                )}
+              </div>
+              <div className="ww-undo">
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label="Undo"
+                  title="Undo (Ctrl+Z)"
+                  disabled={!state.canUndo || working}
+                  onClick={() => void session.undo()}
+                >
+                  <Icon icon={Undo2} size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label="Redo"
+                  title="Redo (Ctrl+Shift+Z)"
+                  disabled={!state.canRedo || working}
+                  onClick={() => void session.redo()}
+                >
+                  <Icon icon={Redo2} size="sm" />
+                </button>
+              </div>
+              <SaveLine session={session} />
             </div>
           </div>
+        </header>
 
-          <MapView
-            frame={frame}
-            compare={compare ? { before: compare.before, after: compare.after } : null}
-            show={show}
-            seaM={seaM}
-            view={view}
-            month={month}
-            mode={mode}
-            overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
-            meta={{}}
-            paint={paint}
-            lockMask={lockMask}
-            pins={pins}
-          >
-            {!compare && frame && <Legend view={view} seaM={seaM} month={month} />}
-            <SeaHandle
-              value={seaM}
-              onLive={(m) => session.setLiveSea(m)}
-              onCommit={(m) => void session.commitSea(m)}
-            />
-            {compare && <span className="ww-tag">Preview, coarse</span>}
-            {fresh && !working && !tools.quickDismissed && (
-              <QuickStart session={session} state={state} />
-            )}
-            {fresh && !working && tools.quickDismissed && (
-              <div className="ww-empty" data-nodrag>
-                <p>
-                  <b>An empty world.</b> Build it in one go and then change what you like, or run
-                  the stages one at a time.
-                </p>
-              </div>
-            )}
-            {refining && (
-              <div className="ww-refine" data-nodrag role="status">
-                <progress value={refining.fraction} max={1} aria-label="Full resolution" />
-                <span>Full resolution {Math.round(refining.fraction * 100)}%</span>
-                <button type="button" onClick={() => session.cancel()}>
-                  Cancel
-                </button>
-              </div>
-            )}
-          </MapView>
+        <div className="ww-body">
+          <div className="ww-left">{!phone && pipeline}</div>
+          {wide && actions}
 
-          {compare && (
-            <section className="ww-compare" aria-label="Before and after">
-              <h3>Before and after: {row(compare.stage)?.title}</h3>
-              {compare.words.nothing ? (
-                <p>Nothing changed: the same settings make the same world.</p>
-              ) : (
-                <ul>
-                  {compare.words.lines.map((l) => (
-                    <li key={l}>{l}</li>
-                  ))}
-                </ul>
-              )}
-              <div className="ww-compare-actions">
-                <div className="ww-seg" role="group" aria-label="Show">
-                  {(["before", "split", "after"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={show === k}
-                      onClick={() => setShow(k)}
-                    >
-                      {k === "before" ? "Before" : k === "after" ? "After" : "Split"}
-                    </button>
+          <section className="ww-center" aria-label="Map">
+            <div className="ww-toolbar" role="toolbar" aria-label="Map tools">
+              <LayerBar choices={choices} value={view} onChange={setView} />
+              <div className="ww-toolbar-row">
+                <Seg
+                  label="Projection"
+                  items={(["globe", "flat"] as const).map((m) => ({
+                    id: m,
+                    text: m === "globe" ? "Globe" : "Flat",
+                    on: mode === m,
+                    onClick: () => setMode(m),
+                  }))}
+                />
+                {phone ? (
+                  <Menu label="Overlays" direction="down" className="ww-overlay-menu">
+                    {() => (
+                      <Seg label="Overlays" className="ww-seg is-stack" items={overlayItems} />
+                    )}
+                  </Menu>
+                ) : (
+                  <Seg label="Overlays" items={overlayItems} />
+                )}
+                {/* Extension point: other parts of the wizard add their tools here. */}
+                <div className="ww-toolbar-slot" data-slot="toolbar">
+                  {extensions.map((x) => (
+                    <span key={x.id}>{x.toolbar?.(ctx)}</span>
                   ))}
                 </div>
               </div>
-            </section>
-          )}
+            </div>
 
-          <MonthBar
-            value={month}
-            onChange={(m) => {
-              setPlaying(false);
-              setMonth(m);
-            }}
-            playing={playing}
-            onPlay={() => setPlaying((p) => !p)}
-            disabled={monthsOff}
-          />
-          <p className="ww-sr" aria-live="polite" role="status">
-            {state.notice}
-            {month !== 0 && ` Showing ${monthLabel(month, true)}.`}
-          </p>
-        </section>
+            <MapView
+              frame={frame}
+              compare={compare ? { before: compare.before, after: compare.after } : null}
+              show={show}
+              seaM={seaM}
+              view={view}
+              month={month}
+              mode={mode}
+              overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
+              meta={{}}
+              paint={paint}
+              lockMask={lockMask}
+              pins={pins}
+            >
+              {!compare && frame && <Legend view={view} seaM={seaM} month={month} />}
+              <SeaHandle
+                value={seaM}
+                onLive={(m) => session.setLiveSea(m)}
+                onCommit={(m) => void session.commitSea(m)}
+              />
+              {compare && <span className="ww-tag">Preview, coarse</span>}
+              {fresh && !working && !tools.quickDismissed && (
+                <QuickStart session={session} state={state} />
+              )}
+              {fresh && !working && tools.quickDismissed && (
+                <div className="ww-empty" data-nodrag>
+                  <p>
+                    <b>An empty world.</b> Build it in one go and then change what you like, or run
+                    the stages one at a time.
+                  </p>
+                </div>
+              )}
+              {refining && (
+                <div className="ww-refine" data-nodrag role="status">
+                  <progress value={refining.fraction} max={1} aria-label="Full resolution" />
+                  <span>Full resolution {Math.round(refining.fraction * 100)}%</span>
+                  <button type="button" onClick={() => session.cancel()}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </MapView>
 
-        <div className="ww-right">
-          {selected === "planet" ? (
-            <section className="ww-controls" aria-labelledby="ww-ctl-h">
-              <h2 id="ww-ctl-h" ref={heading} tabIndex={-1}>
-                Planet card
-              </h2>
-              <p className="ww-hint">
-                The physical values of this world. Both this screen and the solar system map read
-                them.
-              </p>
-              <PlanetCard inputs={inputs} edit={edit} />
-            </section>
-          ) : (
-            selectedRow && (
+            {compare && (
+              <section className="ww-compare" aria-label="Before and after">
+                <h3>
+                  Before and after:{" "}
+                  {compare.batch
+                    ? `${compare.batch.parts.length} stages made again`
+                    : row(compare.stage)?.title}
+                </h3>
+                {compare.words.nothing ? (
+                  <p>Nothing changed: the same settings make the same world.</p>
+                ) : (
+                  <ul>
+                    {compare.words.lines.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="ww-compare-actions">
+                  <Seg
+                    label="Show"
+                    items={(["before", "split", "after"] as const).map((k) => ({
+                      id: k,
+                      text: k === "before" ? "Before" : k === "after" ? "After" : "Split",
+                      on: show === k,
+                      onClick: () => setShow(k),
+                    }))}
+                  />
+                  {wide && <div className="ww-compare-choose">{compareButtons}</div>}
+                </div>
+              </section>
+            )}
+
+            {phone && pipeline}
+
+            <MonthBar
+              value={month}
+              onChange={(m) => {
+                setPlaying(false);
+                setMonth(m);
+              }}
+              playing={playing}
+              onPlay={() => setPlaying((p) => !p)}
+              disabled={monthsOff}
+            />
+            <div className="ww-sr" aria-live="polite" role="status">
+              {said.map((m) => (
+                <p key={m.id}>{m.text}</p>
+              ))}
+              {month !== 0 && <p>Showing {monthLabel(month, true)}.</p>}
+            </div>
+          </section>
+
+          <div className="ww-right">
+            {showHow && selected !== "planet" ? (
+              <HowItWorks seed={inputs.seed} />
+            ) : selected === "planet" ? (
               <section className="ww-controls" aria-labelledby="ww-ctl-h">
                 <h2 id="ww-ctl-h" ref={heading} tabIndex={-1}>
-                  {selectedRow.number}. {selectedRow.title}
+                  Planet card
                 </h2>
-                <p className="ww-hint">{STAGE_ABOUT[selectedRow.id]}</p>
-                {selectedRow.status === "stale" && selectedRow.reason && (
-                  <p className="ww-stale-note">Stale. {selectedRow.reason}.</p>
-                )}
-                {Controls && (
-                  <Controls inputs={inputs} edit={edit} openPlanet={() => setSelected("planet")} />
-                )}
+                <p className="ww-hint">
+                  The physical values of this world. Both this screen and the solar system map read
+                  them.
+                </p>
+                <PlanetCard inputs={inputs} edit={edit} />
               </section>
-            )
-          )}
-          {/* Extension point: sections other parts of the wizard add under the controls. */}
-          <div data-slot="side-panel">
-            {extensions.map((x) => (
-              <div key={x.id}>{x.sidePanel?.(ctx)}</div>
-            ))}
-          </div>
-        </div>
-
-        <div className="ww-actions" role="group" aria-label="Run">
-          {busy && (
-            <div className="ww-busy" role="status">
-              <progress value={busy.fraction} max={1} aria-label={busy.label} />
-              <span>{busy.label}</span>
-              <button type="button" onClick={() => session.cancel()}>
-                Cancel
-              </button>
+            ) : (
+              selectedRow && (
+                <section className="ww-controls" aria-labelledby="ww-ctl-h">
+                  <h2 id="ww-ctl-h" ref={heading} tabIndex={-1}>
+                    {selectedRow.number}. {selectedRow.title}
+                  </h2>
+                  {STAGE_SUB[selectedRow.id] && (
+                    <p className="ww-sub">{STAGE_SUB[selectedRow.id]}</p>
+                  )}
+                  <p className="ww-hint">{STAGE_ABOUT[selectedRow.id]}</p>
+                  {selectedRow.status === "stale" && selectedRow.reason && (
+                    <p className="ww-stale-note">Out of date. {selectedRow.reason}.</p>
+                  )}
+                  {Controls && (
+                    <Controls inputs={inputs} edit={edit} openPlanet={() => pick("planet")} />
+                  )}
+                  <Check
+                    label="Myth mode (physics limits off)"
+                    checked={inputs.mythMode}
+                    note="Lets mountains and worlds break the rules of physics. The same switch is on the planet card."
+                    onChange={(v) => edit("Myth mode", (d) => void (d.mythMode = v))}
+                  />
+                </section>
+              )
+            )}
+            {/* Extension point: sections other parts of the wizard add under the controls. */}
+            <div data-slot="side-panel">
+              {extensions.map((x) => (
+                <div key={x.id}>{x.sidePanel?.(ctx)}</div>
+              ))}
             </div>
-          )}
-          {compare ? (
-            <>
-              <p className="ww-compare-line">
-                {compare.words.lines[0] ?? "Nothing changed."} Compare, then choose.
-              </p>
-              <button type="button" onClick={() => void session.cancelCompare()}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void session.confirmCompare()}
-              >
-                Confirm
-              </button>
-            </>
-          ) : fresh ? (
-            <button
-              type="button"
-              className="primary"
-              disabled={working}
-              onClick={() => void session.runAll()}
-            >
-              Build the world
-            </button>
-          ) : (
-            <>
-              {selectedRow?.built && (
-                <button
-                  type="button"
-                  className={stale === 0 ? "primary" : ""}
-                  disabled={working || selectedRow.locked}
-                  title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
-                  onClick={() => run(selectedRow.id)}
-                >
-                  Run {selectedRow.title}
-                </button>
-              )}
-              <button
-                type="button"
-                className={stale > 0 ? "primary" : ""}
-                disabled={working || stale === 0}
-                onClick={() => void session.rerunDownstream()}
-              >
-                Re-run what&rsquo;s downstream{stale > 0 ? ` (${stale})` : ""}
-              </button>
-              <button type="button" disabled={working} onClick={() => void session.runAll()}>
-                Run everything
-              </button>
-              <MakeMaps session={session} state={state} />
-            </>
-          )}
+          </div>
+
+          {!wide && actions}
         </div>
+        {VIEW_IDS.map((_, i) => (
+          <LayerKey
+            key={i}
+            n={i + 1}
+            onPress={() => {
+              const c = choices[i];
+              if (c && !c.disabled) setView(c.id);
+            }}
+          />
+        ))}
       </div>
-      {VIEW_IDS.map((_, i) => (
-        <LayerKey
-          key={i}
-          n={i + 1}
-          onPress={() => {
-            const c = choices[i];
-            if (c && !c.disabled) setView(c.id);
-          }}
-        />
-      ))}
     </div>
   );
 }

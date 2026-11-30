@@ -17,33 +17,53 @@ registerWizardExtension({
 
 export { useFeaturePins } from "./useFeatures.ts";
 
-/** The "Make maps…" action: enabled once the biomes are built; opens the export dialog. */
-export function MakeMaps({ session, state }: { session: WizardSession; state: SessionState }) {
+/** The Make maps dialog, when it is open. Mounted once by the screen, whichever button opened it. */
+export function MakeMapsDialog({
+  session,
+  state,
+}: {
+  session: WizardSession;
+  state: SessionState;
+}) {
   const ui = useFeaturesUi();
+  if (!ui.exporting) return null;
+  return (
+    <ExportDialog
+      session={session}
+      state={state}
+      onClose={() => setFeaturesUi({ exporting: false })}
+    />
+  );
+}
+
+/** Whether Make maps… can be used now, and why not when it cannot. */
+export function makeMapsState(state: SessionState): { ready: boolean; title: string } {
   const ready = state.stages.some((s) => s.id === "biomes" && s.hasOutputs);
-  const stale = state.stages.some((s) => s.built && s.status === "stale");
+  return {
+    ready,
+    title: ready
+      ? "Make a globe map, with zones, rivers and markers, in your project"
+      : "Build the biomes first",
+  };
+}
+
+export const openMakeMaps = (): void => setFeaturesUi({ exporting: true });
+
+/** The "Make maps…" button (a world action, not a run: a quiet button in the header). */
+export function MakeMaps({ session, state }: { session: WizardSession; state: SessionState }) {
+  const { ready, title } = makeMapsState(state);
   return (
     <>
       <button
         type="button"
-        className={stale ? "" : "primary"}
+        className="ww-ghost"
         disabled={!ready || state.busy !== null}
-        title={
-          ready
-            ? "Make a globe map, with zones, rivers and markers, in your project"
-            : "Build the biomes first"
-        }
-        onClick={() => setFeaturesUi({ exporting: true })}
+        title={title}
+        onClick={openMakeMaps}
       >
         Make maps…
       </button>
-      {ui.exporting && (
-        <ExportDialog
-          session={session}
-          state={state}
-          onClose={() => setFeaturesUi({ exporting: false })}
-        />
-      )}
+      <MakeMapsDialog session={session} state={state} />
     </>
   );
 }

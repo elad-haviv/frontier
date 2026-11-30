@@ -62,7 +62,7 @@ export function describePreview(summary: PreviewSummary): PreviewWords {
   const lines = changed.map(([name, s]) => `${name} changed over ${percent(s)} of the surface.`);
   const { featuresKept: kept, featuresAdded: added, featuresRemoved: removed } = summary;
   if (added > 0 || removed > 0) {
-    lines.push(`Features: ${kept} kept, ${added} added, ${removed} removed.`);
+    lines.push(`Places: ${kept} kept, ${added} new, ${removed} gone.`);
   }
   return { lines, nothing: lines.length === 0 };
 }

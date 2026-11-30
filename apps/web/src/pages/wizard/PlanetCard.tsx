@@ -1,6 +1,6 @@
 /**
  * The planet card: the one place a planet's physical values live. Changing a value marks the
- * stages that read it stale; nothing is re-run by itself.
+ * stages that read it out of date; nothing is re-run by itself.
  */
 import { type WorldInputs, maxMountainM } from "../../wizard/index.ts";
 import { Check, Choice, Slider, rand } from "./Fields.tsx";
@@ -44,13 +44,15 @@ export function PlanetCard({ inputs, edit }: { inputs: WorldInputs; edit: Edit }
   return (
     <div className="ww-planet">
       <p className="ww-hint">
-        Changing a value marks the stages that read it as stale. Nothing is re-run until you do.
+        Changing a value marks the stages that read it as out of date. Nothing is re-run until you
+        do.
       </p>
       {num("radiusEarth", "Radius", 0.1, 5, 0.05, " × Earth", [0.6, 1.6], "log")}
       {num("gravityG", "Gravity", 0.1, 5, 0.05, " g", [0.5, 1.6], "log")}
       <p className="ww-hint">
-        Tallest mountain this gravity allows: about{" "}
-        {maxMountainM(p, inputs.mythMode).toLocaleString()} m.
+        {inputs.mythMode
+          ? "No limit (myth mode)."
+          : `Tallest mountain this gravity allows: about ${maxMountainM(p, false).toLocaleString()} m.`}
       </p>
       {num("axialTiltDeg", "Axial tilt", 0, 90, 0.5, "°", [0, 45])}
       {num("dayHours", "Day length", 1, 1000, 1, " h", [10, 60], "log")}

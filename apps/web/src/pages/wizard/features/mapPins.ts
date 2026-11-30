@@ -18,6 +18,56 @@ export interface PinPoint {
   locked: boolean;
   /** A point the author may drag (not a line, not locked). */
   movable: boolean;
+  /** How early its name is written: lower comes first, and a name that would overlap is left out. */
+  rank: number;
+}
+
+/** The order names are written in: capitals, cities, ranges and peaks, lakes, the rest, towns, springs. */
+export function labelRank(kind: string, props: Record<string, unknown>): number {
+  if (kind === "settlement") {
+    const size = props["size"];
+    return size === "capital-candidate" ? 0 : size === "city" ? 1 : size === "town" ? 5 : 4;
+  }
+  if (kind === "range" || kind === "peak") return 2;
+  if (kind === "lake") return 3;
+  if (kind === "spring" || kind === "river-source") return 6;
+  return 4;
+}
+
+/** Below this zoom the names of towns and springs are left out. */
+export const SMALL_NAMES_ZOOM = 2;
+
+export interface LabelBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rank: number;
+  /** Always written (the picked one). */
+  must?: boolean;
+  /** Left out unless zoomed in. */
+  small?: boolean;
+}
+
+/**
+ * Which names to write: in rank order (the picked one first), each only if its box does not
+ * overlap one already chosen. Small names (towns, springs) wait for a zoom.
+ */
+export function chooseLabels(boxes: readonly LabelBox[], zoom: number): Set<string> {
+  const order = [...boxes].sort((a, b) => Number(!!b.must) - Number(!!a.must) || a.rank - b.rank);
+  const taken: LabelBox[] = [];
+  const out = new Set<string>();
+  for (const b of order) {
+    if (b.small && !b.must && zoom < SMALL_NAMES_ZOOM) continue;
+    const clash = taken.some(
+      (t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h,
+    );
+    if (clash && !b.must) continue;
+    taken.push(b);
+    out.add(b.id);
+  }
+  return out;
 }
 
 /** What the page gives the map to draw and to tell about clicks. */
@@ -78,6 +128,8 @@ export function drawPins(
   ctx.save();
   ctx.font = `${Math.round(11 * unit)}px system-ui, sans-serif`;
   ctx.textBaseline = "middle";
+  const boxes: LabelBox[] = [];
+  const spots = new Map<string, { x: number; y: number; text: string }>();
   for (const p of pins.points) {
     const at = drag && drag.id === p.id ? drag.position : p.position;
     const q = project(mode, at, w, h, camera);
@@ -102,16 +154,30 @@ export function drawPins(
       ctx.strokeStyle = "rgba(10,14,20,0.9)";
       ctx.stroke();
     }
-    if (p.named || selected) {
-      const text = p.named ? p.label : "";
-      if (text) {
-        ctx.lineWidth = 3 * unit;
-        ctx.strokeStyle = "rgba(10,14,20,0.85)";
-        ctx.strokeText(text, q.x + 6 * unit, q.y);
-        ctx.fillStyle = "#f4f1ea";
-        ctx.fillText(text, q.x + 6 * unit, q.y);
-      }
+    if (p.named && p.label) {
+      const width = ctx.measureText(p.label).width + 4 * unit;
+      const height = 13 * unit;
+      spots.set(p.id, { x: q.x + 6 * unit, y: q.y, text: p.label });
+      boxes.push({
+        id: p.id,
+        x: q.x + 5 * unit,
+        y: q.y - height / 2,
+        w: width,
+        h: height,
+        rank: p.rank,
+        must: selected,
+        small: p.rank >= 5,
+      });
     }
+  }
+  const zoom = (mode === "globe" ? camera.globe.zoom : camera.flat.zoom) ?? 1;
+  for (const id of chooseLabels(boxes, zoom)) {
+    const t = spots.get(id)!;
+    ctx.lineWidth = 3 * unit;
+    ctx.strokeStyle = "rgba(10,14,20,0.85)";
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillStyle = "#f4f1ea";
+    ctx.fillText(t.text, t.x, t.y);
   }
   ctx.restore();
   return out;
@@ -125,4 +191,31 @@ export function lookAt(camera: Camera, at: Vec3): void {
   camera.globe.lon = lon;
   camera.flat.centreLat = Math.max(-1.4, Math.min(1.4, lat));
   camera.flat.centreLon = lon;
+}
+
+/** What a press on the map did once the pointer was let go. */
+export type PressOutcome =
+  | { kind: "move"; id: string }
+  | { kind: "pick"; id: string }
+  | { kind: "place" }
+  | { kind: "unpick" }
+  | { kind: "none" };
+
+/**
+ * What a press on the map (a down and an up of one pointer) means. `pinId` is the pin under the
+ * pointer when it went down; `moved` says it travelled; `dragging` that a pin was being dragged.
+ * While a place is being added, a click anywhere on the map, on a pin too, adds it.
+ */
+export function pressOutcome(p: {
+  pinId: string | null;
+  moved: boolean;
+  dragging: string | null;
+  placing: boolean;
+  selected: string | null;
+}): PressOutcome {
+  if (p.dragging && !p.placing) return { kind: "move", id: p.dragging };
+  if (p.moved) return { kind: "none" };
+  if (p.placing) return { kind: "place" };
+  if (p.pinId) return { kind: "pick", id: p.pinId };
+  return p.selected ? { kind: "unpick" } : { kind: "none" };
 }

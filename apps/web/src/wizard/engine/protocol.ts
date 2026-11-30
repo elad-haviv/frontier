@@ -19,8 +19,10 @@ import type {
   StageStatus,
   WorldInputs,
 } from "../core/index.ts";
+import type { RanRecord } from "./ran.ts";
 
 export type { Progress };
+export type { RanRecord };
 
 /** One row of the pipeline panel. */
 export interface StageRow {
@@ -46,6 +48,8 @@ export interface Snapshot {
   version: string;
   /** The grid sizes that hold any results, smallest first. */
   resolutions: number[];
+  /** What each stage that is out of date last ran with: the part of the world to save. */
+  ran: RanRecord;
 }
 
 /** Everything a view needs to draw the world at one grid size. */
@@ -73,6 +77,15 @@ export interface RunRequest {
   force?: boolean;
 }
 
+/** Builds the stages in `have` as they were when the world was saved (see ran.ts). */
+export interface RestoreRequest {
+  /** The stages that had results. */
+  have: StageId[];
+  ran: RanRecord;
+  /** Grid size to build at. */
+  n: number;
+}
+
 export interface RunReport {
   ran: { stage: StageId; action: "generated" | "reused" | "skipped-locked" }[];
   skipped: { stage: StageId; reason: "not-built" | "locked" | "blocked" }[];
@@ -91,6 +104,16 @@ export interface PreviewSummary {
   featuresKept: number;
   featuresAdded: number;
   featuresRemoved: number;
+}
+
+/** What a run of several stages would change, per stage that was made again. */
+export interface BatchPreviewResult {
+  report: RunReport;
+  /** One per stage that was generated again, in run order. */
+  summaries: PreviewSummary[];
+  before: Frame;
+  after: Frame;
+  snapshot: Snapshot;
 }
 
 export interface PreviewResult {
@@ -112,9 +135,14 @@ export interface ImportPicture {
 export type Request =
   | { type: "setInputs"; inputs: WorldInputs }
   | { type: "snapshot" }
+  | ({ type: "restore" } & RestoreRequest)
   | ({ type: "run" } & RunRequest)
   | { type: "frame"; n: number }
   | { type: "preview"; stage: StageId; n: number }
+  /** Runs several stages so they can be taken back: follow with `keepBatch` or `revertBatch`. */
+  | { type: "previewBatch"; scope: "from" | "all"; stage?: StageId; n: number }
+  | { type: "keepBatch" }
+  | { type: "revertBatch" }
   | { type: "commit"; stage: StageId; n: number }
   | { type: "discard"; stage: StageId; n: number }
   /** Hands the engine a picture that an `ImportRef` with this `assetId` refers to. */

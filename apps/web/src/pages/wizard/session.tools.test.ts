@@ -18,6 +18,7 @@ function api(inputs: Record<string, unknown>) {
   };
   return {
     world: async () => ({ world }),
+    saved: () => world.inputs,
     saveWorld: async (_id: string, body: SaveWorldRequest) => {
       world = { ...world, inputs: body.inputs, revision: world.revision + 1 };
       return { world };
@@ -31,13 +32,15 @@ afterEach(() => {
   session = null;
 });
 
+let lastApi: ReturnType<typeof api> | null = null;
 async function open(
   inputs = recordOf(defaultInputs(48213, "Aldmere"), false),
   loadImport?: (ref: ReturnType<typeof importRefs>[number]) => Promise<ImportPicture | null>,
 ) {
+  lastApi = api(inputs);
   session = new WizardSession({
     worldId: "abcd1234",
-    api: api(inputs),
+    api: lastApi,
     engine: createEngine({ mode: "inline" }),
     refine: false,
     saveDelay: 5,
@@ -178,6 +181,40 @@ describe("imported pictures", () => {
     expect(s.state.built).toBe(true);
     await s.registerImport("uploads/mask.png", picture);
     expect(s.state.missingImports).toEqual([]);
+  });
+
+  it("reopening after the picture was changed keeps the stages out of date and shows the old picture's land", async () => {
+    const flipped: ImportPicture = {
+      ...picture,
+      pixels: Float32Array.from(picture.pixels, (v) => 1 - v),
+    };
+    const refB = { ...ref, assetId: "uploads/flipped.png", name: "flipped.png", hash: "other" };
+    const pictures: Record<string, ImportPicture> = {
+      "uploads/mask.png": picture,
+      "uploads/flipped.png": flipped,
+    };
+    const load = async (r: { assetId: string }) => pictures[r.assetId] ?? null;
+    const s = await open(withImport(), load);
+    const old = Array.from(s.state.frame!.rasters["crust.mask"]!);
+    await s.edit("Import", (d) => void (d.stages.crust.import = refB));
+    for (const id of ["crust", "height", "climate", "water", "biomes"]) {
+      expect(status(s, id)).toBe("stale");
+    }
+    await s.flushSave();
+    const saved = lastApi!.saved() as { wizard: { ran?: unknown } };
+    expect(JSON.stringify(saved.wizard).length).toBeLessThan(4000);
+
+    const again = await open(saved as Record<string, unknown>, load);
+    for (const id of ["crust", "height", "climate", "water", "biomes", "landmarks"]) {
+      expect(status(again, id)).toBe("stale");
+    }
+    expect(again.state.inputs.stages.crust.import?.assetId).toBe("uploads/flipped.png");
+    expect(again.state.missingImports).toEqual([]);
+    expect(Array.from(again.state.frame!.rasters["crust.mask"]!)).toEqual(old);
+    // Running it takes the new picture.
+    await again.rerunDownstream();
+    await again.confirmCompare();
+    expect(Array.from(again.state.frame!.rasters["crust.mask"]!)).not.toEqual(old);
   });
 
   it("a thrown fetch counts as missing", async () => {

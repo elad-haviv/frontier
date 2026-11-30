@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
+import { labelRank } from "./mapPins.ts";
 import type { Feature, WorldInputs } from "../../../wizard/index.ts";
 import {
   type FeatureRow,
@@ -74,6 +75,7 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
         user: r.user,
         locked: r.locked,
         movable: r.geom === "point" && !r.locked,
+        rank: labelRank(r.kind, r.props),
       }));
   }, [rows, ui.selected]);
 

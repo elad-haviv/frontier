@@ -152,11 +152,15 @@ export function SeedGallery({
               className="ww-seed-card"
               data-ready={thumbs[seed] ? "true" : "false"}
               aria-label={`Use seed ${seed}`}
+              aria-current={state.built && seed === state.inputs.seed ? "true" : undefined}
               disabled={state.busy !== null}
               onClick={() => void pick(seed)}
             >
               <Thumb pixels={thumbs[seed]} />
               <span>{seed}</span>
+              {state.built && seed === state.inputs.seed && (
+                <span className="ww-seed-now">This world</span>
+              )}
             </button>
           </li>
         ))}

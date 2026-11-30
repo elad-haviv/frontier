@@ -36,9 +36,26 @@ describe("name generator", () => {
           expect(name.length, name).toBeGreaterThanOrEqual(3);
           expect(name, name).toMatch(/^[\p{L}][\p{L} '-]*$/u);
           expect(name).not.toMatch(/(.)\1\1/);
+          expect(name, name).not.toMatch(/[aeiouyö]{3}/i);
         }
       }
     }
+  });
+
+  it("never runs three vowels together, and keeps the ending of the word", () => {
+    for (let k = 0; k < 400; k++) {
+      const name = makeName({
+        seed: k,
+        id: `settlement-${k}`,
+        kind: "settlement",
+        flavour: NAME_FLAVOURS[k % NAME_FLAVOURS.length]!,
+        roll: k % 3,
+      });
+      expect(name, name).not.toMatch(/[aeiouyö]{3}/i);
+    }
+    // The same request still gives the same name.
+    const req2 = { seed: 5, id: "settlement-x", kind: "settlement", flavour: "soft", roll: 1 } as const;
+    expect(makeName(req2)).toBe(makeName({ ...req2 }));
   });
 
   it("wraps the name in words for what the place is", () => {

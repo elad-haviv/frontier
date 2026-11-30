@@ -133,7 +133,7 @@ describe("the engine client on the main thread", () => {
     expect(status(snap, "crust")).toBe("generated");
     expect(status(snap, "height")).toBe("stale");
     expect(snap.stages.find((r) => r.id === "height")!.reason).toBe(
-      "Upstream changed: Land and sea",
+      "Land and sea changed",
     );
   });
 

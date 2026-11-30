@@ -3,3 +3,4 @@ export * from "./protocol.ts";
 export * from "./client.ts";
 export { describePreview, layerWords, type PreviewWords } from "./words.ts";
 export { explainStale, changedKeys } from "./reasons.ts";
+export { applyPatch, diffPatch, trimPatch, EMPTY_RAN, type Patch } from "./ran.ts";

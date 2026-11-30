@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
+import { compareButton, overlays, runBar } from "./wizardHelpers.ts";
 
 /**
  * The World Wizard's map tools (stage 36): the quick start gallery, the brush and its strokes as
@@ -38,7 +39,7 @@ async function open(page: Page, project: string, id: string): Promise<void> {
 }
 
 async function build(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Build the world" }).click();
+  await page.getByRole("button", { name: /Build from seed/ }).click();
   for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
     await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
   }
@@ -91,7 +92,7 @@ async function colourAt(page: Page, fx: number, fy: number): Promise<[number, nu
 
 /** Rivers and places off, so the colours under a point are the land's own. */
 async function overlaysOff(page: Page): Promise<void> {
-  const group = page.getByRole("group", { name: "Overlays" });
+  const group = await overlays(page);
   for (const name of ["Rivers", "Places"]) {
     const b = group.getByRole("button", { name, exact: true });
     if ((await b.getAttribute("aria-pressed")) === "true") await b.click();
@@ -295,8 +296,8 @@ test("painting sea over land changes the map, marks the stage edited and downstr
   await brushOn(page, "Paint land");
   await stroke(page);
   await expect(chip(page, "Land and sea")).toHaveText("Edited by hand");
-  await expect(chip(page, "Heights")).toHaveText("Stale");
-  await expect(chip(page, "Biomes")).toHaveText("Stale");
+  await expect(chip(page, "Heights")).toHaveText("Out of date");
+  await expect(chip(page, "Biomes")).toHaveText("Out of date");
   await settled(page);
   const withLand = await canvasBytes(page);
   // The stroke is land under the pointer.
@@ -316,11 +317,11 @@ test("painting sea over land changes the map, marks the stage edited and downstr
   // It stays when the stage is run again with another preset.
   await brushButton(page).click(); // brush off
   await page.getByRole("button", { name: /Archipelago/ }).click();
-  await page.getByRole("button", { name: "Run Land and sea" }).click();
+  await (await runBar(page, "Run Land and sea")).click();
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await compareButton(page, "Confirm").click();
   await expect(chip(page, "Land and sea")).toHaveText("Edited by hand");
   await settled(page);
   const [r3, , b3] = await colourAt(page, 0.48, 0.5);
@@ -429,12 +430,12 @@ test("the raise brush changes the heights, the keys work, and Clear my edits ask
   await stroke(page);
   await stroke(page);
   await expect(chip(page, "Heights")).toHaveText("Edited by hand");
-  await expect(chip(page, "Climate")).toHaveText("Stale");
-  await expect(chip(page, "Water")).toHaveText("Stale");
+  await expect(chip(page, "Climate")).toHaveText("Out of date");
+  await expect(chip(page, "Water")).toHaveText("Out of date");
   await settled(page);
   expect(await canvasBytes(page)).not.toBe(original);
   // Never run by itself: the rivers and biomes were not rebuilt.
-  await expect(chip(page, "Biomes")).toHaveText("Stale");
+  await expect(chip(page, "Biomes")).toHaveText("Out of date");
 
   // Set height and Smooth are there too, and a drag with one is a stroke like any other.
   await mode(page, "Set height").click();
@@ -502,7 +503,7 @@ test("a locked area is hatched, can be hidden and unlocked, and keeps its land w
   await open(page, project, id);
   await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
-  await layer(page, "Crust").click();
+  await layer(page, "Land and sea").click();
   await settled(page);
   const plain = await canvasBytes(page);
 
@@ -528,11 +529,11 @@ test("a locked area is hatched, can be hidden and unlocked, and keeps its land w
   await brushButton(page).click(); // brush off
   const inside = await cropBytes(page, 0.48, 0.5, 8);
   await page.getByRole("button", { name: /Archipelago/ }).click();
-  await page.getByRole("button", { name: "Run Land and sea" }).click();
+  await (await runBar(page, "Run Land and sea")).click();
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await compareButton(page, "Confirm").click();
   await expect(page.getByRole("region", { name: "Before and after" })).toHaveCount(0);
   await settled(page);
   expect(await cropBytes(page, 0.48, 0.5, 8)).toBe(inside);
@@ -633,8 +634,8 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
-  await layer(page, "Crust").click();
+  await compareButton(page, "Confirm").click();
+  await layer(page, "Land and sea").click();
   await settled(page);
 
   // The card under the controls: what is imported and what it implies.
@@ -661,7 +662,7 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
   await page.reload();
   await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
   await page.getByRole("button", { name: "Flat", exact: true }).click();
-  await layer(page, "Crust").click();
+  await layer(page, "Land and sea").click();
   await settled(page);
   await expect(
     page
@@ -676,7 +677,7 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
 
   // Back to generated.
   await page.getByRole("button", { name: "Go back to generated" }).click();
-  await expect(chip(page, "Land and sea")).toHaveText("Stale");
+  await expect(chip(page, "Land and sea")).toHaveText("Out of date");
   await expect(page.getByRole("region", { name: /Imported picture/ })).toHaveCount(0);
 });
 
@@ -727,10 +728,10 @@ test("import a height map: black and white in metres, a detected sea grey, the a
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await compareButton(page, "Confirm").click();
   await expect(chip(page, "Land and sea")).toHaveText("Generated");
-  await expect(chip(page, "Heights")).toHaveText("Stale");
-  await page.getByRole("button", { name: /Re-run what.s downstream/ }).click();
+  await expect(chip(page, "Heights")).toHaveText("Out of date");
+  await (await runBar(page, /Re-run what.s downstream/)).click();
   await expect(chip(page, "Heights")).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.getByRole("region", { name: "Imported picture for Heights" })).toContainText(
     "relief.png",
@@ -765,7 +766,7 @@ test("a picture that is gone says so, and the stage can be picked again or made 
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await compareButton(page, "Confirm").click();
   await expect
     .poll(async () => JSON.stringify((await saved(page, project, id))["stages"]), {
       timeout: 15_000,

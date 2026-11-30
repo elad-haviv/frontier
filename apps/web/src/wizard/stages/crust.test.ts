@@ -12,6 +12,7 @@ import {
   layer,
   listStages,
   makeGrid,
+  presetById,
   updateInputs,
   type WorldInputs,
 } from "../core/index.ts";
@@ -121,6 +122,35 @@ describe("crust stage", () => {
       }),
     );
     expect(p.statuses().crust).toBe("generated");
+  });
+
+  it("does not go stale when 'my own stack' starts as a copy of the preset, nor when its ids differ", async () => {
+    const base = defaultInputs(8);
+    const p = pipeline(base);
+    await p.run("crust");
+    const preset = presetById(base.stages.crust.presetId);
+    const copy = updateInputs(base, (d) => {
+      d.stages.crust.source = "stack";
+      d.stages.crust.stack = preset.stack.map((l, k) => ({ ...l, id: `layer-${k}` }));
+    });
+    p.setInputs(copy);
+    expect(p.statuses().crust).toBe("generated");
+    // A real change to the stack does.
+    p.setInputs(
+      updateInputs(copy, (d) => {
+        d.stages.crust.stack = d.stages.crust.stack.map((l, k) =>
+          k === 0 ? { ...l, scale: l.scale + 1 } : l,
+        );
+      }),
+    );
+    expect(p.statuses().crust).toBe("stale");
+    // And so does going back to a different preset.
+    p.setInputs(
+      updateInputs(base, (d) => {
+        d.stages.crust.presetId = "archipelago";
+      }),
+    );
+    expect(p.statuses().crust).toBe("stale");
   });
 
   describe("import", () => {

@@ -54,7 +54,7 @@ export const STATUS_WORDS: Record<StageStatus, string> = {
   empty: "Empty",
   generated: "Generated",
   edited: "Edited by hand",
-  stale: "Stale",
+  stale: "Out of date",
   locked: "Locked",
 };
 
@@ -65,6 +65,11 @@ export const STATUS_HELP: Record<StageStatus, string> = {
   edited: "Up to date, with changes made by hand.",
   stale: "Something it depends on changed since it ran.",
   locked: "Frozen: running everything leaves it alone.",
+};
+
+/** A few words under a stage's title where the title alone promises too much. */
+export const STAGE_SUB: Partial<Record<StageId, string>> = {
+  civilisations: "Settlement sites for now",
 };
 
 export interface LayerChoice {

@@ -58,6 +58,19 @@ const KIND_ORDER = [
 export const USER_KINDS = ["landmark", "settlement", "custom"] as const;
 export type UserKind = (typeof USER_KINDS)[number];
 
+/** What a place is called in a list: its name, or "Unnamed" and what is known of it. */
+export function listLabel(row: Pick<FeatureRow, "name" | "kind" | "label">): string {
+  if (row.name) return row.name;
+  const base = kindWords(row.kind).singular;
+  const rest = row.label.startsWith(`${base}, `) ? row.label.slice(base.length + 2) : "";
+  return rest ? `Unnamed · ${rest}` : "Unnamed";
+}
+
+/** The heading of a picked place: its name, or "Unnamed settlement". */
+export function placeHeading(row: Pick<FeatureRow, "name" | "kind">): string {
+  return row.name ?? `Unnamed ${kindWords(row.kind).singular.toLowerCase()}`;
+}
+
 /** Kinds "Name everything" leaves alone: a spring is named by its river. */
 const SKIP_NAMING = new Set(["spring"]);
 

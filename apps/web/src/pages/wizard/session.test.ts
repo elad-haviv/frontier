@@ -101,6 +101,8 @@ describe("the wizard session", () => {
     await s.redo();
     expect(status(s, "climate")).toBe("stale");
     expect(await s.rerunDownstream()).toBe(true);
+    expect(s.state.compare?.batch).toBeDefined();
+    await s.confirmCompare();
     expect(status(s, "climate")).toBe("generated");
   });
 
@@ -205,5 +207,146 @@ describe("the wizard session", () => {
     expect(hasManualWork({ ...plain, locks: [{ kind: "stage", id: "l", stage: "crust" }] })).toBe(
       false,
     );
+  });
+});
+
+describe("running several stages at once", () => {
+  it("shows one comparison for what follows, with a line per stage, and Cancel puts the old world back", async () => {
+    const { s } = await open();
+    await s.runAll();
+    const old = Array.from(s.state.frame!.rasters["biomes.class"]!);
+    const oldFrame = s.state.frame;
+    await s.commitSea(900);
+    const before = s.state.stages.map((r) => `${r.id}:${r.status}`);
+    expect(await s.rerunDownstream()).toBe(true);
+    const c = s.state.compare!;
+    expect(c.batch!.parts.map((p) => p.stage)).toEqual(
+      expect.arrayContaining(["climate", "water", "biomes", "landmarks", "civilisations"]),
+    );
+    expect(c.words.lines.some((l) => l.startsWith("Climate: "))).toBe(true);
+    expect(Array.from(c.before.rasters["biomes.class"]!)).toEqual(old);
+    expect(Array.from(c.after.rasters["biomes.class"]!)).not.toEqual(old);
+    // Nothing is kept until it is confirmed: the screen still shows the old world, out of date.
+    expect(s.state.frame).toBe(oldFrame);
+    expect(s.state.stages.map((r) => `${r.id}:${r.status}`)).toEqual(before);
+
+    await s.cancelCompare();
+    expect(s.state.compare).toBeNull();
+    expect(s.state.stages.map((r) => `${r.id}:${r.status}`)).toEqual(before);
+    expect(s.state.frame).toBe(oldFrame);
+    // The old results are really back in the engine, not just on the screen.
+    const frame = await s.fullFrame();
+    expect(Array.from(frame!.rasters["biomes.class"]!)).toEqual(old);
+
+    // Again, and keep it.
+    await s.rerunDownstream();
+    await s.confirmCompare();
+    expect(status(s, "biomes")).toBe("generated");
+    expect(Array.from(s.state.frame!.rasters["biomes.class"]!)).not.toEqual(old);
+  });
+
+  it("Run everything compares too when stages have results, and the first build does not", async () => {
+    const { s } = await open();
+    await s.runEverything();
+    expect(s.state.compare).toBeNull();
+    expect(status(s, "biomes")).toBe("generated");
+    await s.edit("Seed", (d) => void (d.seed = 99));
+    await s.runEverything();
+    expect(s.state.compare?.batch).toBeDefined();
+    expect(s.state.compare!.batch!.parts.length).toBeGreaterThanOrEqual(7);
+    await s.confirmCompare();
+    expect(status(s, "crust")).toBe("generated");
+    expect(s.state.compare).toBeNull();
+  });
+
+  it("an edit while comparing takes the new results back", async () => {
+    const { s } = await open();
+    await s.runAll();
+    await s.commitSea(900);
+    await s.rerunDownstream();
+    expect(s.state.compare).not.toBeNull();
+    await s.edit("Mountains", (d) => void (d.stages.height.mountainScale = 2));
+    expect(s.state.compare).toBeNull();
+    expect(status(s, "height")).toBe("stale");
+  });
+});
+
+describe("reopening a world", () => {
+  /** Saves what the session has, as the server would keep it, and opens that in a new session. */
+  async function reopen(from: WizardSession, api: ReturnType<typeof fakeApi>) {
+    await from.flushSave();
+    const saved = api.saves.at(-1)!;
+    const again = await open(
+      fakeApi({ name: saved.name ?? "Aldmere", inputs: saved.inputs as World["inputs"] }),
+    );
+    return { second: again.s, saved };
+  }
+  const layer = (s: WizardSession, id: string) => Array.from(s.state.frame!.rasters[id]!);
+
+  it("keeps the stages that were out of date after a sea level change out of date, with their old results", async () => {
+    const { s, api } = await open();
+    await s.runAll();
+    const old = layer(s, "biomes.class");
+    const oldRivers = layer(s, "water.flow");
+    await s.commitSea(900);
+    for (const id of ["climate", "water", "biomes", "landmarks", "civilisations"]) {
+      expect(status(s, id)).toBe("stale");
+    }
+    const { second, saved } = await reopen(s, api);
+    for (const id of ["crust", "height"]) expect(status(second, id)).toBe("generated");
+    for (const id of ["climate", "water", "biomes", "landmarks", "civilisations"]) {
+      expect(status(second, id)).toBe("stale");
+    }
+    expect(second.state.inputs.planet.seaLevelM).toBe(900);
+    // The map still shows the results of the sea level they were made with.
+    expect(layer(second, "biomes.class")).toEqual(old);
+    expect(layer(second, "water.flow")).toEqual(oldRivers);
+    expect(second.state.stages.find((r) => r.id === "biomes")!.reason).toMatch(/sea level/i);
+    // And it is small: a few values, not a copy of the inputs for every stage.
+    const wizard = (saved.inputs as { wizard: { ran: unknown } }).wizard;
+    expect(JSON.stringify(wizard).length).toBeLessThan(1500);
+
+    // Re-running what is out of date brings the map to the new sea level.
+    expect(await second.rerunDownstream()).toBe(true);
+    await second.confirmCompare();
+    for (const id of ["climate", "water", "biomes"]) expect(status(second, id)).toBe("generated");
+    expect(layer(second, "biomes.class")).not.toEqual(old);
+  });
+
+  it("a world with nothing out of date reopens with nothing out of date and saves nothing extra", async () => {
+    const { s, api } = await open();
+    await s.runAll();
+    const { second, saved } = await reopen(s, api);
+    for (const r of second.state.stages.filter((r) => r.built)) expect(r.status).toBe("generated");
+    expect((saved.inputs as { wizard: { ran?: unknown } }).wizard.ran).toBeUndefined();
+  });
+
+  it("a stage that was run later than the one it reads stays out of date with the reason", async () => {
+    const { s, api } = await open();
+    await s.runAll();
+    await s.edit("Mountains", (d) => void (d.stages.height.mountainScale = 1.6));
+    expect(status(s, "height")).toBe("stale");
+    await s.runStage("height");
+    await s.confirmCompare();
+    expect(status(s, "height")).toBe("generated");
+    expect(status(s, "climate")).toBe("stale");
+    const { second } = await reopen(s, api);
+    expect(status(second, "height")).toBe("generated");
+    expect(status(second, "climate")).toBe("stale");
+    expect(status(second, "water")).toBe("stale");
+    expect(second.state.stages.find((r) => r.id === "climate")!.reason).toContain("Heights");
+  });
+
+  it("a stage that was never run stays empty", async () => {
+    const { s, api } = await open();
+    await s.runStage("crust");
+    const { second } = await reopen(s, api);
+    expect(status(second, "crust")).toBe("generated");
+    expect(status(second, "height")).toBe("empty");
+  });
+
+  it("a world saved before this record existed is built from its inputs as before", async () => {
+    const { s } = await open(fakeApi({ inputs: recordOf(defaultInputs(7, "Old"), true) }));
+    expect(status(s, "biomes")).toBe("generated");
   });
 });

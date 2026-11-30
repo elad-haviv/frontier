@@ -6,12 +6,12 @@
 
 /** What the person knows each key of a stage's slice as. Keys not listed are shown as written. */
 const WORDS: Record<string, string> = {
-  source: "land source",
-  landFraction: "land share",
-  seedOffset: "the roll",
-  preset: "preset",
-  stack: "noise stack",
-  import: "imported picture",
+  source: "the land's shape",
+  landFraction: "the land's shape",
+  seedOffset: "the land's shape",
+  preset: "the land's shape",
+  stack: "the land's shape",
+  import: "the land's shape",
   mountainScale: "mountain scale",
   roughness: "roughness",
   gravityG: "gravity",
@@ -72,6 +72,8 @@ export interface StaleFacts {
   seedAfter: number;
   /** The titles of the stages it reads that were re-run since it was, or are stale themselves. */
   upstream: readonly string[];
+  /** The titles of the stages it reads that were changed by hand (a brush stroke, a lock). */
+  edited?: readonly string[];
 }
 
 const list = (items: string[]): string =>
@@ -79,14 +81,33 @@ const list = (items: string[]): string =>
     ? items.join(", ")
     : `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`;
 
-/** "Sea level changed", "Land share, preset changed", "Upstream changed: Heights", or null if unclear. */
-export function explainStale(f: StaleFacts): string | null {
-  const own = changedKeys(f.before, f.after).map((k) => WORDS[k] ?? k);
-  if (f.seedBefore !== undefined && f.seedBefore !== f.seedAfter) own.unshift("world seed");
-  if (own.length > 0) {
-    const text = list(own);
-    return `${text.charAt(0).toUpperCase()}${text.slice(1)} changed`;
+const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/** The value at the first key called `key`, however deep in the slice. */
+function valueAt(slice: unknown, key: string): unknown {
+  if (!slice || typeof slice !== "object") return undefined;
+  const o = slice as Record<string, unknown>;
+  if (key in o) return o[key];
+  for (const v of Object.values(o)) {
+    const found = valueAt(v, key);
+    if (found !== undefined) return found;
   }
-  if (f.upstream.length > 0) return `Upstream changed: ${list([...f.upstream])}`;
+  return undefined;
+}
+
+/**
+ * "Sea level changed", "The land's shape changed", "Myth mode turned on", "Heights changed",
+ * "Heights edited by hand", or null if unclear.
+ */
+export function explainStale(f: StaleFacts): string | null {
+  const keys = changedKeys(f.before, f.after);
+  const own = [...new Set(keys.map((k) => WORDS[k] ?? k))];
+  if (f.seedBefore !== undefined && f.seedBefore !== f.seedAfter) own.unshift("world seed");
+  if (own.length === 1 && keys[0] === "mythMode") {
+    return `Myth mode turned ${valueAt(f.after, "mythMode") ? "on" : "off"}`;
+  }
+  if (own.length > 0) return `${sentence(list(own))} changed`;
+  if (f.upstream.length > 0) return `${sentence(list([...f.upstream]))} changed`;
+  if (f.edited && f.edited.length > 0) return `${sentence(list([...f.edited]))} edited by hand`;
   return null;
 }

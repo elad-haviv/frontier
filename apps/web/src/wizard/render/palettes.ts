@@ -280,11 +280,11 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
       );
     case "crust":
       return {
-        title: "Crust",
+        title: "Land and sea",
         kind: "categories",
         stops: [
-          { colour: rgbHex(crustRgb(true, 0.5)), label: "Continental" },
-          { colour: rgbHex(crustRgb(false, 0)), label: "Oceanic" },
+          { colour: rgbHex(crustRgb(true, 0.5)), label: "Continental crust" },
+          { colour: rgbHex(crustRgb(false, 0)), label: "Oceanic crust" },
         ],
       };
     case "biomes":

@@ -19,6 +19,7 @@ import {
   handWork,
   uses,
 } from "./brushModel.ts";
+import { Seg } from "../Seg.tsx";
 import { useBrushNow } from "./paint.ts";
 import { nudgeSize, resetTools, setTools, useTools } from "./toolsStore.ts";
 
@@ -55,50 +56,58 @@ export function BrushToolbar({ ctx }: { ctx: ExtensionContext }) {
   const reason = now.availability.ok ? null : now.availability.reason;
   return (
     <>
-      <div className="ww-seg" role="group" aria-label="Pointer tool">
-        <button type="button" aria-pressed={!on} onClick={() => setTools({ brushOn: false })}>
-          Move
-        </button>
-        <button
-          type="button"
-          aria-pressed={on}
-          aria-disabled={reason ? true : undefined}
-          aria-describedby={reason && asked ? "ww-brush-why" : undefined}
-          title={reason ?? "Paint on the map (B)"}
-          className={reason ? "is-off" : undefined}
-          onClick={() => void toggle()}
-        >
-          Brush
-        </button>
-      </div>
+      <Seg
+        label="Pointer tool"
+        items={[
+          { id: "move", text: "Move", on: !on, onClick: () => setTools({ brushOn: false }) },
+          {
+            id: "brush",
+            text: "Brush",
+            on,
+            ariaDisabled: !!reason,
+            describedBy: reason && asked ? "ww-brush-why" : undefined,
+            title: reason ?? "Paint on the map (B)",
+            className: reason ? "is-off" : undefined,
+            onClick: () => void toggle(),
+          },
+        ]}
+      />
       {reason && asked && (
         <span className="ww-brush-why" id="ww-brush-why" role="status">
           {reason}
         </span>
       )}
-      {on && now.mode && <BrushBar mode={now.mode} stage={ctx.selected as StageId} />}
+      {/* On a phone the brush's settings are a sheet at the bottom (BrushSheet). */}
+      {on && now.mode && !ctx.phone && (
+        <BrushBar mode={now.mode} stage={ctx.selected as StageId} sheet={false} />
+      )}
     </>
   );
 }
 
-function BrushBar({ mode, stage }: { mode: ToolMode; stage: StageId }) {
+/** On a phone: the brush's settings in the place of the Run bar, with a Done that puts it down. */
+export function BrushSheet({ ctx }: { ctx: ExtensionContext }) {
+  const tools = useTools();
+  const now = useBrushNow(ctx.state, ctx.selected, tools);
+  if (!ctx.phone || !now.availability.ok || !tools.brushOn || !now.mode) return null;
+  return <BrushBar mode={now.mode} stage={ctx.selected as StageId} sheet />;
+}
+
+function BrushBar({ mode, stage, sheet }: { mode: ToolMode; stage: StageId; sheet: boolean }) {
   const tools = useTools();
   const brush = STAGE_BRUSHES[stage]!;
   const needs = uses(mode);
   return (
-    <div className="ww-brushbar" role="group" aria-label="Brush">
-      <div className="ww-seg" role="group" aria-label="Brush mode">
-        {brush.modes.map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={mode === m}
-            onClick={() => setTools({ mode: m })}
-          >
-            {MODE_LABELS[m]}
-          </button>
-        ))}
-      </div>
+    <div className={`ww-brushbar${sheet ? " is-sheet" : ""}`} role="group" aria-label="Brush">
+      <Seg
+        label="Brush mode"
+        items={brush.modes.map((m) => ({
+          id: m,
+          text: MODE_LABELS[m],
+          on: mode === m,
+          onClick: () => setTools({ mode: m }),
+        }))}
+      />
       <label className="ww-mini">
         <span>Size</span>
         <input
@@ -169,18 +178,24 @@ function BrushBar({ mode, stage }: { mode: ToolMode; stage: StageId }) {
         </label>
       )}
       {needs.edge && (
-        <div className="ww-seg" role="group" aria-label="Edge">
-          {(["soft", "hard"] as const).map((e) => (
-            <button
-              key={e}
-              type="button"
-              aria-pressed={tools.edge === e}
-              onClick={() => setTools({ edge: e })}
-            >
-              {e === "soft" ? "Soft edge" : "Hard edge"}
-            </button>
-          ))}
-        </div>
+        <Seg
+          label="Edge"
+          items={(["soft", "hard"] as const).map((e) => ({
+            id: e,
+            text: e === "soft" ? "Soft edge" : "Hard edge",
+            on: tools.edge === e,
+            onClick: () => setTools({ edge: e }),
+          }))}
+        />
+      )}
+      {sheet && (
+        <button
+          type="button"
+          className="primary ww-brush-done"
+          onClick={() => setTools({ brushOn: false })}
+        >
+          Done
+        </button>
       )}
       {mode === "lock" ? (
         <p className="ww-hint ww-brushbar-note">

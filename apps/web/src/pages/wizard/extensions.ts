@@ -21,6 +21,8 @@ export interface ExtensionContext {
   month: number;
   /** The stage whose controls are open ("planet" for the planet card). */
   selected: StageId | "planet";
+  /** The screen is phone-sized: tools that need room show as a sheet at the bottom instead. */
+  phone: boolean;
   /** Changes the map's layer. */
   setView: (view: ViewId) => void;
 }
@@ -29,6 +31,8 @@ export interface WizardExtension {
   id: string;
   /** Buttons for the strip above the map. */
   toolbar?: (ctx: ExtensionContext) => ReactNode;
+  /** On a phone: a sheet that takes the place of the Run bar while it has something to show. */
+  sheet?: (ctx: ExtensionContext) => ReactNode;
   /** A section under the selected stage's controls. */
   sidePanel?: (ctx: ExtensionContext) => ReactNode;
 }
