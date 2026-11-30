@@ -165,7 +165,7 @@ function HowItWorks({ seed }: { seed: number }) {
       <ol>
         <li>
           <b>Pick a start.</b> Choose one of the seeds on the map. The world is built from it in a
-          few seconds. (Or build from seed {seed}, below.)
+          few seconds. (Or use Build from seed {seed}.)
         </li>
         <li>
           <b>Look and change.</b> Pick a stage in the pipeline and change its settings, or paint on

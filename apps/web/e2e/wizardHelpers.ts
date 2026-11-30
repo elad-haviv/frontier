@@ -7,8 +7,11 @@ import type { Locator, Page } from "@playwright/test";
 export async function runBar(page: Page, name: string | RegExp): Promise<Locator> {
   const bar = page.getByRole("group", { name: "Run" });
   const direct = bar.getByRole("button", { name });
+  const more = bar.getByRole("button", { name: /More/ });
+  // The bar is Cancel and Confirm while a comparison is open: wait for it to be the Run bar.
+  await direct.or(more).first().waitFor();
   if ((await direct.count()) > 0) return direct.first();
-  await bar.getByRole("button", { name: /More/ }).click();
+  await more.click();
   return page.getByRole("menuitem", { name });
 }
 

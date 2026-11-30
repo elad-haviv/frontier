@@ -360,7 +360,10 @@ test("the planet card marks stages stale without running them, and the world sur
   for (const t of ["Climate", "Water", "Biomes"]) {
     await expect(chip(page, t)).toHaveText("Out of date", { timeout: 30_000 });
   }
-  await page.getByRole("button", { name: "Reloaded world", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Reloaded world", exact: true })
+    .or(page.getByRole("button", { name: "Planet card", exact: true }))
+    .click();
   await expect(page.getByRole("slider", { name: "Axial tilt" })).toHaveValue("40");
 });
 

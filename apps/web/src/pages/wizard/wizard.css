@@ -262,13 +262,13 @@
   .ww-center {
     min-height: 0;
   }
-  .ww-map {
+  .ww-center .ww-map {
     flex: 1 1 0;
     height: auto;
     min-height: 9rem;
   }
   /* The comparison gives way to the map: its list scrolls and Cancel and Confirm stay in view. */
-  .ww-compare {
+  .ww-center .ww-compare {
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
@@ -434,7 +434,10 @@
   padding-block: 0.25rem;
 }
 
-/* How this works, on a world that has not been built. */
+/* How this works, on a world that has not been built: nothing else competes with it. */
+.ww-right:has(.ww-how) .ww-handwork {
+  display: none;
+}
 .ww-how ol {
   margin: 0;
   padding-left: 1.2rem;

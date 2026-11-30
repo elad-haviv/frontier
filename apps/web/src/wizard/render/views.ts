@@ -81,7 +81,12 @@ export const VIEWS: readonly ViewDef[] = [
     ],
     needs: [],
   },
-  { id: "crust", title: "Land and sea", uses: ["crust.mask", "crust.field", "height.v0"], needs: [] },
+  {
+    id: "crust",
+    title: "Land and sea",
+    uses: ["crust.mask", "crust.field", "height.v0"],
+    needs: [],
+  },
   { id: "height", title: "Height", uses: ["height.v0", "height.final"], needs: ["height.v0"] },
   {
     id: "temperature",

@@ -132,9 +132,7 @@ describe("the engine client on the main thread", () => {
     expect(Array.from((await e.frame(PREVIEW_N)).rasters["crust.mask"]!)).not.toEqual(old);
     expect(status(snap, "crust")).toBe("generated");
     expect(status(snap, "height")).toBe("stale");
-    expect(snap.stages.find((r) => r.id === "height")!.reason).toBe(
-      "Land and sea changed",
-    );
+    expect(snap.stages.find((r) => r.id === "height")!.reason).toBe("Land and sea changed");
   });
 
   it("a snapshot's version changes when data does, and not when only a status does", async () => {
