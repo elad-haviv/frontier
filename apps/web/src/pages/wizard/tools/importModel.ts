@@ -132,7 +132,7 @@ export function detectSeaGrey(p: ImportPicture, box: Box = WORLD_BOX): number {
 
 /** The sea level, in metres, at which the grey `seaGrey` of a picture from `blackM` to `whiteM` stands. */
 export const seaLevelFor = (blackM: number, whiteM: number, seaGrey: number): number =>
-  Math.round(blackM + seaGrey * (whiteM - blackM));
+  Math.round(blackM + seaGrey * (whiteM - blackM)) || 0;
 
 /** The grey that stands for 0 m in a picture from `blackM` to `whiteM`, clamped into 0..1. */
 export const greyForMetres = (blackM: number, whiteM: number, metres: number): number =>
@@ -316,7 +316,7 @@ export function auditImport(p: ImportPicture, a: AuditInput): AuditItem[] {
       id,
       text:
         s >= 0.5
-          ? `The ${name} pole is land (${fmtPct(s)} of the top rows there).`
+          ? `The ${name} pole is land (${fmtPct(s)} of the rows there).`
           : `The ${name} pole is sea (${fmtPct(s)} of the rows there are land).`,
       level: s >= 0.5 ? "note" : "ok",
     });

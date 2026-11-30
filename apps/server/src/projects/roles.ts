@@ -87,6 +87,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /worlds": "writer",
   "PUT /worlds/:id": "writer",
   "DELETE /worlds/:id": "writer",
+  "POST /world/place-entry": "writer",
 
   // Export
   "GET /export/folders": "reader",

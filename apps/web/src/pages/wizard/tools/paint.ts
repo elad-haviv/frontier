@@ -3,15 +3,13 @@
  * pushed through `session.edit` under one coalesce key, so the whole drag is one undo step and is
  * drawn at once; when the pointer lifts, the full resolution is built again in the background.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  type Lock,
   type StageId,
-  type StageOutputs,
   type Vec3,
-  lockRegion,
   lockedCells,
   makeGrid,
-  stageOfLayer,
 } from "../../../wizard/index.ts";
 import type { SessionState, WizardSession } from "../session.ts";
 import {
@@ -53,10 +51,18 @@ export function useBrushNow(
   return { availability, mode, active };
 }
 
+interface Disc {
+  id: string;
+  centre: [number, number, number];
+  radius: number;
+}
+
 interface Stroke {
   id: string;
   sampler: StrokeSampler | null;
   k: number;
+  /** Locked areas of a "Lock area" stroke: kept until the pointer lifts, then locked in one go. */
+  discs: Disc[];
 }
 
 export function useMapPaint(
@@ -73,6 +79,8 @@ export function useMapPaint(
   const live = useRef({ state, tools, now, selected, radius });
   live.current = { state, tools, now, selected, radius };
   const stroke = useRef<Stroke | null>(null);
+  // The areas of a lock stroke in progress, drawn hatched before they are locked.
+  const [pending, setPending] = useState<Disc[]>([]);
 
   const paint = useMemo<MapPaint | undefined>(() => {
     if (!now.active) return undefined;
@@ -80,7 +88,7 @@ export function useMapPaint(
       on: true,
       radius,
       begin: () => {
-        stroke.current = { id: newStrokeId(), sampler: null, k: 0 };
+        stroke.current = { id: newStrokeId(), sampler: null, k: 0, discs: [] };
       },
       stamp: (point: Vec3, alt: boolean) => {
         const L = live.current;
@@ -94,26 +102,10 @@ export function useMapPaint(
         const label = strokeLabel(L.now.mode, brush);
         const key = `stroke:${st.id}`;
         if (mode === "lock") {
-          const frame = L.state.frame;
-          if (!frame) return;
-          const grid = makeGrid(frame.n);
-          const rasters: StageOutputs["rasters"] = {};
-          for (const [id, r] of Object.entries(frame.rasters)) {
-            if (stageOfLayer(id) === brush.stage) rasters[id] = r;
+          for (const p of points) {
+            st.discs.push({ id: `${st.id}.${st.k++}`, centre: p, radius: L.radius });
           }
-          const layers = Object.keys(rasters);
-          const locks = points.map((p) =>
-            lockRegion(
-              grid,
-              { rasters, features: [] },
-              brush.stage,
-              layers,
-              p,
-              L.radius,
-              `${st.id}.${st.k++}`,
-            ),
-          );
-          void session.edit(label, (d) => void d.locks.push(...locks), key);
+          setPending([...st.discs]);
         } else {
           const ops = points.map((p) => {
             const op = stampOp({
@@ -130,9 +122,14 @@ export function useMapPaint(
         }
       },
       end: () => {
-        const had = stroke.current?.sampler?.count ?? 0;
+        const st = stroke.current;
         stroke.current = null;
-        if (had > 0) void session.catchUp();
+        if (!st?.sampler?.count) return;
+        const L = live.current;
+        if (st.discs.length > 0 && L.now.availability.ok) {
+          const stage = L.now.availability.brush.stage;
+          void session.lockAreas(stage, st.discs, "Lock an area").then(() => setPending([]));
+        } else void session.catchUp();
       },
     };
     // `radius` changes the ring, nothing else the handlers need.
@@ -148,9 +145,22 @@ export function useMapPaint(
   const locks = state.inputs.locks;
   const lockMask = useMemo<LockMask | null>(() => {
     if (!tools.showLocks || selected === "planet" || !frame) return null;
-    if (!locks.some((l) => l.kind === "region" && l.stage === selected)) return null;
-    return { n: frame.n, cells: lockedCells(selected, locks, makeGrid(frame.n)) };
-  }, [tools.showLocks, selected, frame?.n, locks]);
+    const grid = makeGrid(frame.n);
+    const drawn: Lock[] = [
+      ...locks,
+      ...pending.map((d): Lock => ({
+        kind: "region",
+        id: d.id,
+        stage: selected,
+        centre: d.centre,
+        radius: d.radius,
+        n: frame.n,
+        layers: {},
+      })),
+    ];
+    if (!drawn.some((l) => l.kind === "region" && l.stage === selected)) return null;
+    return { n: frame.n, cells: lockedCells(selected, drawn, grid) };
+  }, [tools.showLocks, selected, frame?.n, locks, pending]);
 
   return { paint, lockMask };
 }

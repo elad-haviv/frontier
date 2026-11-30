@@ -18,9 +18,12 @@ import {
   type StageStatus,
   type WorldInputs,
   isStageLocked,
+  lockRegion,
   lockStage,
+  makeGrid,
   parseInputs,
   serialiseInputs,
+  stageOfLayer,
   updateInputs,
 } from "../../wizard/core/index.ts";
 import {
@@ -455,9 +458,9 @@ export class WizardSession {
     const next = this.history.apply(label, fn, coalesceKey);
     this.set({ inputs: next, canUndo: this.history.canUndo, canRedo: this.history.canRedo });
     return this.queue(async () => {
-      // A stroke or a slider drag makes many steps in a row: when a newer one is already waiting,
+      // A brush stroke makes many steps in a row: when a newer one is already waiting,
       // this one is skipped, since the newer one carries everything.
-      if (coalesceKey !== undefined && this.state.inputs !== next) return;
+      if (coalesceKey?.startsWith("stroke:") && this.state.inputs !== next) return;
       await this.push(next);
       this.scheduleSave();
     });
@@ -470,6 +473,41 @@ export class WizardSession {
       this.catchUpTimer = null;
       void this.catchUp();
     }, 300);
+  }
+
+  /**
+   * Locks discs of one stage: each captures the stage's values inside it, from the finest
+   * resolution that is built (a lock taken from the coarse world would pin coarse values), and
+   * the lot is one undoable step.
+   */
+  async lockAreas(
+    stage: StageId,
+    discs: readonly { id: string; centre: [number, number, number]; radius: number }[],
+    label: string,
+  ): Promise<void> {
+    if (discs.length === 0) return;
+    const frame = await this.queue(async () => {
+      const coarse = this.state.frame;
+      if (!coarse) return null;
+      const layers = Object.keys(coarse.rasters).filter((l) => stageOfLayer(l) === stage);
+      try {
+        const full = await this.o.engine.frame(FULL_N);
+        if (layers.length > 0 && layers.every((l) => l in full.rasters)) return full;
+      } catch {
+        // No full-size world: the coarse one is what there is.
+      }
+      return coarse;
+    });
+    if (!frame) return;
+    const grid = makeGrid(frame.n);
+    const rasters: Frame["rasters"] = {};
+    for (const [id, r] of Object.entries(frame.rasters))
+      if (stageOfLayer(id) === stage) rasters[id] = r;
+    const layers = Object.keys(rasters);
+    const locks = discs.map((d) =>
+      lockRegion(grid, { rasters, features: [] }, stage, layers, d.centre, d.radius, d.id),
+    );
+    await this.edit(label, (d) => void d.locks.push(...locks));
   }
 
   /**
