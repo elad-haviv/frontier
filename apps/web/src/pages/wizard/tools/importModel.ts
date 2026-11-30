@@ -221,6 +221,20 @@ const fmtPct = (v: number): string => `${(v * 100).toFixed(v > 0 && v < 0.001 ? 
 const fmtM = (m: number): string =>
   `${m < 0 ? "−" : ""}${Math.abs(Math.round(m)).toLocaleString("en")} m`;
 
+/** The share of the part the picture covers that reads as land at this cut (by area, not by pixels). */
+export function landShare(p: ImportPicture, box: Box, cut: number): number {
+  const rows = rowWeights(p.height, box);
+  let total = 0;
+  let land = 0;
+  for (let y = 0; y < p.height; y++) {
+    for (let x = 0; x < p.width; x++) {
+      total += rows[y]!;
+      if (p.pixels[y * p.width + x]! > cut) land += rows[y]!;
+    }
+  }
+  return total > 0 ? land / total : 0;
+}
+
 /**
  * What a picture implies for the world, in a few lines with their numbers. It reads the picture
  * only: nothing is fixed for you (the spec's "audit, no auto-fix").
@@ -314,10 +328,7 @@ export function auditImport(p: ImportPicture, a: AuditInput): AuditItem[] {
     const s = poleShare(from);
     out.push({
       id,
-      text:
-        s >= 0.5
-          ? `The ${name} pole is land (${fmtPct(s)} of the rows there).`
-          : `The ${name} pole is sea (${fmtPct(s)} of the rows there are land).`,
+      text: `Near the ${name} pole: mostly ${s >= 0.5 ? "land" : "sea"} (${Math.round(s * 100)}% land).`,
       level: s >= 0.5 ? "note" : "ok",
     });
   };

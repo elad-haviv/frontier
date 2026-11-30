@@ -15,6 +15,7 @@ import {
   type Box,
   WORLD_BOX,
   auditImport,
+  landShare,
   boxProblem,
   detectSeaGrey,
   greyForMetres,
@@ -80,6 +81,9 @@ function Preview({
   );
 }
 
+/** A share as a whole percent. */
+const pct = (v: number): string => `${Math.round(v * 100)}%`;
+
 export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose: () => void }) {
   const tools = useTools();
   const work = useProjectWork();
@@ -90,6 +94,7 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
   const startFrom = existing && existing.kind === kind ? existing : null;
   const start = startFrom ? settingsOf(startFrom) : null;
 
+  const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [picture, setPicture] = useState<ImportPicture | null>(
     startFrom ? (pictureOf(startFrom.assetId) ?? null) : null,
@@ -251,15 +256,26 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
           : "Greys are heights: black the lowest, white the highest. Used for Heights."}
       </p>
 
-      <label className="dialog-field">
+      <div className="dialog-field">
         <span>Picture (PNG, JPEG or WebP)</span>
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          aria-label="Picture file"
-          onChange={(e) => void choose(e.target.files?.[0] ?? null)}
-        />
-      </label>
+        <div className="ww-filepick">
+          <button type="button" onClick={() => fileInput.current?.click()}>
+            {file || hasPicture ? "Choose another picture…" : "Choose a picture…"}
+          </button>
+          <span className="ww-filepick-name" aria-live="polite">
+            {file?.name ?? (hasPicture ? name || "The picture in use" : "No picture chosen")}
+          </span>
+          <input
+            ref={fileInput}
+            className="sr-only"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label="Picture file"
+            tabIndex={-1}
+            onChange={(e) => void choose(e.target.files?.[0] ?? null)}
+          />
+        </div>
+      </div>
       {startFrom && !file && hasPicture && (
         <p className="ww-hint">
           Using {startFrom.name || startFrom.assetId}. Choose a file to replace it.
@@ -275,6 +291,10 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
                 <label htmlFor="ww-imp-threshold">Land is brighter than</label>
                 <output htmlFor="ww-imp-threshold">{Math.round(threshold * 100)}%</output>
               </div>
+              <p className="ww-hint">
+                That reads {pct(landShare(picture, boxNums, threshold))} of{" "}
+                {partial ? "the part the picture covers" : "the world"} as land.
+              </p>
               <input
                 id="ww-imp-threshold"
                 type="range"
@@ -316,7 +336,10 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
               <div className="ww-field">
                 <div className="ww-field-head">
                   <label htmlFor="ww-imp-sea">Sea level grey</label>
-                  <output htmlFor="ww-imp-sea">{Math.round(seaGrey * 255)} of 255</output>
+                  <output htmlFor="ww-imp-sea">
+                    {Math.round(seaGrey * 255)} of 255 ({pct(landShare(picture, boxNums, seaGrey))}{" "}
+                    land)
+                  </output>
                   <button
                     type="button"
                     className="ww-ghost"

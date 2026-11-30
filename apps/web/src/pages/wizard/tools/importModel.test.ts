@@ -3,6 +3,7 @@ import { importRefSchema } from "../../../wizard/index.ts";
 import type { ImportPicture } from "../../../wizard/engine/index.ts";
 import {
   WORLD_BOX,
+  landShare,
   auditImport,
   boxProblem,
   boxShare,
@@ -141,9 +142,15 @@ describe("the audit", () => {
     const p = pic(64, 32, (_x, y) => (y < 0.5 ? 1 : 0));
     const items = auditImport(p, { ...opts, kind: "landmask" });
     expect(find(items, "land")!.text).toMatch(/^Land covers 50\.0% of the world/);
-    expect(find(items, "north")!.text).toMatch(/north pole is land/);
+    expect(find(items, "north")!.text).toMatch(/^Near the north pole: mostly land \(100% land\)/);
     expect(find(items, "north")!.level).toBe("note");
-    expect(find(items, "south")!.text).toMatch(/south pole is sea/);
+    expect(find(items, "south")!.text).toMatch(/^Near the south pole: mostly sea \(0% land\)/);
+  });
+
+  it("gives the land share of a picture at a cut, to show beside the slider", () => {
+    const p = pic(64, 32, (_x, y) => (y < 0.5 ? 1 : 0));
+    expect(landShare(p, WORLD_BOX, 0.5)).toBeCloseTo(0.5, 2);
+    expect(landShare(p, WORLD_BOX, 1)).toBe(0);
   });
 
   it("weights rows by latitude: a land band at the equator counts for more than one at the poles", () => {
