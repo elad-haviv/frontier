@@ -75,11 +75,11 @@ Uint8. Brush edits on Uint8 layers only change cells where `strength * weight >=
 
 ## Stages and the pipeline (`pipeline.ts`)
 
-All 11 spec stages are registered (nine are built; plates and life are unbuilt stubs) (`built: false`; their `run` throws
+All 11 spec stages are registered (ten are built; only plates is an unbuilt stub) (`built: false`; their `run` throws
 `NotBuiltError`), with `id`, `number`, `title`, `deps`, `mvp`. Default dependencies:
 crust; plates<-crust; height<-crust; climate<-height; water<-height,climate;
 erosion<-height,climate,water; biomes<-height,climate,water; resources<-height,biomes;
-landmarks<-height,water,biomes; life<-biomes; civilisations<-biomes,water,resources,landmarks.
+landmarks<-height,water,biomes; life<-height,climate,water,biomes (and erosion when it has run); civilisations<-biomes,water,resources,landmarks (and erosion, life when they have run).
 (`plates` is not a dependency of `height` until plates is built; whoever builds it changes
 height's `deps` and `inputsOf`.) Sea level is in the `inputsOf` of climate, water and biomes, so
 moving it marks the coast-dependent stages stale.
@@ -149,6 +149,13 @@ locks), `stale` (its slice, the seed or anything upstream changed since it ran),
 generated. `statusDetail(id)` gives the parts. Running a stage whose upstream is stale leaves
 it stale (it was built from old data): use `runFrom`.
 
+### Features with ids of their own
+
+Most stages leave their features' ids to the pipeline, which carries them from the last run by
+place (`matchFeatures`). A feature whose id the stage derives itself and that other things are
+named after (a species of the Life stage: its range layer is `life.range.<id>`) sets
+`props.idFixed = true`: it keeps that id, is never matched by place, and never takes another's.
+
 ### Optional dependencies
 
 A stage may list `optionalDeps`: stages it reads when they have results and does without when they
@@ -200,6 +207,14 @@ the gallery and export plug into the toolbar and the side panel.
 
 ## Places, names, entries and export
 
+- `stages/life.ts` (stage 10) makes the species: point features of kind `flora`, `grazer` and
+  `predator` (`props.role habitat form sizeM build eatsIds areaKm2 reasons layer`, `idFixed`), each
+  with a range layer `life.range.<id>` (Uint8, 0 or 30..100), and four 0..1 maps: `life.vegetation`,
+  `life.habitability`, `life.crops`, `life.pasture` (the last three are what Civilisations reads).
+  `stages/lifeSpecies.ts` is the table of creature kinds, `lifeIds.ts` the layer ids and words.
+  Settings: `stages.life` (`richness`, `species`, `seedOffset`, `custom`: the author's own species
+  with their conditions, ids `my-...`). A range is painted with `brush` edits on its layer
+  (`RANGE_PAINT_ON`/`OFF`), kept through re-runs.
 - `stages/landmarks.ts` (stage 9) and `stages/civilisations.ts` (stage 11, settlement sites only)
   make point features: `range river-mouth river-source waterfall island cape bay strait desert
 forest ice-cap` and `settlement` (`props.size`, `props.reasons`). Settings: `stages.landmarks`

@@ -451,9 +451,11 @@ describe("life: a species by hand", () => {
     const t = p.raster("climate.temp.mean", PREVIEW_N)!;
     const rain = p.raster("climate.precip.annual", PREVIEW_N)!;
     const h = p.raster("height.v0", PREVIEW_N)!;
+    const lake = p.raster("water.lake", PREVIEW_N)!;
     let cells = 0;
     for (let i = 0; i < r.length; i++) {
-      const fits = h[i]! > 0 && t[i]! >= 15 && t[i]! <= 28 && rain[i]! >= 800 && rain[i]! <= 3000;
+      const fits =
+        h[i]! > 0 && !lake[i] && t[i]! >= 15 && t[i]! <= 28 && rain[i]! >= 800 && rain[i]! <= 3000;
       expect(r[i]! > 0, `cell ${i}`).toBe(fits);
       if (fits) cells++;
     }
@@ -463,8 +465,20 @@ describe("life: a species by hand", () => {
   }, 30_000);
 
   it("can be tied to biomes, and to the sea", async () => {
+    // The land biome with the most ground in this world.
+    const base = await build();
+    const g = makeGrid(PREVIEW_N);
+    const bio = base.raster("biomes.class", PREVIEW_N)!;
+    const h0 = base.raster("height.v0", PREVIEW_N)!;
+    const area = new Map<number, number>();
+    for (let i = 0; i < g.count; i++) {
+      if (h0[i]! > 0) area.set(bio[i]!, (area.get(bio[i]!) ?? 0) + g.area[i]!);
+    }
+    const biggest = [...area.entries()].sort((a, b) => b[1] - a[1])[0]![0];
     const p = await build((d) => {
-      d.stages.life.custom.push(mine({ id: "my-b", biomes: [SAND], tempMinC: -50, tempMaxC: 60 }));
+      d.stages.life.custom.push(
+        mine({ id: "my-b", biomes: [biggest], tempMinC: -50, tempMaxC: 60 }),
+      );
       d.stages.life.custom.push(
         mine({ id: "my-s", habitat: "sea", role: "predator", tempMinC: 15, tempMaxC: 40 }),
       );
@@ -476,7 +490,7 @@ describe("life: a species by hand", () => {
     let any = 0;
     for (let i = 0; i < b.length; i++) {
       if (b[i]) {
-        expect(biome[i]).toBe(SAND);
+        expect(biome[i]).toBe(biggest);
         any++;
       }
       if (s[i]) expect(h[i]! <= 0).toBe(true);
@@ -526,7 +540,7 @@ describe("life: a species by hand", () => {
       edge: "hard",
       value,
     });
-    const at = (r: Uint8Array) => {
+    const at = (r: ArrayLike<number>) => {
       let n = 0;
       for (let i = 0; i < g.count; i++) {
         const d = g.x[i]! * centre[0] + g.y[i]! * centre[1] + g.z[i]! * centre[2];

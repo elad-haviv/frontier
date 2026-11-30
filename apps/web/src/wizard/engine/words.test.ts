@@ -31,6 +31,9 @@ describe("saying what a re-run changed", () => {
   it("names layers the way people know them, and months as one", () => {
     expect(layerWords("climate.temp.03")).toBe("Temperature");
     expect(layerWords("crust.mask")).toBe("Land and sea");
+    expect(layerWords("life.range.sp-1a2b3c4d")).toBe("Species ranges");
+    expect(layerWords("life.vegetation")).toBe("Plant and algae cover");
+    expect(layerWords("life.habitability")).toBe("Where people can live");
     expect(layerWords("something.else")).toBe("Else");
     expect(layerWords("civilisations.habitability")).toBe("Habitability");
   });

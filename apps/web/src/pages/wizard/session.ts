@@ -9,6 +9,7 @@
  * Cancel, and replaces the coarse picture when it is complete.
  */
 import type { SaveWorldRequest, WorldResponse } from "@frontier/schema";
+import { isRangeLayer } from "../../wizard/stages/lifeIds.ts";
 import {
   FULL_N,
   History,
@@ -443,8 +444,11 @@ export class WizardSession {
         this.refineJob = null;
         const full = await this.o.engine.frame(FULL_N);
         const coarse = this.state.frame;
-        // Only a full world that has every layer the coarse one has can take its place.
-        const whole = coarse ? Object.keys(coarse.rasters).every((k) => k in full.rasters) : false;
+        // Only a full world that has every layer the coarse one has can take its place. The ranges
+        // of species are left out: each size picks its own set of species, so they differ.
+        const whole = coarse
+          ? Object.keys(coarse.rasters).every((k) => isRangeLayer(k) || k in full.rasters)
+          : false;
         if (whole && this.state.compare === null) {
           this.set({ refining: null, frame: full, notice: "Full resolution ready." });
         } else this.set({ refining: null });
@@ -889,7 +893,9 @@ export class WizardSession {
     const coarse = this.state.frame;
     if (!coarse) return null;
     const full = await this.o.engine.frame(FULL_N);
-    return Object.keys(coarse.rasters).every((k) => k in full.rasters) ? full : coarse;
+    return Object.keys(coarse.rasters).every((k) => isRangeLayer(k) || k in full.rasters)
+      ? full
+      : coarse;
   }
 
   // ---- Saving ----------------------------------------------------------------------------------------------------

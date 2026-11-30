@@ -290,3 +290,58 @@ describe("edits survive a re-run", () => {
     expect(differs).toBeGreaterThan(0);
   });
 });
+
+describe("the Life brush paints one species' range", () => {
+  const life = [row("life")];
+  const layer = "life.range.sp-1a2b3c4d";
+
+  it("needs a species picked, and then paints its range layer", () => {
+    const none = brushFor("life", life, has);
+    expect(none.ok).toBe(false);
+    expect(none.ok ? "" : none.reason).toMatch(/Pick a species/);
+    const a = brushFor("life", life, has, layer);
+    expect(a.ok && a.brush.layer).toBe(layer);
+    expect(a.ok && a.brush.modes).toEqual(["include", "exclude"]);
+    expect(STAGE_BRUSHES.life!.layer).toBe("");
+    expect(brushFor("life", life, () => false, layer).ok).toBe(false);
+  });
+
+  it("adds to a range by painting 100 and takes from it by painting 0, and Alt does the opposite", () => {
+    const a = brushFor("life", life, has, layer);
+    if (!a.ok) throw new Error("no brush");
+    const common = {
+      id: "s.0",
+      brush: a.brush,
+      settings: DEFAULT_BRUSH,
+      centre: [0, 0, 1] as [number, number, number],
+      radius: 0.1,
+    };
+    const add = stampOp({ ...common, mode: "include" })!;
+    expect(add).toMatchObject({ stage: "life", layer, mode: "paint", value: 100, strength: 1 });
+    expect(stampOp({ ...common, mode: "exclude" })).toMatchObject({ layer, value: 0 });
+    expect(opposite("include")).toBe("exclude");
+    expect(opposite("exclude")).toBe("include");
+    expect(uses("include")).toMatchObject({
+      strength: false,
+      height: false,
+      biome: false,
+      edge: true,
+    });
+  });
+
+  it("counts a range painted by hand as the stage's own hand work", () => {
+    const a = brushFor("life", life, has, layer);
+    if (!a.ok) throw new Error("no brush");
+    const op = stampOp({
+      id: "s9.0",
+      brush: a.brush,
+      mode: "include",
+      settings: DEFAULT_BRUSH,
+      centre: [0, 0, 1],
+      radius: 0.1,
+    })!;
+    const d = updateInputs(defaultInputs(1), (w) => void w.edits.push(op));
+    expect(handWork(d, "life")).toEqual({ strokes: 1, areas: 0, other: 0 });
+    expect(updateInputs(d, (w) => clearStageEdits(w, "life")).edits).toEqual([]);
+  });
+});

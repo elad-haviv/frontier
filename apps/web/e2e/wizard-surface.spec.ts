@@ -43,6 +43,7 @@ const BUILT = [
   "Biomes",
   "Resources",
   "Landmarks",
+  "Life",
   "Civilisations",
 ];
 const stage = (page: Page, title: string): Locator =>
@@ -55,7 +56,7 @@ async function open(page: Page, project: string, id: string): Promise<void> {
   await expect(page.getByLabel("World name")).toBeVisible();
 }
 
-/** Builds the world and waits for the nine built stages to read Generated, then for the full build. */
+/** Builds the world and waits for the ten built stages to read Generated, then for the full build. */
 async function build(page: Page): Promise<void> {
   await page.getByRole("button", { name: /Build from seed/ }).click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
@@ -84,7 +85,7 @@ test("Erosion and Resources build with the rest, and their layers and legends sh
   await expect(chip(page, "Erosion")).toHaveText("Empty");
   await expect(chip(page, "Resources")).toHaveText("Empty");
   await expect(stage(page, "Tectonic plates")).toContainText("Coming later");
-  await expect(stage(page, "Life")).toContainText("Coming later");
+  await expect(chip(page, "Life")).toHaveText("Empty");
   await build(page);
 
   // The layer switcher has the three new layers.
@@ -228,7 +229,7 @@ test("on a phone the layers are one button that opens a list in three groups, an
   const project = await ownProject(page, "Surface phone", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  // The row of eleven buttons is not drawn: one button names the layer on show.
+  // The row of twelve buttons is not drawn: one button names the layer on show.
   await expect(page.getByRole("group", { name: "Layers" })).toHaveCount(0);
   const button = page.getByRole("button", { name: /^Layer: Satellite/ });
   const box = (await button.boundingBox())!;
@@ -248,7 +249,7 @@ test("on a phone the layers are one button that opens a list in three groups, an
 
 // ---- The second review: the pipeline on a phone, the layout, the layers, the chain ---------------
 
-const NINE = [
+const TEN = [
   "Land and sea",
   "Heights",
   "Climate",
@@ -257,13 +258,14 @@ const NINE = [
   "Biomes",
   "Resources",
   "Landmarks",
+  "Life",
   "Civilisations",
 ];
 
 /** Picks a stage by its title: its row in the pipeline, or (on a phone) its dot. */
 async function pickStage(page: Page, info: { project: { name: string } }, title: string) {
   if (info.project.name === "phone") {
-    await page.locator(".ww-dots .ww-stage-pick").nth(NINE.indexOf(title)).click();
+    await page.locator(".ww-dots .ww-stage-pick").nth(TEN.indexOf(title)).click();
   } else await stage(page, title).click();
 }
 
@@ -285,14 +287,14 @@ test("on a phone every built stage's dot can be reached, and stage 11 can be pic
   const id = await makeWorld(page, project);
   await open(page, project, id);
   const dots = page.locator(".ww-dots");
-  // Nine dots of 44 px do not fit in 360: the row scrolls, and the page does not.
+  // Ten dots of 44 px do not fit in 360: the row scrolls, and the page does not.
   const fits = await dots.evaluate((el) => ({ all: el.scrollWidth, shown: el.clientWidth }));
   expect(fits.all).toBeGreaterThan(fits.shown);
   const viewport = page.viewportSize()!.width;
   const row = (await dots.boundingBox())!;
   expect(row.x + row.width).toBeLessThanOrEqual(viewport + 1);
   await noSidewaysScroll(page);
-  for (const [k, name] of NINE.entries()) {
+  for (const [k, name] of TEN.entries()) {
     const dot = page.locator(".ww-dots .ww-stage-pick").nth(k);
     await expect(dot).toHaveAccessibleName(new RegExp(name));
     await dot.click();
@@ -305,9 +307,9 @@ test("on a phone every built stage's dot can be reached, and stage 11 can be pic
   }
   // The last of them is stage 11, Civilisations.
   await expect(page.locator(".ww-picked")).toContainText("11. Civilisations");
-  // "+2 later" is on the legend line, not in the row of dots.
-  await expect(page.locator(".ww-dots-foot .ww-later-count")).toHaveText("+2 later");
-  await expect(dots.getByText("+2 later")).toHaveCount(0);
+  // "+1 later" is on the legend line, not in the row of dots.
+  await expect(page.locator(".ww-dots-foot .ww-later-count")).toHaveText("+1 later");
+  await expect(dots.getByText("+1 later")).toHaveCount(0);
 });
 
 test("1440 by 900 with the library closed gives three columns", async ({ page }, info) => {
@@ -387,6 +389,7 @@ test("picking a stage shows the layer it made, and a layer chosen by hand stays 
     ["Biomes", "Biomes"],
     ["Resources", "Resources"],
     ["Landmarks", "Satellite"],
+    ["Life", "Life"],
     ["Civilisations", "Satellite"],
   ];
   for (const [title, layer] of wanted) {

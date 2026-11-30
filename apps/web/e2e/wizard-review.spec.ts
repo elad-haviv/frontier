@@ -36,6 +36,7 @@ const BUILT = [
   "Biomes",
   "Resources",
   "Landmarks",
+  "Life",
   "Civilisations",
 ];
 const stage = (page: Page, title: string): Locator =>
@@ -47,7 +48,7 @@ async function open(page: Page, project: string, id: string): Promise<void> {
   await expect(page.getByLabel("World name")).toBeVisible();
 }
 
-/** Builds the world and waits for the nine built stages to read Generated, then for the full build. */
+/** Builds the world and waits for the ten built stages to read Generated, then for the full build. */
 async function build(page: Page): Promise<void> {
   await page.getByRole("button", { name: /Build from seed/ }).click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
@@ -78,7 +79,7 @@ test("a reopened world keeps what was out of date out of date, and Run what's ou
   await sea.focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowUp");
   await expect(sea).toHaveAttribute("aria-valuenow", "60");
-  const stale = ["Climate", "Water", "Biomes", "Landmarks", "Civilisations"];
+  const stale = ["Climate", "Water", "Biomes", "Landmarks", "Life", "Civilisations"];
   for (const t of stale) await expect(chip(page, t)).toHaveText("Out of date");
   await expect(page.locator(".ww-save")).toHaveText(/^Saved/, { timeout: 15_000 });
 

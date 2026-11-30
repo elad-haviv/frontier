@@ -18,8 +18,8 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 
 - **Stages**: 1 Land and sea, 3 Heights, 4 Climate (monthly temperature, rainfall, wind, snow and
   ice), 5 Water (rivers, lakes), 6 Erosion, 7 Biomes (Whittaker or Köppen), 8 Resources,
-  9 Landmarks, 11 Civilisations (settlement sites only): nine built. Stages 2 Tectonic plates and
-  10 Life are listed as coming later.
+  9 Landmarks, 10 Life, 11 Civilisations (settlement sites only): ten built. Stage 2 Tectonic
+  plates is listed as coming later.
 - **Seasons and ice (stage 4)**: twelve months. The hemispheres are opposite; tilt and an eccentric
   orbit (perihelion in early January) set the swing; rain belts and winds follow the sun; monsoons
   reverse the wind between land and sea through the year; a tidally locked world has no seasons.
@@ -39,7 +39,11 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   Settings: strength, how long, deposition, crumbling slopes. Biomes, resources, landmarks and
   civilisations read the eroded heights once erosion has run and the first heights before; running
   erosion later makes them out of date, and water is not run again (the rivers keep to the valleys
-  erosion deepens). About 0.15 s at full size, fewer sweeps at the preview.
+  erosion deepens). About 0.15 s at full size, fewer sweeps at the preview. At default settings the
+  deepest cut is a few hundred metres and the most silt a few hundred, at both sizes (a test guards
+  seed 982908, which once read 2,795 m and 1,406 m: the crumbling of steep slopes was working on
+  cells 100 km wide, and has a small rate and a cap of 250 m a cell a run now, and the river's
+  cutting is two thirds of what it was).
 - **Resources (stage 8)**: ten maps (metal ores, coal, oil and gas, salt, building stone, fertile
   soil, timber, fish, fresh water, game) from the ground, climate, rivers and (when it has run)
   erosion, and point features for the notable deposits (ore deposits, coal fields, oil fields, salt
@@ -50,6 +54,34 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 - **Landmarks (stage 9)**, in addition to the earlier kinds: glaciers, canyons, badlands,
   floodplains and oases (from the ice, the erosion and the water), and in myth mode natural wonders
   (the world's highest summit, deepest canyon, greatest falls and ice cap).
+- **Life (stage 10)**: from the biomes, the climate, the water, the heights (eroded when erosion
+  has run), the planet card's biosphere and gravity. Four maps of the whole world, each 0 to 1:
+  plant and algae cover (`life.vegetation`, by the Miami productivity model times what each biome
+  can carry, algae in the sea by depth and cold), and the three the people of stage 11 read:
+  `life.habitability` (water, a mild year, food, level and low ground), `life.crops` (a long
+  enough warm season, rain or a river, soil and silt, level ground, not too high) and
+  `life.pasture` (grass or low plants, a warm enough season, some rain). Species: a table of 40
+  kinds of creature (grasses, trees, kelp, grazers, stalkers, reef hunters...) from which the
+  wizard picks the ones the world has room for, makes several species of each with ranges of their
+  own (a species spreads from where it began, through ground it can live on, so two continents with
+  one climate hold different species), and places them in a food chain: plants where plants grow,
+  grazers where there is something to graze, predators only where there are grazers, on land and in
+  the sea. Each species is a point feature (`flora`, `grazer` or `predator`) with an id of its own
+  from the seed and its kind, so it can be named (the name generator adds what it is: "Selva grass"),
+  noted, locked, hidden and linked to an entry in Places, and has a range layer
+  (`life.range.<id>`). A species says its build: gravity makes animals and trees shorter and stouter
+  (lengths as g^-0.33 and g^-0.5, a quarter of that in the sea) and lighter pull the reverse; what it
+  eats (from the ranges that lie under its own); whether people could keep it; its range area.
+  Settings: how rich the life is (sparse, normal, lush: cover, farmland and how far a species
+  spreads), how many species (0 to 60), roll again. A world with no life, or only microbes, has no
+  complex species and no farmland or people; microbes leave a thin film in the shallow sea. Myth
+  mode lifts the limit. By hand, the author adds species with conditions (the yearly temperature
+  and rain they live in, their biomes, land or sea, where they come from: this world, elsewhere or
+  made by someone, with a note) and the wizard places them wherever the conditions hold, or paints
+  any species' range with the brush (Add to its range, Take from its range); painting is an
+  override layer kept through every re-run. The Life layer shows the vegetation, the three maps for
+  people, or one species' range, with a chooser, a legend and Shift+2. Picking a species in Places
+  shows its range.
 - **Pipeline panel** with the five statuses (empty, generated, edited by hand, out of date, locked),
   Run, Run what's out of date, Run everything, and a lock per stage. Running a stage whose upstream is out of date offers the chain ("Run Climate → Erosion (3)") as one before/after, with "Run Erosion only" as the second choice. Picking a stage shows the layer it made.
 - **Three ways per stage**: generate (presets, Random, an Advanced noise stack), draw (brushes for
@@ -96,7 +128,13 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
   the celestial clock and sky view, a third star, orbital inclination, atmosphere and magnetic
   field on the card, and one world record per planet (one record holds one surface for now).
-- Stages 2 Tectonic plates and 10 Life, and the rest of 11 (cultures, borders, routes, history).
+- Stage 2 Tectonic plates, and the rest of 11 (cultures, borders, routes, history). Of stage 10
+  Life: migration routes (paths between summer and winter ranges), the homelands of the sapient
+  races (with their preferences) and races as species at all, evolution trees (and the tree tool
+  they would be kept in), arrivals from outside as events with a place and time (a species can say it came
+  from elsewhere or was made, with a note, but no event is written and no landmark made),
+  "near an anomaly" as a condition (there are no anomalies yet), and species ranges as polygons in
+  Make maps (they are layers on the screen and have entries, not map markers).
   Without plates: volcanoes, mountain passes and ranges by age are not derived, and metals follow
   the ranges and the crust rather than plate boundaries.
 - Of the surface stages: the ice-albedo and sea-level feedback loops (an ice age is an explicit

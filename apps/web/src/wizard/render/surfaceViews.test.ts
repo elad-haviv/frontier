@@ -198,3 +198,69 @@ describe("colours that can be told apart", () => {
     expect(worst).toBeLessThan(45);
   });
 });
+
+describe("the life view", () => {
+  const grid = makeGrid(8);
+  const n = grid.count;
+  const ground = new Float32Array(n).fill(500);
+  for (let i = 0; i < n; i += 3) ground[i] = -2000;
+  const range = new Uint8Array(n);
+  for (let i = 0; i < n; i += 5) range[i] = 90;
+  const veg = new Float32Array(n).fill(0.8);
+  const w = worldOf(
+    grid,
+    { "height.v0": ground, "life.vegetation": veg, "life.range.sp-1": range },
+    0,
+  );
+
+  it("needs the vegetation, and shows it unless asked for something else", () => {
+    const empty = worldOf(grid, {}, 0);
+    const def = VIEWS.find((v) => v.id === "life")!;
+    expect(viewHasData(def, empty)).toBe(false);
+    expect(viewHasData(def, w)).toBe(true);
+    expect(
+      same(
+        colourCells("life", w),
+        colourCells("life", w, { month: "year", life: "life.vegetation" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("draws a species' range in the colour of its place in the food chain, only where it lives", () => {
+    const g = colourCells("life", w, {
+      month: "year",
+      life: "life.range.sp-1",
+      lifeRole: "predator",
+    });
+    const f = colourCells("life", w, { month: "year", life: "life.range.sp-1", lifeRole: "flora" });
+    expect(same(g, f)).toBe(false);
+    const at = (c: Uint8ClampedArray, i: number) => [c[i * 4]!, c[i * 4 + 1]!, c[i * 4 + 2]!];
+    // A land cell in the range is redder than one outside it (a predator is drawn red).
+    const inside = [...Array(n).keys()].find((i) => range[i] && ground[i]! > 0)!;
+    const outside = [...Array(n).keys()].find((i) => !range[i] && ground[i]! > 0)!;
+    expect(at(g, inside)[0]! - at(g, inside)[1]!).toBeGreaterThan(
+      at(g, outside)[0]! - at(g, outside)[1]! + 30,
+    );
+  });
+
+  it("falls back to the vegetation when the layer asked for is not there", () => {
+    expect(
+      same(
+        colourCells("life", w, { month: "year", life: "life.range.gone" }),
+        colourCells("life", w),
+      ),
+    ).toBe(true);
+  });
+
+  it("has a legend for the world's maps and for one species", () => {
+    expect(legendOf("life").title).toMatch(/Plant and algae cover/);
+    expect(legendOf("life", { life: "life.habitability" }).title).toMatch(/Where people can live/);
+    const sp = legendOf("life", {
+      life: "life.range.sp-1",
+      lifeName: "Dune runner",
+      lifeRole: "grazer",
+    });
+    expect(sp.title).toMatch(/Dune runner/);
+    expect(sp.stops.length).toBeGreaterThan(2);
+  });
+});

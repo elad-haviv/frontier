@@ -311,3 +311,80 @@ describe("how many deposits are named", () => {
     ]);
   });
 });
+
+describe("species in the places list", () => {
+  const species = (
+    id: string,
+    kind: string,
+    props: Record<string, unknown> = {},
+  ): PointFeature => ({
+    id,
+    kind,
+    stage: "life",
+    geom: "point",
+    position: [0, 1, 0],
+    props: { species: true, idFixed: true, ...props },
+  });
+  const grazer = species("sp-aaaaaaaa", "grazer", {
+    form: "trekker",
+    habitat: "land",
+    sizeM: 2,
+    reasons: "lives in savanna, where the year averages 20 to 25 °C",
+  });
+
+  it("describes a species by what it is, where it lives and how big", () => {
+    expect(describeKind("grazer", grazer.props)).toBe("Grazer, trekker, on land, 2 m");
+    expect(describeKind("flora", { form: "kelp", habitat: "sea", sizeM: 0.3 })).toBe(
+      "Plant, kelp, in the sea, 30 cm",
+    );
+    expect(detailLine("grazer", grazer.props)).toBe(
+      "Grazer, trekker, on land, 2 m · lives in savanna, where the year averages 20 to 25 °C",
+    );
+  });
+
+  it("names a species with its form after a made-up name, and the same roll gives the same name", () => {
+    let first = "";
+    edit((d) => void (first = nameOne(d, rowsOf([grazer], d)[0]!)));
+    expect(first).toMatch(/ trekker$/);
+    let again = "";
+    edit((d) => void (again = nameOne(d, rowsOf([grazer], d)[0]!)));
+    expect(again).toBe(first);
+    // A kind with no form still gets a name, and it has no stray space.
+    const bare = species("sp-bbbbbbbb", "predator");
+    let plain = "";
+    edit((d) => void (plain = nameOne(d, rowsOf([bare], d)[0]!)));
+    expect(plain).not.toMatch(/\s$/);
+    expect(plain.length).toBeGreaterThan(2);
+  });
+
+  it("lists species in a section of their own, plants then grazers then predators, after the resources", () => {
+    const rows = rowsOf(
+      [
+        species("sp-00000001", "predator"),
+        species("sp-00000002", "flora"),
+        species("sp-00000003", "grazer"),
+        point("coal-field-00000001", "coal-field", [0, 0, 1]),
+      ],
+      inputs(),
+    );
+    const sections = sectionsOf(groupRows(rows, ""));
+    expect(sections.map((s) => s.title)).toEqual(["Resources", "Life"]);
+    expect(sections[1]!.groups.map((g) => g.title)).toEqual([
+      "Plants and algae",
+      "Grazers",
+      "Predators",
+    ]);
+  });
+
+  it("hides a species like any place, and the species keeps its name and notes through that", () => {
+    const d = updateInputs(inputs(), (w) => {
+      setNameIn(w, "sp-aaaaaaaa", "Dune runner");
+      const row = rowsOf([grazer], w)[0]!;
+      deleteIn(w, row);
+    });
+    expect(hiddenOf(d).map((h) => h.id)).toEqual(["sp-aaaaaaaa"]);
+    const after = applyEdits("life", { rasters: {}, features: [grazer] }, d.edits, makeGrid(8));
+    expect(after.features).toHaveLength(0);
+    expect(d.featureMeta["sp-aaaaaaaa"]?.name).toBe("Dune runner");
+  });
+});
