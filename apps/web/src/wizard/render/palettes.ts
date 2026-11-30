@@ -201,29 +201,35 @@ export const RIVER_RGB: readonly Rgb[] = [
 
 // ---- Ice, erosion, resources ----------------------------------------------------------------------
 
-/** Permanent land ice by thickness: thin and blue at the edge, thick and white in the middle. */
+/** The ice view's colours: told apart by lightness and by a pattern (dots, hatching), not by tint alone. */
+export const ICE_SHEET: Readonly<Rgb> = [255, 255, 255];
+export const GLACIER: Readonly<Rgb> = [188, 215, 238];
+/** Permanent land ice by thickness: thin glacier blue at the edge, thick white in the middle. */
 const ICE_THICK_STOPS: readonly Stop[] = [
-  [0, 140, 186, 232],
-  [800, 190, 218, 246],
-  [2500, 252, 253, 255],
+  [0, GLACIER[0], GLACIER[1], GLACIER[2]],
+  [2500, ICE_SHEET[0], ICE_SHEET[1], ICE_SHEET[2]],
 ];
 export const iceThicknessRgb = (m: number, out: Rgb = [0, 0, 0]): Rgb =>
   rampInto(ICE_THICK_STOPS, m, out);
-/** Land with nothing on it in the ice view, and the snow laid over it. */
-export const BARE_LAND: Readonly<Rgb> = [150, 142, 124];
-export const SEASONAL_SNOW: Readonly<Rgb> = [228, 230, 226];
-export const SEA_ICE: Readonly<Rgb> = [170, 212, 226];
+/** Land with nothing on it in the ice view, and the snow laid over it (dotted on the map). */
+export const BARE_LAND: Readonly<Rgb> = [125, 119, 108];
+export const SEASONAL_SNOW: Readonly<Rgb> = [233, 228, 218];
+/** Sea ice (hatched on the map). */
+export const SEA_ICE: Readonly<Rgb> = [143, 184, 216];
+/** The sea in the ice and erosion views: one flat dark colour, with no shallows glow. */
+export const FLAT_SEA: Readonly<Rgb> = [27, 36, 51];
 
-/** Net change in metres: negative is rock taken away (warm), positive is silt laid down (cool). */
+/**
+ * Net change in metres: negative is rock taken away (warm), positive is silt laid down (green),
+ * with a mid grey where nothing changed, so land that did not change is not read as snow.
+ */
 export const EROSION_RANGE_M = 300;
 const EROSION_STOPS: readonly Stop[] = [
-  [-1, 130, 50, 28],
-  [-0.55, 200, 100, 50],
-  [-0.2, 232, 190, 140],
-  [0, 232, 228, 214],
-  [0.2, 170, 214, 208],
-  [0.55, 70, 160, 176],
-  [1, 24, 90, 140],
+  [-1, 156, 63, 30],
+  [-0.316, 212, 154, 114],
+  [0, 125, 119, 108],
+  [0.316, 143, 191, 154],
+  [1, 47, 125, 91],
 ];
 /** The colour of a net height change in metres (a square-root scale, so small changes show). */
 export function erosionRgb(netM: number, out: Rgb = [0, 0, 0]): Rgb {
@@ -274,6 +280,8 @@ export interface LegendContext {
 export interface LegendStop {
   colour: string;
   label: string;
+  /** Drawn over the colour on the map: dots or diagonal hatching. */
+  pattern?: "dots" | "hatch";
   /** The value the colour is the ramp's colour for, when the legend is a ramp. */
   value?: number;
 }
@@ -297,6 +305,21 @@ const rampLegend = (
 });
 
 const signed = (v: number): string => (v > 0 ? `+${v}` : `${v}`);
+
+const MONTH_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 /** The key for a view: title and colour stops, built from the same ramps the view paints with. */
 export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
@@ -359,20 +382,22 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
       };
     case "ice":
       return {
-        title: annual ? "Ice and snow, yearly mean" : "Ice and snow this month",
+        title: annual
+          ? "Ice and snow, average of the year"
+          : `Ice and snow in ${MONTH_LONG[(ctx.month as number) - 1] ?? "this month"}`,
         kind: "categories",
         stops: [
-          { colour: rgbHex(iceThicknessRgb(2500)), label: "Ice sheet, thick" },
-          { colour: rgbHex(iceThicknessRgb(100)), label: "Glacier, thin ice" },
-          { colour: rgbHex(SEASONAL_SNOW), label: "Seasonal snow" },
-          { colour: rgbHex(SEA_ICE), label: "Sea ice" },
+          { colour: rgbHex(ICE_SHEET), label: "Ice sheet" },
+          { colour: rgbHex(GLACIER), label: "Glacier, thin ice" },
+          { colour: rgbHex(SEASONAL_SNOW), label: "Seasonal snow", pattern: "dots" },
+          { colour: rgbHex(SEA_ICE), label: "Sea ice", pattern: "hatch" },
           { colour: rgbHex(BARE_LAND), label: "Bare ground" },
-          { colour: rgbHex(oceanRgb(-1500)), label: "Open sea" },
+          { colour: rgbHex(FLAT_SEA), label: "Open sea" },
         ],
       };
     case "erosion":
       return rampLegend(
-        "Rock removed (−) and laid down (+), metres",
+        "Rock worn away (−) and silt laid down (+), metres",
         [-300, -100, -30, 0, 30, 100, 300],
         erosionRgb,
         (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0"),

@@ -92,7 +92,7 @@ describe("the planet panel", () => {
               onOpenCard={() => undefined}
             />,
           );
-          expect(out).toContain("Flux");
+          expect(out).toContain("light");
           expect(out.includes("Advanced")).toBe(!simple);
         }
       }

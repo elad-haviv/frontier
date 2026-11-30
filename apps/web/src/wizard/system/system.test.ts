@@ -3,6 +3,12 @@ import {
   type PlanetBody,
   type SystemInputs,
   addCompanion,
+  autoAgeGyr,
+  habitableMiddleAU,
+  kmWords,
+  mainSequenceLuminosity,
+  maxAgeGyr,
+  moveIntoHabitableZone,
   addPlanet,
   deriveCard,
   derivePlanet,
@@ -409,11 +415,56 @@ describe("editing the system writes the planet card", () => {
     expect(rows.filter((r) => !r.built).length).toBe(4);
   });
 
-  it("says in a sentence what the surface gets", () => {
-    const text = readoutSentence(sys(), earth());
-    expect(text).toMatch(
-      /^Flux 1\.00 of Earth's, year 1\.00 Earth years, likely not tidally locked, inside the habitable zone\.$/,
+  it("says in plain words what the surface gets", () => {
+    expect(readoutSentence(sys(), earth())).toBe(
+      "Gets as much light as Earth (1.00\u00d7). A year of 365 days. Not tidally locked. In the habitable zone.",
     );
+    const far = readoutSentence(sys(), earth({ semiMajorAU: 2 }));
+    expect(far).toContain("Too cold for the habitable zone.");
+    expect(far).toContain("A year of 1,0");
+  });
+
+  it("formats moon distances in million km, or km with separators", () => {
+    expect(kmWords(1471105)).toBe("1.47 million km");
+    expect(kmWords(384400)).toBe("384,400 km");
+  });
+
+  it("moves a planet to the middle of the habitable zone as one change", () => {
+    const w = updateInputs(defaultInputs(3, "W"), (d) =>
+      editSystem(d, (s) => {
+        patchStar(s, { massSolar: 0.25 });
+      }),
+    );
+    expect(derivePlanet(w.system!, hostOf(w.system!)).zone).toBe("too-cold");
+    const mid = habitableMiddleAU(w.system!);
+    const w2 = updateInputs(w, (d) =>
+      editSystem(d, (s) => void moveIntoHabitableZone(s, s.hostId, false)),
+    );
+    expect(hostOf(w2.system!).semiMajorAU).toBeCloseTo(mid, 2);
+    expect(derivePlanet(w2.system!, hostOf(w2.system!)).zone).toBe("inside");
+    expect(w2.planet.fluxEarth).toBeGreaterThan(0.5);
+  });
+
+  it("the automatic age is 46% of the lifetime, never more than 4.6 billion years", () => {
+    expect(autoAgeGyr(10)).toBeCloseTo(4.6, 9);
+    expect(autoAgeGyr(5)).toBeCloseTo(2.3, 9);
+    expect(autoAgeGyr(264)).toBe(4.6);
+    const red = deriveStar({ massSolar: 0.25 });
+    expect(red.ageGyr).toBe(4.6);
+    expect(red.lifeStage).toBe("young");
+    expect(red.luminositySolar).toBeCloseTo(mainSequenceLuminosity(0.25), 6);
+    const hot = deriveStar({ massSolar: 8 });
+    expect(hot.ageGyr).toBeCloseTo(0.46 * hot.lifetimeGyr, 9);
+    expect(maxAgeGyr(264, false)).toBe(13.5);
+    expect(maxAgeGyr(264, true)).toBe(264);
+    expect(maxAgeGyr(5, false)).toBeCloseTo(4.75, 9);
+  });
+
+  it("the life phase follows age over lifetime", () => {
+    const life = deriveStar({ massSolar: 1 }).lifetimeGyr;
+    expect(deriveStar({ massSolar: 1, ageGyr: 0.05 * life }).lifeStage).toBe("young");
+    expect(deriveStar({ massSolar: 1, ageGyr: 0.5 * life }).lifeStage).toBe("prime");
+    expect(deriveStar({ massSolar: 1, ageGyr: 0.9 * life }).lifeStage).toBe("late");
   });
 });
 

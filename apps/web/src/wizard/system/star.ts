@@ -17,6 +17,20 @@ import type { StarInputs } from "./schema.ts";
 export const SOLAR_TEMP_K = 5772;
 /** The Sun sits at this fraction of its main-sequence life. */
 export const AUTO_LIFE_FRACTION = 0.46;
+/** No star in the universe is older than this (billions of years): the automatic age stops here. */
+export const MAX_AUTO_AGE_GYR = 4.6;
+/** The oldest age the age slider offers outside myth mode (the universe is about 13.8 billion years old). */
+export const MAX_AGE_GYR = 13.5;
+
+/** The age used when none is chosen: 46% of the lifetime, but never more than 4.6 billion years. */
+export function autoAgeGyr(lifetime: number): number {
+  return Math.min(AUTO_LIFE_FRACTION * lifetime, MAX_AUTO_AGE_GYR);
+}
+
+/** The oldest age the slider offers: nearly the whole life, but not past the age of the universe. */
+export function maxAgeGyr(lifetime: number, mythMode: boolean): number {
+  return mythMode ? Math.max(lifetime, MAX_AGE_GYR) : Math.min(0.95 * lifetime, MAX_AGE_GYR);
+}
 
 export const MIN_STAR_MASS = 0.08;
 export const MAX_STAR_MASS = 150;
@@ -36,9 +50,12 @@ export function lifetimeGyr(m: number): number {
   return (10 * m) / mainSequenceLuminosity(m);
 }
 
-/** How much brighter (or dimmer) than its average a star is at a fraction x of its life. */
-const lumAge = (x: number) => (0.7 + 0.65 * x) / (0.7 + 0.65 * AUTO_LIFE_FRACTION);
-const radAge = (x: number) => 1 + 0.5 * (x - AUTO_LIFE_FRACTION);
+/**
+ * How much brighter (or dimmer) a star is at a fraction x of its life than at its automatic age
+ * `x0` (so the automatic age gives exactly the main-sequence relation, whatever the star).
+ */
+const lumAge = (x: number, x0: number) => (0.7 + 0.65 * x) / (0.7 + 0.65 * x0);
+const radAge = (x: number, x0: number) => 1 + 0.5 * (x - x0);
 
 export const SPECTRAL_CLASSES = ["O", "B", "A", "F", "G", "K", "M"] as const;
 export type SpectralClass = (typeof SPECTRAL_CLASSES)[number];
@@ -97,12 +114,12 @@ export function blackbodyHex(tempK: number): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
-export type LifeStage = "young" | "prime" | "ageing" | "late";
+/** Age over lifetime: under 0.1 young, 0.1 to 0.8 in its prime, over 0.8 nearing its end. */
+export type LifeStage = "young" | "prime" | "late";
 export const LIFE_STAGE_WORDS: Record<LifeStage, string> = {
   young: "young",
   prime: "in its prime",
-  ageing: "ageing",
-  late: "near the end, swelling toward a red giant",
+  late: "nearing its end",
 };
 
 export interface StarFacts {
@@ -130,10 +147,12 @@ export interface StarFacts {
 export function deriveStar(star: Pick<StarInputs, "massSolar"> & Partial<StarInputs>): StarFacts {
   const m = Math.max(0.01, star.massSolar);
   const life = lifetimeGyr(m);
-  const age = star.ageGyr ?? AUTO_LIFE_FRACTION * life;
+  const auto = autoAgeGyr(life);
+  const age = star.ageGyr ?? auto;
   const x = Math.min(1, Math.max(0, age / life));
-  const lum = mainSequenceLuminosity(m) * lumAge(x);
-  const rad = mainSequenceRadius(m) * radAge(x);
+  const x0 = Math.min(1, auto / life);
+  const lum = mainSequenceLuminosity(m) * lumAge(x, x0);
+  const rad = mainSequenceRadius(m) * radAge(x, x0);
   const temp = SOLAR_TEMP_K * Math.pow(lum / (rad * rad), 0.25);
   const { cls, text } = spectralTypeOf(temp);
   const activity =
@@ -155,7 +174,7 @@ export function deriveStar(star: Pick<StarInputs, "massSolar"> & Partial<StarInp
     lifetimeGyr: life,
     ageGyr: age,
     lifeFraction: x,
-    lifeStage: x < 0.2 ? "young" : x < 0.65 ? "prime" : x < 0.9 ? "ageing" : "late",
+    lifeStage: x < 0.1 ? "young" : x <= 0.8 ? "prime" : "late",
     colour: star.color ?? blackbodyHex(temp),
     activity,
     beyondPhysics: m < MIN_STAR_MASS || m > MAX_STAR_MASS,

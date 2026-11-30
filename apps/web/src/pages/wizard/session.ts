@@ -13,7 +13,9 @@ import {
   FULL_N,
   History,
   PREVIEW_N,
+  type Grid,
   type ImportRef,
+  type Raster,
   type StageId,
   type StageStatus,
   type WorldInputs,
@@ -38,8 +40,22 @@ import {
   EMPTY_RAN,
   applyPatch,
   describePreview,
+  erosionSentence,
+  erosionSummary,
   isCancelled,
+  stageLine,
 } from "../../wizard/engine/index.ts";
+import { settlementsSkipped } from "../../wizard/stages/civilisations.ts";
+
+import { staleChain } from "./viewModel.ts";
+
+/** The share of the surface (0..1) that is land: above the sea in the first heights. */
+function landShareOf(grid: Grid, heights: Raster | undefined, seaM: number): number | undefined {
+  if (!heights) return undefined;
+  let land = 0;
+  for (let i = 0; i < grid.count; i++) if (heights[i]! > seaM) land += grid.area[i]!;
+  return land / (4 * Math.PI);
+}
 
 export interface WorldsApi {
   world(id: string): Promise<WorldResponse>;
@@ -53,8 +69,10 @@ export interface BatchPart {
   stage: StageId;
   title: string;
   changed: boolean;
-  /** "Climate: Temperature changed over 12% of the surface." */
+  /** "Climate: 0.2 °C cooler, rain −1%." */
   line: string;
+  /** The per-layer sentences behind the line, for a "Details" fold. */
+  details: string[];
 }
 
 export interface Compare {
@@ -476,14 +494,15 @@ export class WizardSession {
 
   /** Runs several stages so that the person sees what changed before keeping it. */
   private async previewBatch(
-    scope: "from" | "all",
+    scope: "from" | "all" | "stages",
     stage: StageId | undefined,
     label: string,
+    stages?: StageId[],
   ): Promise<boolean> {
     this.cancelRefine();
     this.set({ busy: { label, fraction: 0 }, notice: `${label}…` });
     const job = this.o.engine.previewBatch(
-      { scope, ...(stage ? { stage } : {}), n: PREVIEW_N },
+      { scope, ...(stage ? { stage } : {}), ...(stages ? { stages } : {}), n: PREVIEW_N },
       (p) =>
         this.set({
           busy: { label: stageName(this.state.stages, p.stage, label), fraction: p.overall },
@@ -510,15 +529,28 @@ export class WizardSession {
         return true;
       }
       const titleOf = (id: StageId) => this.state.stages.find((r) => r.id === id)?.title ?? id;
+      const inputs = this.state.inputs;
+      const grid = makeGrid(res.after.n);
+      const rasterOf = (l: string) => res.after.rasters[l];
+      const sea = inputs.planet.seaLevelM;
       const parts: BatchPart[] = res.summaries.map((summary) => {
         const w = describePreview(summary);
         const title = titleOf(summary.stage);
-        const said = w.lines.map((l) => l.replace(/\.$/, "")).join("; ");
+        const line = stageLine({
+          stage: summary.stage,
+          title,
+          summary,
+          erosion:
+            summary.stage === "erosion" ? erosionSummary(grid, rasterOf, sea) : null,
+          landShare: landShareOf(grid, rasterOf("height.v0"), sea),
+          noLife: summary.stage === "civilisations" && settlementsSkipped(inputs) !== null,
+        });
         return {
           stage: summary.stage,
           title,
-          changed: !w.nothing,
-          line: w.nothing ? `${title}: no change.` : `${title}: ${said}.`,
+          changed: line.changed,
+          line: line.line,
+          details: w.nothing ? [] : w.lines,
         };
       });
       const share = (s: PreviewSummary) =>
@@ -583,7 +615,7 @@ export class WizardSession {
     try {
       const pv = await job.done;
       this.busyJob = null;
-      const words = describePreview(pv.summary);
+      const words = this.wordsFor(stage, pv.summary, pv.after);
       this.set({
         busy: null,
         compare: { stage, summary: pv.summary, words, before: pv.before, after: pv.after },
@@ -600,6 +632,40 @@ export class WizardSession {
       });
       return false;
     }
+  }
+
+  /** What a single stage's before/after says: erosion in metres, civilisations in terms of life. */
+  private wordsFor(stage: StageId, summary: PreviewSummary, after: Frame): PreviewWords {
+    const inputs = this.state.inputs;
+    if (stage === "erosion") {
+      const e = erosionSummary(
+        makeGrid(after.n),
+        (l) => after.rasters[l],
+        inputs.planet.seaLevelM,
+      );
+      if (e) return { lines: [erosionSentence(e)], nothing: false };
+    }
+    if (stage === "civilisations" && settlementsSkipped(inputs) !== null) {
+      return { lines: ["No life, so no settlements."], nothing: false };
+    }
+    return describePreview(summary);
+  }
+
+  /**
+   * Runs the stages above the picked one that are out of date, and then the picked one, as one
+   * comparison with one Confirm or Cancel. With nothing above it out of date, it is the plain Run.
+   */
+  runChain(stage: StageId): Promise<boolean> {
+    const chain = staleChain(this.state.stages, stage);
+    if (chain.length === 0) return this.runStage(stage);
+    const list = [...chain.map((r) => r.id), stage];
+    const have = this.state.stages.some((s) => list.includes(s.id) && s.hasOutputs);
+    if (!have) {
+      return this.queue(() =>
+        this.buildCoarse({ scope: "stages", stages: list }, "Running what it reads"),
+      );
+    }
+    return this.queue(() => this.previewBatch("stages", undefined, "Running what it reads", list));
   }
 
   confirmCompare(): Promise<void> {

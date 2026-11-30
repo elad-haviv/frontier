@@ -172,6 +172,8 @@ export interface Terrain {
   flow: Float32Array | null;
   to: Float32Array | null;
   rivers: readonly Feature[];
+  /** The springs of the water stage, which can feed an oasis. */
+  springs?: readonly Feature[];
   /** From the climate stage: permanent ice in metres, rain a year in mm, mean temperature. */
   ice?: Float32Array | null;
   precip?: Float32Array | null;
@@ -400,30 +402,50 @@ function biomeCentres(t: Terrain, classes: readonly number[], onLand: boolean): 
   return out;
 }
 
-/** Lasting ice on high ground that is too small to be an ice cap: a glacier at its thickest point. */
+/** Ice over this many square kilometres is an ice cap; less, lying on mountains, is a glacier. */
+export const ICE_CAP_MIN_KM2 = 50_000;
+
+/**
+ * Lasting ice on high ground that is smaller than an ice cap: a glacier at its thickest point. A
+ * cell of the grid is thousands of square kilometres, so a glacier's own size is not given: it is
+ * ice in a valley, and the thickness says how much.
+ */
 function glaciers(t: Terrain): Candidate[] {
   const { grid: g, ice } = t;
   if (!ice) return [];
   const out: Candidate[] = [];
-  const cap = 4 * Math.PI * 0.004;
   for (const cells of components(g, (i) => ice[i]! > 0)) {
-    let a = 0;
     let thick = cells[0]!;
     let mean = 0;
     for (const c of cells) {
-      a += g.area[c]!;
       mean += (t.height[c]! - t.sea) / cells.length;
       if (ice[c]! > ice[thick]!) thick = c;
     }
     // A big sheet is an ice cap; a glacier lies on mountains.
-    if (a >= cap || mean < 700) continue;
+    if (areaOf(g, cells, t.radiusKm) > ICE_CAP_MIN_KM2 || mean < 700) continue;
     out.push({
       cell: thick,
       score: ice[thick]! * Math.sqrt(cells.length),
-      props: {
-        thicknessM: Math.round(ice[thick]!),
-        areaKm2: Math.round(areaOf(g, cells, t.radiusKm)),
-      },
+      props: { thicknessM: Math.round(ice[thick]!) },
+    });
+  }
+  return out;
+}
+
+/** Ice areas over 50,000 km²: ice caps, each at its middle. The one with the most ice ranks first. */
+function iceCaps(t: Terrain): Candidate[] {
+  const { grid: g, ice } = t;
+  if (!ice) return biomeCentres(t, [ICE], true);
+  const out: Candidate[] = [];
+  for (const cells of components(g, (i) => ice[i]! > 0)) {
+    const areaKm2 = areaOf(g, cells, t.radiusKm);
+    if (areaKm2 <= ICE_CAP_MIN_KM2) continue;
+    let thick = 0;
+    for (const c of cells) thick = Math.max(thick, ice[c]!);
+    out.push({
+      cell: centreCell(g, cells),
+      score: areaKm2,
+      props: { areaKm2: Math.round(areaKm2), thicknessM: Math.round(thick) },
     });
   }
   return out;
@@ -504,7 +526,13 @@ function floodplains(t: Terrain): Candidate[] {
   return out;
 }
 
-/** Fresh water in a desert: a lake in dry country, or where a river dies in the sand. */
+/** The most grid cells a lake may fill and still be an oasis: bigger water is a lake, not an oasis. */
+const OASIS_MAX_CELLS = 3;
+
+/**
+ * A spring or a lake in a desert. An oasis is a few kilometres across, far below one cell of the
+ * grid, so it is given no area: it says what feeds it ("lake-fed", "spring-fed").
+ */
 function oases(t: Terrain): Candidate[] {
   const { grid: g, biome, precip } = t;
   if (!biome) return [];
@@ -513,14 +541,21 @@ function oases(t: Terrain): Candidate[] {
   if (t.lake) {
     const lake = t.lake;
     for (const cells of components(g, (i) => lake[i] === 1)) {
+      if (cells.length > OASIS_MAX_CELLS) continue;
       const dry = cells.filter((c) => desert(c) || (precip?.[c] ?? 1000) < 250).length;
       if (dry < cells.length * 0.6) continue;
       out.push({
         cell: centreCell(g, cells),
         score: 1000 + areaOf(g, cells, 1),
-        props: { source: "lake", areaKm2: Math.round(areaOf(g, cells, t.radiusKm)) },
+        props: { source: "lake" },
       });
     }
+  }
+  for (const f of t.springs ?? []) {
+    if (f.geom !== "point") continue;
+    const cell = nearestCell(g, f.position);
+    if (!isLand(t, cell) || !(desert(cell) || (precip?.[cell] ?? 1000) < 250)) continue;
+    out.push({ cell, position: f.position, score: 500, props: { source: "spring" } });
   }
   for (const f of t.rivers) {
     if (f.geom !== "path" || f.props["endsAt"] !== "dry" || f.points.length < 2) continue;
@@ -532,7 +567,7 @@ function oases(t: Terrain): Candidate[] {
       cell,
       position: end,
       score: 100 + Math.log10(1 + flow),
-      props: { source: "river" },
+      props: { source: "spring" },
     });
   }
   return out;
@@ -555,7 +590,7 @@ export function findLandmarks(t: Terrain, seed: number, amount: LandmarkAmount):
   take("strait", straits(t), 0.2);
   take("desert", biomeCentres(t, [SAND, ROCK], true), 0.3);
   take("forest", biomeCentres(t, [FOREST, JUNGLE, TAIGA], true), 0.3);
-  take("ice-cap", biomeCentres(t, [ICE], true), 0.3);
+  take("ice-cap", iceCaps(t), 0.3);
   take("glacier", glaciers(t), 0.15);
   const canyonList = canyons(t);
   take("canyon", canyonList, 0.12);
@@ -641,6 +676,7 @@ export const landmarksStage: StageDef = {
       flow: optional(ctx, "water.flow") as Float32Array | null,
       to: optional(ctx, "water.to") as Float32Array | null,
       rivers: ctx.upstream("water").features.filter((f) => f.kind === "river"),
+      springs: ctx.upstream("water").features.filter((f) => f.kind === "spring"),
     };
     ctx.throwIfCancelled();
     const features = findLandmarks(t, ctx.inputs.seed, ctx.inputs.stages.landmarks.amount);

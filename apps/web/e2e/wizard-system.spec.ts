@@ -93,8 +93,8 @@ test("System opens from the breadcrumb with its stages, orbit view and a default
   await expect(bodies(page).first()).toContainText("G2");
   await expect(page.locator("[data-planet]")).toHaveCount(1);
   await bodies(page).nth(1).getByRole("button").click();
-  await expect(readout(page)).toContainText("Flux 1.00 of Earth's");
-  await expect(readout(page)).toContainText("inside the habitable zone");
+  await expect(readout(page)).toContainText("as much light as Earth");
+  await expect(readout(page)).toContainText("In the habitable zone");
   await noSidewaysScroll(page);
   // And back.
   await backToSurface(page);
@@ -137,13 +137,15 @@ test("a planet's distance changes what its surface gets, by slider and by draggi
   await openSurface(page, project, id);
   await openSystem(page);
   await bodies(page).nth(1).getByRole("button").click();
-  await expect(readout(page)).toContainText("Flux 1.00");
+  await expect(readout(page)).toContainText("as much light as Earth");
   await slide(page, "Distance from the star", 1000);
-  await expect(readout(page)).toContainText("too cold");
-  await expect(readout(page)).not.toContainText("Flux 1.00");
+  await expect(readout(page)).toContainText("Too cold");
+  await expect(readout(page)).not.toContainText("as much light as Earth");
   await slide(page, "Distance from the star", 0);
-  await expect(readout(page)).toContainText("too hot");
+  await expect(readout(page)).toContainText("Too hot");
   // Dragging the dot outward in the picture changes the distance the same way.
+  // The sliders may have scrolled the page: bring the picture back before using the mouse on it.
+  await page.getByTestId("orbit-view").scrollIntoViewIfNeeded();
   const dot = page.locator("[data-planet] .ws-dot").first();
   const before = Number(await page.locator("[data-planet]").first().getAttribute("data-a"));
   const view = (await page.getByTestId("orbit-view").boundingBox())!;
@@ -188,27 +190,88 @@ test("back on the surface, climate is out of date and says why", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: /Solar system of/ })).toBeVisible();
 });
 
-test("Simple mode hides Advanced and keeps mass, distance, tilt and day", async ({
+test("Simple mode really reduces the screen and keeps mass, distance, tilt and day", async ({
   page,
 }, info) => {
   const { project, id } = await setup(page, "System simple", info);
   await openSurface(page, project, id);
   await openSystem(page);
   const adv = page.getByText("Advanced", { exact: true });
+  const stages = page.getByRole("navigation", { name: "Solar system stages" });
   await expect(adv.first()).toBeVisible();
+  await expect(stages).toBeVisible();
+  await expect(page.getByLabel("Hertzsprung-Russell diagram")).toBeVisible();
   await page.getByLabel("Simple mode").check();
   await expect(adv).toHaveCount(0);
+  await expect(stages).toHaveCount(0);
+  await expect(page.getByLabel("Hertzsprung-Russell diagram")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Speed" })).toHaveCount(0);
   await expect(page.getByRole("slider", { name: "Mass" })).toBeVisible();
+  await expect(page.getByText("Habitable zone").first()).toBeVisible();
+  await expect(page.getByText("Luminosity")).toHaveCount(0);
   await bodies(page).nth(1).getByRole("button").click();
   await expect(page.getByRole("slider", { name: "Distance from the star" })).toBeVisible();
-  await expect(adv).toHaveCount(0);
-  await page.getByRole("button", { name: "Planet card" }).first().click();
+  await expect(page.getByRole("slider", { name: "Mass" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Axial tilt" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Day length" })).toBeVisible();
+  await expect(readout(page)).toBeVisible();
   await expect(page.getByText("Spin direction")).toHaveCount(0);
+  await expect(page.getByText("Moons can orbit out to")).toHaveCount(0);
   await page.getByLabel("Simple mode").uncheck();
   await expect(adv.first()).toBeVisible();
+  await expect(stages).toBeVisible();
   await noSidewaysScroll(page);
+});
+
+test("a red dwarf is young, not older than the universe, and the world can be moved into its habitable zone", async ({
+  page,
+}, info) => {
+  const { project, id } = await setup(page, "System zone", info);
+  await openSurface(page, project, id);
+  await openSystem(page);
+  await page
+    .getByRole("group", { name: "Named stars" })
+    .getByRole("button", { name: "Red dwarf" })
+    .click();
+  await expect(facts(page)).toContainText(/4\.6\d? billion years, young/);
+  await expect(facts(page)).not.toContainText(/1\d\d billion years/);
+  await bodies(page).nth(1).getByRole("button").click();
+  await expect(readout(page)).toContainText("Too cold");
+  const move = page.getByRole("button", { name: /^Move Aldmere into the habitable zone/ });
+  await expect(move).toBeVisible();
+  await expect(page.getByTestId("zone-warning")).toBeVisible();
+  await move.click();
+  await expect(readout(page)).toContainText("In the habitable zone");
+  await expect(move).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(readout(page)).toContainText("Too cold");
+  await noSidewaysScroll(page);
+});
+
+test("an axial tilt changed in System marks climate out of date on the surface", async ({
+  page,
+}, info) => {
+  const { project, id } = await setup(page, "System tilt", info);
+  await openSurface(page, project, id);
+  await build(page);
+  await openSystem(page);
+  await bodies(page).nth(1).getByRole("button").click();
+  await page
+    .getByRole("group", { name: "Part of the planet" })
+    .getByRole("button", { name: "Planet card" })
+    .click();
+  await slide(page, "Axial tilt", 70);
+  await backToSurface(page);
+  await expect(chip(page, "Climate")).toHaveText("Out of date");
+  await expect(chip(page, "Heights")).toHaveText("Generated");
+  await stage(page, "Climate").locator(".ww-stage-pick").click();
+  await expect(page.locator(".ww-stale-note")).toContainText("Axial tilt changed");
+  await page
+    .getByRole("button", { name: "Planet card" })
+    .or(page.getByTitle("Open the planet card"))
+    .first()
+    .click();
+  await expect(page.getByTestId("card-from-system")).toContainText("70");
 });
 
 test("planets and a second star can be added and removed, and the world's planet cannot", async ({

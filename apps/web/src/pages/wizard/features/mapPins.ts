@@ -102,6 +102,16 @@ const COLOURS: Record<string, string> = {
 const colourOf = (kind: string): string =>
   COLOURS[kind] ?? (kind in DEPOSIT_KINDS ? "#c9a0e0" : "#9ad1a0");
 
+/** The page's accent colour, for the ring round the picked pin. */
+export function accentColour(): string {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    return v || "#c2641a";
+  } catch {
+    return "#c2641a";
+  }
+}
+
 /** How near the pointer must be to a pin to pick it, in CSS pixels. */
 export const PICK_REACH = 12;
 
@@ -154,16 +164,18 @@ export function drawPins(
     ctx.strokeStyle = p.locked ? "rgba(255,255,255,0.95)" : "rgba(10,14,20,0.85)";
     ctx.stroke();
     if (selected) {
+      // The picked pin: a ring 22 px across in the accent colour, 2 px thick, with a white halo.
       ctx.beginPath();
-      ctx.arc(q.x, q.y, 7.5 * unit, 0, Math.PI * 2);
-      ctx.lineWidth = 2 * unit;
+      ctx.arc(q.x, q.y, 11 * unit, 0, Math.PI * 2);
+      ctx.lineWidth = 4 * unit;
       ctx.strokeStyle = "#ffffff";
       ctx.stroke();
-      ctx.lineWidth = unit;
-      ctx.strokeStyle = "rgba(10,14,20,0.9)";
+      ctx.lineWidth = 2 * unit;
+      ctx.strokeStyle = accentColour();
       ctx.stroke();
     }
-    if (p.named && p.label) {
+    // The picked place says what it is even when the map's names are left out.
+    if ((p.named || selected) && p.label) {
       const width = ctx.measureText(p.label).width + 4 * unit;
       const height = 13 * unit;
       spots.set(p.id, { x: q.x + 6 * unit, y: q.y, text: p.label });

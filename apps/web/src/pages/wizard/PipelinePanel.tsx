@@ -5,6 +5,7 @@
  * by status, with the selected stage named below them.
  */
 import { Lock, LockOpen } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { StageId, StageStatus } from "../../wizard/index.ts";
 import type { StageRow } from "../../wizard/engine/index.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
@@ -69,6 +70,15 @@ export function PipelinePanel({
   const stop = built.some((s) => s.id === selected) ? selected : built[0]?.id;
   const picked = stages.find((s) => s.id === selected);
 
+  // On a phone the dots are one row that scrolls: the picked one is brought into view.
+  const dots = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (!phone) return;
+    dots.current
+      ?.querySelector<HTMLElement>('[aria-current="step"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [phone, selected]);
+
   const lock = (s: StageRow, tabIndex?: number) => (
     <button
       type="button"
@@ -102,7 +112,7 @@ export function PipelinePanel({
     return (
       <nav className="ww-pipeline is-phone" aria-label="Pipeline">
         <h2 className="ww-sr">Pipeline</h2>
-        <ol className="ww-dots" onKeyDown={onRovingKey}>
+        <ol className="ww-dots" ref={dots} onKeyDown={onRovingKey}>
           {built.map((s) => (
             <li
               key={s.id}

@@ -140,7 +140,13 @@ export type Request =
   | { type: "frame"; n: number }
   | { type: "preview"; stage: StageId; n: number }
   /** Runs several stages so they can be taken back: follow with `keepBatch` or `revertBatch`. */
-  | { type: "previewBatch"; scope: "from" | "all"; stage?: StageId; n: number }
+  | {
+      type: "previewBatch";
+      scope: "from" | "all" | "stages";
+      stage?: StageId;
+      stages?: StageId[];
+      n: number;
+    }
   | { type: "keepBatch" }
   | { type: "revertBatch" }
   | { type: "commit"; stage: StageId; n: number }

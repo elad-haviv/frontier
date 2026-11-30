@@ -28,7 +28,7 @@ import { PlanetCard } from "./PlanetCard.tsx";
 import { PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
-import { LayerBar, Legend, MonthBar, ResourcePick, SeaHandle } from "./MapWidgets.tsx";
+import { LayerSwitcher, Legend, MonthBar, ResourcePick, SeaHandle } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
 import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
@@ -48,13 +48,19 @@ import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
 import {
+  PICK_SHOWS_PLACES,
+  PICK_VIEW,
   STAGE_SUB,
   STAGE_VIEW,
+  chainLabel,
   layerChoices,
   monthLabel,
+  staleChain,
   staleCount,
   stepMonth,
 } from "./viewModel.ts";
+import { DEPOSIT_KINDS } from "../../wizard/stages/resources.ts";
+import { kindOfId } from "../../wizard/features/model.ts";
 import "./wizard.css";
 
 function LayerKey({ n, onPress }: { n: number; onPress: () => void }) {
@@ -229,9 +235,14 @@ function Wizard({ session }: { session: WizardSession }) {
   const selectedRow = selected === "planet" ? undefined : row(selected);
   const working = busy !== null;
 
+  // Picking a stage shows the layer it made (a layer chosen by hand stays until the next pick).
   const pick = (s: StageId | "planet") => {
     setPicked(true);
     setSelected(s);
+    if (s === "planet") return;
+    const v = PICK_VIEW[s];
+    if (v && !layerChoices(world, stages).find((c) => c.id === v)?.disabled) setView(v);
+    if (PICK_SHOWS_PLACES.has(s)) setOverlays((o) => (o.features ? o : { ...o, features: true }));
   };
 
   // When a stage is picked its heading takes the focus, so a keyboard or screen-reader user lands
@@ -277,6 +288,30 @@ function Wizard({ session }: { session: WizardSession }) {
     viewBefore.current = null;
   }, [compare, state.compareEnded]);
 
+  // While a comparison is open the controls fold away (at the middle width they sit under the
+  // map and would crush it); Confirm or Cancel puts them back as they were.
+  const foldBefore = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (compare) {
+      if (foldBefore.current === null) foldBefore.current = foldRight;
+      setFoldRight(true);
+    } else if (foldBefore.current !== null) {
+      setFoldRight(foldBefore.current);
+      foldBefore.current = null;
+    }
+    // Only a comparison opening or closing moves the fold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!compare]);
+
+  // Picking a resource deposit shows that resource on the map.
+  const pickedPlace = useFeaturesUi().selected;
+  useEffect(() => {
+    const def = pickedPlace ? DEPOSIT_KINDS[kindOfId(pickedPlace)] : undefined;
+    if (!def) return;
+    setView("resources");
+    setResource(def.resource);
+  }, [pickedPlace]);
+
   // Playing steps through the months.
   useEffect(() => {
     if (!playing) return;
@@ -307,7 +342,7 @@ function Wizard({ session }: { session: WizardSession }) {
   useShortcut("world.nextMonth", () => (monthsReady ? setMonth((m) => stepMonth(m, 1)) : false));
   useShortcut("world.run", () => {
     if (level === "system" || !selectedRow?.built || working) return false;
-    run(selectedRow.id);
+    void session.runChain(selectedRow.id);
   });
   useShortcut("world.undo", () => void session.undo());
   useShortcut("world.redo", () => void session.redo());
@@ -374,27 +409,47 @@ function Wizard({ session }: { session: WizardSession }) {
   );
 
   // ---- The Run bar. On a wide screen it is a column under the pipeline; on a phone, one row. ----
-  const runTitle = selectedRow?.built ? `Run ${selectedRow.title}` : null;
+  // Stages above the picked one that are out of date: running the picked one alone would leave it
+  // out of date, so the primary button runs them first (Run Climate → Erosion (3)).
+  const chain = selectedRow?.built ? staleChain(stages, selectedRow.id) : [];
+  const runTitle = selectedRow?.built
+    ? chain.length > 0
+      ? chainLabel(chain, selectedRow)
+      : `Run ${selectedRow.title}`
+    : null;
   const canRun = !!selectedRow?.built && !working && !selectedRow.locked;
   const rerun = (
     <button
       type="button"
-      className={stale > 0 ? "primary" : ""}
+      className={stale > 0 && chain.length === 0 ? "primary" : ""}
       disabled={working || stale === 0}
       onClick={() => void session.rerunDownstream()}
     >
-      Re-run what&rsquo;s downstream{stale > 0 ? ` (${stale})` : ""}
+      Run what&rsquo;s out of date{stale > 0 ? ` (${stale})` : ""}
     </button>
   );
   const runOne = selectedRow?.built && (
     <button
       type="button"
-      className={stale === 0 ? "primary" : ""}
+      className={stale === 0 || chain.length > 0 ? "primary" : ""}
       disabled={working || selectedRow.locked}
       title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
-      onClick={() => run(selectedRow.id)}
+      onClick={() => void session.runChain(selectedRow.id)}
     >
       {runTitle}
+    </button>
+  );
+  const onlyTitle = chain.length > 0 && selectedRow ? `Run ${selectedRow.title} only` : null;
+  const onlyHint = `uses the old ${chain.map((r) => r.title).join(" and ")}`;
+  const runOnly = onlyTitle && (
+    <button
+      type="button"
+      className="ww-only"
+      disabled={working || !canRun}
+      title={`Runs ${selectedRow!.title} alone, ${onlyHint}.`}
+      onClick={() => run(selectedRow!.id)}
+    >
+      {onlyTitle} <span>({onlyHint})</span>
     </button>
   );
   const compareButtons = (
@@ -416,7 +471,7 @@ function Wizard({ session }: { session: WizardSession }) {
     <div className="ww-busy" role="status">
       <progress value={busy.fraction} max={1} aria-label={busy.label} />
       <span>{busy.label}</span>
-      <button type="button" onClick={() => session.cancel()}>
+      <button type="button" className="ww-ghost" onClick={() => session.cancel()}>
         Cancel
       </button>
     </div>
@@ -426,29 +481,53 @@ function Wizard({ session }: { session: WizardSession }) {
   if (compare) actionButtons = wide ? null : compareButtons;
   else if (fresh) actionButtons = buildButton;
   else if (phone) {
-    const primary = stale > 0 ? rerun : runOne || rerun;
+    const primary = chain.length > 0 ? runOne : stale > 0 ? rerun : runOne || rerun;
     actionButtons = (
       <>
         {primary}
         <Menu label="More" direction="up" className="ww-more">
           {(close) => (
             <>
-              {stale > 0 && runOne && (
+              {chain.length > 0 ? (
                 <button
                   type="button"
                   role="menuitem"
                   disabled={!canRun}
+                  title={`Uses the old ${chain.map((r) => r.title).join(" and ")}.`}
                   onClick={() => {
                     close();
                     run(selectedRow!.id);
                   }}
                 >
-                  {runTitle}
+                  {onlyTitle} ({onlyHint})
                 </button>
+              ) : (
+                stale > 0 &&
+                runOne && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!canRun}
+                    onClick={() => {
+                      close();
+                      run(selectedRow!.id);
+                    }}
+                  >
+                    {runTitle}
+                  </button>
+                )
               )}
               {primary !== rerun && (
-                <button type="button" role="menuitem" disabled>
-                  Re-run what&rsquo;s downstream
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={working || stale === 0}
+                  onClick={() => {
+                    close();
+                    void session.rerunDownstream();
+                  }}
+                >
+                  Run what&rsquo;s out of date{stale > 0 ? ` (${stale})` : ""}
                 </button>
               )}
               <button
@@ -483,6 +562,7 @@ function Wizard({ session }: { session: WizardSession }) {
     actionButtons = (
       <>
         {runOne}
+        {runOnly}
         {rerun}
         <button type="button" disabled={working} onClick={() => void session.runEverything()}>
           Run everything
@@ -593,6 +673,16 @@ function Wizard({ session }: { session: WizardSession }) {
                 >
                   {phone ? <Icon icon={LayoutGrid} size="md" /> : "Browse seeds…"}
                 </button>
+                {!phone && (
+                  <button
+                    type="button"
+                    className="ww-ghost ww-planet-header"
+                    title="Open the planet card"
+                    onClick={() => pick("planet")}
+                  >
+                    Planet card
+                  </button>
+                )}
                 {phone ? (
                   <MakeMapsDialog session={session} state={state} />
                 ) : (
@@ -632,7 +722,7 @@ function Wizard({ session }: { session: WizardSession }) {
 
           <section className="ww-center" aria-label="Map">
             <div className="ww-toolbar" role="toolbar" aria-label="Map tools">
-              <LayerBar choices={choices} value={view} onChange={setView} />
+              <LayerSwitcher choices={choices} value={view} onChange={setView} />
               <div className="ww-toolbar-row">
                 <Seg
                   label="Projection"
@@ -677,7 +767,13 @@ function Wizard({ session }: { session: WizardSession }) {
               pins={pins}
             >
               {!compare && frame && (
-                <Legend view={view} seaM={seaM} month={month} resource={resource} />
+                <Legend
+                  view={view}
+                  seaM={seaM}
+                  month={month}
+                  resource={resource}
+                  afterErosion={!!shown?.rasters["erosion.height"]}
+                />
               )}
               {!compare && frame && view === "resources" && (
                 <ResourcePick
@@ -707,7 +803,7 @@ function Wizard({ session }: { session: WizardSession }) {
                 <div className="ww-refine" data-nodrag role="status">
                   <progress value={refining.fraction} max={1} aria-label="Full resolution" />
                   <span>Full resolution {Math.round(refining.fraction * 100)}%</span>
-                  <button type="button" onClick={() => session.cancel()}>
+                  <button type="button" className="ww-ghost" onClick={() => session.cancel()}>
                     Cancel
                   </button>
                 </div>
@@ -730,6 +826,20 @@ function Wizard({ session }: { session: WizardSession }) {
                       <li key={l}>{l}</li>
                     ))}
                   </ul>
+                )}
+                {compare.batch && compare.batch.parts.some((p) => p.details.length > 0) && (
+                  <details className="ww-compare-details">
+                    <summary>Details</summary>
+                    <ul>
+                      {compare.batch.parts
+                        .filter((p) => p.details.length > 0)
+                        .map((p) => (
+                          <li key={p.stage}>
+                            <b>{p.title}:</b> {p.details.join(" ")}
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
                 )}
                 <div className="ww-compare-actions">
                   <Seg
@@ -778,7 +888,7 @@ function Wizard({ session }: { session: WizardSession }) {
                 {selected === "planet"
                   ? "Planet card"
                   : selectedRow
-                    ? `${selectedRow.number}. ${selectedRow.title}: controls`
+                    ? `${selectedRow.number}. ${selectedRow.title}`
                     : "Controls"}
               </span>
               <Icon icon={ChevronDown} size="sm" />
@@ -815,6 +925,7 @@ function Wizard({ session }: { session: WizardSession }) {
                       edit={edit}
                       openPlanet={() => pick("planet")}
                       frame={frame}
+                      undo={() => void session.undo()}
                     />
                   )}
                   <Check
@@ -836,7 +947,7 @@ function Wizard({ session }: { session: WizardSession }) {
 
           {!wide && actions}
         </div>
-        {VIEW_IDS.slice(0, 10).map((_, i) => (
+        {VIEW_IDS.map((_, i) => (
           <LayerKey
             key={i}
             n={i + 1}

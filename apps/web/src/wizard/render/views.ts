@@ -14,6 +14,7 @@ import { RESOURCE_IDS, type ResourceId } from "../stages/resourceIds.ts";
 import {
   BARE_LAND,
   BIOME_RGB,
+  FLAT_SEA,
   ICE,
   LAKE_FRESH,
   LAKE_SALT,
@@ -385,18 +386,16 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
   const c: Rgb = [0, 0, 0];
   const w: Rgb = [0, 0, 0];
 
+  // The ground's colour first, for all the land, then blended with its neighbours: biomes that
+  // alternate cell by cell (a checker of two colours) would otherwise show as a dotted pattern.
+  const open = new Uint8Array(grid.count);
+  const cover = new Float32Array(grid.count * 3);
   for (let i = 0; i < grid.count; i++) {
     const h = rel[i]!;
-    const t = temp ? temp[i]! : NaN;
-    const isLake = lake ? lake[i]! > 0 : false;
-    if (h <= 0 && !isLake) {
-      oceanRgb(h, c);
-      if (seaIceIn) mix(c, ICE, seaIceIn[i]! / 100);
-      else if (temp) mix(c, ICE, smoothstep((-1.5 - t) / 3));
-      put(out, i, c[0], c[1], c[2]);
+    if (h <= 0 && !(lake ? lake[i]! > 0 : false)) {
+      open[i] = 1;
       continue;
     }
-
     // Ground cover: biome, else climate, else bare rock.
     if (biome) {
       const b = SAT_BIOME_RGB[Math.min(biome[i]!, SAT_BIOME_RGB.length - 1)]!;
@@ -411,6 +410,43 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     }
     // High ground turns to rock.
     if (h > 2500) mix(c, ROCK_HIGH, 0.6 * smoothstep((h - 2500) / 2500));
+    cover[i * 3] = c[0];
+    cover[i * 3 + 1] = c[1];
+    cover[i * 3 + 2] = c[2];
+  }
+  const blended = new Float32Array(cover.length);
+  for (let i = 0; i < grid.count; i++) {
+    if (open[i]) continue;
+    let r = 2 * cover[i * 3]!;
+    let g = 2 * cover[i * 3 + 1]!;
+    let b = 2 * cover[i * 3 + 2]!;
+    let weight = 2;
+    for (let k = 0; k < 4; k++) {
+      const j = grid.nbr4[i * 4 + k]!;
+      if (j === i || open[j]) continue;
+      r += cover[j * 3]!;
+      g += cover[j * 3 + 1]!;
+      b += cover[j * 3 + 2]!;
+      weight++;
+    }
+    blended[i * 3] = r / weight;
+    blended[i * 3 + 1] = g / weight;
+    blended[i * 3 + 2] = b / weight;
+  }
+
+  for (let i = 0; i < grid.count; i++) {
+    const h = rel[i]!;
+    const t = temp ? temp[i]! : NaN;
+    if (open[i]) {
+      oceanRgb(h, c);
+      if (seaIceIn) mix(c, ICE, seaIceIn[i]! / 100);
+      else if (temp) mix(c, ICE, smoothstep((-1.5 - t) / 3));
+      put(out, i, c[0], c[1], c[2]);
+      continue;
+    }
+    c[0] = blended[i * 3]!;
+    c[1] = blended[i * 3 + 1]!;
+    c[2] = blended[i * 3 + 2]!;
 
     // Hill-shading, then snow on top (snow hides most of the relief colour but not its form).
     const s = light ? light[i]! : 0;
@@ -496,10 +532,21 @@ function iceView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     for (let i = 0; i < grid.count; i++) s[i] = 100 * clamp((-1 - temp[i]!) / 6, 0, 1);
     seaIce = s;
   }
+  const n = grid.n;
   for (let i = 0; i < grid.count; i++) {
+    // Face-local column and row, for the patterns that tell the pale colours apart.
+    const ix = i % n;
+    const iy = Math.floor(i / n) % n;
     if (rel[i]! <= 0) {
-      oceanRgb(rel[i]!, c);
-      if (seaIce) mix(c, SEA_ICE, seaIce[i]! / 100);
+      // Open sea is one flat colour (no shallows glow); sea ice is hatched on diagonals.
+      c[0] = FLAT_SEA[0];
+      c[1] = FLAT_SEA[1];
+      c[2] = FLAT_SEA[2];
+      if (seaIce) {
+        const k = seaIce[i]! / 100;
+        mix(c, SEA_ICE, k);
+        if (k > 0.3 && (ix + iy) % 3 === 0) mix(c, FLAT_SEA, 0.3);
+      }
       put(out, i, c[0], c[1], c[2]);
       continue;
     }
@@ -511,7 +558,12 @@ function iceView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
       c[0] = BARE_LAND[0];
       c[1] = BARE_LAND[1];
       c[2] = BARE_LAND[2];
-      if (snow) mix(c, SEASONAL_SNOW, smoothstep(snow[i]! / 100));
+      if (snow) {
+        const k = smoothstep(snow[i]! / 100);
+        mix(c, SEASONAL_SNOW, k);
+        // Seasonal snow is dotted: every other cell in every other row is a little darker.
+        if (k > 0.3 && ix % 2 === 0 && iy % 2 === 0) mix(c, BARE_LAND, 0.3);
+      }
     }
     put(out, i, c[0] * lit, c[1] * lit, c[2] * lit);
   }
@@ -528,15 +580,23 @@ function erosionView(world: RenderWorld): Uint8ClampedArray {
   const { rel } = relativeHeights(world);
   const out = new Uint8ClampedArray(grid.count * 4);
   const c: Rgb = [0, 0, 0];
+  const w: Rgb = [0, 0, 0];
   for (let i = 0; i < grid.count; i++) {
     const net = (laid ? laid[i]! : 0) - (removed ? removed[i]! : 0);
-    if (rel[i]! <= 0 && Math.abs(net) < 0.5) {
-      // Open sea nothing happened to: dark, so the land and the delta shelves stand out.
-      put(out, i, WATER_OCEAN[0], WATER_OCEAN[1], WATER_OCEAN[2]);
+    if (rel[i]! <= 0) {
+      // The sea is one flat dark colour; silt laid down under it is drawn on top, at 80%.
+      c[0] = FLAT_SEA[0];
+      c[1] = FLAT_SEA[1];
+      c[2] = FLAT_SEA[2];
+      if (Math.abs(net) >= 0.5) {
+        const e = erosionRgb(net, w);
+        mix(c, e, 0.8);
+      }
+      put(out, i, c[0], c[1], c[2]);
       continue;
     }
     erosionRgb(net, c);
-    const f = rel[i]! > 0 ? 1 + 0.2 * (light ? light[i]! : 0) : 0.9;
+    const f = 1 + 0.2 * (light ? light[i]! : 0);
     put(out, i, c[0] * f, c[1] * f, c[2] * f);
   }
   return out;

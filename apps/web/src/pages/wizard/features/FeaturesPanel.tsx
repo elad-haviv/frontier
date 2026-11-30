@@ -18,7 +18,7 @@ import {
   USER_KINDS,
   type UserKind,
   deleteIn,
-  describe,
+  detailLine,
   groupRows,
   kindWords,
   listLabel,
@@ -26,6 +26,7 @@ import {
   placeHeading,
   nameOne,
   restoreIn,
+  sectionsOf,
   setEntryIn,
   setLockIn,
   setNameIn,
@@ -142,37 +143,44 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
               : "No place matches the filter."}
           </p>
         )}
-        {groups.map((g) => (
-          <details
-            key={g.kind}
-            className="wf-group"
-            open={ui.filter.trim() !== "" || g.rows.some((r) => r.id === ui.selected) || undefined}
-          >
-            <summary>
-              {g.title} <span className="wf-count">{g.rows.length}</span>
-            </summary>
-            <ul>
-              {g.rows.map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    className={`wf-row${r.id === ui.selected ? " is-picked" : ""}`}
-                    aria-pressed={r.id === ui.selected}
-                    data-feature-id={r.id}
-                    onClick={() => flyTo(r.id, r.position)}
-                  >
-                    <span>{listLabel(r)}</span>
-                    {r.locked && <Icon icon={Lock} size="sm" />}
-                    {r.user && <em>yours</em>}
-                    {r.entryPath && <em>entry</em>}
-                  </button>
-                  {r.id === ui.selected && (
-                    <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </details>
+        {sectionsOf(groups).map((sec) => (
+          <section key={sec.id} className="wf-section" aria-label={sec.title}>
+            <h3>{sec.title}</h3>
+            {sec.groups.map((g) => (
+              <details
+                key={g.kind}
+                className="wf-group"
+                open={
+                  ui.filter.trim() !== "" || g.rows.some((r) => r.id === ui.selected) || undefined
+                }
+              >
+                <summary>
+                  {g.title} <span className="wf-count">{g.rows.length}</span>
+                </summary>
+                <ul>
+                  {g.rows.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        className={`wf-row${r.id === ui.selected ? " is-picked" : ""}`}
+                        aria-pressed={r.id === ui.selected}
+                        data-feature-id={r.id}
+                        onClick={() => flyTo(r.id, r.position)}
+                      >
+                        <span>{listLabel(r)}</span>
+                        {r.locked && <Icon icon={Lock} size="sm" />}
+                        {r.user && <em>yours</em>}
+                        {r.entryPath && <em>entry</em>}
+                      </button>
+                      {r.id === ui.selected && (
+                        <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </section>
         ))}
 
         {data.hidden.length > 0 && (
@@ -229,15 +237,11 @@ function FeatureDetail({
     if (note.trim() === row.note.trim()) return;
     void session.edit("Note on a place", (d) => setNoteIn(d, row.id, note), `note:${row.id}`);
   };
-  const why = typeof row.props["reasons"] === "string" ? String(row.props["reasons"]) : "";
 
   return (
     <section className="wf-detail" aria-label={`The picked place: ${placeHeading(row)}`}>
       <h3>{placeHeading(row)}</h3>
-      <p className="ww-hint">
-        {describe(row.kind, row.props)}
-        {why && ` · sited for: ${why}`}
-      </p>
+      <p className="ww-hint">{detailLine(row.kind, row.props)}</p>
       <div className="wf-name">
         <input
           type="text"

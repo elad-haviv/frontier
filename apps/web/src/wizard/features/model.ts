@@ -71,6 +71,21 @@ export function listLabel(row: Pick<FeatureRow, "name" | "kind" | "label">): str
   return rest ? `Unnamed · ${rest}` : "Unnamed";
 }
 
+/**
+ * What the picked place's detail line says: its kind and numbers, and why it is there. A deposit
+ * leads with how rich it is and what it holds ("Rich metal ores · a mountain belt cut open by
+ * rivers"); a settlement says what it was sited for.
+ */
+export function detailLine(kind: string, props: Record<string, unknown>): string {
+  const why = typeof props["reasons"] === "string" ? String(props["reasons"]) : "";
+  const deposit = depositWords(kind, props);
+  if (deposit) {
+    const head = `${deposit.charAt(0).toUpperCase()}${deposit.slice(1)}`;
+    return why ? `${head} · ${why}` : head;
+  }
+  return `${describe(kind, props)}${why ? ` · sited for: ${why}` : ""}`;
+}
+
 /** The heading of a picked place: its name, or "Unnamed settlement". */
 export function placeHeading(row: Pick<FeatureRow, "name" | "kind">): string {
   return row.name ?? `Unnamed ${kindWords(row.kind).singular.toLowerCase()}`;
@@ -98,13 +113,28 @@ export interface FeatureRow {
   entryPath: string | null;
 }
 
+/** "Rich metal ores": how good a deposit is and what it holds. */
+export function depositWords(kind: string, props: Record<string, unknown>): string | null {
+  const def = DEPOSIT_KINDS[kind];
+  if (!def) return null;
+  const how = typeof props["richness"] === "string" ? `${props["richness"]} ` : "";
+  return `${how}${def.what}`;
+}
+
 /** A short line of what a feature is: its kind and the numbers that matter. */
 export function describe(kind: string, props: Record<string, unknown>): string {
+  const deposit = depositWords(kind, props);
+  if (deposit) return `${kindWords(kind).singular}, ${deposit}`;
+  // An oasis has no size to give: it is a spring or a lake in the sand.
+  if (kind === "oasis") {
+    const how = props["source"] === "lake" ? "lake-fed" : "spring-fed";
+    return `${kindWords(kind).singular}, ${how}`;
+  }
   const bits: string[] = [];
   const num = (k: string) => (typeof props[k] === "number" ? (props[k] as number) : null);
   const h = num("heightM");
   if (h !== null) bits.push(`${h.toLocaleString("en")} m`);
-  const a = num("areaKm2");
+  const a = kind === "glacier" ? null : num("areaKm2");
   if (a !== null) bits.push(`${a.toLocaleString("en")} km²`);
   const len = num("length") ?? num("lengthKm");
   if (len !== null) bits.push(`${len.toLocaleString("en")} km`);
@@ -114,7 +144,6 @@ export function describe(kind: string, props: Record<string, unknown>): string {
   if (depth !== null) bits.push(`${depth.toLocaleString("en")} m deep`);
   const thick = num("thicknessM");
   if (thick !== null) bits.push(`${thick.toLocaleString("en")} m of ice`);
-  if (typeof props["richness"] === "string") bits.push(props["richness"]);
   if (typeof props["size"] === "string") bits.push(String(props["size"]).replace(/-/g, " "));
   if (props["salt"] === true) bits.push("salt");
   const base = kindWords(kind).singular;
@@ -360,4 +389,96 @@ export function restoreIn(d: WorldInputs, id: string): void {
 export function setLockIn(d: WorldInputs, feature: Feature, locked: boolean): void {
   d.locks = d.locks.filter((l) => !(l.kind === "feature" && l.featureId === feature.id));
   if (locked) d.locks.push(lockFeature(feature));
+}
+
+// ---- Sections of the list ---------------------------------------------------------------------------
+
+export interface PlaceSection {
+  id: string;
+  title: string;
+  groups: FeatureGroup[];
+}
+
+/** The headed sections of the Places list, and the kinds each holds. */
+const SECTION_KINDS: readonly { id: string; title: string; kinds: readonly string[] }[] = [
+  { id: "settlements", title: "Settlements", kinds: ["settlement"] },
+  {
+    id: "land",
+    title: "Land",
+    kinds: ["range", "peak", "island", "cape", "canyon", "badlands", "desert", "forest"],
+  },
+  {
+    id: "water",
+    title: "Water",
+    kinds: [
+      "river",
+      "river-mouth",
+      "river-source",
+      "spring",
+      "waterfall",
+      "lake",
+      "bay",
+      "strait",
+      "floodplain",
+      "oasis",
+      "delta",
+    ],
+  },
+  { id: "ice", title: "Ice", kinds: ["ice-cap", "glacier"] },
+  { id: "resources", title: "Resources", kinds: Object.keys(DEPOSIT_KINDS) },
+];
+
+/**
+ * The groups in five headed sections (settlements, land, water, ice, resources), each section's
+ * groups from the most places to the fewest. A kind that belongs to none (the author's own, the
+ * natural wonders) goes in a last section, "Other".
+ */
+export function sectionsOf(groups: readonly FeatureGroup[]): PlaceSection[] {
+  const placed = new Set(SECTION_KINDS.flatMap((s) => s.kinds));
+  const byCount = (a: FeatureGroup, b: FeatureGroup) => b.rows.length - a.rows.length;
+  const sections: PlaceSection[] = SECTION_KINDS.map((s) => ({
+    id: s.id,
+    title: s.title,
+    groups: groups.filter((g) => s.kinds.includes(g.kind)).sort(byCount),
+  }));
+  sections.push({
+    id: "other",
+    title: "Other",
+    groups: groups.filter((g) => !placed.has(g.kind)).sort(byCount),
+  });
+  return sections.filter((s) => s.groups.length > 0);
+}
+
+// ---- How many deposits are named ------------------------------------------------------------------
+
+export interface DepositCount {
+  kind: string;
+  /** "ore deposits" */
+  plural: string;
+  shown: number;
+  /** How many there are in all, where the stage said so (else the same as shown). */
+  of: number;
+}
+
+/** For each kind of deposit that was named: how many are shown and how many the world has. */
+export function depositCounts(features: readonly Pick<Feature, "kind" | "props">[]): DepositCount[] {
+  const out: DepositCount[] = [];
+  for (const [kind, def] of Object.entries(DEPOSIT_KINDS)) {
+    const mine = features.filter((f) => f.kind === kind);
+    if (mine.length === 0) continue;
+    const of = Math.max(
+      mine.length,
+      ...mine.map((f) => (typeof f.props["of"] === "number" ? (f.props["of"] as number) : 0)),
+    );
+    out.push({ kind, plural: def.plural.toLowerCase(), shown: mine.length, of });
+  }
+  return out;
+}
+
+/** "Showing the 6 richest of 41 ore deposits." (or "Showing all 4 salt flats."). */
+export function depositLine(c: DepositCount): string {
+  if (c.shown >= c.of) return `Showing all ${c.shown} ${c.plural}.`;
+  return c.shown === 1
+    ? `Showing the richest of ${c.of} ${c.plural}.`
+    : `Showing the ${c.shown} richest of ${c.of} ${c.plural}.`;
 }

@@ -2,12 +2,12 @@
  * The controls around the map: the layer switcher, the legend, the month control and the sea-level
  * handle. They only report what the person did; the page decides what it means.
  */
-import { Pause, Play } from "lucide-react";
+import { ChevronDown, Pause, Play } from "lucide-react";
 import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
 import { type ViewId, legendOf } from "../../wizard/index.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
-import { Seg } from "./Seg.tsx";
+import { onRovingKey } from "./Seg.tsx";
 import {
   type LayerChoice,
   type MonthValue,
@@ -15,11 +15,14 @@ import {
   SEA_MIN,
   SEA_STEP,
   clampSea,
+  MONTH_INITIALS,
+  groupLayers,
+  layerKeyText,
   monthLabel,
   seaText,
 } from "./viewModel.ts";
 
-export function LayerBar({
+function LayerBar({
   choices,
   value,
   onChange,
@@ -33,19 +36,144 @@ export function LayerBar({
     const on = document.querySelector<HTMLElement>('.ww-layers [aria-pressed="true"]');
     on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [value]);
+  const groups = groupLayers(choices);
+  const stop = Math.max(
+    0,
+    choices.findIndex((c) => c.id === value),
+  );
+  const landing = choices[stop]?.id;
   return (
-    <Seg
-      label="Layers"
-      className="ww-layers"
-      items={choices.map((c, i) => ({
-        id: c.id,
-        text: c.title,
-        on: value === c.id,
-        ariaDisabled: !!c.disabled,
-        title: c.disabled ?? `${c.title} (${i + 1})`,
-        onClick: () => !c.disabled && onChange(c.id),
-      }))}
-    />
+    <div className="ww-layers" role="group" aria-label="Layers" onKeyDown={onRovingKey}>
+      {groups.map((g) => (
+        <div key={g.title} className="ww-layer-group" role="group" aria-label={g.title}>
+          <span className="ww-layer-cap" aria-hidden="true">
+            {g.title}
+          </span>
+          <div className="ww-seg">
+            {g.items.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                data-roving=""
+                tabIndex={c.id === landing ? 0 : -1}
+                aria-pressed={value === c.id}
+                aria-disabled={c.disabled ? true : undefined}
+                title={c.disabled ?? `${c.title} (${layerKeyText(choices.indexOf(c))})`}
+                onClick={() => !c.disabled && onChange(c.id)}
+              >
+                {c.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Where the map is narrow the layers are one button, "Layer: Satellite", that opens the same three
+ * groups as a list to pick from.
+ */
+function LayerMenu({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: LayerChoice[];
+  value: ViewId;
+  onChange: (v: ViewId) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    // The chosen layer has the focus, so the arrow keys start from it.
+    box.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const here = choices.find((c) => c.id === value);
+  const move = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Escape" && open) {
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+      return;
+    }
+    const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    let next = at;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (at + 1) % items.length;
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft")
+      next = (at - 1 + items.length) % items.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    else return;
+    e.preventDefault();
+    items[next]!.focus();
+  };
+  return (
+    <div className="ww-layer-menu" ref={box} onKeyDown={move}>
+      <button
+        ref={button}
+        type="button"
+        className="ww-menu-button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Layer: {here?.title ?? "Satellite"} <Icon icon={ChevronDown} size="sm" />
+      </button>
+      {open && (
+        <div className="ww-menu-list is-down ww-layer-list" role="listbox" aria-label="Layers">
+          {groupLayers(choices).map((g) => (
+            <div key={g.title} role="group" aria-label={g.title} className="ww-layer-list-group">
+              <span className="ww-layer-cap" aria-hidden="true">
+                {g.title}
+              </span>
+              {g.items.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="option"
+                  aria-selected={value === c.id}
+                  aria-disabled={c.disabled ? true : undefined}
+                  title={c.disabled ?? `${c.title} (${layerKeyText(choices.indexOf(c))})`}
+                  onClick={() => {
+                    if (c.disabled) return;
+                    onChange(c.id);
+                    setOpen(false);
+                    button.current?.focus();
+                  }}
+                >
+                  {c.title}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The layer switcher: the three groups in a row where there is room, else one button with a list. */
+export function LayerSwitcher(props: {
+  choices: LayerChoice[];
+  value: ViewId;
+  onChange: (v: ViewId) => void;
+}) {
+  return (
+    <>
+      <LayerBar {...props} />
+      <LayerMenu {...props} />
+    </>
   );
 }
 
@@ -54,11 +182,14 @@ export function Legend({
   seaM,
   month,
   resource,
+  afterErosion,
 }: {
   view: ViewId;
   seaM: number;
   month: MonthValue;
   resource?: ResourceId | undefined;
+  /** Erosion has run, so the heights shown are the eroded ones. */
+  afterErosion?: boolean;
 }) {
   // On a phone the legend starts folded to its title, so it does not hide the map.
   const [open] = useState(() => window.innerWidth >= 640);
@@ -71,6 +202,7 @@ export function Legend({
     <details className="ww-legend" open={open}>
       <summary>
         <span>{legend.title}</span>
+        {view === "height" && afterErosion && <small className="ww-legend-sub"> after erosion</small>}
       </summary>
       {legend.kind === "ramp" ? (
         <div className="ww-ramp">
@@ -127,7 +259,7 @@ export function ResourcePick({
         {RESOURCE_IDS.map((r) => (
           <option key={r} value={r} disabled={!has(r)}>
             {RESOURCE_NAMES[r]}
-            {has(r) ? "" : " (not on this planet)"}
+            {has(r) ? "" : " (needs life)"}
           </option>
         ))}
       </select>
@@ -159,18 +291,27 @@ export function MonthBar({
       >
         <Icon icon={playing ? Pause : Play} size="sm" />
       </button>
-      <label htmlFor="ww-month">Month</label>
-      <input
-        id="ww-month"
-        type="range"
-        min={0}
-        max={12}
-        step={1}
-        value={value}
-        disabled={!!disabled}
-        aria-valuetext={monthLabel(value, true)}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
+      <label htmlFor="ww-month">Season</label>
+      <div className="ww-month-track">
+        <input
+          id="ww-month"
+          type="range"
+          min={0}
+          max={12}
+          step={1}
+          value={value}
+          disabled={!!disabled}
+          aria-valuetext={monthLabel(value, true)}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        {/* Marks under the track: the whole year at the left end, then the twelve months. */}
+        <div className="ww-month-ticks" aria-hidden="true">
+          <span>Year</span>
+          {MONTH_INITIALS.map((m, i) => (
+            <span key={i}>{m}</span>
+          ))}
+        </div>
+      </div>
       <output htmlFor="ww-month" className="ww-month-now">
         {monthLabel(value)}
       </output>

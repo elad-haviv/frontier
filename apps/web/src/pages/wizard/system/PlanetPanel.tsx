@@ -3,7 +3,6 @@ import { Plus, Trash2 } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import { type WorldInputs } from "../../../wizard/index.ts";
 import {
-  DAYS_PER_YEAR,
   PLANET_TYPES,
   PLANET_TYPE_NAMES,
   type PlanetBody,
@@ -17,14 +16,17 @@ import {
   planetColor,
   radiusFromMass,
   randomValue,
+  kmWords,
+  moveIntoHabitableZone,
+  habitableMiddleAU,
   readoutSentence,
+  tempWords,
   removePlanet,
   setHost,
   toggleStageLock,
   warningsFor,
-  zoneWords,
 } from "../../../wizard/system/index.ts";
-import { Advanced, Choice, Slider } from "../Fields.tsx";
+import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
 import { type Change, ColorField, Fact, NumberField, f2 } from "./Parts.tsx";
 
 const MASS_RANGE: Record<PlanetBody["type"], [number, number]> = {
@@ -90,14 +92,29 @@ export function PlanetPanel({
           {w}
         </p>
       ))}
-      {outOfRange && (
-        <p className="ws-warning" role="note">
-          This world gets {f2(f.fluxMean)} times Earth&rsquo;s light. The surface climate is tuned
-          for 0.1 to 5; turn on myth mode to go beyond.
-        </p>
+      {isHost && f.zone !== "inside" && (
+        <div className="ws-warning" role="note" data-testid="zone-warning">
+          <p>
+            {hostLabel} is {f.zone === "too-hot" ? "too hot" : "too cold"} for liquid water.
+            {outOfRange &&
+              ` It gets ${f2(f.fluxMean)} × Earth's starlight; the surface climate is tuned for 0.1 to 5 (turn on myth mode to go beyond).`}
+          </p>
+          <button
+            type="button"
+            className="ww-ghost ws-move"
+            onClick={() =>
+              change(
+                "Move into the habitable zone",
+                (s, d) => void moveIntoHabitableZone(s, id, d.mythMode),
+              )
+            }
+          >
+            Move {hostLabel} into the habitable zone ({habitableMiddleAU(system)} AU)
+          </button>
+        </div>
       )}
 
-      {stage === "planets" && (
+      {(simple || stage === "planets") && (
         <>
           <Slider
             label="Distance from the star"
@@ -110,7 +127,9 @@ export function PlanetPanel({
             random={rnd("distance")}
             hint={
               isHost && !myth
-                ? `Kept where the world gets 0.1 to 5 times Earth's light (${f2(aLo)} to ${f2(aHi)} AU). Myth mode lifts this.`
+                ? `Allowed: ${f2(aLo)}–${f2(aHi)} AU, where it gets 0.1–5 × Earth's starlight.${
+                    outOfRange ? " It is outside that range now." : ""
+                  } Myth mode lifts this.`
                 : `From ${f2(aLo)} to ${f2(aHi)} AU.`
             }
           />
@@ -249,58 +268,63 @@ export function PlanetPanel({
             </Advanced>
           )}
 
-          <div className="ws-actions">
-            {!isHost && (
-              <button
-                type="button"
-                className="ww-ghost"
-                disabled={!SURFACE_TYPES.includes(planet.type)}
-                title={
-                  SURFACE_TYPES.includes(planet.type)
-                    ? "Build this world's surface on this planet"
-                    : "Only a rocky or ocean planet can have a surface"
-                }
-                onClick={() => change("Choose the world", (s) => void setHost(s, id))}
-              >
-                Make this the world
-              </button>
-            )}
-            <button
-              type="button"
-              className="ww-ghost"
-              disabled={isHost || system.planets.length <= 1}
-              title={
-                isHost
-                  ? "This is the world you are building. Make another planet the world first."
-                  : "Remove this planet"
-              }
-              onClick={() => {
-                change("Remove a planet", (s) => void removePlanet(s, id));
-                onRemoved();
-              }}
-            >
-              <Icon icon={Trash2} size="sm" /> Remove planet
-            </button>
-            <button type="button" className="ww-ghost" onClick={onAdd}>
-              <Icon icon={Plus} size="sm" /> Add a planet
-            </button>
-          </div>
-          <p className="ws-note">
-            One world holds one surface for now: the planet marked &ldquo;this world&rdquo; is the
-            one the Surface level builds. Other planets are drawn here but have no surface yet.
-          </p>
-          <label className="ww-check ws-lock">
-            <input
-              type="checkbox"
-              checked={system.locks.planets}
-              onChange={() => change("Lock the planets", (s) => toggleStageLock(s, "planets"))}
-            />
-            <span>Lock the planets: Generate system leaves them alone</span>
-          </label>
+          {!simple && (
+            <>
+              <div className="ws-actions">
+                {!isHost && (
+                  <button
+                    type="button"
+                    className="ww-ghost"
+                    disabled={!SURFACE_TYPES.includes(planet.type)}
+                    title={
+                      SURFACE_TYPES.includes(planet.type)
+                        ? "Build this world's surface on this planet"
+                        : "Only a rocky or ocean planet can have a surface"
+                    }
+                    onClick={() => change("Choose the world", (s) => void setHost(s, id))}
+                  >
+                    Make this the world
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ww-ghost"
+                  disabled={isHost || system.planets.length <= 1}
+                  title={
+                    isHost
+                      ? "This is the world you are building. Make another planet the world first."
+                      : "Remove this planet"
+                  }
+                  onClick={() => {
+                    change("Remove a planet", (s) => void removePlanet(s, id));
+                    onRemoved();
+                  }}
+                >
+                  <Icon icon={Trash2} size="sm" /> Remove planet
+                </button>
+                <button type="button" className="ww-ghost" onClick={onAdd}>
+                  <Icon icon={Plus} size="sm" /> Add a planet
+                </button>
+              </div>
+              <p className="ws-note">
+                One world holds one surface for now: the planet marked &ldquo;this world&rdquo; is
+                the one the Surface level builds. Other planets are drawn here but have no surface
+                yet.
+              </p>
+              <label className="ww-check ws-lock">
+                <input
+                  type="checkbox"
+                  checked={system.locks.planets}
+                  onChange={() => change("Lock the planets", (s) => toggleStageLock(s, "planets"))}
+                />
+                <span>Lock the planets: Generate system leaves them alone</span>
+              </label>
+            </>
+          )}
         </>
       )}
 
-      {stage === "card" && (
+      {(simple || stage === "card") && (
         <>
           <Slider
             label="Axial tilt"
@@ -364,15 +388,17 @@ export function PlanetPanel({
               </p>
             </Advanced>
           )}
-          <dl className="ws-facts" aria-label="Derived values">
-            <Fact k="Gravity" title="From the mass and the radius">
-              {f2(f.gravityG)} g (radius {f2(f.radiusEarth)} × Earth)
-            </Fact>
-            <Fact k="Year">
-              {f2(f.periodDays)} Earth days ({f2(f.periodYears)} years)
-            </Fact>
-          </dl>
-          {isHost ? (
+          {!simple && (
+            <dl className="ws-facts" aria-label="Derived values">
+              <Fact k="Gravity" title="From the mass and the radius">
+                {f2(f.gravityG)} g (radius {f2(f.radiusEarth)} × Earth)
+              </Fact>
+              <Fact k="Year">
+                {f2(f.periodDays)} Earth days ({f2(f.periodYears)} years)
+              </Fact>
+            </dl>
+          )}
+          {simple ? null : isHost ? (
             <p className="ws-note">
               These values go straight to this world&rsquo;s planet card.{" "}
               <button type="button" className="ws-link" onClick={onOpenCard}>
@@ -386,23 +412,31 @@ export function PlanetPanel({
         </>
       )}
 
-      <dl className="ws-facts" aria-label="What this planet receives">
-        <Fact k="Light" title="Starlight relative to what Earth gets">
-          {f2(f.fluxMean)} × Earth (from {f2(f.fluxAphelion)} to {f2(f.fluxPerihelion)})
-        </Fact>
-        <Fact k="Temperature" title="Equilibrium temperature, before any greenhouse effect">
-          {Math.round(f.eqTempK)} K ({Math.round(f.eqTempK - 273.15)} °C)
-          {planet.eccentricity > 0.02 &&
-            `, ${Math.round(f.eqTempAphelionK - 273.15)} to ${Math.round(f.eqTempPerihelionK - 273.15)} °C over the year`}
-        </Fact>
-        <Fact k="Zone">{zoneWords(f.zone)}</Fact>
-        <Fact k="Year">
-          {f2(f.periodYears)} Earth years ({f2(f.periodYears * DAYS_PER_YEAR)} days)
-        </Fact>
-        <Fact k="Hill sphere" title="How far its own gravity rules: where moons can stay">
-          {f.hillAU >= 0.01 ? `${f2(f.hillAU)} AU` : `${f2(f.hillAU * 149597870.7)} km`}
-        </Fact>
-      </dl>
+      {!simple && (
+        <dl className="ws-facts" aria-label="What this planet receives">
+          <Fact k="Starlight">
+            {f2(f.fluxMean)} × Earth&rsquo;s ({f2(f.fluxAphelion)}–{f2(f.fluxPerihelion)} over the
+            year)
+          </Fact>
+          <Fact k="Temperature">
+            Without air: {tempWords(f.eqTempK)}
+            {planet.eccentricity > 0.02 &&
+              `, from ${tempWords(f.eqTempAphelionK)} to ${tempWords(f.eqTempPerihelionK)} over the year`}
+            . Air warms Earth&rsquo;s from −18 °C to about +15 °C; set this world&rsquo;s greenhouse
+            on the planet card.
+          </Fact>
+          <Fact k="Moons">
+            Moons can orbit out to: {kmWords(f.hillAU * 149597870.7)} (Earth&rsquo;s: 1.5 million
+            km)
+          </Fact>
+        </dl>
+      )}
+      <Check
+        label="Myth mode"
+        checked={myth}
+        note="Physics limits off: any star, any orbit, any amount of light"
+        onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
+      />
     </div>
   );
 }

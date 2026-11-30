@@ -14,12 +14,15 @@ import {
   type WorldInputs,
   presetById,
   RESOURCE_ABUNDANCE,
+  makeGrid,
 } from "../../wizard/index.ts";
 import type { Frame } from "../../wizard/engine/index.ts";
-import { iceAgeSeaDropM } from "../../wizard/stages/ice.ts";
+import { ICE_AGE_SEA_DROP_M } from "../../wizard/stages/ice.ts";
+import { erosionLines, erosionSummary } from "../../wizard/engine/index.ts";
+import { depositCounts, depositLine } from "../../wizard/features/model.ts";
 import { resourcePossible } from "../../wizard/stages/resources.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES } from "../../wizard/stages/resourceIds.ts";
-import { iceHoldsM } from "./viewModel.ts";
+import { iceFigures } from "./viewModel.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Advanced, Check, Choice, Slider, pct, rand } from "./Fields.tsx";
 import {
@@ -49,6 +52,8 @@ export interface ControlsProps {
   openPlanet: () => void;
   /** The world as drawn now, for the stages that report a number from it (the ice). */
   frame?: Frame | null;
+  /** Undoes the last change (for the one-step buttons that say so). */
+  undo?: () => void;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */
@@ -230,11 +235,14 @@ export function HeightControls({ inputs, edit }: ControlsProps) {
   );
 }
 
-export function ClimateControls({ inputs, edit, openPlanet, frame }: ControlsProps) {
+export function ClimateControls({ inputs, edit, openPlanet, frame, undo }: ControlsProps) {
   const s = inputs.stages.climate;
   const p = inputs.planet;
-  const drop = iceAgeSeaDropM(s.iceAge);
-  const holds = iceHoldsM(frame ?? null, p.seaLevelM);
+  const ice = iceFigures(frame ?? null, p.seaLevelM, s.iceAge);
+  const holds = ice?.holds ?? null;
+  // What this ice age adds to what the ice holds, from the ice the climate really made.
+  const extra = Math.round(ice?.extra ?? 0);
+  const set = extra > 0 && p.seaLevelM === -extra;
   return (
     <>
       <Slider
@@ -280,23 +288,32 @@ export function ClimateControls({ inputs, edit, openPlanet, frame }: ControlsPro
         <p>
           {holds === null
             ? "Run Climate to see how much sea the ice holds."
-            : `The ice now holds back about ${holds < 1 ? "under 1" : Math.round(holds)} m of sea level.`}
+            : `The ice on this world holds back about ${holds < 1 ? "under 1" : Math.round(holds)} m of sea (Earth today: about 65 m).`}
         </p>
         <p>
           {s.iceAge > 0
-            ? `An ice age at this strength would lower the sea by about ${drop} m. The sea does not move by itself.`
-            : "With no ice age the sea stays where the planet card puts it."}
+            ? `This ice age locks up ${ice === null ? "some" : extra < 1 ? "under 1 m" : `about ${extra} m`} more than none. On Earth a full ice age lowered the sea by about ${ICE_AGE_SEA_DROP_M} m. The sea does not move by itself.`
+            : `With no ice age the sea stays where the planet card puts it. On Earth a full ice age lowered the sea by about ${ICE_AGE_SEA_DROP_M} m.`}
         </p>
         <button
           type="button"
           className="ww-ghost"
-          disabled={drop === 0 || p.seaLevelM === -drop}
+          disabled={extra === 0 || set}
           onClick={() =>
-            edit("Lower the sea for the ice age", (d) => void (d.planet.seaLevelM = -drop))
+            edit("Lower the sea for the ice age", (d) => void (d.planet.seaLevelM = -extra))
           }
         >
-          {drop === 0 ? "Set sea level for the ice age" : `Set sea level to −${drop} m`}
+          {set
+            ? "Sea level set for this ice age"
+            : extra === 0
+              ? "Lower the sea for the ice age"
+              : `Lower the sea by ${extra} m`}
         </button>
+        {set && undo && (
+          <button type="button" className="quiet" onClick={undo}>
+            Undo
+          </button>
+        )}
       </section>
       <section className="ww-reads" aria-label="Values read from the planet card">
         <h4>Read from the planet card</h4>
@@ -305,7 +322,7 @@ export function ClimateControls({ inputs, edit, openPlanet, frame }: ControlsPro
           <dd>{p.axialTiltDeg}&deg;</dd>
           <dt>Day</dt>
           <dd>{p.dayHours} h</dd>
-          <dt>Stellar flux</dt>
+          <dt>Starlight</dt>
           <dd>{p.fluxEarth}&times; Earth</dd>
           <dt>Greenhouse</dt>
           <dd>
@@ -342,11 +359,24 @@ export function WaterControls({ inputs, edit }: ControlsProps) {
   );
 }
 
-export function ErosionControls({ inputs, edit }: ControlsProps) {
+export function ErosionControls({ inputs, edit, frame }: ControlsProps) {
   const s = inputs.stages.erosion;
   const x = (v: number) => `${v.toFixed(2)}×`;
+  const did = frame
+    ? erosionSummary(makeGrid(frame.n), (l) => frame.rasters[l], inputs.planet.seaLevelM)
+    : null;
   return (
     <>
+      {did && (
+        <section className="ww-reads ww-did" aria-label="What erosion did">
+          <h4>What erosion did</h4>
+          <ul>
+            {erosionLines(did).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Slider
         label="Strength"
         value={s.strength}
@@ -409,10 +439,17 @@ export function ErosionControls({ inputs, edit }: ControlsProps) {
   );
 }
 
-export function ResourceControls({ inputs, edit }: ControlsProps) {
+/** "coal, oil and gas, fertile soil or timber": a list that ends in "or". */
+const orList = (items: string[]): string =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+
+export function ResourceControls({ inputs, edit, openPlanet, frame }: ControlsProps) {
   const s = inputs.stages.resources;
   const p = inputs.planet;
   const missing = RESOURCE_IDS.filter((r) => !resourcePossible(r, p.biosphere, inputs.mythMode));
+  const counts = depositCounts((frame?.features ?? []).filter((f) => f.stage === "resources"));
   return (
     <>
       <Choice
@@ -425,12 +462,25 @@ export function ResourceControls({ inputs, edit }: ControlsProps) {
         onChange={(v) => edit("Resource abundance", (d) => void (d.stages.resources.abundance = v))}
       />
       <p className="ww-hint">
-        Scarce reads the maps lower and names fewer deposits; rich the other way.
+        Scarce reads the maps lower and names fewer deposits (3 of each kind); normal names 6; rich
+        names 10.
       </p>
+      {counts.length > 0 && (
+        <ul className="ww-hint ww-counts" aria-label="Deposits named">
+          {counts.map((c) => (
+            <li key={c.kind}>{depositLine(c)}</li>
+          ))}
+        </ul>
+      )}
       {missing.length > 0 && (
         <p className="ww-stale-note" role="status">
-          This planet&rsquo;s biosphere is {p.biosphere}, so it has no{" "}
-          {missing.map((r) => RESOURCE_NAMES[r].toLowerCase()).join(", ")}. Myth mode ignores that.
+          {p.biosphere === "none" ? "No life on this planet" : "Only microbes on this planet"}{" "}
+          (Biosphere: {p.biosphere === "none" ? "None" : "Microbial"} on{" "}
+          <button type="button" className="ww-link" onClick={openPlanet}>
+            the planet card
+          </button>
+          ), so there is no {orList(missing.map((r) => RESOURCE_NAMES[r].toLowerCase()))}. Give it{" "}
+          {p.biosphere === "none" ? "life" : "complex life"}, or turn on myth mode, to allow them.
         </p>
       )}
     </>

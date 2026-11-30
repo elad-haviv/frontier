@@ -29,7 +29,7 @@
   align-items: center;
   gap: 0 0.9rem;
 }
-.ws-back {
+.ws .ws-back {
   display: none;
 }
 .ws-modes .ww-check {
@@ -257,7 +257,7 @@
     background: var(--paper);
     border-radius: 50%;
   }
-  .ws-back {
+  .ws .ws-back {
     display: inline-flex;
     min-height: 2.4rem;
   }
@@ -344,8 +344,8 @@
   fill: rgb(159 216 255 / 0.9);
 }
 .ws-label-scale {
-  fill: rgb(233 230 223 / 0.6);
-  font-size: 3px;
+  fill: rgb(233 230 223 / 0.85);
+  font-size: 3.2px;
 }
 .ws-planet,
 .ws-star {
@@ -740,4 +740,52 @@
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+/* ---- Review 2 ------------------------------------------------------------------------------------ */
+.ws input[type="range"] {
+  accent-color: var(--accent);
+}
+.ws-title .ws-tools {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.ws-strip .ww-check {
+  margin: 0;
+}
+.ws-simple-note {
+  margin: 0;
+}
+.ws-move {
+  margin-top: 0.3rem;
+  text-align: left;
+  height: auto;
+}
+.ws[data-simple] .ws-body {
+  grid-template-areas: "center" "inspector";
+}
+@container ws (min-width: 40rem) {
+  .ws[data-simple] .ws-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "center" "inspector";
+  }
+}
+@container ws (min-width: 52rem) {
+  .ws[data-simple] .ws-body {
+    grid-template-columns: minmax(0, 1fr) 18.5rem;
+    grid-template-areas: "center inspector";
+  }
+}
+@container ws (max-width: 39.99rem) {
+  .ws .ww-check {
+    min-height: 2.75rem;
+  }
+  .ws .ws-link {
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  .ws-move {
+    min-height: 2.75rem;
+  }
 }

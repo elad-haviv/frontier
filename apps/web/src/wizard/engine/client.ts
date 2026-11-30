@@ -54,7 +54,7 @@ export interface WizardEngine {
    * called; `revertBatch` puts the world back as it was.
    */
   previewBatch(
-    request: { scope: "from" | "all"; stage?: StageId; n: number },
+    request: { scope: "from" | "all" | "stages"; stage?: StageId; stages?: StageId[]; n: number },
     onProgress?: (p: Progress) => void,
   ): Job<BatchPreviewResult>;
   keepBatch(): Promise<Snapshot>;

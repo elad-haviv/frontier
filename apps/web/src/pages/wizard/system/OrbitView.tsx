@@ -260,11 +260,7 @@ export function OrbitView(props: OrbitViewProps) {
         );
       })}
       <text className="ws-label ws-label-scale" x={-SIZE + 3} y={SIZE - 3}>
-        {scale.mode === "scale"
-          ? "to scale, r ∝ AU"
-          : scale.power >= 0.5
-            ? "readable, r ∝ √AU"
-            : `readable, r ∝ AU^${scale.power.toFixed(2)}`}
+        {scale.mode === "scale" ? "to scale, r ∝ AU" : "Distances not to scale"}
       </text>
       <text className="ws-label ws-label-scale" x={SIZE - 3} y={SIZE - 3} textAnchor="end">
         {`edge ${scale.maxAU.toPrecision(2)} AU`}

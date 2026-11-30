@@ -42,9 +42,9 @@ import "./system.css";
 type StageKey = "star" | "planets" | "card";
 
 const SPEEDS = [
-  { id: "day", text: "Day/s", years: 1 / 365.25 },
-  { id: "month", text: "Month/s", years: 1 / 12 },
-  { id: "year", text: "Year/s", years: 1 },
+  { id: "day", text: "1 day a second", years: 1 / 365.25 },
+  { id: "month", text: "1 month a second", years: 1 / 12 },
+  { id: "year", text: "1 year a second", years: 1 },
 ] as const;
 const T_MAX = 20;
 
@@ -297,7 +297,12 @@ export function SystemScreen({
   );
 
   return (
-    <div className="ww ws" data-level="system" data-planet-count={system.planets.length}>
+    <div
+      className="ww ws"
+      data-level="system"
+      data-simple={simple ? "" : undefined}
+      data-planet-count={system.planets.length}
+    >
       <div className="ws-page">
         <header className="ws-head">
           <div className="ws-nav">
@@ -378,20 +383,6 @@ export function SystemScreen({
               </span>
             </div>
           </div>
-          <div className="ws-modes">
-            <Check
-              label="Simple mode"
-              checked={simple}
-              note="Shows only mass, distance, tilt and day. Everything else keeps its default."
-              onChange={toggleSimple}
-            />
-            <Check
-              label="Myth mode"
-              checked={inputs.mythMode}
-              note="Physics limits off: any star, any orbit, any amount of light"
-              onChange={(v) => void session.edit("Myth mode", (d) => void (d.mythMode = v))}
-            />
-          </div>
         </header>
 
         {staleN > 0 && (
@@ -404,14 +395,16 @@ export function SystemScreen({
         )}
 
         <div className="ws-body">
-          <nav className="ww-pipeline ws-pipeline" aria-label="Solar system stages">
-            <h2>Solar system stages</h2>
-            <ol onKeyDown={onRovingKey}>{rows.map(stageButton)}</ol>
-            <p className="ws-hint">
-              The frost line and habitable zone come from the star. The formation disc will use them
-              later.
-            </p>
-          </nav>
+          {!simple && (
+            <nav className="ww-pipeline ws-pipeline" aria-label="Solar system stages">
+              <h2>Solar system stages</h2>
+              <ol onKeyDown={onRovingKey}>{rows.map(stageButton)}</ol>
+              <p className="ws-hint">
+                The frost line and habitable zone come from the star. The formation disc will use
+                them later.
+              </p>
+            </nav>
+          )}
 
           <section className="ws-center" aria-label="Orbit view">
             <div className="ws-view">
@@ -484,44 +477,52 @@ export function SystemScreen({
                   onChange={(e) => setT(Number(e.target.value))}
                 />
               </label>
-              <Seg
-                label="Speed"
-                items={SPEEDS.map((s) => ({
-                  id: s.id,
-                  text: s.text,
-                  on: speed === s.id,
-                  onClick: () => setSpeed(s.id),
-                }))}
-              />
-              <Seg
-                label="Scale"
-                items={[
-                  {
-                    id: "readable",
-                    text: "Readable",
-                    on: scaleMode === "readable",
-                    onClick: () => setScaleMode("readable"),
-                    title: "Distances squeezed so the inner planets show",
-                  },
-                  {
-                    id: "scale",
-                    text: "To scale",
-                    on: scaleMode === "scale",
-                    onClick: () => setScaleMode("scale"),
-                    title: "Distances drawn in proportion",
-                  },
-                ]}
-              />
-              <button
-                type="button"
-                className={`ww-ghost${placing ? " is-on" : ""}`}
-                aria-pressed={placing}
-                onClick={() => setPlacing((p) => !p)}
-                title="Then click in the picture where the planet goes"
-              >
-                {placing ? "Click in the picture…" : "Place a planet"}
-              </button>
+              {!simple && (
+                <>
+                  <Seg
+                    label="Speed"
+                    items={SPEEDS.map((s) => ({
+                      id: s.id,
+                      text: s.text,
+                      on: speed === s.id,
+                      onClick: () => setSpeed(s.id),
+                    }))}
+                  />
+                  <Seg
+                    label="Scale"
+                    items={[
+                      {
+                        id: "readable",
+                        text: "Readable",
+                        on: scaleMode === "readable",
+                        onClick: () => setScaleMode("readable"),
+                        title: "Distances squeezed so the inner planets show",
+                      },
+                      {
+                        id: "scale",
+                        text: "To scale",
+                        on: scaleMode === "scale",
+                        onClick: () => setScaleMode("scale"),
+                        title: "Distances drawn in proportion",
+                      },
+                    ]}
+                  />
+                </>
+              )}
+              <Check label="Simple mode" checked={simple} onChange={toggleSimple} />
+              {!simple && (
+                <button
+                  type="button"
+                  className={`ww-ghost${placing ? " is-on" : ""}`}
+                  aria-pressed={placing}
+                  onClick={() => setPlacing((p) => !p)}
+                  title="Then click in the picture where the planet goes"
+                >
+                  {placing ? "Click in the picture…" : "Place a planet"}
+                </button>
+              )}
             </div>
+            <p className="ws-hint ws-simple-note">Simple mode: fewer controls; nothing is lost.</p>
             <ul className="ws-bodies" aria-label="Bodies" onKeyDown={onRovingKey}>
               {bodyItems.map((b, i) => (
                 <li key={b.id}>

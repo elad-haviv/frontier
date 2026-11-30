@@ -149,6 +149,8 @@
   cursor: default;
 }
 .ww-save {
+  min-width: 4.5rem;
+  text-align: right;
   font-size: 0.82rem;
   color: var(--ink-faint);
   display: inline-flex;
@@ -220,6 +222,12 @@
   flex: 1;
   min-width: 0;
 }
+.ww-busy .ww-ghost,
+.ww-refine .ww-ghost {
+  margin: 0;
+  min-height: 1.8rem;
+  padding: 0.1rem 0.6rem;
+}
 
 /* Between a phone and a wide screen the map is on top, full width, and the pipeline and the
    controls sit side by side under it. */
@@ -265,14 +273,15 @@
   .ww-center .ww-map {
     flex: 1 1 0;
     height: auto;
-    min-height: 9rem;
+    /* A comparison never crushes the map: it keeps at least this much of the column. */
+    min-height: max(9rem, 45%);
   }
   /* The comparison gives way to the map: its list scrolls and Cancel and Confirm stay in view. */
   .ww-center .ww-compare {
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
-    min-height: 8rem;
+    min-height: 0;
   }
   .ww-compare ul,
   .ww-compare p {
@@ -285,7 +294,7 @@
 }
 
 /* Roomier side columns when there is room for them. */
-@container ww (min-width: 66rem) {
+@container ww (min-width: 76rem) {
   .ww-body {
     grid-template-columns: 15.5rem minmax(0, 1fr) 20rem;
   }
@@ -453,7 +462,6 @@
   gap: 0.35rem 0.6rem;
   align-items: center;
 }
-.ww-layers,
 .ww-seg {
   display: inline-flex;
   flex-wrap: wrap;
@@ -822,6 +830,20 @@
   margin: 0 0 0.4rem;
   padding-left: 1.1rem;
   font-size: 0.88rem;
+  /* A long list scrolls inside the comparison instead of pushing the map away. */
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+.ww-compare-details {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+.ww-compare-details summary {
+  cursor: pointer;
+  min-height: 1.8rem;
+}
+.ww-compare-details ul {
+  max-height: 6rem;
 }
 .ww-compare p {
   margin: 0 0 0.4rem;
@@ -1108,6 +1130,13 @@
     flex: none;
     font-size: 1.15rem;
   }
+  .ww-name input {
+    min-height: 2.75rem;
+  }
+  .ww-check,
+  label.ww-check {
+    min-height: 2.75rem;
+  }
   .ww-icon,
   .ww-lock,
   .ww-dice {
@@ -1141,24 +1170,6 @@
     gap: 0.35rem 0.5rem;
     align-items: center;
     flex: 1 0 100%;
-  }
-  .ww-layers {
-    flex: 1 0 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ww-layers::after {
-    content: "";
-    position: sticky;
-    right: 0;
-    flex: 0 0 1.5rem;
-    background: linear-gradient(to right, transparent, var(--paper-raised));
-    pointer-events: none;
-  }
-  .ww-layers button {
-    flex: none;
-    white-space: nowrap;
   }
   .ww-layers button,
   .ww-seg button,
@@ -1215,10 +1226,31 @@
   }
 
   /* The pipeline under the map: a row of numbered circles, coloured by status. */
+  /* Nine built stages are wider than a phone: one row that scrolls, each dot snapping into place,
+     with a fade at the right edge (as the layers had). */
   .ww-pipeline.is-phone ol {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 0.25rem;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    padding: 0.25rem 0;
+  }
+  .ww-pipeline.is-phone ol::-webkit-scrollbar {
+    display: none;
+  }
+  .ww-pipeline.is-phone ol::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    flex: 0 0 1.5rem;
+    background: linear-gradient(to right, transparent, var(--paper));
+    pointer-events: none;
+  }
+  .ww-dots .ww-stage {
+    flex: none;
+    scroll-snap-align: center;
   }
   .ww-dots .ww-stage {
     display: block;
@@ -1378,49 +1410,122 @@
   font-size: 0.82rem;
 }
 
-/* The map's own width, not the page's, decides how the toolbar sits: the layers in one row that
-   scrolls sideways (with a fade at its end), then the projection, overlays and tools in a second. */
+/* The map's own width, not the page's, decides how the layers sit: the three groups in a row with
+   their captions where there is room, else one button, "Layer: Satellite", that opens a list. */
 .ww-center {
   container-type: inline-size;
   container-name: wwc;
 }
+.ww-layers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.35rem 0.5rem;
+}
+.ww-layer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.ww-layer-group + .ww-layer-group {
+  border-left: 1px solid var(--rule);
+  padding-left: 0.5rem;
+}
+.ww-layer-cap {
+  font-size: 0.7rem;
+  line-height: 1.1;
+  color: var(--ink-faint);
+}
+.ww-layer-menu {
+  display: none;
+  position: relative;
+}
+.ww-layer-list {
+  min-width: 13rem;
+  max-height: min(24rem, 60dvh);
+  overflow-y: auto;
+}
+.ww-layer-list-group {
+  display: grid;
+  gap: 0.1rem;
+}
+.ww-layer-list-group + .ww-layer-list-group {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.3rem;
+  margin-top: 0.2rem;
+}
+.ww-layer-list .ww-layer-cap {
+  padding: 0 0.7rem;
+}
+.ww-layer-list button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--paper-raised);
+}
+.ww-layer-list button[aria-disabled="true"] {
+  color: var(--ink-faint);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 @container wwc (max-width: 62rem) {
-  .ww-toolbar {
-    gap: 0.35rem 0.5rem;
-  }
-  .ww-toolbar-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.5rem;
-    align-items: center;
-    flex: 1 0 100%;
-  }
   .ww-layers {
-    flex: 1 0 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    display: none;
   }
-  .ww-layers::after {
-    content: "";
-    position: sticky;
-    right: 0;
-    flex: 0 0 1.5rem;
-    background: linear-gradient(to right, transparent, var(--paper-raised));
-    pointer-events: none;
-  }
-  .ww-layers button {
-    flex: none;
-    white-space: nowrap;
+  .ww-layer-menu {
+    display: block;
   }
 }
+.ww-legend-sub {
+  font-weight: 400;
+  opacity: 0.8;
+}
+.ww-swatches i.is-dots {
+  background-image: radial-gradient(rgb(0 0 0 / 0.3) 30%, transparent 32%);
+  background-size: 3px 3px;
+}
+.ww-swatches i.is-hatch {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgb(0 0 0 / 0.35) 0 1px,
+    transparent 1px 3px
+  );
+}
 
-/* Eleven layers: closer together where the map is narrow (not on a phone, which needs room to touch). */
-@container wwc (min-width: 38.1rem) and (max-width: 62rem) {
-  .ww-layers button {
-    padding: 0.3rem 0.45rem;
-    font-size: 0.82rem;
-  }
+/* The seasons: the whole year at the left end, then the months, marked under the track. */
+.ww-month-track {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.ww-month-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--ink-faint);
+}
+
+/* The Run bar's second choice: run the picked stage alone, with what it would be read from. */
+.ww-only {
+  background: none;
+  border: 0;
+  text-align: left;
+  font-size: 0.82rem;
+  min-height: 1.8rem;
+  padding: 0.1rem 0.3rem;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ww-only span {
+  color: var(--ink-soft);
+  text-decoration: none;
+  display: inline-block;
+}
+.ww-actions > .ww-only {
+  flex: 1 1 100%;
+  font-weight: 400;
+  min-height: 1.8rem;
 }
 
 /* A middle width (a laptop with the library open): the pipeline stays on the left, and the stage's
@@ -1428,7 +1533,7 @@
 .ww-right-fold {
   display: none;
 }
-@container ww (min-width: 52rem) and (max-width: 75.99rem) {
+@container ww (min-width: 52rem) and (max-width: 69.99rem) {
   .ww-body {
     grid-template-columns: 13.5rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto fit-content(15rem);
@@ -1469,4 +1574,40 @@
   .ww-right[data-folded] > :not(.ww-right-fold) {
     display: none;
   }
+  /* The fold button is the heading here ("6. Erosion"): the section's own heading is kept for a
+     screen reader and for the focus, but not drawn twice. */
+  .ww-right .ww-controls > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+  }
+}
+
+/* A button that reads as a link inside a sentence (the planet card, in the resources note). */
+.ww-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ww-did ul,
+.ww-counts {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+.ww-counts {
+  margin-bottom: 0.5rem;
+}
+.ww-planet-header {
+  margin: 0;
 }

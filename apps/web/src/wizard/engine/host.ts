@@ -494,7 +494,7 @@ export class EngineHost {
    * `keepBatch` only lets go of the way back.
    */
   private async previewBatch(
-    req: { scope: "from" | "all"; stage?: StageId; n: number },
+    req: { scope: "from" | "all" | "stages"; stage?: StageId; stages?: StageId[]; n: number },
     flag: { aborted: boolean },
     onProgress: (p: Progress) => void,
   ): Promise<BatchPreviewResult> {
@@ -504,7 +504,9 @@ export class EngineHost {
     const list =
       req.scope === "all"
         ? p.stages(n).map((s) => s.id)
-        : req.stage
+        : req.scope === "stages"
+          ? [...(req.stages ?? [])]
+          : req.stage
           ? [req.stage, ...p.dependents(req.stage)]
           : [];
     const was = new Map(list.map((id) => [id, p.outputs(id, n)]));
@@ -521,7 +523,12 @@ export class EngineHost {
     let ran: RunResult;
     try {
       ran = await this.run(
-        { scope: req.scope, ...(req.stage ? { stage: req.stage } : {}), n },
+        {
+          scope: req.scope,
+          ...(req.stage ? { stage: req.stage } : {}),
+          ...(req.stages ? { stages: req.stages } : {}),
+          n,
+        },
         flag,
         onProgress,
       );

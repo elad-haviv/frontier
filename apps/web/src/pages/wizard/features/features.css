@@ -221,3 +221,38 @@
   font-size: 0.85rem;
   white-space: nowrap;
 }
+
+/* The Places panel's sections: a heading for each kind of place, the groups inside it. */
+.wf-section {
+  margin: 0.6rem 0 0;
+}
+.wf-section > h3 {
+  margin: 0 0 0.15rem;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+
+/* Phone: every row and summary of the panel is a full touch target. */
+@container ww (max-width: 39.99rem) {
+  .wf > summary,
+  .wf-group > summary,
+  .wf-row,
+  .wf-hidden {
+    min-height: 2.75rem;
+  }
+  .wf-group > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .wf-check,
+  .wf-parts label {
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+  }
+}

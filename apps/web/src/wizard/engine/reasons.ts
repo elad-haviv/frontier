@@ -23,7 +23,7 @@ const WORDS: Record<string, string> = {
   axialTiltDeg: "axial tilt",
   dayHours: "day length",
   spin: "spin direction",
-  fluxEarth: "stellar flux",
+  fluxEarth: "starlight",
   eccentricity: "eccentricity",
   greenhouseOffsetC: "greenhouse offset",
   seaLevelM: "sea level",
@@ -39,7 +39,7 @@ const WORDS: Record<string, string> = {
   userFeatures: "placed features",
   tidallyLocked: "tidal locking",
   star: "the star",
-  orbit: "the orbit",
+  orbit: "this world's orbit",
 };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -110,7 +110,9 @@ function valueAt(slice: unknown, key: string): unknown {
  */
 export function explainStale(f: StaleFacts): string | null {
   let keys = changedKeys(f.before, f.after);
-  // The solar system explains the card values it derives: "The star changed", not "Stellar flux".
+  // The solar system explains the card values it derives: the star, or this world's orbit, not
+  // "starlight". The same cause reads the same before and after an undo; "Starlight changed" is
+  // said only when neither the star nor the orbit is known to have changed.
   if (keys.includes("star") || keys.includes("orbit")) {
     keys = keys.filter(
       (k) => !["fluxEarth", "eccentricity", "dayHours", "tidallyLocked"].includes(k),

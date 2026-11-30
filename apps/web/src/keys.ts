@@ -783,7 +783,7 @@ keys.register(
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
 
   // The World Wizard (stage 36): the map, the months and the pipeline. The layer keys are 1 to 9 and 0, in
-  // the order of the layer switcher (the Resources layer has no key).
+  // the order of the layer switcher (the Resources layer is Shift and 1).
   { id: "world.view", keys: ["v"], scope: "world", label: "Globe or flat map" },
   { id: "world.prevMonth", keys: ["["], scope: "world", label: "Previous month" },
   { id: "world.nextMonth", keys: ["]"], scope: "world", label: "Next month" },
@@ -810,6 +810,8 @@ keys.register(
     scope: "world" as const,
     label: `Show the ${name} layer`,
   })),
+  // The eleventh layer: Shift and 1 (the key reads "!" on most keyboards).
+  { id: "world.layer11", keys: ["!"], scope: "world", label: "Show the Resources layer" },
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },

@@ -6,6 +6,7 @@
  */
 import { makeRng } from "../core/util.ts";
 import { derivePlanet, deriveSources } from "./derive.ts";
+import { orbitRangeAU } from "./link.ts";
 import { newPlanetId, randomPlanet } from "./generate.ts";
 import {
   type BuiltSystemStage,
@@ -128,30 +129,80 @@ export function systemStageRows(s: SystemInputs): SystemStageRow[] {
   });
 }
 
-// ---- A sentence about what a planet's surface gets -----------------------------------------------------------
+// ---- Moving into the habitable zone ---------------------------------------------------------------------
 
-const f2 = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(2));
+/** The distance in the middle of the habitable zone (3 significant digits). */
+export function habitableMiddleAU(s: SystemInputs): number {
+  const hz = deriveSources(s).habitableZoneAU;
+  return Number(((hz.inner + hz.outer) / 2).toPrecision(3));
+}
 
-/** "Flux 0.92 of Earth's, year 1.3 Earth years, likely not tidally locked, inside the habitable zone." */
+/**
+ * Moves a planet to the middle of the habitable zone (one change). Returns the new distance.
+ * Without myth mode the world's own planet stays inside the range its surface model allows.
+ */
+export function moveIntoHabitableZone(
+  s: SystemInputs,
+  id: string,
+  mythMode: boolean,
+): number | null {
+  const p = s.planets.find((x) => x.id === id);
+  if (!p) return null;
+  const [lo, hi] = orbitRangeAU(s, p, mythMode);
+  const a = Number(Math.min(hi, Math.max(lo, habitableMiddleAU(s))).toPrecision(3));
+  patchPlanet(s, id, { semiMajorAU: a });
+  return a;
+}
+
+// ---- Words about what a planet's surface gets -------------------------------------------------------------
+
+/** "1.47 million km", or "384,400 km" below a million: numbers with separators, one unit style. */
+export function kmWords(km: number): string {
+  if (km >= 1e6) return `${(km / 1e6).toFixed(2)} million km`;
+  return `${Math.round(km).toLocaleString("en-US")} km`;
+}
+
+const signed = (c: number) => `${c < 0 ? "\u2212" : ""}${Math.abs(Math.round(c))}`;
+
+/** "\u221218 \u00b0C (255 K)". */
+export function tempWords(k: number): string {
+  return `${signed(k - 273.15)} \u00b0C (${Math.round(k)} K)`;
+}
+
+const f2 = (v: number) => (v >= 10 ? v.toFixed(0) : v.toFixed(2));
+
+/** "1.00" for the amount of starlight relative to Earth's. */
+export const starlightWords = (flux: number): string => `${f2(flux)} \u00d7 Earth's`;
+
+/**
+ * One plain sentence group about a planet: "Gets as much light as Earth (1.00\u00d7). A year of 365
+ * days. Not tidally locked. In the habitable zone."
+ */
 export function readoutSentence(s: SystemInputs, p: PlanetBody): string {
   const f = derivePlanet(s, p);
+  const light =
+    Math.abs(f.fluxMean - 1) < 0.05
+      ? `Gets as much light as Earth (${f2(f.fluxMean)}\u00d7).`
+      : f.fluxMean > 1
+        ? `Gets ${f2(f.fluxMean)} times the light Earth gets.`
+        : `Gets ${f2(f.fluxMean)} of the light Earth gets.`;
   const year =
-    f.periodYears >= 0.2 ? `${f2(f.periodYears)} Earth years` : `${f2(f.periodDays)} Earth days`;
+    f.periodDays >= 2000
+      ? `A year of ${f2(f.periodYears)} Earth years.`
+      : `A year of ${Math.round(f.periodDays).toLocaleString("en-US")} days.`;
   const lock =
     f.lock.state === "locked"
       ? f.lock.basis === "chosen"
-        ? "tidally locked"
-        : "likely tidally locked"
+        ? "Tidally locked."
+        : "Probably tidally locked."
       : f.lock.state === "resonance"
-        ? "likely in a 3:2 spin-orbit resonance"
-        : f.lock.basis === "chosen"
-          ? "not tidally locked"
-          : "likely not tidally locked";
+        ? "Probably in a 3:2 spin-orbit resonance."
+        : "Not tidally locked.";
   const zone =
     f.zone === "inside"
-      ? "inside the habitable zone"
+      ? "In the habitable zone."
       : f.zone === "too-hot"
-        ? "too hot for the habitable zone"
-        : "too cold for the habitable zone";
-  return `Flux ${f2(f.fluxMean)} of Earth's, year ${year}, ${lock}, ${zone}.`;
+        ? "Too hot for the habitable zone."
+        : "Too cold for the habitable zone.";
+  return `${light} ${year} ${lock} ${zone}`;
 }

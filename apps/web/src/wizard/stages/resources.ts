@@ -25,7 +25,7 @@
  * `salt-flat`, `quarry` and `fishing-ground`.
  */
 import { featureId } from "../core/edits.ts";
-import { type Grid, distance } from "../core/grid.ts";
+import { type Grid } from "../core/grid.ts";
 import { fbm } from "../core/noise.ts";
 import { type StageContext, type StageDef, listStages } from "../core/pipeline.ts";
 import { type Vec3, clamp, smoothstep } from "../core/util.ts";
@@ -83,15 +83,33 @@ const DEPOSIT_COUNT: Record<ResourceAbundance, number> = { scarce: 3, normal: 6,
 /** The deposit feature kinds, and the resource each one marks. */
 export const DEPOSIT_KINDS: Record<
   string,
-  { resource: ResourceId; singular: string; plural: string }
+  { resource: ResourceId; singular: string; plural: string; what: string }
 > = {
-  "ore-deposit": { resource: "metals", singular: "Ore deposit", plural: "Ore deposits" },
-  "coal-field": { resource: "coal", singular: "Coal field", plural: "Coal fields" },
-  "oil-field": { resource: "oil", singular: "Oil and gas field", plural: "Oil and gas fields" },
-  "salt-flat": { resource: "salt", singular: "Salt flat", plural: "Salt flats" },
-  quarry: { resource: "stone", singular: "Quarry", plural: "Quarries" },
-  "fishing-ground": { resource: "fish", singular: "Fishing ground", plural: "Fishing grounds" },
+  "ore-deposit": {
+    resource: "metals",
+    singular: "Ore deposit",
+    plural: "Ore deposits",
+    what: "metal ores",
+  },
+  "coal-field": { resource: "coal", singular: "Coal field", plural: "Coal fields", what: "coal" },
+  "oil-field": {
+    resource: "oil",
+    singular: "Oil and gas field",
+    plural: "Oil and gas fields",
+    what: "oil and gas",
+  },
+  "salt-flat": { resource: "salt", singular: "Salt flat", plural: "Salt flats", what: "salt" },
+  quarry: { resource: "stone", singular: "Quarry", plural: "Quarries", what: "building stone" },
+  "fishing-ground": {
+    resource: "fish",
+    singular: "Fishing ground",
+    plural: "Fishing grounds",
+    what: "fish",
+  },
 };
+
+/** How many notable deposits of each kind an abundance names (scarce 3, normal 6, rich 10). */
+export const depositCount = (abundance: ResourceAbundance): number => DEPOSIT_COUNT[abundance];
 
 /** The least value (percent, before abundance) a place needs to be named as a deposit. */
 const DEPOSIT_MIN = 45;
@@ -305,7 +323,7 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
 
 const WHY: Record<string, (props: { opened: boolean }) => string> = {
   "ore-deposit": ({ opened }) =>
-    opened ? "mountain belt, cut open by rivers" : "mountain belt with steep ground",
+    opened ? "a mountain belt cut open by rivers" : "a mountain belt with steep ground",
   "coal-field": () => "a wet lowland basin where swamp forest was buried",
   "oil-field": () => "a basin of shallow sea and sediment",
   "salt-flat": () => "a dry basin where water drains in and evaporates",
@@ -319,7 +337,7 @@ export function findDeposits(
   maps: Partial<Record<ResourceId, Uint8Array>>,
   seed: number,
   abundance: ResourceAbundance,
-  radiusKm: number,
+  _radiusKm: number,
   removed: Float32Array | null,
 ): Feature[] {
   const features: Feature[] = [];
@@ -332,24 +350,10 @@ export function findDeposits(
       if (raster[i]! >= DEPOSIT_MIN * (abundance === "rich" ? 0.9 : 1))
         cands.push({ cell: i, score: raster[i]!, props: {} as Record<string, unknown> });
     }
-    const picks = pickSpaced(grid, cands, DEPOSIT_COUNT[abundance], 0.14);
+    // Every deposit there is room for, richest first; the author sees the best few of them.
+    const all = pickSpaced(grid, cands, Infinity, 0.14);
+    const picks = all.slice(0, DEPOSIT_COUNT[abundance]);
     picks.forEach((c, rank) => {
-      // How far the good ground reaches: connected cells holding at least 60% of the peak.
-      const floor = raster[c.cell]! * 0.6;
-      const seen = new Set<number>([c.cell]);
-      const queue = [c.cell];
-      let area = 0;
-      for (let q = 0; q < queue.length && q < 600; q++) {
-        const i = queue[q]!;
-        area += grid.area[i]!;
-        for (let k = 0; k < 8; k++) {
-          const j = grid.nbr8[i * 8 + k]!;
-          if (!seen.has(j) && raster[j]! >= floor && distance(grid, c.cell, j) < 0.3) {
-            seen.add(j);
-            queue.push(j);
-          }
-        }
-      }
       const position: Vec3 = [grid.x[c.cell]!, grid.y[c.cell]!, grid.z[c.cell]!];
       let id = featureId(seed, kind, position);
       for (let k = 2; used.has(id); k++) id = `${featureId(seed, kind, position)}-${k}`;
@@ -364,10 +368,11 @@ export function findDeposits(
         props: {
           resource: def.resource,
           strength,
-          richness: strength >= 85 ? "great" : strength >= 65 ? "rich" : "modest",
-          areaKm2: Math.round(area * radiusKm * radiusKm),
+          richness: strength >= 80 ? "rich" : strength >= 60 ? "good" : "modest",
           reasons: WHY[kind]!({ opened: !!removed && removed[c.cell]! > 60 }),
           rank: rank + 1,
+          // How many there are in all, so the panel can say "the 6 richest of 41".
+          of: all.length,
         },
       });
     });

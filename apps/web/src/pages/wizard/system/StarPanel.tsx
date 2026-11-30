@@ -8,6 +8,7 @@ import {
   type SystemInputs,
   type SystemSources,
   LIFE_STAGE_WORDS,
+  maxAgeGyr,
   addCompanion,
   patchCompanion,
   patchStar,
@@ -16,7 +17,7 @@ import {
   systemLimits,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
-import { Advanced, Choice, Slider } from "../Fields.tsx";
+import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
 import { HrDiagram } from "./HrDiagram.tsx";
 import { type Change, ColorField, Fact, f2 } from "./Parts.tsx";
 
@@ -115,34 +116,44 @@ export function StarPanel({
         </Fact>
         <Fact k="Colour">
           <span className="ws-swatch" style={{ background: f.colour }} aria-hidden="true" />{" "}
-          {Math.round(f.temperatureK).toLocaleString()} K
-        </Fact>
-        <Fact k="Luminosity" title="Light given off, relative to the Sun">
-          {f2(f.luminositySolar)} × Sun
-        </Fact>
-        <Fact k="Radius">{f2(f.radiusSolar)} × Sun</Fact>
-        <Fact k="Lifetime">
-          {f.lifetimeGyr >= 1
-            ? `${f2(f.lifetimeGyr)} billion years`
-            : `${f2(f.lifetimeGyr * 1000)} million years`}
-        </Fact>
-        <Fact k="Age">
-          {f2(f.ageGyr)} billion years, {LIFE_STAGE_WORDS[f.lifeStage]}
+          {Math.round(f.temperatureK).toLocaleString("en-US")} K
         </Fact>
         {which === "star" && (
+          <Fact k="Habitable zone">
+            {f2(sources.habitableZoneAU.inner)} to {f2(sources.habitableZoneAU.outer)} AU
+          </Fact>
+        )}
+        {!simple && (
           <>
-            <Fact k="Habitable zone" title="Where liquid water could last on a planet's surface">
-              {f2(sources.habitableZoneAU.inner)} to {f2(sources.habitableZoneAU.outer)} AU
+            <Fact k="Luminosity" title="Light given off, relative to the Sun">
+              {f2(f.luminositySolar)} × Sun
             </Fact>
-            <Fact k="Frost line" title="Beyond it, ice can form: giants build here">
-              {f2(sources.frostLineAU)} AU
+            <Fact k="Radius">{f2(f.radiusSolar)} × Sun</Fact>
+            <Fact k="Lifetime">
+              {f.lifetimeGyr >= 1
+                ? `${f2(f.lifetimeGyr)} billion years`
+                : `${f2(f.lifetimeGyr * 1000)} million years`}
             </Fact>
+            <Fact k="Age">
+              {f2(f.ageGyr)} billion years, {LIFE_STAGE_WORDS[f.lifeStage]}
+            </Fact>
+            {which === "star" && (
+              <Fact k="Frost line" title="Beyond it, ice can form: giants build here">
+                {f2(sources.frostLineAU)} AU
+              </Fact>
+            )}
+            {f.beyondPhysics && <Fact k="Note">Beyond what a real star can be (myth mode).</Fact>}
           </>
         )}
-        {f.beyondPhysics && <Fact k="Note">Beyond what a real star can be (myth mode).</Fact>}
       </dl>
+      {!simple && which === "star" && (
+        <p className="ws-note">
+          Habitable zone: where a planet like Earth could have liquid water. Frost line: beyond it,
+          water is ice and giant planets form.
+        </p>
+      )}
 
-      {which === "star" && (
+      {!simple && which === "star" && (
         <HrDiagram stars={[star, ...(sources.secondary ? [sources.secondary] : [])]} />
       )}
 
@@ -150,9 +161,9 @@ export function StarPanel({
         <Advanced>
           <Slider
             label="Age"
-            value={star.ageGyr}
+            value={Math.min(star.ageGyr, maxAgeGyr(star.lifetimeGyr, inputs.mythMode))}
             min={0.01}
-            max={Math.max(0.1, star.lifetimeGyr)}
+            max={Math.max(0.1, maxAgeGyr(star.lifetimeGyr, inputs.mythMode))}
             scale="log"
             format={(v) => `${v} Gyr`}
             onChange={(v) =>
@@ -260,7 +271,7 @@ export function StarPanel({
         </>
       )}
 
-      {which === "star" && !c && (
+      {!simple && which === "star" && !c && (
         <button
           type="button"
           className="ww-ghost"
@@ -269,9 +280,9 @@ export function StarPanel({
           <Icon icon={Plus} size="sm" /> Add a second star
         </button>
       )}
-      {which === "star" && c && <p className="ws-note">{sources.description}</p>}
+      {!simple && which === "star" && c && <p className="ws-note">{sources.description}</p>}
 
-      {which === "star" && (
+      {!simple && which === "star" && (
         <label className="ww-check ws-lock">
           <input
             type="checkbox"
@@ -281,6 +292,12 @@ export function StarPanel({
           <span>Lock the star: Generate system leaves it alone</span>
         </label>
       )}
+      <Check
+        label="Myth mode"
+        checked={inputs.mythMode}
+        note="Physics limits off: any star, any orbit, any amount of light"
+        onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
+      />
     </div>
   );
 }
