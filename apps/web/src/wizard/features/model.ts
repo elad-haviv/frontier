@@ -19,6 +19,7 @@ import {
   lockFeature,
 } from "../core/index.ts";
 import { LANDMARK_KINDS } from "../stages/landmarks.ts";
+import { SPECIES_KINDS, SPECIES_KIND_WORDS, isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { makeName } from "./names.ts";
 
@@ -33,6 +34,7 @@ export const KIND_WORDS: Record<string, { singular: string; plural: string }> = 
   ...Object.fromEntries(
     Object.entries(DEPOSIT_KINDS).map(([k, v]) => [k, { singular: v.singular, plural: v.plural }]),
   ),
+  ...SPECIES_KIND_WORDS,
   settlement: { singular: "Settlement", plural: "Settlements" },
   landmark: { singular: "Landmark", plural: "Landmarks" },
   custom: { singular: "Place", plural: "Places" },
@@ -52,6 +54,7 @@ const KIND_ORDER = [
   "custom",
   ...Object.keys(LANDMARK_KINDS),
   ...Object.keys(DEPOSIT_KINDS),
+  ...SPECIES_KINDS,
   "peak",
   "lake",
   "river",
@@ -83,6 +86,7 @@ export function detailLine(kind: string, props: Record<string, unknown>): string
     const head = `${deposit.charAt(0).toUpperCase()}${deposit.slice(1)}`;
     return why ? `${head} · ${why}` : head;
   }
+  if (isSpeciesKind(kind)) return `${describe(kind, props)}${why ? ` · ${why}` : ""}`;
   return `${describe(kind, props)}${why ? ` · sited for: ${why}` : ""}`;
 }
 
@@ -121,8 +125,34 @@ export function depositWords(kind: string, props: Record<string, unknown>): stri
   return `${how}${def.what}`;
 }
 
+/** "Grazer, on land, 1.4 m": what a species is, in a few words. */
+export function speciesLine(kind: string, props: Record<string, unknown>): string {
+  const base = kindWords(kind).singular;
+  const bits: string[] = [];
+  const form = typeof props["form"] === "string" ? props["form"] : "";
+  if (form && form.toLowerCase() !== base.toLowerCase()) bits.push(form);
+  bits.push(props["habitat"] === "sea" ? "in the sea" : "on land");
+  const size = typeof props["sizeM"] === "number" ? props["sizeM"] : null;
+  if (size !== null)
+    bits.push(size >= 1 ? `${size.toLocaleString("en")} m` : `${Math.round(size * 100)} cm`);
+  return `${base}, ${bits.join(", ")}`;
+}
+
+/** A species' name for a sentence: the name it was given, or "an unnamed grazer". */
+export function speciesName(
+  features: readonly Pick<Feature, "id" | "kind">[],
+  meta: WorldInputs["featureMeta"],
+  id: string,
+): string {
+  const named = meta[id]?.name?.trim();
+  if (named) return named;
+  const kind = features.find((f) => f.id === id)?.kind;
+  return kind ? `an unnamed ${kindWords(kind).singular.toLowerCase()}` : "a species";
+}
+
 /** A short line of what a feature is: its kind and the numbers that matter. */
 export function describe(kind: string, props: Record<string, unknown>): string {
+  if (isSpeciesKind(kind)) return speciesLine(kind, props);
   const deposit = depositWords(kind, props);
   if (deposit) return `${kindWords(kind).singular}, ${deposit}`;
   // An oasis has no size to give: it is a spring or a lake in the sand.
@@ -299,7 +329,10 @@ export const namesInUse = (inputs: WorldInputs): Set<string> =>
  * Makes the Name button's name for a feature: the first roll when it has no name, the next roll
  * when it has one (so pressing again gives another). Returns the name.
  */
-export function nameOne(d: WorldInputs, row: Pick<FeatureRow, "id" | "kind" | "name">): string {
+export function nameOne(
+  d: WorldInputs,
+  row: Pick<FeatureRow, "id" | "kind" | "name"> & { props?: Record<string, unknown> },
+): string {
   const meta = { ...d.featureMeta[row.id] };
   const roll = row.name ? (meta.nameRoll ?? 0) + 1 : (meta.nameRoll ?? 0);
   const name = makeName({
@@ -309,6 +342,7 @@ export function nameOne(d: WorldInputs, row: Pick<FeatureRow, "id" | "kind" | "n
     flavour: d.stages.landmarks.nameFlavour,
     roll,
     taken: namesInUse(d),
+    ...(typeof row.props?.["form"] === "string" ? { form: row.props["form"] } : {}),
   });
   meta.name = name;
   meta.nameRoll = roll;
@@ -426,6 +460,7 @@ const SECTION_KINDS: readonly { id: string; title: string; kinds: readonly strin
   },
   { id: "ice", title: "Ice", kinds: ["ice-cap", "glacier"] },
   { id: "resources", title: "Resources", kinds: Object.keys(DEPOSIT_KINDS) },
+  { id: "life", title: "Life", kinds: [...SPECIES_KINDS] },
 ];
 
 /**

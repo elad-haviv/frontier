@@ -5,6 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
 import { labelRank } from "./mapPins.ts";
+import { isSpeciesKind } from "../../../wizard/stages/lifeIds.ts";
 import type { Feature, WorldInputs } from "../../../wizard/index.ts";
 import {
   type FeatureRow,
@@ -63,8 +64,9 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
       .filter(
         (r) =>
           r.id === ui.selected ||
-          // Peaks and lakes have a dot of their own; a river is a line, shown by its name.
-          (r.geom === "point" ? !marked.has(r.kind) : r.name !== null),
+          // A species is shown by its range, not by a pin, unless it is the picked one. Peaks and
+          // lakes have a dot of their own; a river is a line, shown by its name.
+          (!isSpeciesKind(r.kind) && (r.geom === "point" ? !marked.has(r.kind) : r.name !== null)),
       )
       .map((r) => ({
         id: r.id,
@@ -74,7 +76,7 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
         named: r.name !== null,
         user: r.user,
         locked: r.locked,
-        movable: r.geom === "point" && !r.locked,
+        movable: r.geom === "point" && !r.locked && !isSpeciesKind(r.kind),
         rank: labelRank(r.kind, r.props),
       }));
   }, [rows, ui.selected]);
@@ -97,7 +99,7 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
       },
       onMove: (id, to) => {
         const row = rows.find((r) => r.id === id);
-        if (!row || row.locked || row.geom !== "point") return;
+        if (!row || row.locked || row.geom !== "point" || isSpeciesKind(row.kind)) return;
         void session.edit("Move a place", (d) => moveIn(d, row, to), `move:${id}`);
       },
     }),

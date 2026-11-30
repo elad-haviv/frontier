@@ -53,7 +53,7 @@ describe("what the ice holds back", () => {
 
 describe("the layers in groups", () => {
   const choices: LayerChoice[] = VIEW_IDS.map((id) => ({ id, title: id, disabled: null }));
-  it("puts all eleven in three groups: ground, air and water, life and use", () => {
+  it("puts all twelve in three groups: ground, air and water, life and use", () => {
     const g = groupLayers(choices);
     expect(g.map((x) => x.title)).toEqual(["Ground", "Air and water", "Life and use"]);
     expect(g[0]!.items.map((c) => c.id)).toEqual(["satellite", "crust", "height", "erosion"]);
@@ -64,18 +64,26 @@ describe("the layers in groups", () => {
       "water",
       "ice",
     ]);
-    expect(g[2]!.items.map((c) => c.id)).toEqual(["biomes", "resources"]);
+    expect(g[2]!.items.map((c) => c.id)).toEqual(["biomes", "resources", "life"]);
     expect(g.flatMap((x) => x.items)).toHaveLength(VIEW_IDS.length);
     expect(LAYER_GROUPS.flatMap((x) => x.ids).sort()).toEqual([...VIEW_IDS].sort());
   });
-  it("keys the first ten 1 to 9 and 0, and the eleventh Shift+1", () => {
-    expect([0, 1, 8, 9, 10].map(layerKeyText)).toEqual(["1", "2", "9", "0", "Shift+1"]);
+  it("keys the first ten 1 to 9 and 0, the eleventh Shift+1 and the twelfth Shift+2", () => {
+    expect([0, 1, 8, 9, 10, 11].map(layerKeyText)).toEqual([
+      "1",
+      "2",
+      "9",
+      "0",
+      "Shift+1",
+      "Shift+2",
+    ]);
   });
   it("shows what each stage made when it is picked", () => {
     expect(PICK_VIEW.erosion).toBe("erosion");
     expect(PICK_VIEW.climate).toBe("temperature");
     expect(PICK_VIEW.height).toBe("height");
     expect(PICK_VIEW.resources).toBe("resources");
+    expect(PICK_VIEW.life).toBe("life");
     expect(PICK_VIEW.landmarks).toBe("satellite");
     expect(PICK_VIEW.civilisations).toBe("satellite");
   });

@@ -21,6 +21,7 @@ const BUILT = [
   "biomes",
   "resources",
   "landmarks",
+  "life",
   "civilisations",
 ];
 
@@ -37,7 +38,7 @@ describe("the engine client on the main thread", () => {
     expect(engine.mode).toBe("inline");
   });
 
-  it("lists all eleven stages, and only nine of them can run", async () => {
+  it("lists all eleven stages, and only ten of them can run", async () => {
     engine = createEngine();
     const s = await engine.setInputs(world());
     expect(s.stages.map((r) => r.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
@@ -45,11 +46,11 @@ describe("the engine client on the main thread", () => {
     expect(s.stages.every((r) => r.status === "empty")).toBe(true);
   });
 
-  it("run all makes the nine built stages generated and leaves the later ones empty", async () => {
+  it("run all makes the ten built stages generated and leaves the one that is not built empty", async () => {
     const e = await built();
     const s = await e.snapshot();
     for (const id of BUILT) expect(status(s, id)).toBe("generated");
-    for (const id of ["plates", "life"]) {
+    for (const id of ["plates"]) {
       expect(status(s, id)).toBe("empty");
     }
     const frame = await e.frame(PREVIEW_N);

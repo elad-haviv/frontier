@@ -33,9 +33,11 @@ const EARTH_RADIUS_M = 6.371e6;
 const FLOW_TO_M3S = 1000 / (365.25 * 86400);
 /**
  * How strongly water cuts. Chosen so that a large river (10,000 m3/s) at the preview's cell size
- * closes a quarter of the gap to the cell below it over a whole run at strength 1.
+ * closes a sixth of the gap to the cell below it over a whole run at strength 1. At 900 (the first
+ * value) seed 982908 reported a deepest cut of 2,795 m at the full size; the figures are now
+ * hundreds of metres, as the work of a long run of a real river is.
  */
-const K_CUT = 900;
+const K_CUT = 600;
 /** Slope (rise over run) at which deposition has fallen to 1/e of its gentlest-ground value. */
 const SLOPE_REF = 0.004;
 /** The most deposition on any cell in one sweep, metres. */
@@ -44,8 +46,15 @@ const MAX_RISE_M = 25;
 const DELTA_SHARE = 0.5;
 /** Ground steeper than this (rise over run) crumbles. */
 export const CRITICAL_SLOPE = 0.012;
-/** The share of the excess over the critical slope moved between two neighbours each sweep. */
-const THERMAL_RATE = 0.06;
+/**
+ * The share of the excess over the critical slope moved between two neighbours each sweep. It is
+ * small, and each cell may shed only `THERMAL_CAP_M` in a run: a cell of the full grid is 100 km
+ * wide, so one crag next to a plain is a drop of kilometres, and without the cap crumbling
+ * flattened a whole summit (a loss of 1.2 km in seed 982908).
+ */
+const THERMAL_RATE = 0.02;
+/** The most one cell sheds by crumbling in a whole run, metres (times `slopes`). */
+const THERMAL_CAP_M = 250;
 /** Sweeps at the full size and at the preview, for "how long" = 1. */
 export const SWEEPS_FULL = 40;
 export const SWEEPS_PREVIEW = 16;
@@ -138,6 +147,7 @@ export function erode(input: ErodeInput): ErodeResult {
   const cut = new Float32Array(n);
   const sediment = new Float64Array(n);
   const delta = new Float32Array(n);
+  const shed = new Float32Array(n);
   let lost = 0;
   const addDeposit = (i: number, metres: number) => {
     hn[i] = hn[i]! + metres;
@@ -207,9 +217,10 @@ export function erode(input: ErodeInput): ErodeResult {
     // Slopes that are too steep crumble toward their lower neighbours.
     if (input.slopes > 0) {
       const rate = Math.min(THERMAL_RATE * input.slopes, 0.1);
+      const cap = THERMAL_CAP_M * input.slopes;
       delta.fill(0);
       for (let i = 0; i < n; i++) {
-        if (!land[i]) continue;
+        if (!land[i] || shed[i]! >= cap) continue;
         for (let k = 0; k < 8; k++) {
           const j = g.nbr8[i * 8 + k]!;
           if (j === i || !land[j]) continue;
@@ -225,8 +236,10 @@ export function erode(input: ErodeInput): ErodeResult {
         const d = delta[i]!;
         if (d === 0) continue;
         hn[i] = hn[i]! + d;
-        if (d < 0) removed[i] = removed[i]! - d;
-        else deposited[i] = deposited[i]! + d;
+        if (d < 0) {
+          removed[i] = removed[i]! - d;
+          shed[i] = shed[i]! - d;
+        } else deposited[i] = deposited[i]! + d;
       }
     }
   }

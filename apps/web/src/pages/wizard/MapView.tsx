@@ -42,6 +42,7 @@ import {
   paintCells,
   splitBuffers,
 } from "./mapDraw.ts";
+import type { SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
 import { type MapPins, drawPins, lookAt, nearestPin, pressOutcome } from "./features/mapPins.ts";
@@ -65,6 +66,8 @@ export interface MapViewProps {
   month: MonthValue;
   /** Which resource the resources view shows. */
   resource?: ResourceId | undefined;
+  /** What the Life view shows: a map of the world, or one species' range, and its place in the food chain. */
+  life?: { layer: string; role?: SpeciesKind | undefined } | undefined;
   mode: MapMode;
   overlays: Overlays;
   meta: Record<string, { name?: string | undefined }>;
@@ -104,6 +107,7 @@ export function MapView(props: MapViewProps) {
     view,
     month,
     resource,
+    life,
     mode,
     overlays,
     meta,
@@ -129,26 +133,37 @@ export function MapView(props: MapViewProps) {
   const dragPin = useRef<{ id: string; position: Vec3 } | null>(null);
 
   const monthArg = monthOf(month);
+  const lifeLayer = life?.layer;
+  const lifeRole = life?.role;
+  const viewOptions = useMemo(
+    () => ({
+      month: monthArg,
+      ...(resource ? { resource } : {}),
+      ...(lifeLayer ? { life: lifeLayer } : {}),
+      ...(lifeRole ? { lifeRole } : {}),
+    }),
+    [monthArg, resource, lifeLayer, lifeRole],
+  );
   // Colours per cell: recomputed only when the data, the layer, the month or the sea level change.
   const main = useMemo(() => {
     if (!frame) return null;
     const world = worldFor(frame, seaM);
     return {
       world,
-      colours: colourCells(view, world, { month: monthArg, ...(resource ? { resource } : {}) }),
+      colours: colourCells(view, world, viewOptions),
     };
-  }, [frame, seaM, view, monthArg, resource]);
+  }, [frame, seaM, view, viewOptions]);
   const pair = useMemo(() => {
     if (!compare) return null;
     const make = (f: Frame) => {
       const world = worldFor(f, seaM);
       return {
         world,
-        colours: colourCells(view, world, { month: monthArg, ...(resource ? { resource } : {}) }),
+        colours: colourCells(view, world, viewOptions),
       };
     };
     return { before: make(compare.before), after: make(compare.after) };
-  }, [compare, seaM, view, monthArg, resource]);
+  }, [compare, seaM, view, viewOptions]);
 
   const draw = (quality: "fast" | "good") => {
     const cv = canvas.current;

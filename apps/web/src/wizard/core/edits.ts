@@ -153,12 +153,19 @@ export interface MatchResult {
  * that hang on a feature id survive regeneration. Two features match when they are the same kind
  * and their anchors lie within `tolerance` radians (default 0.06, about 380 km on Earth); each
  * previous feature is used at most once, nearest pairs first.
+ *
+ * A feature a stage gave an id of its own (`props.idFixed`, as the species of the Life stage do,
+ * from the seed and the kind of creature) keeps that id and is never matched by place: its id
+ * does not depend on where it lies, and layers are named after it.
  */
 export function matchFeatures(
-  previous: readonly Feature[],
-  next: readonly Feature[],
+  previousAll: readonly Feature[],
+  nextAll: readonly Feature[],
   tolerance = 0.06,
 ): MatchResult {
+  const isFixed = (f: Feature) => f.props["idFixed"] === true;
+  const previous = previousAll.filter((f) => !isFixed(f));
+  const next = nextAll.filter((f) => !isFixed(f));
   // Bucket the previous anchors in a coarse 3D grid so matching stays near-linear.
   const cell = tolerance;
   const key = (kind: string, p: Vec3) =>
@@ -214,13 +221,16 @@ export function matchFeatures(
     return id === f.id ? f : ({ ...f, id } as Feature);
   });
 
-  const prevIds = new Set(previous.map((f) => f.id));
+  // The fixed ones go back where they were in the list, with their own ids.
+  const placed = [...features];
+  const all = nextAll.map((f) => (isFixed(f) ? f : placed.shift()!));
+  const prevIds = new Set(previousAll.map((f) => f.id));
   const kept: string[] = [];
   const added: string[] = [];
-  for (const f of features) (prevIds.has(f.id) ? kept : added).push(f.id);
-  const nowIds = new Set(features.map((f) => f.id));
-  const removed = previous.filter((f) => !nowIds.has(f.id)).map((f) => f.id);
-  return { features, kept, added, removed };
+  for (const f of all) (prevIds.has(f.id) ? kept : added).push(f.id);
+  const nowIds = new Set(all.map((f) => f.id));
+  const removed = previousAll.filter((f) => !nowIds.has(f.id)).map((f) => f.id);
+  return { features: all, kept, added, removed };
 }
 
 // ---- Applying edits -------------------------------------------------------------------------------------------

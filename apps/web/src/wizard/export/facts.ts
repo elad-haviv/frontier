@@ -76,6 +76,52 @@ export function nearbyFacts(
     );
 }
 
+/** What a species' feature says about it: its place in the food chain, its build, its range and its food. */
+export function speciesFacts(row: FeatureRow, all: readonly FeatureRow[]): string[] {
+  const p = row.props;
+  const out: string[] = [];
+  const role = typeof p["role"] === "string" ? p["role"] : "";
+  const where = p["habitat"] === "sea" ? "in the sea" : "on land";
+  const form = typeof p["form"] === "string" ? p["form"] : "";
+  out.push(
+    `Kind: ${role === "producer" ? "plant or alga" : role}${form ? ` (${form})` : ""}, ${where}`,
+  );
+  if (typeof p["reasons"] === "string" && p["reasons"]) out.push(`Range: it ${p["reasons"]}`);
+  const area = typeof p["areaKm2"] === "number" ? p["areaKm2"] : null;
+  if (area !== null) {
+    out.push(
+      area > 0
+        ? `Range area: about ${round(area, 100).toLocaleString("en")} km²`
+        : "Range area: none (no place fits it)",
+    );
+  }
+  const size = typeof p["sizeM"] === "number" ? p["sizeM"] : null;
+  const at1g = typeof p["sizeAt1gM"] === "number" ? p["sizeAt1gM"] : null;
+  if (size !== null) {
+    out.push(
+      `Build: ${typeof p["build"] === "string" ? p["build"] : "of an Earth-like build"}, ${size.toLocaleString("en")} m${at1g !== null && at1g !== size ? ` (${at1g.toLocaleString("en")} m at Earth's gravity)` : ""}`,
+    );
+  }
+  if (typeof p["massKg"] === "number")
+    out.push(`Mass: about ${p["massKg"].toLocaleString("en")} kg`);
+  if (typeof p["eats"] === "string" && p["eats"]) out.push(`Lives on: ${p["eats"]}`);
+  const ids = Array.isArray(p["eatsIds"]) ? (p["eatsIds"] as unknown[]) : [];
+  const names = ids.flatMap((id) => {
+    const o = all.find((r) => r.id === id);
+    return o?.name ? [o.name] : [];
+  });
+  if (names.length > 0) out.push(`Eats: ${names.join(", ")}`);
+  if (p["domesticable"] === true) out.push("People could keep it");
+  if (typeof p["origin"] === "string" && p["origin"] !== "native") {
+    const note =
+      typeof p["originNote"] === "string" && p["originNote"] ? `: ${p["originNote"]}` : "";
+    out.push(
+      `Origin: ${p["origin"] === "arrived" ? "came from elsewhere" : "made by someone"}${note}`,
+    );
+  }
+  return out;
+}
+
 /** Every line of fact about a feature: where it is, what it is, the ground, and its neighbours. */
 export function featureFacts(
   row: FeatureRow,
@@ -83,8 +129,15 @@ export function featureFacts(
   all: readonly FeatureRow[],
   radiusEarth = 1,
 ): string[] {
-  const lines = [`Where: ${whereWords(row.position)}`];
   const p = row.props;
+  if (p["species"] === true) {
+    return [
+      ...speciesFacts(row, all),
+      `Began near: ${whereWords(row.position)}`,
+      ...groundFacts(world, row.position),
+    ];
+  }
+  const lines = [`Where: ${whereWords(row.position)}`];
   const num = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : null);
   if (typeof p["size"] === "string") lines.push(`Size: ${String(p["size"]).replace(/-/g, " ")}`);
   if (typeof p["reasons"] === "string" && p["reasons"]) lines.push(`Sited for: ${p["reasons"]}`);

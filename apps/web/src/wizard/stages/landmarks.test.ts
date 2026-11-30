@@ -231,14 +231,14 @@ describe("landmarks stage: the full list", () => {
 
   it("reads the eroded heights once erosion has run, so its canyons come with it", async () => {
     registerWizardStages();
-    const p = new Pipeline(updateInputs(defaultInputs(48213, "t"), many), { resolution: 32 });
+    const p = new Pipeline(updateInputs(defaultInputs(48213, "t"), many), { resolution: 48 });
     for (const id of ["crust", "height", "climate", "water", "biomes", "landmarks"] as const) {
-      await p.run(id);
+      await p.run(id, { n: 48 });
     }
     expect(p.status("landmarks")).toBe("generated");
-    await p.run("erosion");
+    await p.run("erosion", { n: 48 });
     expect(p.status("landmarks")).toBe("stale");
-    await p.runFrom("erosion");
+    await p.runFrom("erosion", { n: 48 });
     expect(p.status("landmarks")).toBe("generated");
     expect(byKind(landmarksOf(p))["canyon"]).toBeGreaterThan(0);
   }, 60_000);

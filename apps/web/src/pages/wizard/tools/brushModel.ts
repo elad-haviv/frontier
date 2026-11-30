@@ -13,8 +13,10 @@ import {
   normalise,
 } from "../../../wizard/index.ts";
 import type { StageRow } from "../../../wizard/engine/index.ts";
+import { RANGE_PAINT_OFF, RANGE_PAINT_ON } from "../../../wizard/stages/lifeIds.ts";
 
-export type ToolMode = "land" | "sea" | "raise" | "lower" | "smooth" | "set" | "paint" | "lock";
+export type ToolMode =
+  "land" | "sea" | "raise" | "lower" | "smooth" | "set" | "paint" | "lock" | "include" | "exclude";
 
 export const MODE_LABELS: Record<ToolMode, string> = {
   land: "Paint land",
@@ -25,6 +27,8 @@ export const MODE_LABELS: Record<ToolMode, string> = {
   set: "Set height",
   paint: "Paint biome",
   lock: "Lock area",
+  include: "Add to its range",
+  exclude: "Take from its range",
 };
 
 export interface StageBrush {
@@ -46,6 +50,8 @@ export const STAGE_BRUSHES: Partial<Record<StageId, StageBrush>> = {
     noun: "heights",
   },
   biomes: { stage: "biomes", layer: "biomes.class", modes: ["paint", "lock"], noun: "biomes" },
+  // The layer is the range of the species picked on the Life layer (`brushFor` fills it in).
+  life: { stage: "life", layer: "", modes: ["include", "exclude"], noun: "a species' range" },
 };
 
 const NO_BRUSH_WHY: Partial<Record<StageId, string>> = {
@@ -68,9 +74,21 @@ export function brushFor(
   selected: StageId | "planet",
   stages: readonly StageRow[],
   hasLayer: (layer: string) => boolean,
+  /** The layer of the species picked on the Life layer, when one is. */
+  speciesLayer: string | null = null,
 ): Availability {
   if (selected === "planet") return { ok: false, reason: "Pick a stage to paint on." };
-  const brush = STAGE_BRUSHES[selected];
+  let brush = STAGE_BRUSHES[selected];
+  if (selected === "life" && brush) {
+    if (!speciesLayer) {
+      return {
+        ok: false,
+        reason:
+          "Pick a species in the Life layer's list (or in Places) to paint its range. Plants and animals each have a range of their own.",
+      };
+    }
+    brush = { ...brush, layer: speciesLayer };
+  }
   const row = stages.find((s) => s.id === selected);
   if (!brush) {
     return {
@@ -150,6 +168,8 @@ export function opposite(mode: ToolMode): ToolMode {
     lower: "raise",
     land: "sea",
     sea: "land",
+    include: "exclude",
+    exclude: "include",
   };
   return swap[mode] ?? mode;
 }
@@ -194,6 +214,10 @@ export function stampOp(args: {
       return { ...base, mode: "set", strength: settings.strength, value: settings.heightM };
     case "paint":
       return { ...base, mode: "paint", strength: 1, value: settings.biome };
+    case "include":
+      return { ...base, mode: "paint", strength: 1, value: RANGE_PAINT_ON };
+    case "exclude":
+      return { ...base, mode: "paint", strength: 1, value: RANGE_PAINT_OFF };
   }
 }
 

@@ -5,6 +5,7 @@
 import { ChevronDown, Pause, Play } from "lucide-react";
 import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
 import { type ViewId, legendOf } from "../../wizard/index.ts";
+import { LIFE_MAPS, type SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { onRovingKey } from "./Seg.tsx";
@@ -182,12 +183,15 @@ export function Legend({
   seaM,
   month,
   resource,
+  life,
   afterErosion,
 }: {
   view: ViewId;
   seaM: number;
   month: MonthValue;
   resource?: ResourceId | undefined;
+  /** What the Life layer shows: the layer, the species' name and its place in the food chain. */
+  life?: { layer: string; name?: string | undefined; role?: SpeciesKind | undefined } | undefined;
   /** Erosion has run, so the heights shown are the eroded ones. */
   afterErosion?: boolean;
 }) {
@@ -197,6 +201,9 @@ export function Legend({
     seaLevelM: seaM,
     month: month === 0 ? "year" : month,
     ...(resource ? { resource } : {}),
+    ...(life ? { life: life.layer } : {}),
+    ...(life?.name ? { lifeName: life.name } : {}),
+    ...(life?.role ? { lifeRole: life.role } : {}),
   });
   return (
     <details className="ww-legend" open={open}>
@@ -263,6 +270,54 @@ export function ResourcePick({
             {RESOURCE_NAMES[r]}
             {has(r) ? "" : " (needs life)"}
           </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** One choice of the Life layer's list: a map of the whole world, or a species' range. */
+export interface LifeChoice {
+  layer: string;
+  text: string;
+}
+
+/**
+ * What the Life layer shows: the vegetation, the maps people need (where they can live, farmland,
+ * grazing), or the range of one species, grouped by place in the food chain.
+ */
+export function LifePick({
+  value,
+  onChange,
+  maps,
+  species,
+}: {
+  value: string;
+  onChange: (layer: string) => void;
+  /** The maps of the world that exist. */
+  maps: readonly string[];
+  /** The species: a heading and its choices each. */
+  species: readonly { title: string; items: readonly LifeChoice[] }[];
+}) {
+  return (
+    <label className="ww-resource-pick ww-life-pick" data-nodrag>
+      <span>Showing</span>
+      <select aria-label="Life layer" value={value} onChange={(e) => onChange(e.target.value)}>
+        <optgroup label="The whole world">
+          {LIFE_MAPS.filter((m) => maps.includes(m.layer)).map((m) => (
+            <option key={m.layer} value={m.layer}>
+              {m.name}
+            </option>
+          ))}
+        </optgroup>
+        {species.map((g) => (
+          <optgroup key={g.title} label={g.title}>
+            {g.items.map((c) => (
+              <option key={c.layer} value={c.layer}>
+                {c.text}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
     </label>

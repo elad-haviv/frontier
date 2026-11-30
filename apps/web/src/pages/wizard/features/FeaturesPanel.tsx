@@ -34,7 +34,9 @@ import {
   unnamedCount,
 } from "../../../wizard/features/model.ts";
 import { entryPathFor, entryText } from "../../../wizard/export/entries.ts";
-import { featureFacts, nearbyFacts } from "../../../wizard/export/facts.ts";
+import { featureFacts, nearbyFacts, speciesFacts } from "../../../wizard/export/facts.ts";
+import { isSpeciesKind, rangeLayer } from "../../../wizard/stages/lifeIds.ts";
+import { setTools } from "../tools/toolsStore.ts";
 import { settlementsSkipped } from "../../../wizard/stages/civilisations.ts";
 import type { ExtensionContext } from "../extensions.ts";
 import { makeEntry, useEntryStatus } from "./entryLink.ts";
@@ -52,7 +54,7 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
   const ui = useFeaturesUi();
   const data = useFeatureData(state);
   const built = state.frame !== null;
-  const featureStage = stage === "landmarks" || stage === "civilisations";
+  const featureStage = stage === "landmarks" || stage === "civilisations" || stage === "life";
   const open = ui.open ?? (featureStage || ui.selected !== null);
   const groups = useMemo(() => groupRows(data.rows, ui.filter), [data.rows, ui.filter]);
   const row = data.rows.find((r) => r.id === ui.selected) ?? null;
@@ -242,6 +244,7 @@ function FeatureDetail({
     <section className="wf-detail" aria-label={`The picked place: ${placeHeading(row)}`}>
       <h3>{placeHeading(row)}</h3>
       <p className="ww-hint">{detailLine(row.kind, row.props)}</p>
+      {isSpeciesKind(row.kind) && <SpeciesFacts ctx={ctx} row={row} data={data} />}
       <div className="wf-name">
         <input
           type="text"
@@ -321,6 +324,51 @@ function FeatureDetail({
       )}
       <EntryLink ctx={ctx} row={row} data={data} state={state} />
     </section>
+  );
+}
+
+/** What a picked species is: its food chain, build and range, and a way to paint the range. */
+function SpeciesFacts({
+  ctx,
+  row,
+  data,
+}: {
+  ctx: ExtensionContext;
+  row: FeatureRow;
+  data: FeatureData;
+}) {
+  const lines = speciesFacts(row, data.rows).filter((l) => !l.startsWith("Range: "));
+  const empty = row.props["empty"] === true;
+  return (
+    <div className="wf-species">
+      <ul className="ww-hint">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {empty && (
+        <p className="ww-life-warn" role="status">
+          No place in this world fits its conditions. Widen them in the Life controls, or paint its
+          range by hand.
+        </p>
+      )}
+      {ctx.selected === "life" ? (
+        <button
+          type="button"
+          className="ww-ghost"
+          onClick={() => {
+            setTools({ lifeLayer: rangeLayer(row.id), brushOn: true });
+            ctx.setView("life");
+          }}
+        >
+          Paint its range
+        </button>
+      ) : (
+        <p className="ww-hint">
+          To paint its range, pick Life in the pipeline and turn on the brush.
+        </p>
+      )}
+    </div>
   );
 }
 

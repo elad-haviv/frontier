@@ -98,6 +98,9 @@ const COLOURS: Record<string, string> = {
   settlement: "#e8a35c",
   landmark: "#f2d28a",
   custom: "#f2d28a",
+  flora: "#4aa84a",
+  grazer: "#e2aa32",
+  predator: "#d2463c",
 };
 const colourOf = (kind: string): string =>
   COLOURS[kind] ?? (kind in DEPOSIT_KINDS ? "#c9a0e0" : "#9ad1a0");

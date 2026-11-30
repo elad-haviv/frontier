@@ -29,6 +29,7 @@ import {
 import type { LockMask, MapPaint } from "./mapTools.ts";
 import { type ToolsState, useTools } from "./toolsStore.ts";
 import type { ViewId } from "../../../wizard/index.ts";
+import { isRangeLayer } from "../../../wizard/stages/lifeIds.ts";
 
 export interface BrushNow {
   availability: Availability;
@@ -45,7 +46,12 @@ export function useBrushNow(
   tools: ToolsState,
 ): BrushNow {
   const frame = state.frame;
-  const availability = brushFor(selected, state.stages, (l) => !!frame?.rasters[l]);
+  const availability = brushFor(
+    selected,
+    state.stages,
+    (l) => !!frame?.rasters[l],
+    isRangeLayer(tools.lifeLayer) ? tools.lifeLayer : null,
+  );
   const mode = availability.ok ? modeFor(availability.brush, tools.mode) : null;
   const active = tools.brushOn && availability.ok && state.busy === null && state.compare === null;
   return { availability, mode, active };
@@ -140,6 +146,11 @@ export function useMapPaint(
   useEffect(() => {
     if (wantView) setView("crust");
   }, [wantView, setView]);
+  // A species' range is painted on the Life layer, which shows that range.
+  const wantLife = now.active && selected === "life";
+  useEffect(() => {
+    if (wantLife) setView("life");
+  }, [wantLife, setView]);
 
   const frame = state.frame;
   const locks = state.inputs.locks;

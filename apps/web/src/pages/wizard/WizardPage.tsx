@@ -28,9 +28,28 @@ import { PlanetCard } from "./PlanetCard.tsx";
 import { PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
-import { LayerSwitcher, Legend, MonthBar, ResourcePick, SeaHandle } from "./MapWidgets.tsx";
+import {
+  type LifeChoice,
+  LayerSwitcher,
+  Legend,
+  LifePick,
+  MonthBar,
+  ResourcePick,
+  SeaHandle,
+} from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
 import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
+import {
+  LIFE_MAPS,
+  SPECIES_KINDS,
+  SPECIES_KIND_WORDS,
+  type SpeciesKind,
+  VEGETATION_LAYER,
+  isSpeciesKind,
+  rangeLayer,
+  speciesOfLayer,
+} from "../../wizard/stages/lifeIds.ts";
+import { useFeatureData } from "./features/useFeatures.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
@@ -60,7 +79,7 @@ import {
   stepMonth,
 } from "./viewModel.ts";
 import { DEPOSIT_KINDS } from "../../wizard/stages/resources.ts";
-import { kindOfId } from "../../wizard/features/model.ts";
+import { kindOfId, listLabel } from "../../wizard/features/model.ts";
 import "./wizard.css";
 
 function LayerKey({ n, onPress }: { n: number; onPress: () => void }) {
@@ -311,6 +330,15 @@ function Wizard({ session }: { session: WizardSession }) {
     setResource(def.resource);
   }, [pickedPlace]);
 
+  // Picking a species shows its range on the Life layer.
+  const featureData = useFeatureData(state);
+  useEffect(() => {
+    const row = pickedPlace ? featureData.rows.find((r) => r.id === pickedPlace) : undefined;
+    if (!row || !isSpeciesKind(row.kind)) return;
+    setView("life");
+    setTools({ lifeLayer: rangeLayer(row.id) });
+  }, [pickedPlace]);
+
   // Playing steps through the months.
   useEffect(() => {
     if (!playing) return;
@@ -328,6 +356,20 @@ function Wizard({ session }: { session: WizardSession }) {
     return { ...frame, rasters };
   }, [frame, erosionStale]);
   const world = worldOf(makeGrid(shown?.n ?? 32), shown?.rasters ?? {}, seaM);
+  // What the Life layer shows: a map of the world, or the range of the species picked.
+  const lifeLayer = frame?.rasters[tools.lifeLayer] ? tools.lifeLayer : VEGETATION_LAYER;
+  const lifeId = speciesOfLayer(lifeLayer);
+  const lifeRow = lifeId ? featureData.rows.find((r) => r.id === lifeId) : undefined;
+  const lifeRole: SpeciesKind | undefined =
+    lifeRow && isSpeciesKind(lifeRow.kind) ? lifeRow.kind : undefined;
+  const lifeMaps = LIFE_MAPS.filter((m) => !!frame?.rasters[m.layer]).map((m) => m.layer);
+  const lifeSpecies = SPECIES_KINDS.map((k) => ({
+    title: SPECIES_KIND_WORDS[k].plural,
+    items: featureData.rows
+      .filter((r) => r.kind === k && !!frame?.rasters[rangeLayer(r.id)])
+      .sort((a, b) => listLabel(a).localeCompare(listLabel(b)))
+      .map((r): LifeChoice => ({ layer: rangeLayer(r.id), text: listLabel(r) })),
+  })).filter((g) => g.items.length > 0);
   const choices = layerChoices(world, stages);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
@@ -760,6 +802,7 @@ function Wizard({ session }: { session: WizardSession }) {
               view={view}
               month={month}
               resource={resource}
+              life={{ layer: lifeLayer, role: lifeRole }}
               mode={mode}
               overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
               meta={{}}
@@ -773,7 +816,20 @@ function Wizard({ session }: { session: WizardSession }) {
                   seaM={seaM}
                   month={month}
                   resource={resource}
+                  life={{
+                    layer: lifeLayer,
+                    name: lifeRow ? listLabel(lifeRow) : undefined,
+                    role: lifeRole,
+                  }}
                   afterErosion={!!shown?.rasters["erosion.height"]}
+                />
+              )}
+              {!compare && frame && view === "life" && (
+                <LifePick
+                  value={lifeLayer}
+                  onChange={(layer) => setTools({ lifeLayer: layer })}
+                  maps={lifeMaps}
+                  species={lifeSpecies}
                 />
               )}
               {!compare && frame && view === "resources" && (

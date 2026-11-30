@@ -7,6 +7,9 @@ import { useEffect, useState } from "react";
 import { useDialogs } from "../../../components/Dialogs.tsx";
 import { useShortcut } from "../../../keys.ts";
 import { BIOME_NAMES, BIOME_RGB, type StageId, rgbHex } from "../../../wizard/index.ts";
+import { speciesName } from "../../../wizard/features/model.ts";
+import { speciesOfLayer } from "../../../wizard/stages/lifeIds.ts";
+import type { SessionState } from "../session.ts";
 import type { ExtensionContext } from "../extensions.ts";
 import {
   MODE_LABELS,
@@ -80,7 +83,12 @@ export function BrushToolbar({ ctx }: { ctx: ExtensionContext }) {
       )}
       {/* On a phone the brush's settings are a sheet at the bottom (BrushSheet). */}
       {on && now.mode && !ctx.phone && (
-        <BrushBar mode={now.mode} stage={ctx.selected as StageId} sheet={false} />
+        <BrushBar
+          mode={now.mode}
+          stage={ctx.selected as StageId}
+          sheet={false}
+          target={targetOf(ctx.state, tools.lifeLayer, ctx.selected)}
+        />
       )}
     </>
   );
@@ -91,15 +99,44 @@ export function BrushSheet({ ctx }: { ctx: ExtensionContext }) {
   const tools = useTools();
   const now = useBrushNow(ctx.state, ctx.selected, tools);
   if (!ctx.phone || !now.availability.ok || !tools.brushOn || !now.mode) return null;
-  return <BrushBar mode={now.mode} stage={ctx.selected as StageId} sheet />;
+  return (
+    <BrushBar
+      mode={now.mode}
+      stage={ctx.selected as StageId}
+      sheet
+      target={targetOf(ctx.state, tools.lifeLayer, ctx.selected)}
+    />
+  );
 }
 
-function BrushBar({ mode, stage, sheet }: { mode: ToolMode; stage: StageId; sheet: boolean }) {
+/** For the Life stage: the species whose range the brush paints, in words. */
+function targetOf(state: SessionState, layer: string, selected: string): string | null {
+  const id = selected === "life" ? speciesOfLayer(layer) : undefined;
+  return id ? speciesName(state.frame?.features ?? [], state.inputs.featureMeta, id) : null;
+}
+
+function BrushBar({
+  mode,
+  stage,
+  sheet,
+  target,
+}: {
+  mode: ToolMode;
+  stage: StageId;
+  sheet: boolean;
+  /** What is painted on, where that is a choice (a species). */
+  target?: string | null;
+}) {
   const tools = useTools();
   const brush = STAGE_BRUSHES[stage]!;
   const needs = uses(mode);
   return (
     <div className={`ww-brushbar${sheet ? " is-sheet" : ""}`} role="group" aria-label="Brush">
+      {target && (
+        <p className="ww-hint ww-brushbar-note" role="status">
+          Painting the range of {target}.
+        </p>
+      )}
       <Seg
         label="Brush mode"
         items={brush.modes.map((m) => ({

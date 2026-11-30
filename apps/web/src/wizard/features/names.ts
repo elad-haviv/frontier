@@ -92,6 +92,10 @@ const TEMPLATES: Record<string, readonly string[]> = {
   "salt-flat": ["The {n} Salt Flats", "{n} Salt Pan"],
   quarry: ["{n} Quarry", "The {n} Cut"],
   "fishing-ground": ["{n} Banks", "The {n} Shoals"],
+  // Species: a made-up name and what kind of living thing it is ("Selva grass", "Marn stalker").
+  flora: ["{n} {form}", "{n} {form}", "The {n} {form}"],
+  grazer: ["{n} {form}", "{n} {form}", "The {n} {form}"],
+  predator: ["{n} {form}", "{n} {form}", "The {n} {form}"],
   settlement: ["{n}"],
   landmark: ["{n}"],
   custom: ["{n}"],
@@ -126,6 +130,8 @@ export interface NameRequest {
   roll: number;
   /** Names already in use: a name that is one of these is rolled again. */
   taken?: ReadonlySet<string>;
+  /** What a species is ("grass", "stalker"), for the kinds whose names end in one. */
+  form?: string;
 }
 
 /** The name of a feature for this roll. The same request always gives the same name. */
@@ -134,7 +140,11 @@ export function makeName(req: NameRequest): string {
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = makeRng(req.seed, "name", req.id, req.roll, attempt);
     const base = word(rng, req.flavour);
-    const name = rng.pick(templates).replace("{n}", base);
+    const name = rng
+      .pick(templates)
+      .replace("{n}", base)
+      .replace("{form}", req.form ?? "")
+      .trim();
     if (!req.taken?.has(name.toLowerCase())) return name;
   }
   return word(makeRng(req.seed, "name", req.id, req.roll, "x"), req.flavour);

@@ -10,11 +10,14 @@ import { BIOME_KINDS } from "@frontier/schema";
 import type { Grid, Raster } from "../core/grid.ts";
 import { clamp, smoothstep } from "../core/util.ts";
 import { snowCover } from "../stages/ice.ts";
+import { type SpeciesKind, SPECIES_RGB, isRangeLayer } from "../stages/lifeIds.ts";
 import { RESOURCE_IDS, type ResourceId } from "../stages/resourceIds.ts";
 import {
   BARE_LAND,
   BIOME_RGB,
+  ALGAE_RGB,
   FLAT_SEA,
+  LIFE_RGB,
   ICE,
   LAKE_FRESH,
   LAKE_SALT,
@@ -57,6 +60,10 @@ export interface ViewOptions {
   month: number | "year";
   /** Which resource the resources view shows (the first one that exists when left out). */
   resource?: ResourceId;
+  /** The layer the Life view shows: a map of the world, or one species' range (vegetation when left out). */
+  life?: string;
+  /** The food-chain place of a species range, which sets its colour. */
+  lifeRole?: SpeciesKind;
 }
 
 /** A `RenderWorld` over a plain record of rasters (what a worker or a test has to hand). */
@@ -144,6 +151,12 @@ export const VIEWS: readonly ViewDef[] = [
     title: "Resources",
     uses: RESOURCE_IDS.map((r) => `resources.${r}`),
     needs: RESOURCE_IDS.map((r) => `resources.${r}`),
+  },
+  {
+    id: "life",
+    title: "Life",
+    uses: ["life.vegetation", "life.habitability", "life.crops", "life.pasture", "life.range.*"],
+    needs: ["life.vegetation"],
   },
 ];
 
@@ -642,6 +655,53 @@ function resourcesView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray
   return out;
 }
 
+/** The layer the Life view shows: the one asked for if the world has it, else the vegetation. */
+export function lifeShown(world: RenderWorld, wanted?: string): string | undefined {
+  if (wanted && world.raster(wanted)) return wanted;
+  return world.raster("life.vegetation") ? "life.vegetation" : undefined;
+}
+
+function lifeView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
+  const { grid } = world;
+  const layer = lifeShown(world, opts.life);
+  const field = layer ? world.raster(layer) : undefined;
+  const { rel, real } = relativeHeights(world);
+  if (!real && !field) return fillGrey(grid);
+  const range = !!layer && isRangeLayer(layer);
+  const byte = field instanceof Uint8Array;
+  const hi: Readonly<Rgb> = range
+    ? SPECIES_RGB[opts.lifeRole ?? "flora"]
+    : (LIFE_RGB[layer ?? "life.vegetation"] ?? LIFE_RGB["life.vegetation"]!);
+  const heights = bestHeights(world);
+  const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const out = new Uint8ClampedArray(grid.count * 4);
+  const c: Rgb = [0, 0, 0];
+  for (let i = 0; i < grid.count; i++) {
+    const v = field ? (byte ? field[i]! / 100 : field[i]!) : 0;
+    const sea = rel[i]! <= 0;
+    if (sea) {
+      c[0] = 30;
+      c[1] = 40;
+      c[2] = 54;
+    } else {
+      const f = 1 + 0.25 * (light ? light[i]! : 0);
+      c[0] = 96 * f;
+      c[1] = 98 * f;
+      c[2] = 100 * f;
+    }
+    // A range is a place or not (the value is how well it suits); a map is a ramp from the ground.
+    const there = range ? v >= 0.3 : v > 0.03;
+    if (there) {
+      const k = range
+        ? 0.35 + 0.65 * smoothstep((v - 0.3) / 0.7)
+        : 0.12 + 0.88 * smoothstep(v / 0.9);
+      const m = resourceMix(c, sea && !range && layer === "life.vegetation" ? ALGAE_RGB : hi, k);
+      put(out, i, m[0], m[1], m[2]);
+    } else put(out, i, c[0], c[1], c[2]);
+  }
+  return out;
+}
+
 // ---- Other views --------------------------------------------------------------------------------------
 
 function crustView(world: RenderWorld): Uint8ClampedArray {
@@ -788,5 +848,7 @@ export function colourCells(
       return erosionView(world);
     case "resources":
       return resourcesView(world, opts);
+    case "life":
+      return lifeView(world, opts);
   }
 }

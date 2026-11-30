@@ -29,6 +29,7 @@ export const STAGE_VIEW: Partial<Record<StageId, ViewId>> = {
   erosion: "erosion",
   biomes: "biomes",
   resources: "resources",
+  life: "life",
 };
 
 /**
@@ -109,7 +110,7 @@ export interface LayerChoice {
 export const LAYER_GROUPS: readonly { title: string; ids: readonly ViewId[] }[] = [
   { title: "Ground", ids: ["satellite", "crust", "height", "erosion"] },
   { title: "Air and water", ids: ["temperature", "precipitation", "wind", "water", "ice"] },
-  { title: "Life and use", ids: ["biomes", "resources"] },
+  { title: "Life and use", ids: ["biomes", "resources", "life"] },
 ];
 
 /** The choices split into the groups, in the groups' order; a layer in no group goes in the last. */
@@ -126,9 +127,9 @@ export function groupLayers(
   })).filter((g) => g.items.length > 0);
 }
 
-/** The key of the layer at this place in the list: 1 to 9, then 0, then Shift+1 for the eleventh. */
+/** The key of the layer at this place in the list: 1 to 9, then 0, then Shift+1 and Shift+2 for the eleventh and twelfth. */
 export const layerKeyText = (index: number): string =>
-  index < 9 ? String(index + 1) : index === 9 ? "0" : "Shift+1";
+  index < 9 ? String(index + 1) : index === 9 ? "0" : `Shift+${index - 9}`;
 
 /** The layer switcher's buttons, in order, with the reason for each that has no data yet. */
 export function layerChoices(world: RenderWorld, stages: readonly StageRow[]): LayerChoice[] {

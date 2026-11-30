@@ -37,6 +37,13 @@ export function layerWords(layer: string): string {
     if (parts[1] === "snow") return "Snow cover";
     if (parts[1] === "seaice") return "Sea ice";
   }
+  if (parts[0] === "life") {
+    if (parts[1] === "range") return "Species ranges";
+    if (parts[1] === "vegetation") return "Plant and algae cover";
+    if (parts[1] === "habitability") return "Where people can live";
+    if (parts[1] === "crops") return "Farming potential";
+    if (parts[1] === "pasture") return "Grazing potential";
+  }
   if (parts[0] === "resources" && parts[1] && parts[1] in RESOURCE_NAMES) {
     return RESOURCE_NAMES[parts[1] as ResourceId];
   }
@@ -297,6 +304,8 @@ export function stageLine(i: StageLineInput): StageLine {
     places("place", "places");
   } else if (i.stage === "resources") {
     places("deposit", "deposits");
+  } else if (i.stage === "life") {
+    places("species", "species");
   } else if (i.stage === "landmarks" || i.stage === "civilisations") {
     places("one", "ones");
     // "25 new ones" reads badly: say "25 new".

@@ -237,9 +237,71 @@ export const landmarkSettingsSchema = z.object({
 });
 export type LandmarkSettings = z.infer<typeof landmarkSettingsSchema>;
 
+/** How far technology can go by the end of the history (stage 11): the era the world reaches. */
+export const CIV_ERAS = ["tribal", "bronze", "iron", "medieval", "renaissance"] as const;
+export type CivEra = (typeof CIV_ERAS)[number];
+
+/** How rich the world's life is: thin and patchy, as the climate makes it, or lush and widespread. */
+export const LIFE_RICHNESS = ["sparse", "normal", "lush"] as const;
+export type LifeRichness = (typeof LIFE_RICHNESS)[number];
+/** A species' place in the food chain: it makes its own food, eats the makers, or eats the eaters. */
+export const SPECIES_ROLES = ["producer", "grazer", "predator"] as const;
+export type SpeciesRole = (typeof SPECIES_ROLES)[number];
+export const SPECIES_HABITATS = ["land", "sea"] as const;
+export type SpeciesHabitat = (typeof SPECIES_HABITATS)[number];
+/** Where a species comes from: this world's own life, a visitor from elsewhere, or someone's making. */
+export const SPECIES_ORIGINS = ["native", "arrived", "created"] as const;
+export type SpeciesOrigin = (typeof SPECIES_ORIGINS)[number];
+
+/**
+ * A species the author made up, with the conditions the wizard places it by: the climate it lives
+ * in and, on land, the biomes. Its id is its own for good (`my-...`), so its name, its range
+ * painting and its entry link survive every re-run.
+ */
+export const customSpeciesSchema = z.object({
+  id: z.string().min(1).max(40),
+  role: z.enum(SPECIES_ROLES).catch("grazer"),
+  habitat: z.enum(SPECIES_HABITATS).catch("land"),
+  origin: z.enum(SPECIES_ORIGINS).catch("native"),
+  /** Who made it, or where it came from: a line of the author's. */
+  originNote: z.string().max(300).catch(""),
+  /** The yearly mean temperature it can live in, deg C. */
+  tempMinC: num(-10, -80, 80),
+  tempMaxC: num(30, -80, 80),
+  /** The yearly rain it needs on land, mm. */
+  rainMinMm: num(0, 0, 12000),
+  rainMaxMm: num(6000, 0, 12000),
+  /** Biome kinds (indexes into the biome list) it lives in; empty means any. Land only. */
+  biomes: z.array(z.number().int().min(0).max(40)).max(40).catch([]),
+});
+export type CustomSpecies = z.infer<typeof customSpeciesSchema>;
+
+export const lifeSettingsSchema = z.object({
+  richness: z.enum(LIFE_RICHNESS).catch("normal"),
+  /** How many species the wizard makes (plants, grazers and predators, on land and in the sea). */
+  species: num(24, 0, 60),
+  /** "Roll again" for the species alone: added to the world seed for this stage. */
+  seedOffset: z.number().int().catch(0),
+  /** The species the author added by hand. */
+  custom: lenientArray(customSpeciesSchema),
+});
+export type LifeSettings = z.infer<typeof lifeSettingsSchema>;
+
 export const civilisationSettingsSchema = z.object({
-  /** How many settlement sites to pick (towns, cities and capital candidates together). */
-  settlements: num(14, 1, 80),
+  /** How many settlements the simulation may found (hamlets, towns, cities and capitals together). */
+  settlements: num(36, 1, 80),
+  /** How many peoples start, each in a homeland of its own. */
+  peoples: num(4, 1, 12),
+  /** How many years of history are simulated, from the first settlement to the present (year 0). */
+  years: num(2400, 300, 8000),
+  /** The technology the world reaches by the end. */
+  era: z.enum(CIV_ERAS).catch("medieval"),
+  /** 0 a peaceful world .. 1 a world at war all the time. */
+  aggressiveness: num(0.5, 0, 1),
+  /** Magic as technology: 0 none .. 1 it feeds, arms and carries whole peoples. */
+  magic: num(0, 0, 1),
+  /** How much trade matters to growth (0 little, 1 a great deal). */
+  trade: num(0.5, 0, 1),
 });
 export type CivilisationSettings = z.infer<typeof civilisationSettingsSchema>;
 
@@ -446,6 +508,7 @@ const stagesSchema = z.object({
   biomes: section(biomeSettingsSchema),
   resources: section(resourceSettingsSchema),
   landmarks: section(landmarkSettingsSchema),
+  life: section(lifeSettingsSchema),
   civilisations: section(civilisationSettingsSchema),
 });
 

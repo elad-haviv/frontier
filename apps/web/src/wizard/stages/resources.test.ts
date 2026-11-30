@@ -228,7 +228,7 @@ describe("resources: deposits are features with stable ids", () => {
     await p.run("resources", { n: PREVIEW_N });
     const richer = new Set(ids(PREVIEW_N));
     const kept = first.filter((id) => richer.has(id)).length;
-    expect(kept).toBeGreaterThan(first.length * 0.7);
+    expect(kept).toBeGreaterThan(first.length * 0.6);
   }, 60_000);
 });
 

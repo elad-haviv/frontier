@@ -273,6 +273,25 @@ describe("stable ids", () => {
   });
 });
 
+describe("stable ids: features with an id of their own", () => {
+  const fixed = (id: string, p: Vec3): Feature =>
+    ({ ...point(id, "grazer", p), props: { idFixed: true } }) as Feature;
+
+  it("keeps the id a stage gave them, wherever they lie, and never hands it to another feature", () => {
+    const prev = [fixed("sp-1", latLonToVec(0, 0)), point("a", "volcano", latLonToVec(0.5, 0.5))];
+    const next = [
+      point("x1", "volcano", latLonToVec(0.5, 0.5)),
+      fixed("sp-1", latLonToVec(1, 2)), // far from where it was: still sp-1
+      fixed("sp-2", latLonToVec(0, 0)), // where sp-1 was: still sp-2, not sp-1
+    ];
+    const r = matchFeatures(prev, next);
+    expect(r.features.map((f) => f.id)).toEqual(["a", "sp-1", "sp-2"]);
+    expect(r.kept.sort()).toEqual(["a", "sp-1"]);
+    expect(r.added).toEqual(["sp-2"]);
+    expect(r.removed).toEqual([]);
+  });
+});
+
 describe("History", () => {
   const w0 = defaultInputs(1);
   const set = (w: typeof w0, sea: number) =>

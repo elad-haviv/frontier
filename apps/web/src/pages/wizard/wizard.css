@@ -1621,3 +1621,74 @@
     min-height: 2.75rem;
   }
 }
+
+/* ---- Life (stage 10): the layer's chooser, the species list and the form for a species of one's own ---- */
+.ww-life-pick select {
+  max-width: 15rem;
+}
+.ww-life-mine {
+  margin: 0.6rem 0;
+}
+.ww-life-mine h4 {
+  margin: 0 0 0.3rem;
+}
+.ww-life-list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.ww-life-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+.ww-life-list li > span {
+  flex: 1;
+  min-width: 0;
+}
+.ww-life-warn {
+  display: block;
+  margin: 0.15rem 0 0;
+  padding-left: 0.4rem;
+  border-left: 3px solid #b7791f;
+  font-size: 0.8rem;
+  font-style: normal;
+}
+.ww-life-form {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+  padding: 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+}
+.ww-life-form input[type="text"] {
+  width: 100%;
+}
+.ww-life-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+}
+.ww-biome-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.15rem 0.5rem;
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+.ww-biome-grid legend {
+  padding: 0 0.3rem;
+  font-size: 0.78rem;
+}
+.wf-species ul {
+  margin: 0 0 0.4rem;
+  padding-left: 1.1rem;
+}

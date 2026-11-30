@@ -30,6 +30,7 @@ import {
   FEATURE_STAGE_ABOUT,
   LandmarkControls,
 } from "./features/StageSettings.tsx";
+import { LIFE_ABOUT, LifeControls } from "./LifeControls.tsx";
 import { openImport } from "./tools/toolsStore.ts";
 import {
   MASK_CHOICES,
@@ -78,6 +79,7 @@ export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
   biomes: "Each place is classed by its temperature, rain and height.",
   resources:
     "Where ores, coal, oil, salt, stone, fertile soil, timber, fish, fresh water and game are likely, from the ground, the climate and the rivers. A planet with little life has few of them.",
+  life: LIFE_ABOUT,
   ...FEATURE_STAGE_ABOUT,
 };
 
@@ -510,6 +512,7 @@ export const CONTROLS: Partial<Record<StageId, (p: ControlsProps) => React.JSX.E
   biomes: BiomeControls,
   resources: ResourceControls,
   landmarks: LandmarkControls,
+  life: LifeControls,
   civilisations: CivilisationControls,
 };
 

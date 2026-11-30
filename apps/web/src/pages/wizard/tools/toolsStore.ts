@@ -18,6 +18,8 @@ export interface ToolsState extends BrushSettings {
   browsing: boolean;
   /** The quick start card on an empty world was set aside ("Start from a blank world"). */
   quickDismissed: boolean;
+  /** What the Life layer shows: a map of the world (`life.vegetation`...) or one species' range layer. */
+  lifeLayer: string;
 }
 
 const initial = (): ToolsState => ({
@@ -27,6 +29,7 @@ const initial = (): ToolsState => ({
   importing: null,
   browsing: false,
   quickDismissed: false,
+  lifeLayer: "life.vegetation",
 });
 
 let state = initial();

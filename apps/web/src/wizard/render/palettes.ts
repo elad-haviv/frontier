@@ -7,6 +7,7 @@
  * allocates nothing.
  */
 import { BIOMES, BIOME_KINDS } from "@frontier/schema";
+import { LIFE_MAPS, SPECIES_RGB, type SpeciesKind, isRangeLayer } from "../stages/lifeIds.ts";
 import { RESOURCE_NAMES, type ResourceId } from "../stages/resourceIds.ts";
 
 export type Rgb = [number, number, number];
@@ -251,6 +252,16 @@ export const RESOURCE_RGB: Record<ResourceId, Readonly<Rgb>> = {
   game: [214, 170, 60],
 };
 
+/** The colours of the Life layer's maps of the whole world (vegetation, people, crops, grazing). */
+export const LIFE_RGB: Record<string, Readonly<Rgb>> = {
+  "life.vegetation": [62, 168, 74],
+  "life.habitability": [236, 168, 58],
+  "life.crops": [196, 204, 52],
+  "life.pasture": [128, 176, 96],
+};
+/** The colour of the sea where algae grow thick in the Life layer. */
+export const ALGAE_RGB: Readonly<Rgb> = [40, 190, 170];
+
 // ---- Legends ----------------------------------------------------------------------------------------
 
 export const VIEW_IDS = [
@@ -265,6 +276,7 @@ export const VIEW_IDS = [
   "ice",
   "erosion",
   "resources",
+  "life",
 ] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 
@@ -275,6 +287,10 @@ export interface LegendContext {
   month?: number | "year";
   /** Which resource the resources view shows. */
   resource?: ResourceId;
+  /** The layer the Life view shows (`life.vegetation`, or a species' range), its name and colour. */
+  life?: string;
+  lifeName?: string;
+  lifeRole?: SpeciesKind;
 }
 
 export interface LegendStop {
@@ -409,6 +425,25 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
         title: `${RESOURCE_NAMES[id]}: how likely, %`,
         kind: "ramp",
         stops: [0, 25, 50, 75, 100].map((v) => ({
+          value: v,
+          colour: rgbHex(resourceMix([60, 62, 66], hi, v / 100)),
+          label: `${v}`,
+        })),
+      };
+    }
+    case "life": {
+      const layer = ctx.life ?? "life.vegetation";
+      const range = isRangeLayer(layer);
+      const hi = range
+        ? SPECIES_RGB[ctx.lifeRole ?? "flora"]
+        : (LIFE_RGB[layer] ?? LIFE_RGB["life.vegetation"]!);
+      const title = range
+        ? `${ctx.lifeName ?? "Species"}: how well each place suits it, %`
+        : `${LIFE_MAPS.find((m) => m.layer === layer)?.name ?? "Life"}, %`;
+      return {
+        title,
+        kind: "ramp",
+        stops: (range ? [30, 50, 75, 100] : [0, 25, 50, 75, 100]).map((v) => ({
           value: v,
           colour: rgbHex(resourceMix([60, 62, 66], hi, v / 100)),
           label: `${v}`,

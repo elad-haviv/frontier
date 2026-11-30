@@ -12,6 +12,7 @@ import {
   erosionStage,
   sweepsFor,
 } from "./erosion.ts";
+import { erosionSummary } from "../engine/words.ts";
 import { registerWizardStages } from "./index.ts";
 import { routeWater } from "./water.ts";
 
@@ -251,4 +252,24 @@ describe("erosion: the stage in the pipeline", () => {
     expect(p.status("height")).toBe("stale");
     expect(p.status("water")).toBe("stale");
   });
+
+  it("gives believable figures at the default settings: hundreds of metres, not kilometres (seed 982908)", async () => {
+    // This seed once reported a deepest cut of 2,795 m and 1,406 m of silt at the full size. Stream
+    // incision was too strong, and crumbling worked on slopes no coarse cell can really hold.
+    registerWizardStages();
+    for (const n of [PREVIEW_N, FULL_N]) {
+      const p = new Pipeline(defaultInputs(982908), { resolution: n });
+      await p.runAll({ n });
+      const sum = erosionSummary(makeGrid(n), (l) => p.raster(l, n) ?? undefined, 0)!;
+      // It still does something worth seeing...
+      expect(sum.deepestCutM, `cut at ${n}`).toBeGreaterThan(100);
+      expect(sum.mostSiltM, `silt at ${n}`).toBeGreaterThan(30);
+      // ...but nothing like a kilometre or more anywhere.
+      expect(sum.deepestCutM, `cut at ${n}`).toBeLessThan(800);
+      expect(sum.mostSiltM, `silt at ${n}`).toBeLessThan(700);
+      // Mountains are rounded a little, never flattened, and the land as a whole barely moves.
+      expect(sum.summitBeforeM - sum.summitAfterM, `summit at ${n}`).toBeLessThan(350);
+      expect(Math.abs(sum.meanLandChangeM), `land at ${n}`).toBeLessThan(30);
+    }
+  }, 60_000);
 });

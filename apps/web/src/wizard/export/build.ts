@@ -26,6 +26,7 @@ import { SEA } from "../../map/findPaths/climate.ts";
 import { newItemId } from "../../map/viewUrl.ts";
 import { type Feature, type Raster, toEquirect } from "../core/index.ts";
 import { COAST, OCEAN } from "../stages/biomes.ts";
+import { isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { type FeatureRow, describe } from "../features/model.ts";
 import { lonLat, splitAtSeam } from "./geojson.ts";
@@ -200,6 +201,8 @@ const LANDMARK_SKIP = new Set(["river", "spring", "delta"]);
 export function markerRows(rows: readonly FeatureRow[], parts: ExportParts): FeatureRow[] {
   return rows.filter((r) => {
     if (r.geom !== "point") return false;
+    // Species are not places on a map: they have ranges, and entries of their own.
+    if (isSpeciesKind(r.kind)) return false;
     if (parts.namedOnly && !r.name) return false;
     if (SETTLEMENT_KINDS.has(r.kind)) return parts.settlements;
     if (RESOURCE_KINDS.has(r.kind)) return parts.resources !== false;
