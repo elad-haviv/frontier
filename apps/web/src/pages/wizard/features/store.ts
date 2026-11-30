@@ -47,6 +47,11 @@ export function flyTo(id: string, position: Vec3): void {
   setFeaturesUi({ selected: id, fly: { seq: ++flights, position } });
 }
 
+/** Turns the map to a place that is not a pick (an event of the history). */
+export function flyOnly(position: Vec3): void {
+  setFeaturesUi({ fly: { seq: ++flights, position } });
+}
+
 /** Notes that the page made files, which now wait among the unsaved changes. */
 export function noteFilesMade(n: number): void {
   setFeaturesUi({ filesMade: state.filesMade + n });

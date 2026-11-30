@@ -44,6 +44,8 @@ import {
 } from "./mapDraw.ts";
 import type { SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
+import type { CivViewOptions } from "../../wizard/render/civ.ts";
+import { type CivDraw, NO_CIV, drawCiv } from "./civ/draw.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
 import { type MapPins, drawPins, lookAt, nearestPin, pressOutcome } from "./features/mapPins.ts";
 import {
@@ -68,6 +70,9 @@ export interface MapViewProps {
   resource?: ResourceId | undefined;
   /** What the Life view shows: a map of the world, or one species' range, and its place in the food chain. */
   life?: { layer: string; role?: SpeciesKind | undefined } | undefined;
+  /** What the Civilisations layer shows (the map, the moment, the colours) and what it draws over it. */
+  civView?: CivViewOptions | undefined;
+  civ?: CivDraw | undefined;
   mode: MapMode;
   overlays: Overlays;
   meta: Record<string, { name?: string | undefined }>;
@@ -108,6 +113,8 @@ export function MapView(props: MapViewProps) {
     month,
     resource,
     life,
+    civView,
+    civ = NO_CIV,
     mode,
     overlays,
     meta,
@@ -141,8 +148,9 @@ export function MapView(props: MapViewProps) {
       ...(resource ? { resource } : {}),
       ...(lifeLayer ? { life: lifeLayer } : {}),
       ...(lifeRole ? { lifeRole } : {}),
+      ...(civView ? { civ: civView } : {}),
     }),
-    [monthArg, resource, lifeLayer, lifeRole],
+    [monthArg, resource, lifeLayer, lifeRole, civView],
   );
   // Colours per cell: recomputed only when the data, the layer, the month or the sea level change.
   const main = useMemo(() => {
@@ -227,6 +235,7 @@ export function MapView(props: MapViewProps) {
         },
         scale,
       );
+      if (!compare) drawCiv(ctx, mode, w, h, cam, civ, scale);
       const placed =
         pins && !compare
           ? drawPins(
@@ -290,6 +299,7 @@ export function MapView(props: MapViewProps) {
     lockCols,
     pins?.points,
     pins?.selected,
+    civ,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would

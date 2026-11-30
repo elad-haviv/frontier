@@ -6,6 +6,8 @@
  * run is changed or replaced.
  */
 import type { MapStyle } from "@frontier/schema";
+import { isHistoryKind } from "../../../wizard/features/civ.ts";
+import { ownerColours } from "../../../wizard/render/civ.ts";
 import type { ProjectWork } from "../../../projectWork.ts";
 import { type Feature, type WorldInputs } from "../../../wizard/index.ts";
 import {
@@ -13,12 +15,16 @@ import {
   type BuildInput,
   type BiomeOutline,
   type Built,
+  type CivShapes,
   type ExportParts,
+  type IconSet,
   type Outline,
   buildWorldMap,
   riverLines,
+  routeLines,
   traceBiomeZones,
   traceLakes,
+  traceStateZones,
 } from "../../../wizard/export/build.ts";
 import { layerPicture, heightPicture, heightRange } from "../../../wizard/export/pictures.ts";
 import { featuresGeoJson } from "../../../wizard/export/geojson.ts";
@@ -37,6 +43,7 @@ export interface Prepared {
   rivers: [number, number][][];
   paths: Feature[];
   world: RenderWorld;
+  civ: CivShapes;
   heightRange: { lowM: number; highM: number } | null;
 }
 
@@ -45,16 +52,36 @@ export function prepare(frame: Frame, inputs: WorldInputs): Prepared {
   const biomes = frame.rasters["biomes.class"];
   const lake = frame.rasters["water.lake"];
   const heights = frame.rasters["erosion.height"] ?? frame.rasters["height.v0"];
-  const paths = frame.features.filter((f) => f.geom === "path");
+  // Voyages and marches are history, not lines of the map.
+  const paths = frame.features.filter((f) => f.geom === "path" && !isHistoryKind(f.kind));
+  const stateRaster = frame.rasters["civilisations.state"];
+  const rows = rowsOf(frame.features, inputs);
+  const stateKey = new Map<number, string>();
+  for (const f of frame.features) {
+    if (f.kind === "state" && typeof f.props["index"] === "number")
+      stateKey.set(f.props["index"], f.id);
+  }
+  const civ: CivShapes = {
+    states: stateRaster ? traceStateZones(grid, stateRaster) : [],
+    colours: stateRaster
+      ? ownerColours(
+          grid,
+          [stateRaster, ...[1, 2, 3, 4, 5].map((k) => frame.rasters[`civilisations.state.kf${k}`])],
+          (o) => `state:${stateKey.get(o) ?? o}`,
+        )
+      : new Map(),
+    routes: routeLines(frame.features),
+  };
   return {
     frame,
     inputs,
-    rows: rowsOf(frame.features, inputs),
+    rows,
     zones: biomes ? traceBiomeZones(grid, biomes) : [],
     lakes: lake ? traceLakes(grid, lake) : [],
     rivers: riverLines(frame.features),
     paths,
     world: worldOf(grid, frame.rasters, inputs.planet.seaLevelM),
+    civ,
     heightRange: heights ? heightRange(heights) : null,
   };
 }
@@ -96,7 +123,12 @@ export function freshTitle(base: string, taken: Iterable<string>): string {
 }
 
 /** The build input without the pictures: what the dialog counts. */
-export function buildInput(p: Prepared, plan: Plan, styles: readonly MapStyle[]): BuildInput {
+export function buildInput(
+  p: Prepared,
+  plan: Plan,
+  styles: readonly MapStyle[],
+  iconSets: readonly IconSet[] = [],
+): BuildInput {
   return {
     title: plan.title,
     radiusEarth: p.inputs.planet.radiusEarth,
@@ -107,6 +139,8 @@ export function buildInput(p: Prepared, plan: Plan, styles: readonly MapStyle[])
     rows: p.rows,
     terrain: null,
     styles,
+    civ: p.civ,
+    iconSets,
   };
 }
 
@@ -128,6 +162,7 @@ export async function makeMaps(
   styles: readonly MapStyle[],
   addStyles: (styles: MapStyle[]) => Promise<void>,
   say: (words: string) => void,
+  iconSets: readonly IconSet[] = [],
 ): Promise<Made> {
   const name = fileName(plan.title);
   const source = {
@@ -155,7 +190,7 @@ export async function makeMaps(
   const { id } = await work.api.createMap(plan.title, "sphere", picture.path);
   const made = await work.api.map(id);
   const input: BuildInput = {
-    ...buildInput(p, plan, styles),
+    ...buildInput(p, plan, styles, iconSets),
     terrain:
       uploadedHeights && heights
         ? {

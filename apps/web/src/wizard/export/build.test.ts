@@ -11,10 +11,13 @@ import {
   buildWorldMap,
   markerRows,
   riverLines,
+  routeLines,
   summaryWords,
   traceBiomeZones,
   traceLakes,
+  traceStateZones,
 } from "./build.ts";
+import { ownerColours } from "../render/civ.ts";
 import { cleanTitle, entryPathFor, entryText } from "./entries.ts";
 import { featureFacts } from "./facts.ts";
 import { featuresGeoJson, splitAtSeam } from "./geojson.ts";
@@ -230,19 +233,36 @@ describe("the map", () => {
         lakes: false,
         landmarks: false,
         settlements: true,
+        states: false,
+        routes: false,
+        holySites: false,
+        resources: false,
         namedOnly: true,
       },
     });
+    const settlements = rows.filter((r) => r.kind === "settlement" && r.name).length;
     expect(built.map.terrain).toBeUndefined();
-    expect(built.map.features.map((f) => f.kind)).toEqual(["marker"]);
-    expect(built.counts).toEqual({ zones: 0, lakes: 0, rivers: 0, landmarks: 0, settlements: 1 });
+    expect(built.map.features.every((f) => f.kind === "marker")).toBe(true);
+    expect(built.map.features).toHaveLength(settlements);
+    expect(built.counts).toEqual({
+      zones: 0,
+      lakes: 0,
+      rivers: 0,
+      landmarks: 0,
+      settlements,
+    });
     expect(MapFileSchema.safeParse(built.map).success).toBe(true);
   });
 
   it("marks markers: no rivers, springs or deltas, and named-only filters", () => {
     const all = markerRows(rows, ALL_PARTS);
     expect(all.every((r) => !["river", "spring", "delta"].includes(r.kind))).toBe(true);
-    expect(markerRows(rows, { ...ALL_PARTS, namedOnly: true })).toHaveLength(1);
+    // The stage names its settlements; a place with no name at all is the one left out.
+    const unnamed = rows.find((r) => r.geom === "point" && !r.name);
+    expect(unnamed).toBeDefined();
+    const named = markerRows(rows, { ...ALL_PARTS, namedOnly: true });
+    expect(named.every((r) => r.name)).toBe(true);
+    expect(named.length).toBeLessThan(markerRows(rows, ALL_PARTS).length);
     expect(
       markerRows(rows, { ...ALL_PARTS, settlements: false }).some((r) => r.kind === "settlement"),
     ).toBe(false);
@@ -294,7 +314,12 @@ describe("entries, facts and GeoJSON", () => {
   it("lists the nearest named places as facts", () => {
     const row = rows.find((r) => !r.name && r.geom === "point")!;
     const facts = featureFacts(row, world, rows);
-    expect(facts.some((f) => f.startsWith("Near: Veria"))).toBe(true);
+    const near = facts.filter((f) => f.startsWith("Near: "));
+    expect(near.length).toBeGreaterThan(0);
+    // Only places with one spot to be near count: never a state, a people or a road.
+    expect(near.some((f) => /\((state|people|culture|religion|road|sea lane|gate)\)/.test(f))).toBe(
+      false,
+    );
   });
 
   it("exports points and rivers as GeoJSON", () => {
@@ -311,5 +336,189 @@ describe("entries, facts and GeoJSON", () => {
     const [lon, lat] = (veria.geometry as { coordinates: [number, number] }).coordinates;
     expect(Math.abs(lon)).toBeLessThanOrEqual(180);
     expect(Math.abs(lat)).toBeLessThanOrEqual(90);
+  });
+});
+
+describe("states, routes, holy sites and icons (stage 11)", () => {
+  let civ: ReturnType<typeof buildWorldMap>;
+  let civInput: BuildInput;
+  let civRows: FeatureRow[];
+  let civFeatures: Feature[];
+  let stateRaster: Uint8Array;
+
+  beforeAll(async () => {
+    const p = new Pipeline(defaultInputs(48213, "Civ export"), { resolution: 32 });
+    await p.runAll();
+    civFeatures = p.features();
+    stateRaster = p.raster("civilisations.state") as Uint8Array;
+    const grid = makeGrid(32);
+    civRows = rowsOf(civFeatures, p.inputs);
+    const states = traceStateZones(grid, stateRaster);
+    const keys = new Map<number, string>();
+    for (const f of civFeatures) if (f.kind === "state") keys.set(f.props["index"] as number, f.id);
+    civInput = {
+      title: "Civ export",
+      radiusEarth: 1,
+      parts: ALL_PARTS,
+      zones: [],
+      lakes: [],
+      rivers: [],
+      rows: civRows,
+      terrain: null,
+      styles: [],
+      civ: {
+        states,
+        colours: ownerColours(grid, [stateRaster], (o) => `state:${keys.get(o) ?? o}`),
+        routes: routeLines(civFeatures),
+      },
+      iconSets: [
+        {
+          name: "Medieval",
+          icons: [
+            { name: "Castle", path: "icons/castle.png" },
+            { name: "Village", path: "icons/village.png" },
+            { name: "Ruins", path: "icons/ruins.png" },
+            { name: "Temple", path: "icons/temple.png" },
+          ],
+        },
+      ],
+    };
+    civ = buildWorldMap(made(), civInput);
+  }, 90000);
+
+  it("traces each state as zones that never overlap, with the states' names as labels", () => {
+    expect(civ.counts.states).toBeGreaterThan(2);
+    const zones = civ.map.features.filter((f) => f.kind === "zone");
+    expect(zones).toHaveLength(civ.counts.states);
+    const names = new Set(civRows.filter((r) => r.kind === "state").map((r) => r.name));
+    for (const z of zones) {
+      expect(names.has(z.label)).toBe(true);
+      expect(z.kind === "zone" && z.points.length).toBeGreaterThanOrEqual(3);
+    }
+    // Every state that holds land in the raster has a zone: a zone for each owner that is large enough.
+    const owners = new Set(civInput.civ!.states.map((s) => s.owner));
+    expect(owners.size).toBeGreaterThan(2);
+    for (const o of owners) expect(new Set(stateRaster).has(o)).toBe(true);
+    expect(civ.map.layers.some((l) => l.name === "States")).toBe(true);
+    expect(MapFileSchema.safeParse(civ.map).success).toBe(true);
+  });
+
+  it("gives states that touch different colours through their styles", () => {
+    const styles = new Map(civ.addStyles.map((s) => [s.id, s]));
+    const zones = civ.map.features.filter((f) => f.kind === "zone");
+    for (const z of zones) expect(z.kind === "zone" && z.style && styles.has(z.style)).toBeTruthy();
+    expect(new Set(zones.map((z) => (z.kind === "zone" ? z.style : ""))).size).toBeGreaterThan(1);
+    for (const s of civ.addStyles) expect(s.color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("draws roads and sea lanes as paths in styles of their own, in a layer of their own", () => {
+    expect(civ.counts.routes).toBeGreaterThan(5);
+    const layer = civ.map.layers.find((l) => l.name === "Roads and sea lanes")!;
+    const paths = civ.map.features.filter((f) => f.kind === "path" && f.layer === layer.id);
+    expect(paths.length).toBeGreaterThanOrEqual(civ.counts.routes!);
+    const used = new Set(paths.map((f) => (f.kind === "path" ? f.style : "")));
+    expect(used.has("stsealn1") || used.has("stmroad1") || used.has("strroad1")).toBe(true);
+    // Nothing leaps across the seam.
+    for (const f of paths) {
+      if (f.kind !== "path") continue;
+      for (let k = 1; k < f.points.length; k++)
+        expect(Math.abs(f.points[k]![0] - f.points[k - 1]![0])).toBeLessThan(180);
+    }
+  });
+
+  it("marks settlements with an icon of the project by size, ruins as ruins, and never events, battles or territories", () => {
+    const layer = civ.map.layers.find((l) => l.name === "Settlements")!;
+    const markers = civ.map.features.filter((f) => f.kind === "marker" && f.layer === layer.id);
+    const settlements = civRows.filter((r) => r.kind === "settlement");
+    expect(markers).toHaveLength(settlements.length);
+    const icons = markers.map((m) => (m.kind === "marker" ? m.icon?.name : undefined));
+    expect(icons).toContain("Castle");
+    expect(icons).toContain("Village");
+    if (settlements.some((r) => r.props["ruin"] === true)) expect(icons).toContain("Ruins");
+    expect(civ.map.markerSets).toContain("Medieval");
+    // No marker for anything that is not a place.
+    const rows = markerRows(civRows, ALL_PARTS);
+    for (const kind of [
+      "event",
+      "battle",
+      "campaign",
+      "state",
+      "people",
+      "culture",
+      "religion",
+      "road",
+      "sea-lane",
+    ])
+      expect(
+        rows.some((r) => r.kind === kind),
+        kind,
+      ).toBe(false);
+    expect(civFeatures.some((f) => f.kind === "event")).toBe(true);
+    expect(
+      civ.map.features
+        .filter((f) => f.kind === "marker")
+        .every((m) => m.kind === "marker" && m.label),
+    ).toBe(true);
+  });
+
+  it("puts holy sites on a layer of their own, and leaves them out when unticked", () => {
+    expect(civ.counts.holySites).toBeGreaterThan(0);
+    const layer = civ.map.layers.find((l) => l.name === "Holy sites")!;
+    const there = civ.map.features.filter((f) => f.layer === layer.id);
+    expect(there).toHaveLength(civ.counts.holySites!);
+    expect(there.some((f) => f.kind === "marker" && f.icon?.name === "Temple")).toBe(true);
+    const landmarks = civ.map.layers.find((l) => l.name === "Landmarks");
+    if (landmarks) {
+      const onLandmarks = civ.map.features.filter((f) => f.layer === landmarks.id);
+      expect(
+        onLandmarks.every((f) => f.kind !== "marker" || !/Holy place/.test(f.label ?? "")),
+      ).toBe(true);
+    }
+    const without = buildWorldMap(made(), {
+      ...civInput,
+      parts: { ...ALL_PARTS, holySites: false },
+    });
+    expect(without.counts.holySites).toBeUndefined();
+  });
+
+  it("leaves states and routes out when they are unticked, and links an entry to the state's largest zone", () => {
+    const off = buildWorldMap(made(), {
+      ...civInput,
+      parts: { ...ALL_PARTS, states: false, routes: false },
+    });
+    expect(off.counts.states).toBeUndefined();
+    expect(off.counts.routes).toBeUndefined();
+    const some = civRows.find(
+      (r) => r.kind === "state" && civInput.civ!.states.some((s) => s.owner === r.props["index"]),
+    )!;
+    const linkedRows = civRows.map((r) =>
+      r.id === some.id ? { ...r, entryPath: "Places/Realm.md" } : r,
+    );
+    const built = buildWorldMap(made(), { ...civInput, rows: linkedRows });
+    expect(built.link.filter((l) => l.path === "Places/Realm.md")).toHaveLength(1);
+  });
+
+  it("says what it holds in words", () => {
+    expect(summaryWords(civ.counts)).toMatch(/state zones?/);
+    expect(summaryWords(civ.counts)).toMatch(/roads? or sea lanes?|roads and sea lanes/);
+    expect(summaryWords(civ.counts)).toMatch(/holy sites?/);
+  });
+
+  it("makes a skeleton entry for a state, a culture and a religion with their facts", () => {
+    const world = worldOf(makeGrid(32), { "height.v0": new Float32Array(makeGrid(32).count) }, 0);
+    for (const kind of ["state", "culture", "religion"]) {
+      const row = civRows.find((r) => r.kind === kind)!;
+      const facts = featureFacts(row, world, civRows);
+      const text = entryText({ title: row.name!, row, facts, worldName: "Civ export" });
+      expect(text).toContain(`tags: [${kind}]`);
+      expect(text).toContain("## From the world");
+      expect(facts.length).toBeGreaterThan(3);
+    }
+    const state = civRows.find((r) => r.kind === "state")!;
+    expect(featureFacts(state, world, civRows).some((f) => f.startsWith("Capital: "))).toBe(true);
+    const place = civRows.find((r) => r.kind === "settlement" && r.props["ruin"] !== true)!;
+    const placeFacts = featureFacts(place, world, civRows);
+    expect(placeFacts.some((f) => f.startsWith("Population: "))).toBe(true);
+    expect(placeFacts.some((f) => f.startsWith("Sited for: "))).toBe(true);
   });
 });

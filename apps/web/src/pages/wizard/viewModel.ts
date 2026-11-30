@@ -30,16 +30,16 @@ export const STAGE_VIEW: Partial<Record<StageId, ViewId>> = {
   biomes: "biomes",
   resources: "resources",
   life: "life",
+  civilisations: "civ",
 };
 
 /**
  * The layer a stage shows when it is picked in the pipeline, so the author sees what it made.
- * Landmarks and Civilisations make places: the satellite picture, with the Places overlay on.
+ * Landmarks make places: the satellite picture, with the Places overlay on.
  */
 export const PICK_VIEW: Partial<Record<StageId, ViewId>> = {
   ...STAGE_VIEW,
   landmarks: "satellite",
-  civilisations: "satellite",
 };
 
 /** The stages that make places, which the map shows as pins when they are picked. */
@@ -110,7 +110,7 @@ export interface LayerChoice {
 export const LAYER_GROUPS: readonly { title: string; ids: readonly ViewId[] }[] = [
   { title: "Ground", ids: ["satellite", "crust", "height", "erosion"] },
   { title: "Air and water", ids: ["temperature", "precipitation", "wind", "water", "ice"] },
-  { title: "Life and use", ids: ["biomes", "resources", "life"] },
+  { title: "Life and use", ids: ["biomes", "resources", "life", "civ"] },
 ];
 
 /** The choices split into the groups, in the groups' order; a layer in no group goes in the last. */
@@ -127,7 +127,7 @@ export function groupLayers(
   })).filter((g) => g.items.length > 0);
 }
 
-/** The key of the layer at this place in the list: 1 to 9, then 0, then Shift+1 and Shift+2 for the eleventh and twelfth. */
+/** The key of the layer at this place in the list: 1 to 9, then 0, then Shift+1, Shift+2 and Shift+3 for the eleventh to thirteenth. */
 export const layerKeyText = (index: number): string =>
   index < 9 ? String(index + 1) : index === 9 ? "0" : `Shift+${index - 9}`;
 

@@ -49,6 +49,10 @@ import {
   rangeLayer,
   speciesOfLayer,
 } from "../../wizard/stages/lifeIds.ts";
+import { CivMapPick, TimeBar, resetCivUi, setCivUi, useCiv, useCivUi } from "./civ/index.tsx";
+import { civUi as readCivUi } from "./civ/store.ts";
+import { PRESENT_STEP } from "../../wizard/render/civ.ts";
+import { isCivPlace } from "../../wizard/features/civ.ts";
 import { useFeatureData } from "./features/useFeatures.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
@@ -178,12 +182,13 @@ function Menu({
   );
 }
 
-const OVERLAYS = ["rivers", "wind", "graticule", "features"] as const;
+const OVERLAYS = ["rivers", "wind", "graticule", "features", "routes"] as const;
 const OVERLAY_NAMES = {
   rivers: "Rivers",
   wind: "Wind arrows",
   graticule: "Grid",
   features: "Places",
+  routes: "Routes",
 };
 
 function HowItWorks({ seed }: { seed: number }) {
@@ -236,6 +241,7 @@ function Wizard({ session }: { session: WizardSession }) {
     wind: false,
     graticule: false,
     features: true,
+    routes: false,
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const firstSelection = useRef(true);
@@ -248,7 +254,6 @@ function Wizard({ session }: { session: WizardSession }) {
   const { inputs, stages, frame, compare, busy, refining } = state;
   const tools = useTools();
   const { paint, lockMask } = useMapPaint(session, state, selected, setView);
-  const pins = useFeaturePins(session, state);
   const seaM = state.liveSeaM ?? inputs.planet.seaLevelM;
   const row = (id: StageId) => stages.find((s) => s.id === id);
   const selectedRow = selected === "planet" ? undefined : row(selected);
@@ -262,6 +267,7 @@ function Wizard({ session }: { session: WizardSession }) {
     const v = PICK_VIEW[s];
     if (v && !layerChoices(world, stages).find((c) => c.id === v)?.disabled) setView(v);
     if (PICK_SHOWS_PLACES.has(s)) setOverlays((o) => (o.features ? o : { ...o, features: true }));
+    if (s === "civilisations") setOverlays((o) => (o.routes ? o : { ...o, routes: true }));
   };
 
   // When a stage is picked its heading takes the focus, so a keyboard or screen-reader user lands
@@ -332,6 +338,29 @@ function Wizard({ session }: { session: WizardSession }) {
 
   // Picking a species shows its range on the Life layer.
   const featureData = useFeatureData(state);
+  const civUi = useCivUi();
+  useEffect(() => {
+    const row = pickedPlace ? featureData.rows.find((r) => r.id === pickedPlace) : undefined;
+    if (!row || !isCivPlace(row.kind)) return;
+    // A state, culture or religion shows its own map, with its territory standing out.
+    const map = (
+      {
+        state: "states",
+        culture: "cultures",
+        religion: "religions",
+        "holy-site": "religions",
+      } as const
+    )[row.kind as "state" | "culture" | "religion" | "holy-site"];
+    if (map) {
+      setView("civ");
+      setCivUi({ map });
+    } else if (row.kind === "people") {
+      setView("civ");
+      setCivUi({ map: "cultures" });
+    }
+  }, [pickedPlace]);
+  // Another world starts at the present with nothing picked.
+  useEffect(() => resetCivUi, [session]);
   useEffect(() => {
     const row = pickedPlace ? featureData.rows.find((r) => r.id === pickedPlace) : undefined;
     if (!row || !isSpeciesKind(row.kind)) return;
@@ -370,6 +399,34 @@ function Wizard({ session }: { session: WizardSession }) {
       .sort((a, b) => listLabel(a).localeCompare(listLabel(b)))
       .map((r): LifeChoice => ({ layer: rangeLayer(r.id), text: listLabel(r) })),
   })).filter((g) => g.items.length > 0);
+  // The Civilisations layer: the map and moment shown, what is drawn over it, the places picked.
+  const pickedRow = pickedPlace
+    ? (featureData.rows.find((r) => r.id === pickedPlace) ?? null)
+    : null;
+  const civView = view === "civ";
+  const civData = useCiv({
+    frame: shown,
+    rows: featureData.rows,
+    ui: civUi,
+    active: civView,
+    routes: overlays.routes,
+    picked: pickedRow,
+    years: inputs.stages.civilisations.years,
+  });
+  const pins = useFeaturePins(session, state, {
+    settlements: civData.settlements,
+    holy: civView && civUi.map === "religions",
+  });
+  // Playing walks the time control from the first moment to the present, and stops there.
+  useEffect(() => {
+    if (!civUi.playing) return;
+    const t = window.setInterval(() => {
+      const at = readCivUi().step;
+      if (at >= PRESENT_STEP) setCivUi({ playing: false });
+      else setCivUi({ step: at + 1, event: null });
+    }, 1300);
+    return () => window.clearInterval(t);
+  }, [civUi.playing]);
   const choices = layerChoices(world, stages);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
@@ -379,8 +436,19 @@ function Wizard({ session }: { session: WizardSession }) {
     void session.edit(label, fn, key);
 
   useShortcut("world.view", () => setMode((m) => (m === "globe" ? "flat" : "globe")));
-  useShortcut("world.prevMonth", () => (monthsReady ? setMonth((m) => stepMonth(m, -1)) : false));
-  useShortcut("world.nextMonth", () => (monthsReady ? setMonth((m) => stepMonth(m, 1)) : false));
+  // On the Civilisations layer the same keys step the time control, one moment back or on.
+  const stepTime = (by: 1 | -1) =>
+    setCivUi({
+      step: Math.max(0, Math.min(PRESENT_STEP, readCivUi().step + by)),
+      event: null,
+      playing: false,
+    });
+  useShortcut("world.prevMonth", () =>
+    civView ? stepTime(-1) : monthsReady ? setMonth((m) => stepMonth(m, -1)) : false,
+  );
+  useShortcut("world.nextMonth", () =>
+    civView ? stepTime(1) : monthsReady ? setMonth((m) => stepMonth(m, 1)) : false,
+  );
   useShortcut("world.run", () => {
     if (level === "system" || !selectedRow?.built || working) return false;
     void session.runChain(selectedRow.id);
@@ -803,6 +871,8 @@ function Wizard({ session }: { session: WizardSession }) {
               month={month}
               resource={resource}
               life={{ layer: lifeLayer, role: lifeRole }}
+              civView={compare ? undefined : civData.options}
+              civ={compare ? undefined : civData.draw}
               mode={mode}
               overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
               meta={{}}
@@ -821,8 +891,12 @@ function Wizard({ session }: { session: WizardSession }) {
                     name: lifeRow ? listLabel(lifeRow) : undefined,
                     role: lifeRole,
                   }}
+                  civ={{ map: civUi.map, ...civData.legend }}
                   afterErosion={!!shown?.rasters["erosion.height"]}
                 />
+              )}
+              {!compare && frame && civView && (
+                <CivMapPick value={civUi.map} onChange={(map) => setCivUi({ map })} />
               )}
               {!compare && frame && view === "life" && (
                 <LifePick
@@ -915,16 +989,32 @@ function Wizard({ session }: { session: WizardSession }) {
 
             {phone && pipeline}
 
-            <MonthBar
-              value={month}
-              onChange={(m) => {
-                setPlaying(false);
-                setMonth(m);
-              }}
-              playing={playing}
-              onPlay={() => setPlaying((p) => !p)}
-              disabled={monthsOff}
-            />
+            {civView && !compare ? (
+              <TimeBar
+                stops={civData.stops}
+                step={civUi.step}
+                onChange={(step) => setCivUi({ step, event: null, playing: false })}
+                playing={civUi.playing}
+                onPlay={() =>
+                  setCivUi(
+                    civUi.playing
+                      ? { playing: false }
+                      : { playing: true, ...(civUi.step >= PRESENT_STEP ? { step: 0 } : {}) },
+                  )
+                }
+              />
+            ) : (
+              <MonthBar
+                value={month}
+                onChange={(m) => {
+                  setPlaying(false);
+                  setMonth(m);
+                }}
+                playing={playing}
+                onPlay={() => setPlaying((p) => !p)}
+                disabled={monthsOff}
+              />
+            )}
             <div className="ww-sr" aria-live="polite" role="status">
               {said.map((m) => (
                 <p key={m.id}>{m.text}</p>

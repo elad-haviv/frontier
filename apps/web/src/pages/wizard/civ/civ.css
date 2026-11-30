@@ -1,0 +1,167 @@
+/* The Civilisations layer (stage 11): its map chooser, the time control, the History list, the
+   facts of a picked place and the summary under the controls. */
+
+/* Which map the layer shows: four buttons on the map's top-left, one list on a phone. */
+.ww-civ-pick {
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 2;
+  max-width: calc(100% - var(--sea-room, 3.8rem) - 0.5rem);
+}
+.ww-civ-seg {
+  background: var(--map-panel);
+  border-color: rgb(255 255 255 / 0.18);
+}
+.ww-civ-seg button {
+  color: var(--map-ink);
+  border-right-color: rgb(255 255 255 / 0.18);
+}
+.ww-civ-select {
+  display: none;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 7px;
+  background: var(--map-panel);
+  color: var(--map-ink);
+  font-size: 0.78rem;
+}
+.ww-civ-select select {
+  min-height: 2.75rem;
+  font-size: 0.85rem;
+}
+@container ww (max-width: 39.99rem) {
+  .ww-civ-seg {
+    display: none;
+  }
+  .ww-civ-select {
+    display: inline-flex;
+  }
+}
+
+/* The time control: six moments, the present last. */
+.ww-time .ww-month-ticks {
+  padding: 0 0.15rem;
+  font-size: 0.68rem;
+}
+.ww-year-now {
+  min-width: 3.4rem;
+  text-align: right;
+}
+
+/* The legend lists the states (or cultures, religions) standing at the moment shown. */
+.ww-legend .ww-swatches {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
+/* The History list. */
+.ww-history .wf-body {
+  gap: 0.4rem;
+}
+.ww-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 24rem;
+  overflow: auto;
+}
+.ww-event {
+  display: grid;
+  grid-template-columns: 4.2rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  min-height: 2.2rem;
+  text-align: left;
+}
+.ww-event time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  padding-top: 0.1rem;
+}
+.ww-event > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ww-event.is-3 > span {
+  font-weight: 600;
+}
+.ww-event.is-1 > span {
+  color: var(--ink-soft);
+}
+.ww-event-detail {
+  margin: 0 0 0.35rem 4.7rem;
+  padding: 0.35rem 0.6rem;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.85rem;
+}
+.ww-event-detail p {
+  margin: 0 0 0.2rem;
+}
+
+/* The facts of a picked place, and a settlement's growth. */
+.wf-facts {
+  margin: 0;
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.85rem;
+}
+.wf-facts > div {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.wf-facts dt {
+  color: var(--ink-soft);
+}
+.wf-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wf-growth {
+  margin: 0.2rem 0 0;
+  color: var(--accent);
+}
+.wf-growth svg {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  height: auto;
+}
+.wf-growth figcaption {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+/* What the run made. */
+.ww-civ-summary {
+  margin: 0.8rem 0 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.ww-civ-summary h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+.ww-civ-summary ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  display: grid;
+  gap: 0.15rem;
+}
+
+@container ww (max-width: 39.99rem) {
+  .ww-event,
+  .ww-history .ww-seg button {
+    min-height: 2.75rem;
+  }
+  .ww-event-detail {
+    margin-left: 0.5rem;
+  }
+}

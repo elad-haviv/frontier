@@ -29,6 +29,8 @@ import { COAST, OCEAN } from "../stages/biomes.ts";
 import { isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { type FeatureRow, describe } from "../features/model.ts";
+import { isCivRow, isHistoryKind, isRouteKind, isTerritoryKind } from "../features/civ.ts";
+import { OWNER_PALETTE, type Rgb, rgbCss } from "../render/civ.ts";
 import { lonLat, splitAtSeam } from "./geojson.ts";
 
 /** What of the world goes into the map. */
@@ -42,6 +44,12 @@ export interface ExportParts {
   settlements: boolean;
   /** Notable deposits (ore, coal, oil, salt, stone, fish) as markers on a layer of their own. Left out means yes. */
   resources?: boolean;
+  /** The states as zones with their names. Left out means yes. */
+  states?: boolean;
+  /** Roads, sea lanes and gates as paths. Left out means yes. */
+  routes?: boolean;
+  /** The holy places of the religions as markers on a layer of their own. Left out means yes. */
+  holySites?: boolean;
   /** Markers only for places that have a name. */
   namedOnly: boolean;
 }
@@ -151,12 +159,200 @@ export function riverLines(rivers: readonly Feature[], most = 80): [number, numb
     .flatMap((f) => (f.geom === "path" ? splitAtSeam(f.points.map(lonLat)) : []));
 }
 
+// ---- States and routes -------------------------------------------------------------------------------
+
+/** A state's territory as a zone, in degrees: the owner is the state's number in the raster. */
+export interface StateOutline extends Outline {
+  owner: number;
+}
+
+/** A road, sea lane or gate in use now, as lines in degrees (split where it crosses 180°). */
+export interface RouteLine {
+  id: string;
+  kind: "road" | "sea-lane" | "portal";
+  cls: "main" | "secondary" | "path";
+  name: string;
+  runs: [number, number][][];
+}
+
+/** What the map is given of the civilisations stage. */
+export interface CivShapes {
+  states: readonly StateOutline[];
+  /** The colour of each state by its number: states that touch have different ones. */
+  colours: ReadonlyMap<number, Readonly<Rgb>>;
+  routes: readonly RouteLine[];
+}
+
+/**
+ * The territory of every state as zones, the largest first. Traced like the biome zones, from one
+ * grid, so two states that touch share their border exactly, with no gap and no overlap; land no
+ * state holds is left out. A state of islands has a zone for each.
+ */
+export function traceStateZones(
+  grid: Parameters<typeof toEquirect>[0],
+  states: Raster,
+  w = 720,
+  smallest = 6,
+): StateOutline[] {
+  const h = w / 2;
+  const pic = toEquirect(grid, states, w, h);
+  const label = new Uint8Array(w * h);
+  for (let i = 0; i < label.length; i++) label[i] = pic[i]! === 0 || pic[i]! >= SEA ? SEA : pic[i]!;
+  const zones: StateOutline[] = [];
+  for (const region of regionsOf(label, w, h, null, smallest)) {
+    const owner = label[region.deepest]!;
+    const points = ringPoints(region.ring, w, h);
+    if (owner !== SEA && points.length >= 3) zones.push({ owner, points, cells: region.cells });
+  }
+  return zones;
+}
+
+/** The routes in use now (a road that was abandoned is not drawn) as lines in degrees. */
+export function routeLines(features: readonly Feature[]): RouteLine[] {
+  const out: RouteLine[] = [];
+  for (const f of features) {
+    if (f.geom !== "path" || !isRouteKind(f.kind) || f.points.length < 2) continue;
+    if (f.span && f.span[1] !== null) continue;
+    const runs = splitAtSeam(f.points.map(lonLat));
+    if (runs.length === 0) continue;
+    const c = f.props["class"];
+    out.push({
+      id: f.id,
+      kind: f.kind as RouteLine["kind"],
+      cls: c === "main" ? "main" : c === "secondary" ? "secondary" : "path",
+      name: typeof f.props["name"] === "string" ? f.props["name"] : "",
+      runs,
+    });
+  }
+  return out;
+}
+
+const COLOUR_NAMES = [
+  "terracotta",
+  "blue",
+  "ochre",
+  "green",
+  "violet",
+  "teal",
+  "rose",
+  "olive",
+  "orange",
+  "indigo",
+  "brown",
+  "lime",
+  "magenta",
+  "sand",
+];
+
+/** The zone style of a state's colour: the palette entry nearest to it. */
+function stateStyle(colour: Readonly<Rgb>): MapStyle {
+  let best = 0;
+  let bestD = Infinity;
+  OWNER_PALETTE.forEach((p, i) => {
+    const d = (p[0] - colour[0]) ** 2 + (p[1] - colour[1]) ** 2 + (p[2] - colour[2]) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  return {
+    id: `stcol${best.toString(36).padStart(3, "0")}`,
+    name: `State: ${COLOUR_NAMES[best] ?? best + 1}`,
+    for: "zone",
+    color: rgbCss(OWNER_PALETTE[best]!),
+    width: 1.5,
+    dash: "solid",
+    fill: 0.3,
+  };
+}
+
+const ROUTE_STYLES: Record<string, MapStyle> = {
+  main: {
+    id: "stmroad1",
+    name: "Main road",
+    for: "path",
+    color: "#5a3416",
+    width: 3,
+    dash: "solid",
+    counts: "road",
+  },
+  secondary: {
+    id: "strroad1",
+    name: "Road",
+    for: "path",
+    color: "#7a5230",
+    width: 2,
+    dash: "long",
+    counts: "road",
+  },
+  path: {
+    id: "sttrack1",
+    name: "Track",
+    for: "path",
+    color: "#8a6a44",
+    width: 1,
+    dash: "dashed",
+    counts: "road",
+  },
+  "sea-lane": {
+    id: "stsealn1",
+    name: "Sea lane",
+    for: "path",
+    color: "#2f7fc0",
+    width: 2,
+    dash: "dashed",
+  },
+  portal: {
+    id: "stgate01",
+    name: "Gate route",
+    for: "path",
+    color: "#8a3fc4",
+    width: 2,
+    dash: "dash-dot",
+  },
+};
+
+// ---- Icons by size -----------------------------------------------------------------------------------
+
+/** A marker icon set of the project (its name and the icons in it). */
+export interface IconSet {
+  name: string;
+  icons: readonly { name: string; path: string }[];
+}
+
+/** The words an icon's name may hold for each kind of place, best first. */
+const ICON_WORDS: Record<string, readonly string[]> = {
+  capital: ["capital", "castle", "palace", "crown", "fortress", "keep", "citadel"],
+  city: ["city", "walled", "castle", "fort", "tower"],
+  town: ["town", "village", "houses", "settlement"],
+  hamlet: ["hamlet", "village", "hut", "house", "farm", "camp"],
+  ruin: ["ruin", "tomb", "grave", "broken"],
+  holy: ["temple", "shrine", "church", "altar", "holy", "chapel"],
+};
+
+/** The project's icon for a kind of place, or null when none of its sets has one by that name. */
+export function iconFor(
+  sets: readonly IconSet[],
+  what: "capital" | "city" | "town" | "hamlet" | "ruin" | "holy",
+): { set: string; name: string } | null {
+  for (const word of ICON_WORDS[what]!) {
+    for (const set of sets) {
+      const icon = set.icons.find((i) => i.name.toLowerCase().includes(word));
+      if (icon) return { set: set.name, name: icon.name };
+    }
+  }
+  return null;
+}
+
 // ---- The map ---------------------------------------------------------------------------------------
 
 export const WATER_LAYER = "Rivers and lakes";
 export const LANDMARKS_LAYER = "Landmarks";
 export const SETTLEMENTS_LAYER = "Settlements";
 export const RESOURCES_LAYER = "Resources";
+export const STATES_LAYER = "States";
+export const ROUTES_LAYER = "Roads and sea lanes";
+export const HOLY_LAYER = "Holy sites";
 
 /** What the map is built from. */
 export interface BuildInput {
@@ -172,6 +368,10 @@ export interface BuildInput {
   terrain: { image: string; seaLevel: number; lowM: number; highM: number } | null;
   /** The zone and path styles the library already has. */
   styles: readonly MapStyle[];
+  /** The states and routes of the civilisations stage, traced (see `traceStateZones`). */
+  civ?: CivShapes;
+  /** The project's marker icon sets, so a settlement's size can pick an icon. */
+  iconSets?: readonly IconSet[];
   /** More pictures laid on the globe, hidden until the author turns them on (each a layer of its own). */
   extraImages?: readonly { name: string; path: string }[];
 }
@@ -190,24 +390,42 @@ export interface Built {
     settlements: number;
     /** Only present when the map has resource markers. */
     resources?: number;
+    /** The zones of the states, the lines of the routes and the holy sites: only when the map has them. */
+    states?: number;
+    routes?: number;
+    holySites?: number;
   };
 }
 
 const SETTLEMENT_KINDS = new Set(["settlement"]);
+const HOLY_KINDS = new Set(["holy-site"]);
 const RESOURCE_KINDS = new Set(Object.keys(DEPOSIT_KINDS));
 const LANDMARK_SKIP = new Set(["river", "spring", "delta"]);
 
-/** Which of the rows go to the map as markers: landmarks and the author's places, and peaks and lakes. */
+/**
+ * Which of the rows go to the map as markers: landmarks and the author's places, peaks and lakes,
+ * settlements, and the holy sites of the religions on a layer of their own. Events and battles are
+ * history, not places, and are never markers; states, peoples, cultures and religions are
+ * territories and routes are lines.
+ */
 export function markerRows(rows: readonly FeatureRow[], parts: ExportParts): FeatureRow[] {
   return rows.filter((r) => {
     if (r.geom !== "point") return false;
     // Species are not places on a map: they have ranges, and entries of their own.
     if (isSpeciesKind(r.kind)) return false;
+    if (isHistoryKind(r.kind) || isTerritoryKind(r.kind) || isRouteKind(r.kind)) return false;
     if (parts.namedOnly && !r.name) return false;
+    if (HOLY_KINDS.has(r.kind)) return parts.holySites !== false;
     if (SETTLEMENT_KINDS.has(r.kind)) return parts.settlements;
     if (RESOURCE_KINDS.has(r.kind)) return parts.resources !== false;
     return parts.landmarks && !LANDMARK_SKIP.has(r.kind);
   });
+}
+
+/** What a marker says: the place's name, or what it is when it has none; a ruin says so. */
+function markerLabel(r: FeatureRow): string {
+  const base = r.name ?? describe(r.kind, r.props);
+  return r.kind === "settlement" && r.props["ruin"] === true ? `${base} (ruin)` : base;
 }
 
 /** The globe map the server made (a picture and one layer), given everything the world makes of it. */
@@ -254,6 +472,42 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
     }
   }
 
+  if (parts.states !== false && input.civ && input.civ.states.length > 0) {
+    const stateRows = new Map<number, FeatureRow>();
+    for (const r of input.rows) {
+      if (r.kind === "state" && typeof r.props["index"] === "number") {
+        stateRows.set(r.props["index"], r);
+      }
+    }
+    const realms = layer(STATES_LAYER, "#8a5a2a");
+    const linked = new Set<number>();
+    for (const zone of input.civ.states) {
+      if (zone.points.length < 3) continue;
+      const row = stateRows.get(zone.owner);
+      const colour = input.civ.colours.get(zone.owner);
+      const id = newItemId();
+      features.push(
+        orderFeature({
+          id,
+          kind: "zone",
+          layer: realms,
+          points: zone.points,
+          curve: "smooth",
+          ...(colour ? { style: need(stateStyle(colour)) } : {}),
+          entry: null,
+          label: row?.name ?? null,
+          child: null,
+        } as MapFeature),
+      );
+      // The entry belongs to the state's largest zone only.
+      if (row?.entryPath && !linked.has(zone.owner)) {
+        linked.add(zone.owner);
+        link.push({ id, path: row.entryPath });
+      }
+      counts.states = (counts.states ?? 0) + 1;
+    }
+  }
+
   const lakeShapes = parts.lakes ? input.lakes.filter((l) => l.points.length >= 3) : [];
   const riverShapes = parts.rivers ? input.rivers.filter((r) => r.length >= 2) : [];
   if (lakeShapes.length > 0 || riverShapes.length > 0) {
@@ -295,13 +549,67 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
     }
   }
 
+  const routeShapes = parts.routes !== false && input.civ ? input.civ.routes : [];
+  if (routeShapes.length > 0) {
+    const roads = layer(ROUTES_LAYER, "#7a5230");
+    // Sea lanes and gates first, the roads over them, the main roads last.
+    const order = (r: RouteLine) =>
+      r.kind === "portal"
+        ? 0
+        : r.kind === "sea-lane"
+          ? 1
+          : r.cls === "path"
+            ? 2
+            : r.cls === "secondary"
+              ? 3
+              : 4;
+    for (const route of [...routeShapes].sort((a, b) => order(a) - order(b))) {
+      const style = ROUTE_STYLES[route.kind === "road" ? route.cls : route.kind]!;
+      for (const run of route.runs) {
+        features.push(
+          orderFeature({
+            id: newItemId(),
+            kind: "path",
+            layer: roads,
+            points: run,
+            curve: "smooth",
+            style: need(style),
+            entry: null,
+            label: route.cls === "main" || route.kind !== "road" ? route.name || null : null,
+            child: null,
+          } as MapFeature),
+        );
+      }
+      counts.routes = (counts.routes ?? 0) + 1;
+    }
+  }
+
   const markers = markerRows(input.rows, parts);
   const settle = markers.filter((r) => SETTLEMENT_KINDS.has(r.kind));
+  const holy = markers.filter((r) => HOLY_KINDS.has(r.kind));
   const deposits = markers.filter((r) => RESOURCE_KINDS.has(r.kind));
-  const land = markers.filter((r) => !SETTLEMENT_KINDS.has(r.kind) && !RESOURCE_KINDS.has(r.kind));
+  const land = markers.filter(
+    (r) => !SETTLEMENT_KINDS.has(r.kind) && !RESOURCE_KINDS.has(r.kind) && !HOLY_KINDS.has(r.kind),
+  );
+  const sets = input.iconSets ?? [];
+  const usedSets = new Set<string>();
+  /** A settlement's icon by its size (a ruin has its own); a holy site has the project's temple, if it has one. */
+  const iconOf = (r: FeatureRow): { set: string; name: string } | null => {
+    const what = HOLY_KINDS.has(r.kind)
+      ? "holy"
+      : r.kind !== "settlement" || !isCivRow(r)
+        ? null
+        : r.props["ruin"] === true
+          ? "ruin"
+          : (String(r.props["size"]) as "capital" | "city" | "town" | "hamlet");
+    const icon = what ? iconFor(sets, what) : null;
+    if (icon) usedSets.add(icon.set);
+    return icon;
+  };
   for (const [rows, name, color, key] of [
     [land, LANDMARKS_LAYER, "#6b5a3c", "landmarks"],
     [deposits, RESOURCES_LAYER, "#7a4a8a", "resources"],
+    [holy, HOLY_LAYER, "#6b4a8a", "holySites"],
     [settle, SETTLEMENTS_LAYER, "#9a3b1f", "settlements"],
   ] as const) {
     if (rows.length === 0) continue;
@@ -314,9 +622,9 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
           kind: "marker",
           layer: id,
           at: lonLat(r.position),
-          icon: null,
+          icon: iconOf(r),
           entry: null,
-          label: r.name ?? describe(r.kind, r.props),
+          label: markerLabel(r),
           child: null,
         } as MapFeature),
       );
@@ -332,6 +640,7 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
         ? { ...made.space, radius: Math.round(6371 * input.radiusEarth), unit: "km" }
         : made.space,
     layers,
+    markerSets: [...new Set([...made.markerSets, ...usedSets])],
     images: [
       ...made.images,
       ...(input.extraImages ?? []).map((i) => ({
@@ -366,7 +675,10 @@ export function summaryWords(counts: Built["counts"]): string {
   add(counts.zones, "biome zone", "biome zones");
   add(counts.lakes, "lake", "lakes");
   add(counts.rivers, "river", "rivers");
+  add(counts.states ?? 0, "state zone", "state zones");
+  add(counts.routes ?? 0, "road or sea lane", "roads and sea lanes");
   add(counts.landmarks, "landmark marker", "landmark markers");
+  add(counts.holySites ?? 0, "holy site", "holy sites");
   add(counts.resources ?? 0, "resource marker", "resource markers");
   add(counts.settlements, "settlement marker", "settlement markers");
   return bits.length ? bits.join(", ") : "no zones, lines or markers";

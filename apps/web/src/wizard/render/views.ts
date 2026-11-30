@@ -13,6 +13,13 @@ import { snowCover } from "../stages/ice.ts";
 import { type SpeciesKind, SPECIES_RGB, isRangeLayer } from "../stages/lifeIds.ts";
 import { RESOURCE_IDS, type ResourceId } from "../stages/resourceIds.ts";
 import {
+  type CivViewOptions,
+  EMPTY_DENSITY,
+  OWNER_PALETTE,
+  civLayer,
+  populationRgb,
+} from "./civ.ts";
+import {
   BARE_LAND,
   BIOME_RGB,
   ALGAE_RGB,
@@ -64,6 +71,8 @@ export interface ViewOptions {
   life?: string;
   /** The food-chain place of a species range, which sets its colour. */
   lifeRole?: SpeciesKind;
+  /** What the Civilisations view shows: the map, the moment, and the colours of its owners. */
+  civ?: CivViewOptions;
 }
 
 /** A `RenderWorld` over a plain record of rasters (what a worker or a test has to hand). */
@@ -157,6 +166,19 @@ export const VIEWS: readonly ViewDef[] = [
     title: "Life",
     uses: ["life.vegetation", "life.habitability", "life.crops", "life.pasture", "life.range.*"],
     needs: ["life.vegetation"],
+  },
+  {
+    id: "civ",
+    title: "Civilisations",
+    uses: [
+      "civilisations.state",
+      "civilisations.population",
+      "civilisations.culture",
+      "civilisations.religion",
+      "civilisations.people",
+      "civilisations.*.kf1",
+    ],
+    needs: ["civilisations.state", "civilisations.population"],
   },
 ];
 
@@ -702,6 +724,72 @@ function lifeView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
   return out;
 }
 
+/**
+ * The Civilisations view: the ground in muted greys with the shown map over it. States, cultures
+ * and religions are filled with their owner's colour; population is a ramp. A picked place's
+ * territory is kept at full strength and everything else is dimmed.
+ */
+function civView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
+  const { grid } = world;
+  const civ = opts.civ ?? { map: "states" as const, step: 5 };
+  const field = world.raster(civLayer(civ.map, civ.step));
+  const { rel, real } = relativeHeights(world);
+  if (!real && !field) return fillGrey(grid);
+  const heights = bestHeights(world);
+  const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const mask = civ.highlight ? world.raster(civ.highlight.layer) : undefined;
+  let inside = 0;
+  if (mask && civ.highlight) {
+    for (let i = 0; i < grid.count; i++) if (mask[i] === civ.highlight.index) inside++;
+  }
+  const dim = inside > 0;
+  const out = new Uint8ClampedArray(grid.count * 4);
+  const c: Rgb = [0, 0, 0];
+  const o: Rgb = [0, 0, 0];
+  for (let i = 0; i < grid.count; i++) {
+    const sea = rel[i]! <= 0;
+    if (sea) {
+      c[0] = 30;
+      c[1] = 40;
+      c[2] = 54;
+    } else {
+      const f = 1 + 0.25 * (light ? light[i]! : 0);
+      c[0] = 112 * f;
+      c[1] = 114 * f;
+      c[2] = 112 * f;
+    }
+    const v = field ? field[i]! : 0;
+    let paint = false;
+    if (!sea && v > 0) {
+      if (civ.map === "population") {
+        if (v >= EMPTY_DENSITY) {
+          populationRgb(v, o);
+          paint = true;
+        }
+      } else {
+        // Without chosen colours (a comparison) an owner takes the palette's colour by its number.
+        const col = civ.colours ? civ.colours.get(v) : OWNER_PALETTE[(v - 1) % OWNER_PALETTE.length];
+        if (col) {
+          o[0] = col[0];
+          o[1] = col[1];
+          o[2] = col[2];
+          paint = true;
+        }
+      }
+    }
+    if (paint) {
+      const f = 1 + 0.12 * (light ? light[i]! : 0);
+      let k = civ.map === "population" ? 0.55 + 0.4 * Math.min(1, v / 20) : 0.68;
+      if (dim && mask![i] !== civ.highlight!.index) k *= 0.3;
+      mix(c, [o[0] * f, o[1] * f, o[2] * f], k);
+    } else if (dim && !sea) {
+      mix(c, [70, 72, 72], 0.4);
+    }
+    put(out, i, c[0], c[1], c[2]);
+  }
+  return out;
+}
+
 // ---- Other views --------------------------------------------------------------------------------------
 
 function crustView(world: RenderWorld): Uint8ClampedArray {
@@ -850,5 +938,7 @@ export function colourCells(
       return resourcesView(world, opts);
     case "life":
       return lifeView(world, opts);
+    case "civ":
+      return civView(world, opts);
   }
 }

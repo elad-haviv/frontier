@@ -9,6 +9,14 @@
 import { BIOMES, BIOME_KINDS } from "@frontier/schema";
 import { LIFE_MAPS, SPECIES_RGB, type SpeciesKind, isRangeLayer } from "../stages/lifeIds.ts";
 import { RESOURCE_NAMES, type ResourceId } from "../stages/resourceIds.ts";
+import {
+  type CivMap,
+  OWNER_PALETTE,
+  POPULATION_MARKS,
+  civTitle,
+  populationRgb,
+  rgbCss,
+} from "./civ.ts";
 
 export type Rgb = [number, number, number];
 /** One ramp stop: value, then red, green, blue (0..255). */
@@ -277,6 +285,7 @@ export const VIEW_IDS = [
   "erosion",
   "resources",
   "life",
+  "civ",
 ] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 
@@ -291,6 +300,8 @@ export interface LegendContext {
   life?: string;
   lifeName?: string;
   lifeRole?: SpeciesKind;
+  /** The Civilisations view: the map, the moment in words, and the owners to list (name and colour). */
+  civ?: { map: CivMap; when: string; entries?: readonly { label: string; colour: string }[] };
 }
 
 export interface LegendStop {
@@ -448,6 +459,32 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
           colour: rgbHex(resourceMix([60, 62, 66], hi, v / 100)),
           label: `${v}`,
         })),
+      };
+    }
+    case "civ": {
+      const civ = ctx.civ ?? { map: "states" as const, when: "now" };
+      const title = civTitle(civ.map, civ.when);
+      if (civ.map === "population") {
+        return {
+          title: `${title} (people per km²)`,
+          kind: "ramp",
+          stops: POPULATION_MARKS.map((v) => ({
+            value: v,
+            colour: rgbCss(populationRgb(v)),
+            label: `${v}`,
+          })),
+        };
+      }
+      // With no names to list (the map is not drawn yet) the key says what a colour is.
+      const named = (civ.entries ?? []).map((e) => ({ colour: e.colour, label: e.label }));
+      const one = civ.map === "states" ? "A state" : civ.map === "cultures" ? "A culture" : "A faith";
+      return {
+        title,
+        kind: "categories",
+        stops: [
+          ...(named.length > 0 ? named : [{ colour: rgbCss(OWNER_PALETTE[0]!), label: one }]),
+          { colour: "#70726f", label: "Land no one holds" },
+        ],
       };
     }
     case "satellite":

@@ -116,6 +116,26 @@ describe("civilisations stage (the simulation)", () => {
     expect(few.length).toBeGreaterThan(0);
   });
 
+  it("caps the places standing at once, not the ruins the history leaves", async () => {
+    // A violent history leaves ruins; they do not use up the setting, and the world still has
+    // as many living places as the setting allows.
+    const p = await build(
+      3,
+      (d) => {
+        d.stages.civilisations.settlements = 12;
+        d.stages.civilisations.aggressiveness = 1;
+        d.stages.civilisations.years = 4000;
+      },
+      32,
+      "ruins",
+    );
+    const all = sites(p);
+    const living = all.filter((f) => f.props["ruin"] !== true);
+    expect(living.length).toBeLessThanOrEqual(12);
+    expect(living.length).toBeGreaterThan(0);
+    expect(all.length).toBeLessThanOrEqual(3 * 12 + 12);
+  });
+
   it("is deterministic", async () => {
     const a = await build(8);
     const b = await build(8);

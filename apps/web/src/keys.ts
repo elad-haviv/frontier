@@ -785,7 +785,7 @@ keys.register(
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
 
   // The World Wizard (stage 36): the map, the months and the pipeline. The layer keys are 1 to 9 and 0, in
-  // the order of the layer switcher (the Resources layer is Shift and 1, the Life layer Shift and 2).
+  // the order of the layer switcher (the Resources layer is Shift and 1, the Life layer Shift and 2, Civilisations Shift and 3).
   { id: "world.view", keys: ["v"], scope: "world", label: "Globe or flat map" },
   { id: "world.prevMonth", keys: ["["], scope: "world", label: "Previous month" },
   { id: "world.nextMonth", keys: ["]"], scope: "world", label: "Next month" },
@@ -825,6 +825,13 @@ keys.register(
     keys: ["Shift-2", "@"],
     scope: "world",
     label: "Show the Life layer",
+  },
+  // The thirteenth layer: Shift and 3 (the key reads "#" on most keyboards).
+  {
+    id: "world.layer13",
+    keys: ["Shift-3", "#"],
+    scope: "world",
+    label: "Show the Civilisations layer",
   },
 
   // The graph

@@ -6,6 +6,7 @@ import { BIOME_NAMES } from "../render/palettes.ts";
 import type { RenderWorld } from "../render/views.ts";
 import { type Vec3, cellAt, vecToLatLon } from "../core/index.ts";
 import { type FeatureRow, kindWords } from "../features/model.ts";
+import { civFactLines, isCivRow, isRouteKind, isTerritoryKind } from "../features/civ.ts";
 
 const EARTH_KM = 6371;
 const RAD = 180 / Math.PI;
@@ -65,15 +66,18 @@ export function nearbyFacts(
   count = 4,
 ): string[] {
   const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  return others
-    .filter((o) => o.id !== row.id && o.name)
-    .map((o) => ({ o, d: Math.acos(Math.max(-1, Math.min(1, dot(o.position, row.position)))) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, count)
-    .map(
-      ({ o, d }) =>
-        `Near: ${o.name} (${kindWords(o.kind).singular.toLowerCase()}), about ${round(d * radiusKm, 10).toLocaleString("en")} km ${bearing(row.position, o.position)}`,
-    );
+  return (
+    others
+      // Territories and routes have no one place to be near.
+      .filter((o) => o.id !== row.id && o.name && !isTerritoryKind(o.kind) && !isRouteKind(o.kind))
+      .map((o) => ({ o, d: Math.acos(Math.max(-1, Math.min(1, dot(o.position, row.position)))) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, count)
+      .map(
+        ({ o, d }) =>
+          `Near: ${o.name} (${kindWords(o.kind).singular.toLowerCase()}), about ${round(d * radiusKm, 10).toLocaleString("en")} km ${bearing(row.position, o.position)}`,
+      )
+  );
 }
 
 /** What a species' feature says about it: its place in the food chain, its build, its range and its food. */
@@ -135,6 +139,18 @@ export function featureFacts(
       ...speciesFacts(row, all),
       `Began near: ${whereWords(row.position)}`,
       ...groundFacts(world, row.position),
+    ];
+  }
+  if (isCivRow(row)) {
+    // A state, people, culture, religion, settlement or route of the civilisations stage: what it is
+    // and its history first, then (for a place) the ground it stands on and what is near.
+    return [
+      `Where: ${whereWords(row.position)}`,
+      ...civFactLines(row, all),
+      ...(row.geom === "point" ? groundFacts(world, row.position) : []),
+      ...(row.geom === "point" || row.kind === "state"
+        ? nearbyFacts(row, all, EARTH_KM * radiusEarth)
+        : []),
     ];
   }
   const lines = [`Where: ${whereWords(row.position)}`];

@@ -18,9 +18,11 @@ import {
   featureId,
   lockFeature,
 } from "../core/index.ts";
+import { CIV_KINDS } from "../stages/civ/features.ts";
 import { LANDMARK_KINDS } from "../stages/landmarks.ts";
 import { SPECIES_KINDS, SPECIES_KIND_WORDS, isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
+import { civDescribe, isHistoryKind } from "./civ.ts";
 import { makeName } from "./names.ts";
 
 /** How each kind of place reads, for the groups and the one-line label. */
@@ -35,7 +37,7 @@ export const KIND_WORDS: Record<string, { singular: string; plural: string }> = 
     Object.entries(DEPOSIT_KINDS).map(([k, v]) => [k, { singular: v.singular, plural: v.plural }]),
   ),
   ...SPECIES_KIND_WORDS,
-  settlement: { singular: "Settlement", plural: "Settlements" },
+  ...CIV_KINDS,
   landmark: { singular: "Landmark", plural: "Landmarks" },
   custom: { singular: "Place", plural: "Places" },
 };
@@ -49,7 +51,15 @@ export const kindWords = (kind: string): { singular: string; plural: string } =>
 
 /** The order the groups are listed in: the author's own kinds, settlements, landmarks, then the rest. */
 const KIND_ORDER = [
+  "state",
+  "people",
+  "culture",
+  "religion",
+  "holy-site",
   "settlement",
+  "road",
+  "sea-lane",
+  "portal",
   "landmark",
   "custom",
   ...Object.keys(LANDMARK_KINDS),
@@ -87,6 +97,8 @@ export function detailLine(kind: string, props: Record<string, unknown>): string
     return why ? `${head} · ${why}` : head;
   }
   if (isSpeciesKind(kind)) return `${describe(kind, props)}${why ? ` · ${why}` : ""}`;
+  // The stage's own places list their facts, the reasons among them, under the heading.
+  if (typeof props["index"] === "number" && civDescribe(kind, props)) return describe(kind, props);
   return `${describe(kind, props)}${why ? ` · sited for: ${why}` : ""}`;
 }
 
@@ -115,6 +127,8 @@ export interface FeatureRow {
   locked: boolean;
   note: string;
   entryPath: string | null;
+  /** When it exists, in world years (the stage's own record; none for most features). */
+  span?: [number | null, number | null];
 }
 
 /** "Rich metal ores": how good a deposit is and what it holds. */
@@ -153,6 +167,8 @@ export function speciesName(
 /** A short line of what a feature is: its kind and the numbers that matter. */
 export function describe(kind: string, props: Record<string, unknown>): string {
   if (isSpeciesKind(kind)) return speciesLine(kind, props);
+  const civ = typeof props["index"] === "number" ? civDescribe(kind, props) : null;
+  if (civ) return civ;
   const deposit = depositWords(kind, props);
   if (deposit) return `${kindWords(kind).singular}, ${deposit}`;
   // An oasis has no size to give: it is a spring or a lake in the sand.
@@ -183,7 +199,14 @@ export function describe(kind: string, props: Record<string, unknown>): string {
 const userStage = (kind: string): StageId =>
   kind === "settlement" ? "civilisations" : "landmarks";
 
-/** Every place of the world as a row: the stages' features and the author's own, in one list. */
+/** The name a stage gave a feature (the civilisations stage names its states, places and routes). */
+const madeName = (props: Record<string, unknown>): string | null =>
+  typeof props["name"] === "string" && props["name"].trim() ? props["name"].trim() : null;
+
+/**
+ * Every place of the world as a row: the stages' features and the author's own, in one list. The
+ * history (events, battles, voyages) is not a place and is left out; it has its own list.
+ */
 export function rowsOf(features: readonly Feature[], inputs: WorldInputs): FeatureRow[] {
   const locked = new Set(inputs.locks.flatMap((l) => (l.kind === "feature" ? [l.featureId] : [])));
   const row = (
@@ -194,9 +217,10 @@ export function rowsOf(features: readonly Feature[], inputs: WorldInputs): Featu
     position: Vec3,
     props: Record<string, unknown>,
     user: boolean,
+    span?: FeatureRow["span"],
   ): FeatureRow => {
     const meta = inputs.featureMeta[id];
-    const name = meta?.name?.trim() ? meta.name.trim() : null;
+    const name = meta?.name?.trim() ? meta.name.trim() : madeName(props);
     return {
       id,
       kind,
@@ -210,11 +234,14 @@ export function rowsOf(features: readonly Feature[], inputs: WorldInputs): Featu
       locked: locked.has(id),
       note: meta?.note ?? "",
       entryPath: meta?.entryPath ?? null,
+      ...(span ? { span } : {}),
     };
   };
-  const out: FeatureRow[] = features.map((f) =>
-    row(f.id, f.kind, f.geom, f.stage as StageId, featureAnchor(f), f.props, false),
-  );
+  const out: FeatureRow[] = features
+    .filter((f) => !isHistoryKind(f.kind))
+    .map((f) =>
+      row(f.id, f.kind, f.geom, f.stage as StageId, featureAnchor(f), f.props, false, f.span),
+    );
   for (const u of inputs.userFeatures) {
     out.push(row(u.id, u.kind, "point", userStage(u.kind), u.position, u.props, true));
   }
@@ -435,7 +462,11 @@ export interface PlaceSection {
 
 /** The headed sections of the Places list, and the kinds each holds. */
 const SECTION_KINDS: readonly { id: string; title: string; kinds: readonly string[] }[] = [
+  { id: "states", title: "States", kinds: ["state"] },
+  { id: "peoples", title: "Peoples and cultures", kinds: ["people", "culture"] },
+  { id: "religions", title: "Religions", kinds: ["religion", "holy-site"] },
   { id: "settlements", title: "Settlements", kinds: ["settlement"] },
+  { id: "routes", title: "Routes", kinds: ["road", "sea-lane", "portal"] },
   {
     id: "land",
     title: "Land",

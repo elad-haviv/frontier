@@ -21,20 +21,27 @@ export interface PinPoint {
   movable: boolean;
   /** How early its name is written: lower comes first, and a name that would overlap is left out. */
   rank: number;
+  /** A settlement's size (hamlet, town, city, capital) and whether it lies in ruins: its mark follows. */
+  size?: string;
+  ruin?: boolean;
+  /** What the pointer shows when it is more than the name drawn beside the pin. */
+  hover?: string;
 }
 
 const GREAT_LANDFORMS = new Set(["glacier", "canyon", "floodplain", "badlands", "oasis"]);
 
 /**
  * The order names are written in: capitals, cities, ranges, peaks and natural wonders, lakes and
- * the great landforms (glaciers, canyons, floodplains, badlands, oases), the rest, towns, resource
- * deposits and springs.
+ * the great landforms (glaciers, canyons, floodplains, badlands, oases), the rest, towns, then
+ * hamlets, resource deposits and springs. A ruin is written after the places that stand.
  */
 export function labelRank(kind: string, props: Record<string, unknown>): number {
   if (kind === "settlement") {
     const size = props["size"];
-    return size === "capital-candidate" ? 0 : size === "city" ? 1 : size === "town" ? 5 : 4;
+    if (props["ruin"] === true) return 5;
+    return size === "capital" ? 0 : size === "city" ? 1 : size === "town" ? 4 : 5;
   }
+  if (kind === "holy-site") return 4;
   if (kind === "range" || kind === "peak" || kind === "wonder") return 2;
   if (kind === "lake" || GREAT_LANDFORMS.has(kind)) return 3;
   if (kind in DEPOSIT_KINDS) return 5;
@@ -96,6 +103,7 @@ export interface MapPins {
 
 const COLOURS: Record<string, string> = {
   settlement: "#e8a35c",
+  "holy-site": "#c9a6f0",
   landmark: "#f2d28a",
   custom: "#f2d28a",
   flora: "#4aa84a",
@@ -104,6 +112,69 @@ const COLOURS: Record<string, string> = {
 };
 const colourOf = (kind: string): string =>
   COLOURS[kind] ?? (kind in DEPOSIT_KINDS ? "#c9a0e0" : "#9ad1a0");
+
+const RUIN = "#a49d8f";
+
+/** A settlement's mark: a dot for a hamlet, a square for a town, a larger one for a city, a star for a capital; a ruin is broken. */
+function settlementMark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: string | undefined,
+  ruin: boolean,
+  locked: boolean,
+  unit: number,
+): void {
+  const edge = locked ? "rgba(255,255,255,0.95)" : "rgba(10,14,20,0.85)";
+  ctx.beginPath();
+  if (ruin) {
+    // A hollow square with a cross through it, in grey: a place that was.
+    const r = 3.4 * unit;
+    ctx.rect(x - r, y - r, 2 * r, 2 * r);
+    ctx.fillStyle = "rgba(60,58,52,0.55)";
+    ctx.fill();
+    ctx.lineWidth = unit;
+    ctx.strokeStyle = RUIN;
+    ctx.setLineDash([2 * unit, 1.5 * unit]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r);
+    ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x + r, y - r);
+    ctx.lineTo(x - r, y + r);
+    ctx.lineWidth = 1.2 * unit;
+    ctx.strokeStyle = RUIN;
+    ctx.stroke();
+    return;
+  }
+  if (size === "capital") {
+    const r = 6.2 * unit;
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + (k * Math.PI) / 5;
+      const rr = k % 2 === 0 ? r : r * 0.45;
+      if (k === 0) ctx.moveTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+      else ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+    }
+    ctx.closePath();
+  } else if (size === "hamlet") ctx.arc(x, y, 2.2 * unit, 0, Math.PI * 2);
+  else {
+    const r = (size === "city" ? 4.6 : size === "town" ? 3.2 : 3) * unit;
+    ctx.rect(x - r, y - r, 2 * r, 2 * r);
+  }
+  ctx.fillStyle = COLOURS["settlement"]!;
+  ctx.fill();
+  ctx.lineWidth = (size === "city" || size === "capital" ? 1.4 : 1) * unit;
+  ctx.strokeStyle = edge;
+  ctx.stroke();
+  if (size === "city") {
+    // A city has a dot in its square.
+    ctx.beginPath();
+    ctx.arc(x, y, 1.3 * unit, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(10,14,20,0.85)";
+    ctx.fill();
+  }
+}
 
 /** The page's accent colour, for the ring round the picked pin. */
 export function accentColour(): string {
@@ -152,20 +223,31 @@ export function drawPins(
   ctx.textBaseline = "middle";
   const boxes: LabelBox[] = [];
   const spots = new Map<string, { x: number; y: number; text: string }>();
+  const ruined = new Set(pins.points.filter((p) => p.ruin).map((p) => p.id));
   for (const p of pins.points) {
     const at = drag && drag.id === p.id ? drag.position : p.position;
     const q = project(mode, at, w, h, camera);
     if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) continue;
-    out.push({ id: p.id, kind: p.kind, x: q.x, y: q.y, label: p.label });
+    out.push({ id: p.id, kind: p.kind, x: q.x, y: q.y, label: p.hover ?? p.label });
     const selected = pins.selected === p.id;
-    ctx.beginPath();
-    if (p.kind === "settlement") ctx.rect(q.x - 3 * unit, q.y - 3 * unit, 6 * unit, 6 * unit);
-    else ctx.arc(q.x, q.y, 3 * unit, 0, Math.PI * 2);
-    ctx.fillStyle = colourOf(p.kind);
-    ctx.fill();
-    ctx.lineWidth = unit;
-    ctx.strokeStyle = p.locked ? "rgba(255,255,255,0.95)" : "rgba(10,14,20,0.85)";
-    ctx.stroke();
+    if (p.kind === "settlement" && (p.size || p.ruin)) {
+      settlementMark(ctx, q.x, q.y, p.size, p.ruin === true, p.locked, unit);
+    } else {
+      ctx.beginPath();
+      if (p.kind === "settlement") ctx.rect(q.x - 3 * unit, q.y - 3 * unit, 6 * unit, 6 * unit);
+      else if (p.kind === "holy-site") {
+        ctx.moveTo(q.x, q.y - 4.5 * unit);
+        ctx.lineTo(q.x + 3.6 * unit, q.y);
+        ctx.lineTo(q.x, q.y + 4.5 * unit);
+        ctx.lineTo(q.x - 3.6 * unit, q.y);
+        ctx.closePath();
+      } else ctx.arc(q.x, q.y, 3 * unit, 0, Math.PI * 2);
+      ctx.fillStyle = colourOf(p.kind);
+      ctx.fill();
+      ctx.lineWidth = unit;
+      ctx.strokeStyle = p.locked ? "rgba(255,255,255,0.95)" : "rgba(10,14,20,0.85)";
+      ctx.stroke();
+    }
     if (selected) {
       // The picked pin: a ring 22 px across in the accent colour, 2 px thick, with a white halo.
       ctx.beginPath();
@@ -200,7 +282,7 @@ export function drawPins(
     ctx.lineWidth = 3 * unit;
     ctx.strokeStyle = "rgba(10,14,20,0.85)";
     ctx.strokeText(t.text, t.x, t.y);
-    ctx.fillStyle = "#f4f1ea";
+    ctx.fillStyle = ruined.has(id) ? "#c9c3b4" : "#f4f1ea";
     ctx.fillText(t.text, t.x, t.y);
   }
   ctx.restore();

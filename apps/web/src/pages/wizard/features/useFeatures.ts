@@ -6,11 +6,18 @@ import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
 import { labelRank } from "./mapPins.ts";
 import { isSpeciesKind } from "../../../wizard/stages/lifeIds.ts";
+import {
+  type SettlementNow,
+  isCivPlace,
+  isRouteKind,
+  isTerritoryKind,
+} from "../../../wizard/features/civ.ts";
 import type { Feature, WorldInputs } from "../../../wizard/index.ts";
 import {
   type FeatureRow,
   type HiddenFeature,
   addPlaceIn,
+  describe,
   hiddenOf,
   moveIn,
   rowsOf,
@@ -42,8 +49,20 @@ export function useFeatureData(state: SessionState): FeatureData {
   }, [features, featureMeta, userFeatures, locks, edits]);
 }
 
+/** What the Civilisations layer says about the pins: which settlements stood at the moment shown. */
+export interface CivPins {
+  /** The settlements that existed then, with their size; null when the layer is not shown. */
+  settlements: ReadonlyMap<string, SettlementNow> | null;
+  /** The map shows religions, so the holy sites are drawn. */
+  holy: boolean;
+}
+
 /** What the map is given: the pins, the selection, and what a click or a drag does. */
-export function useFeaturePins(session: WizardSession, state: SessionState): MapPins {
+export function useFeaturePins(
+  session: WizardSession,
+  state: SessionState,
+  civ?: CivPins,
+): MapPins {
   const ui = useFeaturesUi();
   const { rows } = useFeatureData(state);
 
@@ -58,17 +77,29 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
     if (ui.selected && !rows.some((r) => r.id === ui.selected)) setFeaturesUi({ selected: null });
   }, [rows, ui.selected]);
 
+  const civSettlements = civ?.settlements ?? null;
+  const civHoly = civ?.holy ?? false;
   const points = useMemo<PinPoint[]>(() => {
     const marked = new Set<string>(MARKED_KINDS);
-    return rows
-      .filter(
-        (r) =>
-          r.id === ui.selected ||
-          // A species is shown by its range, not by a pin, unless it is the picked one. Peaks and
-          // lakes have a dot of their own; a river is a line, shown by its name.
-          (!isSpeciesKind(r.kind) && (r.geom === "point" ? !marked.has(r.kind) : r.name !== null)),
-      )
-      .map((r) => ({
+    const out: PinPoint[] = [];
+    for (const r of rows) {
+      const picked = r.id === ui.selected;
+      // A species is shown by its range, not by a pin, unless it is the picked one. Peaks and
+      // lakes have a dot of their own; a river is a line, shown by its name. The territories and
+      // routes of the Civilisations stage are drawn by the layer, and have a pin only when picked.
+      let show: boolean;
+      if (picked) show = true;
+      else if (isSpeciesKind(r.kind)) show = false;
+      else if (isTerritoryKind(r.kind) || isRouteKind(r.kind)) show = false;
+      else if (r.kind === "holy-site") show = civHoly;
+      else if (r.kind === "settlement" && r.props["index"] !== undefined && civSettlements)
+        show = civSettlements.has(r.id);
+      else show = r.geom === "point" ? !marked.has(r.kind) : r.name !== null;
+      if (!show) continue;
+      const then = r.kind === "settlement" ? civSettlements?.get(r.id) : undefined;
+      const props = then ? { ...r.props, size: then.size, ruin: then.ruin } : r.props;
+      const place = r.kind === "settlement" && r.props["index"] !== undefined;
+      out.push({
         id: r.id,
         kind: r.kind,
         position: r.position,
@@ -76,10 +107,15 @@ export function useFeaturePins(session: WizardSession, state: SessionState): Map
         named: r.name !== null,
         user: r.user,
         locked: r.locked,
-        movable: r.geom === "point" && !r.locked && !isSpeciesKind(r.kind),
-        rank: labelRank(r.kind, r.props),
-      }));
-  }, [rows, ui.selected]);
+        movable:
+          r.geom === "point" && !r.locked && !isSpeciesKind(r.kind) && r.kind !== "holy-site",
+        rank: labelRank(r.kind, props),
+        ...(place ? { size: String(props["size"] ?? ""), ruin: props["ruin"] === true } : {}),
+        ...(place && r.name ? { hover: `${r.name} (${describe("settlement", props)})` } : {}),
+      });
+    }
+    return out;
+  }, [rows, ui.selected, civSettlements, civHoly]);
 
   return useMemo<MapPins>(
     () => ({

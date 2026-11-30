@@ -13,7 +13,7 @@ import { useMapStyles } from "../../../map/useMapStyles.ts";
 import { useNavigate } from "../../../nav.tsx";
 import { useProjectWork } from "../../../projectWork.ts";
 import { ALL_PARTS, buildWorldMap, summaryWords } from "../../../wizard/export/build.ts";
-import type { ExportParts } from "../../../wizard/export/build.ts";
+import type { ExportParts, IconSet } from "../../../wizard/export/build.ts";
 import type { WizardSession, SessionState } from "../session.ts";
 import {
   DEFAULT_PLAN,
@@ -60,6 +60,17 @@ export function ExportDialog({
   const refresh = useRefresh();
   const { styles, change } = useMapStyles();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
+  // The project's marker icons, so a settlement's size can pick one (none: plain markers).
+  const [iconSets, setIconSets] = useState<IconSet[]>([]);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(work.api.markerSets())
+      .then((r) => live && setIconSets(r.sets))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [work]);
   const [plan, setPlan] = useState<Plan>(() =>
     DEFAULT_PLAN(freshTitle(state.name, titlesMadeHere())),
   );
@@ -102,7 +113,7 @@ export function ExportDialog({
   const countOf = (parts: ExportParts) =>
     prepared
       ? buildWorldMap(STUB_MAP as never, {
-          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[]),
+          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[], iconSets),
           terrain: null,
         }).counts
       : null;
@@ -128,6 +139,7 @@ export function ExportDialog({
         styles as MapStyle[],
         (add) => change((file) => ({ ...file, styles: [...file.styles, ...add] })),
         setBusy,
+        iconSets,
       );
       refresh();
       noteFilesMade(1 + result.pictures.length);
@@ -289,10 +301,28 @@ export function ExportDialog({
           onChange={(v) => setPart("resources", v)}
         />
         <Part
+          label="States as zones, with their names"
+          n={each?.states ?? 0}
+          on={parts.states !== false}
+          onChange={(v) => setPart("states", v)}
+        />
+        <Part
+          label="Roads and sea lanes as paths"
+          n={each?.routes ?? 0}
+          on={parts.routes !== false}
+          onChange={(v) => setPart("routes", v)}
+        />
+        <Part
           label="Settlements as markers"
           n={each?.settlements}
           on={parts.settlements}
           onChange={(v) => setPart("settlements", v)}
+        />
+        <Part
+          label="Holy sites as markers"
+          n={each?.holySites ?? 0}
+          on={parts.holySites !== false}
+          onChange={(v) => setPart("holySites", v)}
         />
         <label className="wf-check wf-sub">
           <input

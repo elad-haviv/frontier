@@ -41,6 +41,8 @@ export interface Overlays {
   wind: boolean;
   graticule: boolean;
   features: boolean;
+  /** Roads, sea lanes and gates (the Civilisations stage's routes). */
+  routes: boolean;
 }
 
 /** The feature kinds that get a marker. Rivers are lines and have their own overlay. */
@@ -99,7 +101,7 @@ export function project(
 }
 
 /** Draws a path of world points, lifting the pen where the line goes round the back or over the seam. */
-function trace(
+export function trace(
   ctx: CanvasRenderingContext2D,
   points: readonly Vec3[],
   mode: MapMode,

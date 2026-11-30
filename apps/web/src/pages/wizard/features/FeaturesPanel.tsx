@@ -36,6 +36,13 @@ import {
 import { entryPathFor, entryText } from "../../../wizard/export/entries.ts";
 import { featureFacts, nearbyFacts, speciesFacts } from "../../../wizard/export/facts.ts";
 import { isSpeciesKind, rangeLayer } from "../../../wizard/stages/lifeIds.ts";
+import {
+  civFactPairs,
+  growthPoints,
+  isCivRow,
+  peopleText,
+  yearLabel,
+} from "../../../wizard/features/civ.ts";
 import { setTools } from "../tools/toolsStore.ts";
 import { settlementsSkipped } from "../../../wizard/stages/civilisations.ts";
 import type { ExtensionContext } from "../extensions.ts";
@@ -245,6 +252,7 @@ function FeatureDetail({
       <h3>{placeHeading(row)}</h3>
       <p className="ww-hint">{detailLine(row.kind, row.props)}</p>
       {isSpeciesKind(row.kind) && <SpeciesFacts ctx={ctx} row={row} data={data} />}
+      {isCivRow(row) && <CivFacts row={row} data={data} />}
       <div className="wf-name">
         <input
           type="text"
@@ -319,11 +327,66 @@ function FeatureDetail({
           <Icon icon={Trash2} size="sm" /> {row.user ? "Delete" : "Hide"}
         </button>
       </div>
-      {row.geom === "point" && !row.locked && (
+      {row.geom === "point" && !row.locked && row.kind !== "holy-site" && (
         <p className="ww-hint">Drag it on the map to move it.</p>
       )}
       <EntryLink ctx={ctx} row={row} data={data} state={state} />
     </section>
+  );
+}
+
+/** The facts of a state, people, culture, religion, settlement or route, and a settlement's growth. */
+function CivFacts({ row, data }: { row: FeatureRow; data: FeatureData }) {
+  const pairs = civFactPairs(row, data.rows);
+  const growth = row.kind === "settlement" ? growthPoints(row.props) : [];
+  return (
+    <div className="wf-civ">
+      <dl className="wf-facts" aria-label="Facts">
+        {pairs.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {growth.length >= 2 && <Growth points={growth} />}
+    </div>
+  );
+}
+
+/** A settlement's people at each moment of the history, as a small line. */
+function Growth({ points }: { points: { year: number; pop: number }[] }) {
+  const w = 220;
+  const h = 44;
+  const pad = 4;
+  const x0 = points[0]!.year;
+  const x1 = points[points.length - 1]!.year;
+  const top = Math.max(1, ...points.map((p) => p.pop));
+  const at = (p: { year: number; pop: number }): [number, number] => [
+    pad + ((p.year - x0) / Math.max(1, x1 - x0)) * (w - 2 * pad),
+    h - pad - (p.pop / top) * (h - 2 * pad),
+  ];
+  const line = points.map((p) => at(p).join(",")).join(" ");
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  return (
+    <figure className="wf-growth">
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        role="img"
+        aria-label={`People over time: ${peopleText(first.pop)} in ${yearLabel(first.year)}, ${peopleText(last.pop)} ${last.year === 0 ? "now" : `in ${yearLabel(last.year)}`}`}
+      >
+        <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {points.map((p) => {
+          const [x, y] = at(p);
+          return <circle key={p.year} cx={x} cy={y} r="2.2" fill="currentColor" />;
+        })}
+      </svg>
+      <figcaption>
+        People: {peopleText(first.pop)} in {yearLabel(first.year)}, {peopleText(last.pop)}{" "}
+        {last.year === 0 ? "now" : yearLabel(last.year)}
+      </figcaption>
+    </figure>
   );
 }
 

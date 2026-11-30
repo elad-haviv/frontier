@@ -7,7 +7,7 @@
 import { type Grid } from "../../core/grid.ts";
 import { type Vec3, normalise } from "../../core/util.ts";
 
-type Owners = Uint8Array | Uint16Array | Int32Array;
+type Owners = ArrayLike<number>;
 
 /** The rings of every owner id (1 and up; 0 is nobody) of the raster. */
 export function outlines(grid: Grid, owner: Owners): Map<number, Vec3[][]> {

@@ -48,17 +48,25 @@ describe("which names are written on the map", () => {
     ...extra,
   });
 
-  it("ranks capitals before cities, ranges, lakes, the rest, towns and springs", () => {
+  it("ranks capitals before cities, ranges, lakes, the rest, towns, hamlets and springs", () => {
     const r = (kind: string, size?: string) => labelRank(kind, size ? { size } : {});
     expect([
-      r("settlement", "capital-candidate"),
+      r("settlement", "capital"),
       r("settlement", "city"),
       r("range"),
       r("lake"),
       r("waterfall"),
       r("settlement", "town"),
+      r("settlement", "hamlet"),
       r("spring"),
-    ]).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    ]).toEqual([0, 1, 2, 3, 4, 4, 5, 6]);
+    // The old size is gone: it ranks as a hamlet, not as a capital.
+    expect(r("settlement", "capital-candidate")).toBe(5);
+  });
+
+  it("writes a ruin after the places that stand, and a holy site with the rest", () => {
+    expect(labelRank("settlement", { size: "city", ruin: true })).toBe(5);
+    expect(labelRank("holy-site", {})).toBe(4);
   });
 
   it("ranks natural wonders with the ranges, the great landforms with the lakes, and resource deposits as small names", () => {
@@ -84,9 +92,9 @@ describe("which names are written on the map", () => {
     expect([...chooseLabels([box("a", 0, 1), box("b", 100, 4)], 1)].sort()).toEqual(["a", "b"]);
   });
 
-  it("always writes the picked one, and holds town names back until zoomed in", () => {
-    expect(chooseLabels([box("town", 0, 5, { small: true })], 1).size).toBe(0);
-    expect(chooseLabels([box("town", 0, 5, { small: true })], 2).size).toBe(1);
+  it("always writes the picked one, and holds small names back until zoomed in", () => {
+    expect(chooseLabels([box("hamlet", 0, 5, { small: true })], 1).size).toBe(0);
+    expect(chooseLabels([box("hamlet", 0, 5, { small: true })], 2).size).toBe(1);
     const chosen = chooseLabels([box("capital", 0, 0), box("picked", 10, 4, { must: true })], 1);
     expect(chosen.has("picked")).toBe(true);
     expect(chosen.has("capital")).toBe(false);

@@ -7,6 +7,7 @@ import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "
 import { type ViewId, legendOf } from "../../wizard/index.ts";
 import { LIFE_MAPS, type SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
+import type { CivMap } from "../../wizard/render/civ.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { onRovingKey } from "./Seg.tsx";
 import {
@@ -184,6 +185,7 @@ export function Legend({
   month,
   resource,
   life,
+  civ,
   afterErosion,
 }: {
   view: ViewId;
@@ -192,6 +194,14 @@ export function Legend({
   resource?: ResourceId | undefined;
   /** What the Life layer shows: the layer, the species' name and its place in the food chain. */
   life?: { layer: string; name?: string | undefined; role?: SpeciesKind | undefined } | undefined;
+  /** What the Civilisations layer shows: the map, the moment in words, the owners to list. */
+  civ?:
+    | {
+        map: CivMap;
+        when: string;
+        entries: readonly { label: string; colour: string }[];
+      }
+    | undefined;
   /** Erosion has run, so the heights shown are the eroded ones. */
   afterErosion?: boolean;
 }) {
@@ -204,6 +214,7 @@ export function Legend({
     ...(life ? { life: life.layer } : {}),
     ...(life?.name ? { lifeName: life.name } : {}),
     ...(life?.role ? { lifeRole: life.role } : {}),
+    ...(civ ? { civ } : {}),
   });
   return (
     <details className="ww-legend" open={open}>

@@ -128,7 +128,14 @@ export function foundSettlements(s: Sim): void {
   s.pendingForced = stillPending;
 
   let budget = 3;
-  while (budget > 0 && s.settlements.length < s.settlementCap) {
+  // The setting is how many places stand at once: a ruin gives its place back (with a ceiling on
+  // all the places ever founded, so a violent history cannot found without end).
+  const ceiling = 3 * s.settlementCap + 12;
+  while (
+    budget > 0 &&
+    s.settlements.length < ceiling &&
+    aliveSettlements(s).length < s.settlementCap
+  ) {
     let best = -1;
     let bestV = 0;
     for (const i of s.popList) {

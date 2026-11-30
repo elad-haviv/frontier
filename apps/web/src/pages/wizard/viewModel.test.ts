@@ -64,18 +64,19 @@ describe("the layers in groups", () => {
       "water",
       "ice",
     ]);
-    expect(g[2]!.items.map((c) => c.id)).toEqual(["biomes", "resources", "life"]);
+    expect(g[2]!.items.map((c) => c.id)).toEqual(["biomes", "resources", "life", "civ"]);
     expect(g.flatMap((x) => x.items)).toHaveLength(VIEW_IDS.length);
     expect(LAYER_GROUPS.flatMap((x) => x.ids).sort()).toEqual([...VIEW_IDS].sort());
   });
-  it("keys the first ten 1 to 9 and 0, the eleventh Shift+1 and the twelfth Shift+2", () => {
-    expect([0, 1, 8, 9, 10, 11].map(layerKeyText)).toEqual([
+  it("keys the first ten 1 to 9 and 0, then Shift+1, Shift+2 and Shift+3", () => {
+    expect([0, 1, 8, 9, 10, 11, 12].map(layerKeyText)).toEqual([
       "1",
       "2",
       "9",
       "0",
       "Shift+1",
       "Shift+2",
+      "Shift+3",
     ]);
   });
   it("shows what each stage made when it is picked", () => {
@@ -85,7 +86,7 @@ describe("the layers in groups", () => {
     expect(PICK_VIEW.resources).toBe("resources");
     expect(PICK_VIEW.life).toBe("life");
     expect(PICK_VIEW.landmarks).toBe("satellite");
-    expect(PICK_VIEW.civilisations).toBe("satellite");
+    expect(PICK_VIEW.civilisations).toBe("civ");
   });
 });
 
