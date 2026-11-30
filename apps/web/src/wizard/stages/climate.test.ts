@@ -22,6 +22,7 @@ import {
   climateStage,
   isTidallyLocked,
 } from "./climate.ts";
+import { registerWizardStages } from "./index.ts";
 
 const DEG = Math.PI / 180;
 type HeightFn = (latDeg: number, lonDeg: number) => number;
@@ -454,4 +455,202 @@ describe("climate stage: in the pipeline", () => {
     p.setInputs(updateInputs(p.inputs, (d) => void (d.planet.seaLevelM = 500)));
     expect(p.statuses().climate).toBe("stale");
   });
+});
+
+describe("climate stage: full seasons", () => {
+  it("makes the hemispheres opposite: each is warm when it leans toward the sun", () => {
+    // A round orbit, so that nothing but the tilt makes the two hemispheres differ.
+    const w = runWorld(PREVIEW_N, LAND, { eccentricity: 0 });
+    for (const lat of [30, 45, 60]) {
+      const north = w.month("temp", lat, 20);
+      const south = w.month("temp", -lat, 20);
+      // January (month 1) is the northern winter, July (7) the northern summer.
+      expect(north[6]!).toBeGreaterThan(north[0]! + 5);
+      expect(south[0]!).toBeGreaterThan(south[6]! + 5);
+      // The two hemispheres swing about as much as each other.
+      expect(range(north)).toBeCloseTo(range(south), 0);
+    }
+  });
+
+  it("has no seasons without a tilt, and bigger ones with more tilt", () => {
+    const flat = runWorld(PREVIEW_N, LAND, { axialTiltDeg: 0, eccentricity: 0 });
+    expect(range(flat.month("temp", 45, 20))).toBeLessThan(0.5);
+    const earth = runWorld(PREVIEW_N, LAND);
+    const steep = runWorld(PREVIEW_N, LAND, { axialTiltDeg: 45 });
+    expect(range(steep.month("temp", 45, 20))).toBeGreaterThan(range(earth.month("temp", 45, 20)));
+  });
+
+  it("makes an eccentric orbit hot at perihelion (January) in the south and cold at aphelion", () => {
+    const w = runWorld(PREVIEW_N, LAND, { axialTiltDeg: 0, eccentricity: 0.3 });
+    // No tilt, so the only season is the orbit: warmer in January, in both hemispheres.
+    for (const lat of [20, -20]) {
+      const t = w.month("temp", lat, 20);
+      expect(t[0]!).toBeGreaterThan(t[6]! + 3);
+    }
+  });
+
+  it("reverses the wind between summer and winter where a continent warms and cools: a monsoon", () => {
+    // A big continent in the northern tropics, sea all round it.
+    const w = runWorld(PREVIEW_N, (la, lo) =>
+      la > 10 && la < 34 && Math.abs(lo) < 60 ? 100 : -3000,
+    );
+    // Over the southern coast sea (lat 6 to 9) the wind blows toward the warm land in the northern
+    // summer (northward, v > 0) and away from the cold land in winter.
+    const july = w.at("climate.windV.07", 8, 0);
+    const january = w.at("climate.windV.01", 8, 0);
+    expect(july).toBeGreaterThan(january + 0.4);
+  });
+
+  it("has no seasons on a tidally locked planet", () => {
+    const w = runWorld(PREVIEW_N, LAND, { dayHours: 60000 });
+    const t = w.month("temp", 45, 20);
+    expect(range(t)).toBeLessThan(0.01);
+    expect(range(w.month("precip", 45, 20))).toBeLessThan(0.5);
+  });
+
+  it("changes rain, wind and snow through the year, not only temperature", () => {
+    const w = runWorld(PREVIEW_N, EARTHISH);
+    expect(range(w.month("precip", 10, 120))).toBeGreaterThan(20);
+    expect(range(w.month("windV", 25, 0))).toBeGreaterThan(0.3);
+    const snow = w.month("snow", 55, 20);
+    expect(snow[0]!).toBeGreaterThan(snow[6]! + 50);
+  });
+});
+
+describe("climate stage: ice", () => {
+  /** Low land everywhere, polar plateaus, and a 6,000 m peak on the equator. */
+  const PEAK: HeightFn = (la, lo) =>
+    Math.abs(la) < 6 && Math.abs(lo) < 6 ? 6000 : Math.abs(la) > 70 ? 2500 : 100;
+
+  it("puts permanent ice at the poles and on high mountains, never at a warm sea-level equator", () => {
+    const w = runWorld(PREVIEW_N, PEAK);
+    const ice = w.r["climate.ice.thickness"]!;
+    expect(w.at("climate.ice.thickness", 85, 0)).toBeGreaterThan(100);
+    expect(w.at("climate.ice.thickness", -85, 0)).toBeGreaterThan(100);
+    expect(w.at("climate.ice.thickness", 0, 0)).toBeGreaterThan(0);
+    // None within 50 degrees of the equator outside the peak.
+    for (let i = 0; i < w.grid.count; i++) {
+      const la = Math.abs(w.grid.lat[i]! / DEG);
+      const lo = Math.abs(w.grid.lon[i]! / DEG);
+      if (la < 50 && !(la < 8 && lo < 8)) expect(ice[i]!, `lat ${la}`).toBe(0);
+    }
+  });
+
+  it("makes ice thicker toward the middle of a sheet than at its edge", () => {
+    const w = runWorld(FULL_N / 2, PEAK);
+    const rim = w.at("climate.ice.thickness", 71, 0);
+    const middle = w.at("climate.ice.thickness", 89, 0);
+    expect(rim).toBeGreaterThan(0);
+    expect(middle).toBeGreaterThan(rim + 300);
+    expect(middle).toBeLessThan(3000);
+  });
+
+  it("freezes the sea in its winter and melts it in its summer", () => {
+    const w = runWorld(PREVIEW_N, OCEAN);
+    const north = w.month("seaice", 60, 0);
+    expect(north[0]!).toBeGreaterThan(north[6]! + 30);
+    expect(north[6]!).toBe(0);
+    // Near the pole it never melts, and in the south the seasons are the other way round.
+    expect(Math.min(...w.month("seaice", 80, 0))).toBe(100);
+    const south = w.month("seaice", -60, 0);
+    expect(south[6]!).toBeGreaterThan(south[0]!);
+    // Open water near the equator all year.
+    expect(Math.max(...w.month("seaice", 5, 0))).toBe(0);
+    // Sea ice is only on the sea.
+    const land = runWorld(PREVIEW_N, LAND);
+    expect(Math.max(...Array.from(land.r["climate.seaice.01"]!))).toBe(0);
+  });
+
+  it("lies as snow on land in winter and is gone in summer, except where it is ice", () => {
+    const w = runWorld(PREVIEW_N, LAND);
+    const snow = w.month("snow", 50, 0);
+    expect(snow[0]!).toBeGreaterThan(90);
+    expect(snow[6]!).toBe(0);
+    expect(Math.min(...w.month("snow", 85, 0))).toBe(100);
+  });
+
+  it("grows ice sheets and cools the world in an ice age, without moving the sea", () => {
+    const before = runWorld(PREVIEW_N, EARTHISH);
+    const age = runWorld(PREVIEW_N, EARTHISH, {}, { iceAge: 1 });
+    const area = (w: typeof before) => {
+      let a = 0;
+      for (let i = 0; i < w.grid.count; i++)
+        if (w.r["climate.ice.thickness"]![i]! > 0) a += w.grid.area[i]!;
+      return a;
+    };
+    expect(area(age)).toBeGreaterThan(area(before));
+    expect(areaMean(age.grid, age.r["climate.temp.mean"]!)).toBeLessThan(
+      areaMean(before.grid, before.r["climate.temp.mean"]!) - 5,
+    );
+    // The heights and so the coast are the same: nothing here lowers the sea.
+    expect(age.h).toEqual(before.h);
+  });
+});
+
+describe("climate stage: believable rainfall totals", () => {
+  afterEach(() => resetStageRegistry());
+  const stats = (n: number) => {
+    registerWizardStages();
+    const inputs = defaultInputs(48213);
+    const p = new Pipeline(inputs, { resolution: n });
+    return p.runAll({ n }).then(() => {
+      const g = makeGrid(n);
+      const h = p.raster("height.v0", n)!;
+      const rain = p.raster("climate.precip.annual", n)!;
+      let all = 0;
+      let allA = 0;
+      let land = 0;
+      let landA = 0;
+      let sea = 0;
+      let seaA = 0;
+      let wettest = 0;
+      let driest = Infinity;
+      const seaRain: number[] = [];
+      for (let i = 0; i < g.count; i++) {
+        const a = g.area[i]!;
+        all += rain[i]! * a;
+        allA += a;
+        if (h[i]! > 0) {
+          land += rain[i]! * a;
+          landA += a;
+          wettest = Math.max(wettest, rain[i]!);
+          driest = Math.min(driest, rain[i]!);
+        } else {
+          sea += rain[i]! * a;
+          seaA += a;
+          seaRain.push(rain[i]!);
+        }
+      }
+      seaRain.sort((a, b) => a - b);
+      return {
+        global: all / allA,
+        land: land / landA,
+        sea: sea / seaA,
+        wettest,
+        driest,
+        seaP99: seaRain[Math.floor(0.99 * (seaRain.length - 1))]!,
+        seaMax: seaRain[seaRain.length - 1]!,
+      };
+    });
+  };
+
+  it("keeps the global mean, the land, the sea and the extremes in the ranges of a real world", async () => {
+    // Earth: about 1,000 mm a year over the globe, 715 over land, 1,100 over the sea.
+    for (const n of [PREVIEW_N, FULL_N]) {
+      const s = await stats(n);
+      expect(s.global, `global mean at n=${n}`).toBeGreaterThan(750);
+      expect(s.global).toBeLessThan(1250);
+      expect(s.land, "land mean").toBeGreaterThan(500);
+      expect(s.land).toBeLessThan(1000);
+      expect(s.sea, "sea mean").toBeGreaterThan(700);
+      expect(s.sea).toBeLessThan(1400);
+      // The wettest land is a jungle or a windward range, not an ocean of rain; deserts are dry.
+      expect(s.wettest).toBeGreaterThan(1800);
+      expect(s.wettest).toBeLessThan(4200);
+      expect(s.driest).toBeLessThan(60);
+      // The old flaw: the equatorial sea fell more than 4,600 mm a year.
+      expect(s.seaMax, "wettest sea").toBeLessThan(3800);
+      expect(s.seaP99).toBeLessThan(3500);
+    }
+  }, 60_000);
 });

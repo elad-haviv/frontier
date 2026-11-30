@@ -75,7 +75,7 @@ Uint8. Brush edits on Uint8 layers only change cells where `strength * weight >=
 
 ## Stages and the pipeline (`pipeline.ts`)
 
-All 11 spec stages are registered as unbuilt stubs (`built: false`; their `run` throws
+All 11 spec stages are registered (nine are built; plates and life are unbuilt stubs) (`built: false`; their `run` throws
 `NotBuiltError`), with `id`, `number`, `title`, `deps`, `mvp`. Default dependencies:
 crust; plates<-crust; height<-crust; climate<-height; water<-height,climate;
 erosion<-height,climate,water; biomes<-height,climate,water; resources<-height,biomes;
@@ -149,6 +149,15 @@ locks), `stale` (its slice, the seed or anything upstream changed since it ran),
 generated. `statusDetail(id)` gives the parts. Running a stage whose upstream is stale leaves
 it stale (it was built from old data): use `runFrom`.
 
+### Optional dependencies
+
+A stage may list `optionalDeps`: stages it reads when they have results and does without when they
+have none (the eroded heights, for the stages that read heights). They are never run for it, they
+sit before it in the order, running one later makes the reader out of date (their results are part
+of what the reader was made from), and they count as upstream for "re-run what's downstream". In a
+stage's `run`, `ctx.has("erosion")` says whether there is something to read; `heightsOf(ctx)` in
+`stages/erosion.ts` gives the eroded heights or the first ones.
+
 ## Edits, locks, ids, undo (`edits.ts`)
 
 After a stage generates, the pipeline does: `matchFeatures(previous, next)` (ids carried over),
@@ -207,8 +216,7 @@ forest ice-cap` and `settlement` (`props.size`, `props.reasons`). Settings: `sta
 
 ## Deliberately not built
 
-Plates and tectonic time simulation, erosion loops, the satellite view,
-tile caching, branches/versions,
+Plates and tectonic time simulation, loops between erosion and water, tile caching, branches/versions,
 event-driven edits to rasters (meteor craters), anomalies, the story-constraint solver,
 persistence of the cache.
 `zod` is imported from the workspace root `node_modules`; `apps/web/package.json` does not list

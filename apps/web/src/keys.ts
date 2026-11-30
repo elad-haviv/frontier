@@ -782,8 +782,8 @@ keys.register(
   { id: "maps.find", keys: ["/"], scope: "maps", label: "Find a map" },
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
 
-  // The World Wizard (stage 36): the map, the months and the pipeline. The layer keys are 1 to 8, in
-  // the order of the layer switcher.
+  // The World Wizard (stage 36): the map, the months and the pipeline. The layer keys are 1 to 9 and 0, in
+  // the order of the layer switcher (the Resources layer has no key).
   { id: "world.view", keys: ["v"], scope: "world", label: "Globe or flat map" },
   { id: "world.prevMonth", keys: ["["], scope: "world", label: "Previous month" },
   { id: "world.nextMonth", keys: ["]"], scope: "world", label: "Next month" },
@@ -793,14 +793,23 @@ keys.register(
   { id: "world.brush", keys: ["b"], scope: "world", label: "Brush on or off" },
   { id: "world.sizeDown", keys: [","], scope: "world", label: "Smaller brush" },
   { id: "world.sizeUp", keys: ["."], scope: "world", label: "Bigger brush" },
-  ...["Satellite", "Crust", "Height", "Temperature", "Rainfall", "Wind", "Water", "Biomes"].map(
-    (name, i) => ({
-      id: `world.layer${i + 1}`,
-      keys: [String(i + 1)],
-      scope: "world" as const,
-      label: `Show the ${name} layer`,
-    }),
-  ),
+  ...[
+    "Satellite",
+    "Crust",
+    "Height",
+    "Temperature",
+    "Rainfall",
+    "Wind",
+    "Water",
+    "Biomes",
+    "Ice",
+    "Erosion",
+  ].map((name, i) => ({
+    id: `world.layer${i + 1}`,
+    keys: [String((i + 1) % 10)],
+    scope: "world" as const,
+    label: `Show the ${name} layer`,
+  })),
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },

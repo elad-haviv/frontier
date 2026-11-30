@@ -150,13 +150,15 @@ test("a fresh world offers to build, lists all 11 stages, and the later four can
     "Heights",
     "Climate",
     "Water",
+    "Erosion",
     "Biomes",
+    "Resources",
     "Landmarks",
     "Civilisations",
   ]) {
     await expect(chip(page, t)).toHaveText("Empty");
   }
-  for (const t of ["Tectonic plates", "Erosion", "Resources", "Life"]) {
+  for (const t of ["Tectonic plates", "Life"]) {
     await expect(chip(page, t)).toHaveText("Coming later");
     await expect(stage(page, t).getByRole("button")).toHaveCount(0);
   }

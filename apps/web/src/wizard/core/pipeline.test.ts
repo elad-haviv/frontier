@@ -498,3 +498,115 @@ describe("running", () => {
     expect(i.userFeatures).toHaveLength(1);
   });
 });
+
+describe("optional dependencies", () => {
+  beforeEach(() => {
+    resetStageRegistry();
+    for (const k of Object.keys(runs)) delete runs[k];
+  });
+
+  /** Heights (A) that a stage (B) reads when they have been run, a stage (C) after B. */
+  function stages(): StageDef[] {
+    const base = listStages();
+    const mk = (id: StageId, patch: Partial<StageDef>): StageDef => ({
+      ...base.find((d) => d.id === id)!,
+      built: true,
+      ...patch,
+    });
+    return [
+      mk("crust", {
+        deps: [],
+        inputsOf: () => null,
+        run: (ctx) => ({
+          rasters: { "crust.mask": new Float32Array(ctx.grid.count).fill(1) },
+          features: [],
+        }),
+      }),
+      mk("height", {
+        deps: ["crust"],
+        inputsOf: (i) => i.stages.height,
+        run: (ctx) => ({
+          rasters: { "height.v0": new Float32Array(ctx.grid.count).fill(10) },
+          features: [],
+        }),
+      }),
+      mk("erosion", {
+        deps: ["height"],
+        inputsOf: (i) => i.stages.erosion,
+        run: (ctx) => ({
+          rasters: { "erosion.height": new Float32Array(ctx.grid.count).fill(7) },
+          features: [],
+        }),
+      }),
+      mk("biomes", {
+        deps: ["height"],
+        optionalDeps: ["erosion"],
+        inputsOf: () => null,
+        run: (ctx) => {
+          bump("biomes");
+          const eroded = ctx.has("erosion");
+          const h = eroded ? ctx.raster("erosion.height") : ctx.raster("height.v0");
+          return {
+            rasters: { "biomes.class": new Uint8Array(ctx.grid.count).fill(h[0]!) },
+            features: [],
+          };
+        },
+      }),
+    ];
+  }
+
+  it("reads the optional stage when it has results and does without when it has none, never running it", async () => {
+    const p = new Pipeline(defaultInputs(1), { stages: stages() });
+    await p.run("biomes");
+    expect(p.outputs("erosion")).toBeNull();
+    expect(p.raster("biomes.class")![0]).toBe(10);
+    expect(p.status("biomes")).toBe("generated");
+    await p.run("erosion");
+    expect(p.status("biomes")).toBe("stale");
+    await p.run("biomes");
+    expect(p.raster("biomes.class")![0]).toBe(7);
+    expect(p.status("biomes")).toBe("generated");
+  });
+
+  it("makes the reader stale when the optional stage's own inputs change, and puts the optional stage first", async () => {
+    const p = new Pipeline(defaultInputs(1), { stages: stages() });
+    await p.run("erosion");
+    await p.run("biomes");
+    p.setInputs(updateInputs(p.inputs, (d) => void (d.stages.erosion.strength = 2)));
+    expect(p.status("erosion")).toBe("stale");
+    expect(p.status("biomes")).toBe("stale");
+    expect(p.dependents("erosion")).toContain("biomes");
+    const order = p.stages().map((s) => s.id);
+    expect(order.indexOf("erosion")).toBeLessThan(order.indexOf("biomes"));
+    // The panel counts it as upstream.
+    expect(p.stages().find((s) => s.id === "biomes")!.deps).toEqual(["height", "erosion"]);
+  });
+
+  it("does not run the optional stage when asked to run the reader, and stays up to date after a re-run", async () => {
+    const p = new Pipeline(defaultInputs(1), { stages: stages() });
+    const report = await p.runFrom("height");
+    expect(report.ran.map((r) => r.stage)).toEqual(["height", "erosion", "biomes"]);
+    const again = await p.run("biomes", { force: true });
+    expect(again.action).toBe("generated");
+    expect(p.status("erosion")).toBe("generated");
+    expect(p.status("biomes")).toBe("generated");
+  });
+
+  it("is a stage hash like any other when there are no optional stages: nothing changes for them", async () => {
+    const withOptional = stages();
+    const without = withOptional.map((d) => (d.id === "biomes" ? { ...d, optionalDeps: [] } : d));
+    const a = new Pipeline(defaultInputs(1), { stages: withOptional });
+    const b = new Pipeline(defaultInputs(1), { stages: without });
+    await a.run("biomes");
+    await b.run("biomes");
+    expect(a.status("biomes")).toBe("generated");
+    expect(b.status("biomes")).toBe("generated");
+  });
+
+  it("copes with an optional stage that is not in the pipeline at all", async () => {
+    const list = stages().filter((d) => d.id !== "erosion");
+    const p = new Pipeline(defaultInputs(1), { stages: list });
+    await p.run("biomes");
+    expect(p.raster("biomes.class")![0]).toBe(10);
+  });
+});

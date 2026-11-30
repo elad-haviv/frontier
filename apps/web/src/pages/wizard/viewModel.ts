@@ -2,16 +2,18 @@
  * The screen's pure logic, kept out of the components so it can be tested without a browser:
  * which layer a stage shows, why a layer is unavailable, the months, and the status words.
  */
+import { iceSeaEquivalentM } from "../../wizard/stages/ice.ts";
 import {
   type RenderWorld,
   type StageId,
   type StageStatus,
   type ViewId,
   VIEWS,
+  makeGrid,
   stageOfLayer,
   viewHasData,
 } from "../../wizard/index.ts";
-import type { StageRow } from "../../wizard/engine/index.ts";
+import type { Frame, StageRow } from "../../wizard/engine/index.ts";
 
 /** The layer that shows a stage's own result, for the before/after comparison. */
 export const STAGE_VIEW: Partial<Record<StageId, ViewId>> = {
@@ -19,7 +21,9 @@ export const STAGE_VIEW: Partial<Record<StageId, ViewId>> = {
   height: "height",
   climate: "temperature",
   water: "water",
+  erosion: "erosion",
   biomes: "biomes",
+  resources: "resources",
 };
 
 export const MONTH_NAMES = [
@@ -111,3 +115,16 @@ export const clampSea = (m: number): number =>
 
 /** "+120 m", "0 m", "−60 m" (a real minus sign). */
 export const seaText = (m: number): string => `${m > 0 ? "+" : m < 0 ? "−" : ""}${Math.abs(m)} m`;
+
+/**
+ * The metres of sea level the ice of a frame holds back (its volume spread over the sea), or null
+ * when the climate has not been built.
+ */
+export function iceHoldsM(frame: Frame | null, seaLevelM: number): number | null {
+  const thick = frame?.rasters["climate.ice.thickness"];
+  const h = frame?.rasters["height.v0"];
+  if (!frame || !thick || !h) return null;
+  const sea = new Uint8Array(h.length);
+  for (let i = 0; i < h.length; i++) sea[i] = h[i]! <= seaLevelM ? 1 : 0;
+  return iceSeaEquivalentM(makeGrid(frame.n), thick, sea);
+}

@@ -214,7 +214,9 @@ export function windOf(
 
 /** The best heights there are: eroded when the erosion stage has run, else the first heights. */
 export function bestHeights(world: RenderWorld): Raster | undefined {
-  return world.raster("erosion.height") ?? world.raster("height.final") ?? world.raster("height.v0");
+  return (
+    world.raster("erosion.height") ?? world.raster("height.final") ?? world.raster("height.v0")
+  );
 }
 
 /**
@@ -463,11 +465,7 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
  * `climate.seaice.MM`): the month's own, or the mean of the months for a year. Undefined when the
  * layer was not made.
  */
-function coverOf(
-  world: RenderWorld,
-  base: string,
-  month: number | "year",
-): Raster | undefined {
+function coverOf(world: RenderWorld, base: string, month: number | "year"): Raster | undefined {
   if (month !== "year") return world.raster(`${base}.${mm(month)}`);
   const all = monthsOf(world, base);
   return all.length > 0 ? combine(world.grid, all, true) : undefined;

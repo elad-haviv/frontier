@@ -61,6 +61,23 @@ describe("which names are written on the map", () => {
     ]).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 
+  it("ranks natural wonders with the ranges, the great landforms with the lakes, and resource deposits as small names", () => {
+    expect(labelRank("wonder", {})).toBe(labelRank("range", {}));
+    for (const k of ["glacier", "canyon", "floodplain", "badlands", "oasis"]) {
+      expect(labelRank(k, {}), k).toBe(labelRank("lake", {}));
+    }
+    for (const k of [
+      "ore-deposit",
+      "coal-field",
+      "oil-field",
+      "salt-flat",
+      "quarry",
+      "fishing-ground",
+    ]) {
+      expect(labelRank(k, {}), k).toBe(5);
+    }
+  });
+
   it("writes the more important of two names that overlap, whatever the order they come in", () => {
     const chosen = chooseLabels([box("falls", 0, 4), box("capital", 20, 0)], 1);
     expect([...chosen]).toEqual(["capital"]);

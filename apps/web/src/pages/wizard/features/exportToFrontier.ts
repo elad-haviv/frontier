@@ -44,7 +44,7 @@ export function prepare(frame: Frame, inputs: WorldInputs): Prepared {
   const grid = makeGrid(frame.n);
   const biomes = frame.rasters["biomes.class"];
   const lake = frame.rasters["water.lake"];
-  const heights = frame.rasters["height.v0"];
+  const heights = frame.rasters["erosion.height"] ?? frame.rasters["height.v0"];
   const paths = frame.features.filter((f) => f.geom === "path");
   return {
     frame,

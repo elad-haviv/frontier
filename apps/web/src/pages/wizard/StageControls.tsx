@@ -13,7 +13,13 @@ import {
   type StageId,
   type WorldInputs,
   presetById,
+  RESOURCE_ABUNDANCE,
 } from "../../wizard/index.ts";
+import type { Frame } from "../../wizard/engine/index.ts";
+import { iceAgeSeaDropM } from "../../wizard/stages/ice.ts";
+import { resourcePossible } from "../../wizard/stages/resources.ts";
+import { RESOURCE_IDS, RESOURCE_NAMES } from "../../wizard/stages/resourceIds.ts";
+import { iceHoldsM } from "./viewModel.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Advanced, Check, Choice, Slider, pct, rand } from "./Fields.tsx";
 import {
@@ -41,6 +47,8 @@ export interface ControlsProps {
   inputs: WorldInputs;
   edit: Edit;
   openPlanet: () => void;
+  /** The world as drawn now, for the stages that report a number from it (the ice). */
+  frame?: Frame | null;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */
@@ -57,9 +65,14 @@ export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
   crust:
     "Where the planet has continental crust and where it has oceanic crust. This is crust, not the coastline: the coast is where the heights meet sea level.",
   height: "Heights in metres, built from the crust, the planet's gravity and noise.",
-  climate: "Twelve months of temperature, rain and wind, from the planet card and the heights.",
+  climate:
+    "Twelve months of temperature, rain, wind, snow and ice, from the planet card and the heights. The seasons follow the tilt and the orbit, with monsoons between land and sea.",
   water: "Rivers run downhill to the sea; lakes fill the hollows.",
+  erosion:
+    "Running water wears the land down along the rivers, lays silt in lowlands and deltas, and steep slopes crumble. The heights it makes are the ones the stages after it read; the rivers are not drawn again.",
   biomes: "Each place is classed by its temperature, rain and height.",
+  resources:
+    "Where ores, coal, oil, salt, stone, fertile soil, timber, fish, fresh water and game are likely, from the ground, the climate and the rivers. A planet with little life has few of them.",
   ...FEATURE_STAGE_ABOUT,
 };
 
@@ -217,9 +230,11 @@ export function HeightControls({ inputs, edit }: ControlsProps) {
   );
 }
 
-export function ClimateControls({ inputs, edit, openPlanet }: ControlsProps) {
+export function ClimateControls({ inputs, edit, openPlanet, frame }: ControlsProps) {
   const s = inputs.stages.climate;
   const p = inputs.planet;
+  const drop = iceAgeSeaDropM(s.iceAge);
+  const holds = iceHoldsM(frame ?? null, p.seaLevelM);
   return (
     <>
       <Slider
@@ -247,6 +262,42 @@ export function ClimateControls({ inputs, edit, openPlanet }: ControlsProps) {
         }
         random={() => Math.round(rand(0.6, 1.6) * 20) / 20}
       />
+      <Slider
+        label="Ice age"
+        value={s.iceAge}
+        min={0}
+        max={1}
+        step={0.05}
+        format={pct}
+        onChange={(v) =>
+          edit("Ice age", (d) => void (d.stages.climate.iceAge = v), "climate.iceAge")
+        }
+        random={() => Math.round(rand(0, 1) * 20) / 20}
+        hint="0 is none; 100% is a glacial maximum: the whole world is colder (up to 6 °C) and ice sheets grow."
+      />
+      <section className="ww-reads ww-ice" aria-label="Ice and the sea">
+        <h4>Ice and the sea</h4>
+        <p>
+          {holds === null
+            ? "Run Climate to see how much sea the ice holds."
+            : `The ice now holds back about ${holds < 1 ? "under 1" : Math.round(holds)} m of sea level.`}
+        </p>
+        <p>
+          {s.iceAge > 0
+            ? `An ice age at this strength would lower the sea by about ${drop} m. The sea does not move by itself.`
+            : "With no ice age the sea stays where the planet card puts it."}
+        </p>
+        <button
+          type="button"
+          className="ww-ghost"
+          disabled={drop === 0 || p.seaLevelM === -drop}
+          onClick={() =>
+            edit("Lower the sea for the ice age", (d) => void (d.planet.seaLevelM = -drop))
+          }
+        >
+          {drop === 0 ? "Set sea level for the ice age" : `Set sea level to −${drop} m`}
+        </button>
+      </section>
       <section className="ww-reads" aria-label="Values read from the planet card">
         <h4>Read from the planet card</h4>
         <dl>
@@ -291,6 +342,101 @@ export function WaterControls({ inputs, edit }: ControlsProps) {
   );
 }
 
+export function ErosionControls({ inputs, edit }: ControlsProps) {
+  const s = inputs.stages.erosion;
+  const x = (v: number) => `${v.toFixed(2)}×`;
+  return (
+    <>
+      <Slider
+        label="Strength"
+        value={s.strength}
+        min={0}
+        max={3}
+        step={0.05}
+        format={x}
+        onChange={(v) =>
+          edit("Erosion strength", (d) => void (d.stages.erosion.strength = v), "erosion.strength")
+        }
+        random={() => Math.round(rand(0.4, 2) * 20) / 20}
+        hint="How hard running water cuts. 0 leaves rivers alone; more digs deeper valleys and canyons."
+      />
+      <Slider
+        label="How long"
+        value={s.years}
+        min={0.1}
+        max={3}
+        step={0.05}
+        format={x}
+        onChange={(v) =>
+          edit("Erosion length", (d) => void (d.stages.erosion.years = v), "erosion.years")
+        }
+        random={() => Math.round(rand(0.5, 2) * 20) / 20}
+        hint="A short run leaves mountains sharp; a long one rounds them. This is not a time in world years."
+      />
+      <Slider
+        label="Deposition"
+        value={s.deposition}
+        min={0}
+        max={2}
+        step={0.05}
+        format={x}
+        onChange={(v) =>
+          edit("Deposition", (d) => void (d.stages.erosion.deposition = v), "erosion.deposition")
+        }
+        random={() => Math.round(rand(0.5, 1.5) * 20) / 20}
+        hint="How much of what is carried settles in lowlands, floodplains and deltas, and how much is lost to the sea."
+      />
+      <Advanced>
+        <Slider
+          label="Crumbling slopes"
+          value={s.slopes}
+          min={0}
+          max={2}
+          step={0.05}
+          format={x}
+          onChange={(v) =>
+            edit("Crumbling slopes", (d) => void (d.stages.erosion.slopes = v), "erosion.slopes")
+          }
+          random={() => Math.round(rand(0.4, 1.6) * 20) / 20}
+          hint="How fast ground steeper than it can stand falls toward the foot of the slope."
+        />
+        <p className="ww-hint">
+          Glacial valleys and wind-blown sand are not simulated yet. Water is not run again: rivers
+          keep to the valleys they already follow, which erosion deepens.
+        </p>
+      </Advanced>
+    </>
+  );
+}
+
+export function ResourceControls({ inputs, edit }: ControlsProps) {
+  const s = inputs.stages.resources;
+  const p = inputs.planet;
+  const missing = RESOURCE_IDS.filter((r) => !resourcePossible(r, p.biosphere, inputs.mythMode));
+  return (
+    <>
+      <Choice
+        label="Abundance"
+        value={s.abundance}
+        options={RESOURCE_ABUNDANCE.map((a) => ({
+          id: a,
+          title: a === "scarce" ? "Scarce" : a === "rich" ? "Rich" : "Normal",
+        }))}
+        onChange={(v) => edit("Resource abundance", (d) => void (d.stages.resources.abundance = v))}
+      />
+      <p className="ww-hint">
+        Scarce reads the maps lower and names fewer deposits; rich the other way.
+      </p>
+      {missing.length > 0 && (
+        <p className="ww-stale-note" role="status">
+          This planet&rsquo;s biosphere is {p.biosphere}, so it has no{" "}
+          {missing.map((r) => RESOURCE_NAMES[r].toLowerCase()).join(", ")}. Myth mode ignores that.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function BiomeControls({ inputs, edit }: ControlsProps) {
   return (
     <Choice
@@ -310,7 +456,9 @@ export const CONTROLS: Partial<Record<StageId, (p: ControlsProps) => React.JSX.E
   height: HeightControls,
   climate: ClimateControls,
   water: WaterControls,
+  erosion: ErosionControls,
   biomes: BiomeControls,
+  resources: ResourceControls,
   landmarks: LandmarkControls,
   civilisations: CivilisationControls,
 };

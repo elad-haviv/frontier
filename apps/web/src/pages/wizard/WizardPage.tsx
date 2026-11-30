@@ -8,6 +8,7 @@ import {
   Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -27,8 +28,9 @@ import { PlanetCard } from "./PlanetCard.tsx";
 import { PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
-import { LayerBar, Legend, MonthBar, SeaHandle } from "./MapWidgets.tsx";
+import { LayerBar, Legend, MonthBar, ResourcePick, SeaHandle } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
+import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
@@ -197,8 +199,11 @@ function Wizard({ session }: { session: WizardSession }) {
   // A new world shows how the wizard works until a stage is chosen by hand.
   const [picked, setPicked] = useState(false);
   const [view, setView] = useState<ViewId>("satellite");
+  const [resource, setResource] = useState<ResourceId>("metals");
   const [month, setMonth] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // At a middle width the stage's controls sit under the map and can be folded away.
+  const [foldRight, setFoldRight] = useState(false);
   const [mode, setMode] = useState<MapMode>("globe");
   const [show, setShow] = useState<CompareShow>("split");
   const [overlays, setOverlays] = useState<Overlays>({
@@ -279,7 +284,16 @@ function Wizard({ session }: { session: WizardSession }) {
     return () => window.clearInterval(t);
   }, [playing]);
 
-  const world = worldOf(makeGrid(frame?.n ?? 32), frame?.rasters ?? {}, seaM);
+  // Heights that erosion made from heights or rivers that have since changed are not drawn: the
+  // views fall back to the first heights, which are what the author is working on.
+  const erosionStale = row("erosion")?.status === "stale";
+  const shown = useMemo(() => {
+    if (!frame || !erosionStale || !frame.rasters["erosion.height"]) return frame;
+    const rasters = { ...frame.rasters };
+    delete rasters["erosion.height"];
+    return { ...frame, rasters };
+  }, [frame, erosionStale]);
+  const world = worldOf(makeGrid(shown?.n ?? 32), shown?.rasters ?? {}, seaM);
   const choices = layerChoices(world, stages);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
@@ -644,12 +658,13 @@ function Wizard({ session }: { session: WizardSession }) {
             </div>
 
             <MapView
-              frame={frame}
+              frame={shown}
               compare={compare ? { before: compare.before, after: compare.after } : null}
               show={show}
               seaM={seaM}
               view={view}
               month={month}
+              resource={resource}
               mode={mode}
               overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
               meta={{}}
@@ -657,7 +672,16 @@ function Wizard({ session }: { session: WizardSession }) {
               lockMask={lockMask}
               pins={pins}
             >
-              {!compare && frame && <Legend view={view} seaM={seaM} month={month} />}
+              {!compare && frame && (
+                <Legend view={view} seaM={seaM} month={month} resource={resource} />
+              )}
+              {!compare && frame && view === "resources" && (
+                <ResourcePick
+                  value={resource}
+                  onChange={setResource}
+                  has={(r) => !!frame.rasters[`resources.${r}`]}
+                />
+              )}
               <SeaHandle
                 value={seaM}
                 onLive={(m) => session.setLiveSea(m)}
@@ -738,7 +762,23 @@ function Wizard({ session }: { session: WizardSession }) {
             </div>
           </section>
 
-          <div className="ww-right">
+          <div className="ww-right" data-folded={foldRight ? "" : undefined}>
+            {/* Only drawn when the controls sit under the map (a middle width): it folds them away. */}
+            <button
+              type="button"
+              className="ww-right-fold"
+              aria-expanded={!foldRight}
+              onClick={() => setFoldRight((f) => !f)}
+            >
+              <span>
+                {selected === "planet"
+                  ? "Planet card"
+                  : selectedRow
+                    ? `${selectedRow.number}. ${selectedRow.title}: controls`
+                    : "Controls"}
+              </span>
+              <Icon icon={ChevronDown} size="sm" />
+            </button>
             {showHow && selected !== "planet" ? (
               <HowItWorks seed={inputs.seed} />
             ) : selected === "planet" ? (
@@ -766,7 +806,12 @@ function Wizard({ session }: { session: WizardSession }) {
                     <p className="ww-stale-note">Out of date. {selectedRow.reason}.</p>
                   )}
                   {Controls && (
-                    <Controls inputs={inputs} edit={edit} openPlanet={() => pick("planet")} />
+                    <Controls
+                      inputs={inputs}
+                      edit={edit}
+                      openPlanet={() => pick("planet")}
+                      frame={frame}
+                    />
                   )}
                   <Check
                     label="Myth mode (physics limits off)"
@@ -787,7 +832,7 @@ function Wizard({ session }: { session: WizardSession }) {
 
           {!wide && actions}
         </div>
-        {VIEW_IDS.map((_, i) => (
+        {VIEW_IDS.slice(0, 10).map((_, i) => (
           <LayerKey
             key={i}
             n={i + 1}

@@ -10,6 +10,15 @@
  * biggest `desert`, `forest` and `ice-cap`. The biggest lakes are already `lake` features of the
  * water stage and can be named like any other, so they are not made twice here.
  *
+ * From the ice, the erosion and the water: `glacier` (a lasting ice field on mountains, smaller than
+ * an ice cap), `canyon` (a river that has cut deep, needs the erosion stage), `badlands` (dry,
+ * much-eroded ground), `floodplain` (a wide lowland of silt beside a great river) and `oasis`
+ * (fresh water in a desert, or the end of a river that dies there). In myth mode `wonder` marks
+ * the world's superlatives: its highest summit, its deepest canyon, its greatest falls.
+ *
+ * Not derived (they need the tectonic plates, which are not built): volcanoes, mountain passes
+ * between plates' ranges; and caves, which need rock types.
+ *
  * "How many" is one setting, few / normal / many; it scales how many of each kind are kept.
  */
 import { featureId } from "../core/edits.ts";
@@ -17,7 +26,7 @@ import { type Grid, distance } from "../core/grid.ts";
 import { type StageContext, type StageDef, listStages } from "../core/pipeline.ts";
 import { type Vec3, clamp, normalise } from "../core/util.ts";
 import { type Feature, type LandmarkAmount } from "../core/worldState.ts";
-import { FOREST, ICE, JUNGLE, ROCK, SAND, TAIGA } from "./biomes.ts";
+import { FOREST, ICE, JUNGLE, ROCK, SAND, SCRUB, TAIGA } from "./biomes.ts";
 import { heightsOf } from "./erosion.ts";
 
 const EARTH_RADIUS_KM = 6371;
@@ -35,6 +44,12 @@ export const LANDMARK_KINDS: Record<string, { singular: string; plural: string }
   desert: { singular: "Desert", plural: "Deserts" },
   forest: { singular: "Forest", plural: "Forests" },
   "ice-cap": { singular: "Ice cap", plural: "Ice caps" },
+  glacier: { singular: "Glacier", plural: "Glaciers" },
+  canyon: { singular: "Canyon", plural: "Canyons" },
+  badlands: { singular: "Badlands", plural: "Badlands" },
+  floodplain: { singular: "Floodplain", plural: "Floodplains" },
+  oasis: { singular: "Oasis", plural: "Oases" },
+  wonder: { singular: "Natural wonder", plural: "Natural wonders" },
 };
 
 /** How many of each kind are kept for each amount: [few, normal, many]. */
@@ -50,6 +65,12 @@ export const LANDMARK_COUNTS: Record<string, readonly [number, number, number]> 
   desert: [1, 2, 3],
   forest: [1, 2, 3],
   "ice-cap": [1, 1, 2],
+  glacier: [1, 3, 5],
+  canyon: [1, 2, 4],
+  badlands: [1, 2, 3],
+  floodplain: [1, 2, 3],
+  oasis: [1, 2, 4],
+  wonder: [1, 2, 4],
 };
 
 const AMOUNT_INDEX: Record<LandmarkAmount, 0 | 1 | 2> = { few: 0, normal: 1, many: 2 };
@@ -151,6 +172,16 @@ export interface Terrain {
   flow: Float32Array | null;
   to: Float32Array | null;
   rivers: readonly Feature[];
+  /** From the climate stage: permanent ice in metres, rain a year in mm, mean temperature. */
+  ice?: Float32Array | null;
+  precip?: Float32Array | null;
+  tempMean?: Float32Array | null;
+  lake?: Uint8Array | null;
+  /** From the erosion stage, when it has run: metres of rock taken from and silt laid on each cell. */
+  removed?: Float32Array | null;
+  deposited?: Float32Array | null;
+  /** Myth mode adds the natural wonders. */
+  mythMode?: boolean;
 }
 
 const isLand = (t: Terrain, i: number): boolean => t.height[i]! > t.sea;
@@ -369,6 +400,144 @@ function biomeCentres(t: Terrain, classes: readonly number[], onLand: boolean): 
   return out;
 }
 
+/** Lasting ice on high ground that is too small to be an ice cap: a glacier at its thickest point. */
+function glaciers(t: Terrain): Candidate[] {
+  const { grid: g, ice } = t;
+  if (!ice) return [];
+  const out: Candidate[] = [];
+  const cap = 4 * Math.PI * 0.004;
+  for (const cells of components(g, (i) => ice[i]! > 0)) {
+    let a = 0;
+    let thick = cells[0]!;
+    let mean = 0;
+    for (const c of cells) {
+      a += g.area[c]!;
+      mean += (t.height[c]! - t.sea) / cells.length;
+      if (ice[c]! > ice[thick]!) thick = c;
+    }
+    // A big sheet is an ice cap; a glacier lies on mountains.
+    if (a >= cap || mean < 700) continue;
+    out.push({
+      cell: thick,
+      score: ice[thick]! * Math.sqrt(cells.length),
+      props: {
+        thicknessM: Math.round(ice[thick]!),
+        areaKm2: Math.round(areaOf(g, cells, t.radiusKm)),
+      },
+    });
+  }
+  return out;
+}
+
+/** Rivers that have cut deep: the deepest cuts of the erosion stage on cells that are rivers. */
+function canyons(t: Terrain): Candidate[] {
+  const { grid: g, removed, river, flow } = t;
+  if (!removed || !river) return [];
+  const out: Candidate[] = [];
+  for (let i = 0; i < g.count; i++) {
+    if (!isLand(t, i) || river[i]! < 2 || removed[i]! < 120) continue;
+    out.push({
+      cell: i,
+      score: removed[i]! * (1 + Math.log10(1 + (flow?.[i] ?? 0))),
+      props: { depthM: Math.round(removed[i]!), flow: flow?.[i] ?? 0 },
+    });
+  }
+  return out;
+}
+
+/** Dry ground that water has worn: much-eroded land where little rain falls. */
+function badlands(t: Terrain): Candidate[] {
+  const { grid: g, removed, precip, tempMean } = t;
+  if (!removed || !precip) return [];
+  const dry = (i: number) =>
+    isLand(t, i) && precip[i]! < 450 && (tempMean?.[i] ?? 10) > 2 && removed[i]! >= 25;
+  const out: Candidate[] = [];
+  for (const cells of components(g, dry)) {
+    if (cells.length < 3) continue;
+    let cut = 0;
+    for (const c of cells) cut += removed[c]!;
+    out.push({
+      cell: centreCell(g, cells),
+      score: cut,
+      props: {
+        areaKm2: Math.round(areaOf(g, cells, t.radiusKm)),
+        meanCutM: Math.round(cut / cells.length),
+      },
+    });
+  }
+  return out;
+}
+
+/** Wide, flat lowland beside a great river, where silt has been laid down. */
+function floodplains(t: Terrain): Candidate[] {
+  const { grid: g, river, deposited } = t;
+  if (!river) return [];
+  const nearRiver = (i: number): boolean => {
+    if (river[i]! >= 2) return true;
+    for (let k = 0; k < 8; k++) {
+      const j = g.nbr8[i * 8 + k]!;
+      if (j !== i && river[j]! >= 2) return true;
+    }
+    return false;
+  };
+  // Flat is a slope (80 m over a 100 km cell), so it means the same at any resolution.
+  const flatRise = 0.0008 * g.cellWidth * t.radiusKm * 1000;
+  const plain = (i: number): boolean => {
+    if (!isLand(t, i) || t.height[i]! - t.sea > 350 || !nearRiver(i)) return false;
+    if (deposited && deposited[i]! < 3) return false;
+    let rise = 0;
+    for (let k = 0; k < 8; k++) {
+      const j = g.nbr8[i * 8 + k]!;
+      if (j !== i) rise = Math.max(rise, Math.abs(t.height[j]! - t.height[i]!));
+    }
+    return rise <= flatRise;
+  };
+  const out: Candidate[] = [];
+  for (const cells of components(g, plain)) {
+    if (cells.length < 3) continue;
+    out.push({
+      cell: centreCell(g, cells),
+      score: areaOf(g, cells, 1),
+      props: { areaKm2: Math.round(areaOf(g, cells, t.radiusKm)) },
+    });
+  }
+  return out;
+}
+
+/** Fresh water in a desert: a lake in dry country, or where a river dies in the sand. */
+function oases(t: Terrain): Candidate[] {
+  const { grid: g, biome, precip } = t;
+  if (!biome) return [];
+  const desert = (i: number) => biome[i] === SAND || biome[i] === ROCK || biome[i] === SCRUB;
+  const out: Candidate[] = [];
+  if (t.lake) {
+    const lake = t.lake;
+    for (const cells of components(g, (i) => lake[i] === 1)) {
+      const dry = cells.filter((c) => desert(c) || (precip?.[c] ?? 1000) < 250).length;
+      if (dry < cells.length * 0.6) continue;
+      out.push({
+        cell: centreCell(g, cells),
+        score: 1000 + areaOf(g, cells, 1),
+        props: { source: "lake", areaKm2: Math.round(areaOf(g, cells, t.radiusKm)) },
+      });
+    }
+  }
+  for (const f of t.rivers) {
+    if (f.geom !== "path" || f.props["endsAt"] !== "dry" || f.points.length < 2) continue;
+    const end = f.points[f.points.length - 1]!;
+    const cell = nearestCell(g, end);
+    if (!desert(cell) && (precip?.[cell] ?? 1000) >= 300) continue;
+    const flow = typeof f.props["flow"] === "number" ? f.props["flow"] : 0;
+    out.push({
+      cell,
+      position: end,
+      score: 100 + Math.log10(1 + flow),
+      props: { source: "river" },
+    });
+  }
+  return out;
+}
+
 /** The landmarks of a world, from plain inputs, so they can be tested without the pipeline. */
 export function findLandmarks(t: Terrain, seed: number, amount: LandmarkAmount): Feature[] {
   const g = t.grid;
@@ -387,6 +556,26 @@ export function findLandmarks(t: Terrain, seed: number, amount: LandmarkAmount):
   take("desert", biomeCentres(t, [SAND, ROCK], true), 0.3);
   take("forest", biomeCentres(t, [FOREST, JUNGLE, TAIGA], true), 0.3);
   take("ice-cap", biomeCentres(t, [ICE], true), 0.3);
+  take("glacier", glaciers(t), 0.15);
+  const canyonList = canyons(t);
+  take("canyon", canyonList, 0.12);
+  take("badlands", badlands(t), 0.25);
+  take("floodplain", floodplains(t), 0.2);
+  take("oasis", oases(t), 0.15);
+  if (t.mythMode) {
+    // Natural wonders: the world's superlatives, picked from what was found above.
+    const best = (kind: string, what: string): Candidate | null => {
+      const top = found.find((f) => f.kind === kind)?.picks[0];
+      return top ? { ...top, props: { ...top.props, what } } : null;
+    };
+    const wonders = [
+      best("range", "the highest summit in the world"),
+      best("canyon", "the deepest canyon in the world"),
+      best("waterfall", "the greatest falls in the world"),
+      best("ice-cap", "the greatest ice cap in the world"),
+    ].filter((c): c is Candidate => c !== null);
+    take("wonder", wonders, 0.05);
+  }
 
   const features: Feature[] = [];
   const used = new Set<string>();
@@ -428,12 +617,23 @@ export const landmarksStage: StageDef = {
   optionalDeps: ["erosion"],
   built: true,
   mvp: true,
-  inputsOf: (i) => ({ amount: i.stages.landmarks.amount, seaLevelM: i.planet.seaLevelM }),
+  inputsOf: (i) => ({
+    amount: i.stages.landmarks.amount,
+    seaLevelM: i.planet.seaLevelM,
+    mythMode: i.mythMode,
+  }),
   run: (ctx) => {
     ctx.progress(0, "Looking for landmarks");
     const t: Terrain = {
       grid: ctx.grid,
       height: heightsOf(ctx),
+      ice: optional(ctx, "climate.ice.thickness") as Float32Array | null,
+      precip: optional(ctx, "climate.precip.annual") as Float32Array | null,
+      tempMean: optional(ctx, "climate.temp.mean") as Float32Array | null,
+      lake: optional(ctx, "water.lake") as Uint8Array | null,
+      removed: ctx.has("erosion") ? (ctx.raster("erosion.removed") as Float32Array) : null,
+      deposited: ctx.has("erosion") ? (ctx.raster("erosion.deposited") as Float32Array) : null,
+      mythMode: ctx.inputs.mythMode,
       sea: ctx.inputs.planet.seaLevelM,
       radiusKm: EARTH_RADIUS_KM * ctx.inputs.planet.radiusEarth,
       biome: optional(ctx, "biomes.class") as Uint8Array | null,

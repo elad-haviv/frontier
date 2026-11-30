@@ -12,7 +12,17 @@ afterEach(() => {
 
 const status = (s: Snapshot, id: string) => s.stages.find((r) => r.id === id)!.status;
 const world = () => defaultInputs(48213, "Test");
-const BUILT = ["crust", "height", "climate", "water", "biomes", "landmarks", "civilisations"];
+const BUILT = [
+  "crust",
+  "height",
+  "climate",
+  "water",
+  "erosion",
+  "biomes",
+  "resources",
+  "landmarks",
+  "civilisations",
+];
 
 async function built(): Promise<WizardEngine> {
   engine = createEngine();
@@ -27,7 +37,7 @@ describe("the engine client on the main thread", () => {
     expect(engine.mode).toBe("inline");
   });
 
-  it("lists all eleven stages, and only seven of them can run", async () => {
+  it("lists all eleven stages, and only nine of them can run", async () => {
     engine = createEngine();
     const s = await engine.setInputs(world());
     expect(s.stages.map((r) => r.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
@@ -35,11 +45,11 @@ describe("the engine client on the main thread", () => {
     expect(s.stages.every((r) => r.status === "empty")).toBe(true);
   });
 
-  it("run all makes the seven built stages generated and leaves the later ones empty", async () => {
+  it("run all makes the nine built stages generated and leaves the later ones empty", async () => {
     const e = await built();
     const s = await e.snapshot();
     for (const id of BUILT) expect(status(s, id)).toBe("generated");
-    for (const id of ["plates", "erosion", "resources", "life"]) {
+    for (const id of ["plates", "life"]) {
       expect(status(s, id)).toBe("empty");
     }
     const frame = await e.frame(PREVIEW_N);
@@ -147,6 +157,41 @@ describe("the engine client on the main thread", () => {
     const { snapshot } = await e.run({ scope: "from", stage: "climate", n: PREVIEW_N }).done;
     expect(snapshot.version).not.toBe(v1);
   });
+
+  it("reopens a world with erosion in it as it was: what reads the eroded heights is not made stale, and what was out of date still is", async () => {
+    const e = await built();
+    // Erosion's strength changes: it and what reads its heights are out of date.
+    const changed = updateInputs(world(), (d) => void (d.stages.erosion.strength = 2));
+    const snap = await e.setInputs(changed);
+    expect(status(snap, "erosion")).toBe("stale");
+    expect(status(snap, "biomes")).toBe("stale");
+    expect(status(snap, "water")).toBe("generated");
+    expect(snap.stages.find((r) => r.id === "erosion")!.reason).toBe("Erosion strength changed");
+    expect(snap.stages.find((r) => r.id === "biomes")!.deps).toContain("erosion");
+
+    // A second engine reopens it from the inputs and the record of what each stage ran with.
+    const second = createEngine();
+    try {
+      await second.setInputs(changed);
+      const have = snap.stages.filter((r) => r.hasOutputs).map((r) => r.id);
+      const { snapshot } = await second.restore({ have, ran: snap.ran, n: PREVIEW_N }).done;
+      for (const r of snap.stages) expect(status(snapshot, r.id), r.id).toBe(r.status);
+      // Opening it again as it was saved with erosion in place: nothing is stale.
+      const fresh = createEngine();
+      try {
+        await fresh.setInputs(world());
+        const done = await fresh.restore({ have, ran: { versions: [], stages: {} }, n: PREVIEW_N })
+          .done;
+        await fresh.setInputs(world());
+        expect(status(await fresh.snapshot(), "biomes")).toBe("generated");
+        expect(done.report.ran.some((x) => x.stage === "erosion")).toBe(true);
+      } finally {
+        fresh.dispose();
+      }
+    } finally {
+      second.dispose();
+    }
+  }, 60_000);
 
   it("a cancelled run settles as cancelled and leaves the pipeline usable", async () => {
     engine = createEngine();

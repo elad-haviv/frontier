@@ -3,8 +3,9 @@
  * handle. They only report what the person did; the page decides what it means.
  */
 import { Pause, Play } from "lucide-react";
-import { type PointerEvent as ReactPointer, useRef, useState } from "react";
+import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
 import { type ViewId, legendOf } from "../../wizard/index.ts";
+import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Seg } from "./Seg.tsx";
 import {
@@ -27,6 +28,11 @@ export function LayerBar({
   value: ViewId;
   onChange: (v: ViewId) => void;
 }) {
+  // Where the layers sit in a row that scrolls, the one chosen stays in view.
+  useEffect(() => {
+    const on = document.querySelector<HTMLElement>('.ww-layers [aria-pressed="true"]');
+    on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [value]);
   return (
     <Seg
       label="Layers"
@@ -43,10 +49,24 @@ export function LayerBar({
   );
 }
 
-export function Legend({ view, seaM, month }: { view: ViewId; seaM: number; month: MonthValue }) {
+export function Legend({
+  view,
+  seaM,
+  month,
+  resource,
+}: {
+  view: ViewId;
+  seaM: number;
+  month: MonthValue;
+  resource?: ResourceId | undefined;
+}) {
   // On a phone the legend starts folded to its title, so it does not hide the map.
   const [open] = useState(() => window.innerWidth >= 640);
-  const legend = legendOf(view, { seaLevelM: seaM, month: month === 0 ? "year" : month });
+  const legend = legendOf(view, {
+    seaLevelM: seaM,
+    month: month === 0 ? "year" : month,
+    ...(resource ? { resource } : {}),
+  });
   return (
     <details className="ww-legend" open={open}>
       <summary>
@@ -80,6 +100,38 @@ export function Legend({ view, seaM, month }: { view: ViewId; seaM: number; mont
         </ul>
       )}
     </details>
+  );
+}
+
+/**
+ * Which resource the resources view shows. A resource the planet cannot have (no life, no coal) is
+ * listed but cannot be picked, and says why.
+ */
+export function ResourcePick({
+  value,
+  onChange,
+  has,
+}: {
+  value: ResourceId;
+  onChange: (r: ResourceId) => void;
+  has: (r: ResourceId) => boolean;
+}) {
+  return (
+    <label className="ww-resource-pick" data-nodrag>
+      <span>Resource</span>
+      <select
+        aria-label="Resource"
+        value={value}
+        onChange={(e) => onChange(e.target.value as ResourceId)}
+      >
+        {RESOURCE_IDS.map((r) => (
+          <option key={r} value={r} disabled={!has(r)}>
+            {RESOURCE_NAMES[r]}
+            {has(r) ? "" : " (not on this planet)"}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

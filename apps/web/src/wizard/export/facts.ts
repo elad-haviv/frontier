@@ -24,7 +24,7 @@ const round = (v: number, step: number) => Math.round(v / step) * step;
 export function groundFacts(world: RenderWorld, p: Vec3): string[] {
   const c = cellAt(world.grid, p[0], p[1], p[2]);
   const out: string[] = [];
-  const h = world.raster("height.v0")?.[c];
+  const h = (world.raster("erosion.height") ?? world.raster("height.v0"))?.[c];
   if (h !== undefined) {
     const up = h - world.seaLevelM;
     out.push(
@@ -94,6 +94,14 @@ export function featureFacts(
   if (len !== null) lines.push(`Length: about ${round(len, 10).toLocaleString("en")} km`);
   const drop = num("dropM");
   if (drop !== null) lines.push(`Drop: about ${round(drop, 10).toLocaleString("en")} m`);
+  const depth = num("depthM");
+  if (depth !== null) lines.push(`Cut: about ${round(depth, 10).toLocaleString("en")} m deep`);
+  const thick = num("thicknessM");
+  if (thick !== null) lines.push(`Ice: about ${round(thick, 10).toLocaleString("en")} m thick`);
+  if (typeof p["what"] === "string") lines.push(`Known as ${p["what"]}`);
+  if (typeof p["resource"] === "string" && typeof p["richness"] === "string") {
+    lines.push(`Resource: ${p["resource"]}, a ${p["richness"]} deposit`);
+  }
   if (p["navigable"] === true) lines.push("Navigable by boat");
   if (p["salt"] === true) lines.push("A salt lake");
   lines.push(...groundFacts(world, row.position));

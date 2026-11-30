@@ -203,16 +203,16 @@ export const RIVER_RGB: readonly Rgb[] = [
 
 /** Permanent land ice by thickness: thin and blue at the edge, thick and white in the middle. */
 const ICE_THICK_STOPS: readonly Stop[] = [
-  [0, 186, 214, 236],
-  [800, 214, 232, 246],
-  [2500, 250, 252, 255],
+  [0, 140, 186, 232],
+  [800, 190, 218, 246],
+  [2500, 252, 253, 255],
 ];
 export const iceThicknessRgb = (m: number, out: Rgb = [0, 0, 0]): Rgb =>
   rampInto(ICE_THICK_STOPS, m, out);
 /** Land with nothing on it in the ice view, and the snow laid over it. */
 export const BARE_LAND: Readonly<Rgb> = [150, 142, 124];
-export const SEASONAL_SNOW: Readonly<Rgb> = [214, 224, 236];
-export const SEA_ICE: Readonly<Rgb> = [196, 222, 236];
+export const SEASONAL_SNOW: Readonly<Rgb> = [228, 230, 226];
+export const SEA_ICE: Readonly<Rgb> = [170, 212, 226];
 
 /** Net change in metres: negative is rock taken away (warm), positive is silt laid down (cool). */
 export const EROSION_RANGE_M = 300;

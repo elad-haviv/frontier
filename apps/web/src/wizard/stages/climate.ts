@@ -24,13 +24,7 @@ import { listStages, type StageContext, type StageDef } from "../core/pipeline.t
 import { clamp, latLonToVec } from "../core/util.ts";
 import { type PlanetCard, monthLayerId } from "../core/worldState.ts";
 import { systemKeys } from "../system/link.ts";
-import {
-  ICE_AGE_COOLING_C,
-  landIce,
-  seaIceCover,
-  snowCover,
-  snowShare,
-} from "./ice.ts";
+import { ICE_AGE_COOLING_C, landIce, seaIceCover, snowCover, snowShare } from "./ice.ts";
 
 // ---- Tunable constants ---------------------------------------------------------------------------
 // Chosen so Earth-like defaults give: equator ~27 C, 60 deg ~0 C, poles well below freezing;

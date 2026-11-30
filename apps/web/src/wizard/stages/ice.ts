@@ -7,8 +7,9 @@
  *   climate.ice.thickness permanent land ice (ice sheets and glaciers) in metres, 0 where none
  *
  * Rules, kept simple on purpose:
- *  - Permanent land ice where even the warmest month is at or below freezing and at least
- *    `ICE_MIN_SNOW_MM` of rain a year falls as snow. A dry cold place (a polar desert) stays bare.
+ *  - Permanent land ice where even the warmest month is at or below freezing, in a cold region
+ *    where at least `ICE_MIN_SNOW_MM` of rain a year falls as snow somewhere (the ice flows out
+ *    over the dry middle of a sheet). A cold region where it never snows (a polar desert) stays bare.
  *  - Its thickness grows from the margin toward the middle like a dome, a little more where it snows more.
  *  - Seasonal snow lies on land whose month is colder than about freezing.
  *  - Sea ice covers sea whose month is colder than about the freezing point of sea water.
@@ -39,9 +40,9 @@ export function snowCover(tempC: number): number {
   return clamp((1 - tempC) / 4, 0, 1);
 }
 
-/** Sea ice cover at a monthly mean temperature, 0..1: complete at -7 C or colder, none at -1 C. */
+/** Sea ice cover at a monthly mean temperature, 0..1: complete at -12 C or colder, none at -4 C. */
 export function seaIceCover(tempC: number): number {
-  return clamp((-1 - tempC) / 6, 0, 1);
+  return clamp((-4 - tempC) / 8, 0, 1);
 }
 
 export interface IceInput {
@@ -59,8 +60,25 @@ export function landIce(input: IceInput): Float32Array {
   const { grid: g, land, tempMax, snowMm } = input;
   const out = new Float32Array(g.count);
   const has = new Uint8Array(g.count);
+  // Cold land that gets snow is where ice builds; it spreads over the cold land joined to it, which
+  // is how the dry middle of a sheet (a polar desert) is covered too.
+  const cold = (i: number) => land[i] === 1 && tempMax[i]! <= ICE_TMAX_C;
+  const spread: number[] = [];
   for (let i = 0; i < g.count; i++) {
-    if (land[i] === 1 && tempMax[i]! <= ICE_TMAX_C && snowMm[i]! >= ICE_MIN_SNOW_MM) has[i] = 1;
+    if (cold(i) && snowMm[i]! >= ICE_MIN_SNOW_MM) {
+      has[i] = 1;
+      spread.push(i);
+    }
+  }
+  for (let q = 0; q < spread.length; q++) {
+    const i = spread[q]!;
+    for (let k = 0; k < 8; k++) {
+      const j = g.nbr8[i * 8 + k]!;
+      if (!has[j] && cold(j)) {
+        has[j] = 1;
+        spread.push(j);
+      }
+    }
   }
   // Steps from the margin, over the four edge neighbours (a flood from the cells at the edge).
   const steps = new Int32Array(g.count).fill(-1);
@@ -101,7 +119,11 @@ export function landIce(input: IceInput): Float32Array {
  * The metres of sea level the ice holds back: its volume as water, spread over the sea. `sea` is 1
  * for sea cells. 0 for a world with no sea.
  */
-export function iceSeaEquivalentM(grid: Grid, thickness: ArrayLike<number>, sea: Uint8Array): number {
+export function iceSeaEquivalentM(
+  grid: Grid,
+  thickness: ArrayLike<number>,
+  sea: Uint8Array,
+): number {
   let volume = 0;
   let ocean = 0;
   for (let i = 0; i < grid.count; i++) {

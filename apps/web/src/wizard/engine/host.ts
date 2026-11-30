@@ -192,11 +192,16 @@ export class EngineHost {
 
   // ---- Reading ------------------------------------------------------------------------------------
 
-  /** The stages a stage is built from, directly or not, in run order. */
-  private ancestors(stage: StageId): StageId[] {
+  /**
+   * The stages a stage is built from, directly or not, in run order. The stages it only uses when
+   * they have results (`optionalDeps`) count when they are in `optionalIn`.
+   */
+  private ancestors(stage: StageId, optionalIn?: ReadonlySet<StageId>): StageId[] {
     const seen = new Set<StageId>();
     const visit = (id: StageId) => {
-      for (const d of this.pipeline.def(id).deps) {
+      const def = this.pipeline.def(id);
+      const reads = [...def.deps, ...(def.optionalDeps ?? []).filter((d) => optionalIn?.has(d))];
+      for (const d of reads) {
         if (!seen.has(d)) {
           seen.add(d);
           visit(d);
@@ -215,15 +220,26 @@ export class EngineHost {
     const p = this.pipeline;
     const inputs = p.inputs;
     // Stages that were built along the way (a missing dependency) were not noted when they ran.
-    for (const id of this.ancestors(stage)) {
+    for (const id of this.ancestors(stage, this.built())) {
       if (!this.notes.has(id) && p.outputs(id, PREVIEW_N)) this.noteOne(id, inputs);
     }
     this.noteOne(stage, inputs);
   }
 
+  /** The stages that have results at the coarse size. */
+  private built(): Set<StageId> {
+    const p = this.pipeline;
+    return new Set(
+      p
+        .stages(PREVIEW_N)
+        .filter((s) => p.outputs(s.id, PREVIEW_N))
+        .map((s) => s.id),
+    );
+  }
+
   private noteOne(stage: StageId, inputs: WorldInputs): void {
     const chain: Partial<Record<StageId, Projection>> = {};
-    for (const id of this.ancestors(stage)) {
+    for (const id of this.ancestors(stage, this.built())) {
       const n = this.notes.get(id);
       if (n) chain[id] = n.own;
     }
@@ -294,6 +310,7 @@ export class EngineHost {
       .stages(req.n)
       .filter((s) => s.built && req.have.includes(s.id))
       .map((s) => s.id);
+    const haveSet = new Set(have);
     const versionOf = (at: number | undefined): WorldInputs =>
       at === undefined ? current : applyPatch(current, req.ran.versions[at]);
     const plans = new Map<
@@ -302,7 +319,7 @@ export class EngineHost {
     >();
     for (const id of have) {
       const rec = req.ran.stages[id];
-      const order = this.ancestors(id).filter((a) => p.def(a).built);
+      const order = this.ancestors(id, haveSet).filter((a) => p.def(a).built);
       const chain: Partial<Record<StageId, WorldInputs>> = {};
       for (const a of order) chain[a] = versionOf(rec?.chain?.[a]);
       plans.set(id, { own: versionOf(rec?.own), chain, order });

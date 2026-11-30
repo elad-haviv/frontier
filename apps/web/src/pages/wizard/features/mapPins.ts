@@ -4,6 +4,7 @@
  * its pointer events to the handlers in `MapPins`.
  */
 import type { Vec3 } from "../../../wizard/index.ts";
+import { DEPOSIT_KINDS } from "../../../wizard/stages/resources.ts";
 import { type Camera, type MapMode, type Marker, project } from "../mapDraw.ts";
 
 export interface PinPoint {
@@ -22,14 +23,21 @@ export interface PinPoint {
   rank: number;
 }
 
-/** The order names are written in: capitals, cities, ranges and peaks, lakes, the rest, towns, springs. */
+const GREAT_LANDFORMS = new Set(["glacier", "canyon", "floodplain", "badlands", "oasis"]);
+
+/**
+ * The order names are written in: capitals, cities, ranges, peaks and natural wonders, lakes and
+ * the great landforms (glaciers, canyons, floodplains, badlands, oases), the rest, towns, resource
+ * deposits and springs.
+ */
 export function labelRank(kind: string, props: Record<string, unknown>): number {
   if (kind === "settlement") {
     const size = props["size"];
     return size === "capital-candidate" ? 0 : size === "city" ? 1 : size === "town" ? 5 : 4;
   }
-  if (kind === "range" || kind === "peak") return 2;
-  if (kind === "lake") return 3;
+  if (kind === "range" || kind === "peak" || kind === "wonder") return 2;
+  if (kind === "lake" || GREAT_LANDFORMS.has(kind)) return 3;
+  if (kind in DEPOSIT_KINDS) return 5;
   if (kind === "spring" || kind === "river-source") return 6;
   return 4;
 }
@@ -91,7 +99,8 @@ const COLOURS: Record<string, string> = {
   landmark: "#f2d28a",
   custom: "#f2d28a",
 };
-const colourOf = (kind: string): string => COLOURS[kind] ?? "#9ad1a0";
+const colourOf = (kind: string): string =>
+  COLOURS[kind] ?? (kind in DEPOSIT_KINDS ? "#c9a0e0" : "#9ad1a0");
 
 /** How near the pointer must be to a pin to pick it, in CSS pixels. */
 export const PICK_REACH = 12;

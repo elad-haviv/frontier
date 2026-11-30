@@ -81,7 +81,9 @@ export interface SiteInput {
    * The resource maps (percent) of the resources stage, when it has run: fertile soil, fresh
    * water and the deposits that make a site worth having. Without them the biome says all there is.
    */
-  resources?: Partial<Record<"fertile" | "water" | "metals" | "coal" | "salt" | "stone", Uint8Array>>;
+  resources?: Partial<
+    Record<"fertile" | "water" | "metals" | "coal" | "salt" | "stone", Uint8Array>
+  >;
 }
 
 /** A deposit within a cell or its neighbours counts at this percent or more. */
@@ -152,7 +154,8 @@ export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string
     if (sheltered) water.push({ v: 0.75, why: "sheltered coast" });
     else if (coast) water.push({ v: 0.5, why: "coast" });
     if (s.precip[i]! > 600) water.push({ v: 0.3, why: "rain" });
-    if (res?.water && res.water[i]! >= 60) water.push({ v: 0.25 + 0.5 * (res.water[i]! / 100), why: "fresh water" });
+    if (res?.water && res.water[i]! >= 60)
+      water.push({ v: 0.25 + 0.5 * (res.water[i]! / 100), why: "fresh water" });
     if (water.length === 0) continue;
     water.sort((a, b2) => b2.v - a.v);
     const best = water[0]!;
@@ -181,8 +184,10 @@ export function scoreSites(s: SiteInput): { score: Float32Array; reasons: string
       }
     }
     const depositBonus = deposit ? 1.12 : 1;
-    score[i] =
-      Math.min(1, waterScore * (0.35 + 0.65 * mild) * (0.15 + 0.85 * fertile) * clamp01(high) * depositBonus);
+    score[i] = Math.min(
+      1,
+      waterScore * (0.35 + 0.65 * mild) * (0.15 + 0.85 * fertile) * clamp01(high) * depositBonus,
+    );
     const why = water.slice(0, 2).map((w) => w.why);
     if (mild >= 0.6) why.push("mild");
     if (fertile >= 0.6) why.push(soil !== null ? "fertile soil" : "fertile");

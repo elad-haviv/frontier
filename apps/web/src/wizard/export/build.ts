@@ -26,6 +26,7 @@ import { SEA } from "../../map/findPaths/climate.ts";
 import { newItemId } from "../../map/viewUrl.ts";
 import { type Feature, type Raster, toEquirect } from "../core/index.ts";
 import { COAST, OCEAN } from "../stages/biomes.ts";
+import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { type FeatureRow, describe } from "../features/model.ts";
 import { lonLat, splitAtSeam } from "./geojson.ts";
 
@@ -38,6 +39,8 @@ export interface ExportParts {
   lakes: boolean;
   landmarks: boolean;
   settlements: boolean;
+  /** Notable deposits (ore, coal, oil, salt, stone, fish) as markers on a layer of their own. Left out means yes. */
+  resources?: boolean;
   /** Markers only for places that have a name. */
   namedOnly: boolean;
 }
@@ -152,6 +155,7 @@ export function riverLines(rivers: readonly Feature[], most = 80): [number, numb
 export const WATER_LAYER = "Rivers and lakes";
 export const LANDMARKS_LAYER = "Landmarks";
 export const SETTLEMENTS_LAYER = "Settlements";
+export const RESOURCES_LAYER = "Resources";
 
 /** What the map is built from. */
 export interface BuildInput {
@@ -177,10 +181,19 @@ export interface Built {
   addStyles: MapStyle[];
   /** Markers that stand for entries: the screen links them by path when the map is saved. */
   link: { id: string; path: string }[];
-  counts: { zones: number; lakes: number; rivers: number; landmarks: number; settlements: number };
+  counts: {
+    zones: number;
+    lakes: number;
+    rivers: number;
+    landmarks: number;
+    settlements: number;
+    /** Only present when the map has resource markers. */
+    resources?: number;
+  };
 }
 
 const SETTLEMENT_KINDS = new Set(["settlement"]);
+const RESOURCE_KINDS = new Set(Object.keys(DEPOSIT_KINDS));
 const LANDMARK_SKIP = new Set(["river", "spring", "delta"]);
 
 /** Which of the rows go to the map as markers: landmarks and the author's places, and peaks and lakes. */
@@ -189,6 +202,7 @@ export function markerRows(rows: readonly FeatureRow[], parts: ExportParts): Fea
     if (r.geom !== "point") return false;
     if (parts.namedOnly && !r.name) return false;
     if (SETTLEMENT_KINDS.has(r.kind)) return parts.settlements;
+    if (RESOURCE_KINDS.has(r.kind)) return parts.resources !== false;
     return parts.landmarks && !LANDMARK_SKIP.has(r.kind);
   });
 }
@@ -207,7 +221,7 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
   const layers: MapLayer[] = [...made.layers];
   const features: MapFeature[] = [];
   const link: Built["link"] = [];
-  const counts = { zones: 0, lakes: 0, rivers: 0, landmarks: 0, settlements: 0 };
+  const counts: Built["counts"] = { zones: 0, lakes: 0, rivers: 0, landmarks: 0, settlements: 0 };
   const layer = (name: string, color: string): string => {
     const l = orderLayer({ id: newItemId(), name, visible: true, color });
     layers.unshift(l);
@@ -280,9 +294,11 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
 
   const markers = markerRows(input.rows, parts);
   const settle = markers.filter((r) => SETTLEMENT_KINDS.has(r.kind));
-  const land = markers.filter((r) => !SETTLEMENT_KINDS.has(r.kind));
+  const deposits = markers.filter((r) => RESOURCE_KINDS.has(r.kind));
+  const land = markers.filter((r) => !SETTLEMENT_KINDS.has(r.kind) && !RESOURCE_KINDS.has(r.kind));
   for (const [rows, name, color, key] of [
     [land, LANDMARKS_LAYER, "#6b5a3c", "landmarks"],
+    [deposits, RESOURCES_LAYER, "#7a4a8a", "resources"],
     [settle, SETTLEMENTS_LAYER, "#9a3b1f", "settlements"],
   ] as const) {
     if (rows.length === 0) continue;
@@ -302,7 +318,7 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
         } as MapFeature),
       );
       if (r.entryPath) link.push({ id: markerId, path: r.entryPath });
-      counts[key]++;
+      counts[key] = (counts[key] ?? 0) + 1;
     }
   }
 
@@ -348,6 +364,7 @@ export function summaryWords(counts: Built["counts"]): string {
   add(counts.lakes, "lake", "lakes");
   add(counts.rivers, "river", "rivers");
   add(counts.landmarks, "landmark marker", "landmark markers");
+  add(counts.resources ?? 0, "resource marker", "resource markers");
   add(counts.settlements, "settlement marker", "settlement markers");
   return bits.length ? bits.join(", ") : "no zones, lines or markers";
 }

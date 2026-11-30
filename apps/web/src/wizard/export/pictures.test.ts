@@ -21,7 +21,10 @@ describe("pictures", () => {
 
     const h = heightPicture(source, 96)!;
     expect([h.pixels.width, h.pixels.height]).toEqual([96, 48]);
-    const range = heightRange(rasters["height.v0"]!);
+    // Erosion has run in this world, so the height map is of the eroded heights.
+    expect(rasters["erosion.height"]).toBeDefined();
+    const range = heightRange(rasters["erosion.height"]!);
+    expect(range.highM).toBeLessThan(heightRange(rasters["height.v0"]!).highM);
     expect(h.lowM).toBe(range.lowM);
     expect(h.highM).toBe(range.highM);
     expect(h.highM).toBeGreaterThan(h.lowM);

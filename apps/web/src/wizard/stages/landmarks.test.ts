@@ -133,3 +133,101 @@ describe("landmarks stage", () => {
         expect(distance(g, picks[i]!.cell, picks[j]!.cell)).toBeGreaterThanOrEqual(0.5);
   });
 });
+
+describe("landmarks stage: the full list", () => {
+  const many = (d: ReturnType<typeof defaultInputs>) => void (d.stages.landmarks.amount = "many");
+
+  it("derives glaciers, canyons, badlands, floodplains and oases, each with facts for its entry", async () => {
+    const p = await world(48213, many, 48);
+    const fs = landmarksOf(p);
+    const kinds = byKind(fs);
+    for (const k of ["glacier", "canyon", "badlands", "floodplain", "oasis"]) {
+      expect(kinds[k], k).toBeGreaterThan(0);
+      expect(LANDMARK_KINDS[k], k).toBeDefined();
+    }
+    const of = (k: string) => fs.filter((f) => f.kind === k);
+    for (const f of of("glacier")) {
+      expect(f.props["thicknessM"]).toBeGreaterThan(0);
+      expect(f.props["areaKm2"]).toBeGreaterThan(0);
+    }
+    for (const f of of("canyon")) expect(f.props["depthM"]).toBeGreaterThanOrEqual(120);
+    for (const f of of("badlands")) expect(f.props["areaKm2"]).toBeGreaterThan(0);
+    for (const f of of("floodplain")) expect(f.props["areaKm2"]).toBeGreaterThan(0);
+    for (const f of of("oasis")) expect(["lake", "river"]).toContain(f.props["source"]);
+  }, 60_000);
+
+  it("puts glaciers on ice that is on mountains, and canyons on rivers that eroded", async () => {
+    const p = await world(48213, many, 48);
+    const g = makeGrid(48);
+    const ice = p.raster("climate.ice.thickness", 48)!;
+    const removed = p.raster("erosion.removed", 48)!;
+    const river = p.raster("water.river", 48)!;
+    const at = (pos: Vec3): number => {
+      let best = 0;
+      let cell = 0;
+      for (let i = 0; i < g.count; i++) {
+        const d = g.x[i]! * pos[0] + g.y[i]! * pos[1] + g.z[i]! * pos[2];
+        if (d > best) {
+          best = d;
+          cell = i;
+        }
+      }
+      return cell;
+    };
+    for (const f of landmarksOf(p)) {
+      if (f.geom !== "point") continue;
+      if (f.kind === "glacier") expect(ice[at(f.position)]).toBeGreaterThan(0);
+      if (f.kind === "canyon") {
+        expect(river[at(f.position)]).toBeGreaterThanOrEqual(2);
+        expect(removed[at(f.position)]).toBeGreaterThanOrEqual(120);
+      }
+    }
+  }, 60_000);
+
+  it("makes no canyons without the erosion stage, and no wonders outside myth mode", async () => {
+    registerWizardStages();
+    const p = new Pipeline(updateInputs(defaultInputs(48213, "t"), many), { resolution: 32 });
+    for (const id of ["crust", "height", "climate", "water", "biomes", "landmarks"] as const) {
+      await p.run(id);
+    }
+    const kinds = byKind(landmarksOf(p));
+    expect(kinds["canyon"] ?? 0).toBe(0);
+    expect(kinds["badlands"] ?? 0).toBe(0);
+    expect(kinds["wonder"] ?? 0).toBe(0);
+    expect(kinds["glacier"]).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("adds natural wonders in myth mode: the superlatives, drawn from what was found", async () => {
+    const p = await world(48213, (d) => {
+      many(d);
+      d.mythMode = true;
+    });
+    const fs = landmarksOf(p);
+    const wonders = fs.filter((f) => f.kind === "wonder");
+    expect(wonders.length).toBeGreaterThanOrEqual(1);
+    for (const w of wonders) expect(typeof w.props["what"]).toBe("string");
+    expect(wonders.some((w) => /highest summit/.test(String(w.props["what"])))).toBe(true);
+    expect(wonders.length).toBeLessThanOrEqual(landmarkCount("wonder", "many"));
+  }, 60_000);
+
+  it("keeps the new landmarks' ids when the stage runs again", async () => {
+    const p = await world(48213, many, 48);
+    const first = landmarksOf(p).map((f) => f.id);
+    await p.run("landmarks", { n: 48, force: true });
+    expect(landmarksOf(p).map((f) => f.id)).toEqual(first);
+  }, 60_000);
+
+  it("reads the eroded heights once erosion has run, so its canyons come with it", async () => {
+    registerWizardStages();
+    const p = new Pipeline(updateInputs(defaultInputs(48213, "t"), many), { resolution: 32 });
+    for (const id of ["crust", "height", "climate", "water", "biomes", "landmarks"] as const) {
+      await p.run(id);
+    }
+    expect(p.status("landmarks")).toBe("generated");
+    await p.run("erosion");
+    expect(p.status("landmarks")).toBe("stale");
+    await p.runFrom("erosion");
+    expect(p.status("landmarks")).toBe("generated");
+    expect(byKind(landmarksOf(p))["canyon"]).toBeGreaterThan(0);
+  }, 60_000);
+});

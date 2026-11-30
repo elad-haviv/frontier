@@ -1351,3 +1351,114 @@
     display: none;
   }
 }
+
+/* ---- The surface level, completed: new controls and the middle layout --------------------- */
+
+/* Which resource the Resources layer shows: on the map's top-left corner. */
+.ww-resource-pick {
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 7px;
+  background: var(--map-panel);
+  color: var(--map-ink);
+  font-size: 0.78rem;
+}
+.ww-resource-pick select {
+  max-width: 12rem;
+  font-size: 0.8rem;
+}
+.ww-ice p {
+  margin: 0 0 0.4rem;
+  font-size: 0.82rem;
+}
+
+/* The map's own width, not the page's, decides how the toolbar sits: the layers in one row that
+   scrolls sideways (with a fade at its end), then the projection, overlays and tools in a second. */
+.ww-center {
+  container-type: inline-size;
+  container-name: wwc;
+}
+@container wwc (max-width: 62rem) {
+  .ww-toolbar {
+    gap: 0.35rem 0.5rem;
+  }
+  .ww-toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+    align-items: center;
+    flex: 1 0 100%;
+  }
+  .ww-layers {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ww-layers::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    flex: 0 0 1.5rem;
+    background: linear-gradient(to right, transparent, var(--paper-raised));
+    pointer-events: none;
+  }
+  .ww-layers button {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+/* A middle width (a laptop with the library open): the pipeline stays on the left, and the stage's
+   controls move under the map, in a panel that can be folded away. */
+.ww-right-fold {
+  display: none;
+}
+@container ww (min-width: 52rem) and (max-width: 75.99rem) {
+  .ww-body {
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto fit-content(15rem);
+    grid-template-areas: "left center" "left actions" "left right";
+  }
+  .ww-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .ww-actions > button {
+    flex: 1 1 auto;
+    min-height: 2.3rem;
+  }
+  .ww-right {
+    border-top: 1px solid var(--rule);
+    padding-top: 0.2rem;
+  }
+  .ww-right-fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.2rem;
+    padding: 0.2rem 0.3rem;
+    border: 0;
+    background: none;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: left;
+  }
+  .ww-right-fold svg {
+    transition: transform 0.15s;
+  }
+  .ww-right[data-folded] .ww-right-fold svg {
+    transform: rotate(-90deg);
+  }
+  .ww-right[data-folded] > :not(.ww-right-fold) {
+    display: none;
+  }
+}

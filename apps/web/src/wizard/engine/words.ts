@@ -2,6 +2,7 @@
  * What a re-run changed, in words, for the before/after comparison. Layers are named the way the
  * person knows them, and the twelve months of a climate layer count as one.
  */
+import { RESOURCE_NAMES, type ResourceId } from "../stages/resourceIds.ts";
 import type { PreviewSummary } from "./protocol.ts";
 
 const LAYER_WORDS: Record<string, string> = {
@@ -16,6 +17,10 @@ const LAYER_WORDS: Record<string, string> = {
   "water.river": "Rivers",
   "biomes.class": "Biomes",
   "biomes.koppen": "Biomes",
+  "climate.ice.thickness": "Ice sheets",
+  "erosion.height": "Heights",
+  "erosion.removed": "Rock removed",
+  "erosion.deposited": "Silt laid down",
 };
 
 /** The name of a layer for a sentence: "climate.temp.03" is "Temperature". */
@@ -27,6 +32,11 @@ export function layerWords(layer: string): string {
     if (parts[1] === "temp") return "Temperature";
     if (parts[1] === "precip") return "Rainfall";
     if (parts[1] === "windU" || parts[1] === "windV") return "Wind";
+    if (parts[1] === "snow") return "Snow cover";
+    if (parts[1] === "seaice") return "Sea ice";
+  }
+  if (parts[0] === "resources" && parts[1] && parts[1] in RESOURCE_NAMES) {
+    return RESOURCE_NAMES[parts[1] as ResourceId];
   }
   // Any other layer: its own name, in words ("civilisations.habitability" is "Habitability").
   const own = parts

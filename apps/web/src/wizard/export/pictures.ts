@@ -54,7 +54,7 @@ export function heightRange(heights: Raster): { lowM: number; highM: number } {
 
 /** The height map: 8-bit grey, black the lowest ground (or sea floor), white the highest. */
 export function heightPicture(source: PictureSource, width: number): HeightPicture | null {
-  const heights = source.rasters["height.v0"];
+  const heights = source.rasters["erosion.height"] ?? source.rasters["height.v0"];
   if (!heights) return null;
   const grid = makeGrid(source.n);
   const { lowM, highM } = heightRange(heights);

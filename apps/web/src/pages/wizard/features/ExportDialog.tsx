@@ -264,6 +264,12 @@ export function ExportDialog({
           onChange={(v) => setPart("landmarks", v)}
         />
         <Part
+          label="Resource deposits as markers"
+          n={each?.resources ?? 0}
+          on={parts.resources !== false}
+          onChange={(v) => setPart("resources", v)}
+        />
+        <Part
           label="Settlements as markers"
           n={each?.settlements}
           on={parts.settlements}

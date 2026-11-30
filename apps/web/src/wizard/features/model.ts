@@ -19,6 +19,7 @@ import {
   lockFeature,
 } from "../core/index.ts";
 import { LANDMARK_KINDS } from "../stages/landmarks.ts";
+import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { makeName } from "./names.ts";
 
 /** How each kind of place reads, for the groups and the one-line label. */
@@ -29,6 +30,9 @@ export const KIND_WORDS: Record<string, { singular: string; plural: string }> = 
   spring: { singular: "Spring", plural: "Springs" },
   delta: { singular: "Delta", plural: "Deltas" },
   ...LANDMARK_KINDS,
+  ...Object.fromEntries(
+    Object.entries(DEPOSIT_KINDS).map(([k, v]) => [k, { singular: v.singular, plural: v.plural }]),
+  ),
   settlement: { singular: "Settlement", plural: "Settlements" },
   landmark: { singular: "Landmark", plural: "Landmarks" },
   custom: { singular: "Place", plural: "Places" },
@@ -47,6 +51,7 @@ const KIND_ORDER = [
   "landmark",
   "custom",
   ...Object.keys(LANDMARK_KINDS),
+  ...Object.keys(DEPOSIT_KINDS),
   "peak",
   "lake",
   "river",
@@ -105,6 +110,11 @@ export function describe(kind: string, props: Record<string, unknown>): string {
   if (len !== null) bits.push(`${len.toLocaleString("en")} km`);
   const drop = num("dropM");
   if (drop !== null) bits.push(`drops ${drop.toLocaleString("en")} m`);
+  const depth = num("depthM");
+  if (depth !== null) bits.push(`${depth.toLocaleString("en")} m deep`);
+  const thick = num("thicknessM");
+  if (thick !== null) bits.push(`${thick.toLocaleString("en")} m of ice`);
+  if (typeof props["richness"] === "string") bits.push(props["richness"]);
   if (typeof props["size"] === "string") bits.push(String(props["size"]).replace(/-/g, " "));
   if (props["salt"] === true) bits.push("salt");
   const base = kindWords(kind).singular;

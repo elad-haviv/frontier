@@ -13,6 +13,46 @@ import {
 } from "./worldState.ts";
 import { stableHash } from "./util.ts";
 
+describe("the surface settings", () => {
+  it("has defaults for erosion, resources and the ice age, and old saved worlds without them still open", () => {
+    const a = defaultInputs(1);
+    expect(a.stages.erosion).toEqual({ strength: 1, years: 1, deposition: 1, slopes: 1 });
+    expect(a.stages.resources.abundance).toBe("normal");
+    expect(a.stages.climate.iceAge).toBe(0);
+    const old = parseInputs({ seed: 3, stages: { climate: { tempOffsetC: 2 }, water: {} } });
+    expect(old.stages.erosion.strength).toBe(1);
+    expect(old.stages.resources.abundance).toBe("normal");
+    expect(old.stages.climate.iceAge).toBe(0);
+    expect(old.stages.climate.tempOffsetC).toBe(2);
+  });
+
+  it("keeps a bad value from failing the load", () => {
+    const w = parseInputs({
+      seed: 3,
+      stages: {
+        erosion: { strength: "x", years: 99 },
+        resources: { abundance: "lots" },
+        climate: { iceAge: 5 },
+      },
+    });
+    expect(w.stages.erosion.strength).toBe(1);
+    expect(w.stages.erosion.years).toBe(1);
+    expect(w.stages.resources.abundance).toBe("normal");
+    expect(w.stages.climate.iceAge).toBe(0);
+    const ok = parseInputs({
+      seed: 3,
+      stages: {
+        erosion: { strength: 2.5 },
+        resources: { abundance: "rich" },
+        climate: { iceAge: 0.5 },
+      },
+    });
+    expect(ok.stages.erosion.strength).toBe(2.5);
+    expect(ok.stages.resources.abundance).toBe("rich");
+    expect(ok.stages.climate.iceAge).toBe(0.5);
+  });
+});
+
 describe("WorldInputs", () => {
   it("has sensible defaults and round-trips through JSON", () => {
     const a = defaultInputs(48213, "Or-7 b");

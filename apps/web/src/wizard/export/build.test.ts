@@ -195,6 +195,31 @@ describe("the map", () => {
     expect(marker).toMatchObject({ kind: "marker", label: "Veria" });
   });
 
+  it("puts the resource deposits on a layer of their own, and leaves them out when unticked", () => {
+    const built = buildWorldMap(made(), input);
+    const deposits = rows.filter((r) =>
+      ["ore-deposit", "coal-field", "oil-field", "salt-flat", "quarry", "fishing-ground"].includes(
+        r.kind,
+      ),
+    );
+    expect(deposits.length).toBeGreaterThan(5);
+    const layer = built.map.layers.find((l) => l.name === "Resources");
+    expect(layer).toBeDefined();
+    const onIt = built.map.features.filter((f) => f.layer === layer!.id);
+    expect(onIt).toHaveLength(deposits.length);
+    expect(built.counts.resources).toBe(deposits.length);
+    // None of them is among the landmarks.
+    const landmarks = built.map.layers.find((l) => l.name === "Landmarks")!;
+    expect(built.map.features.filter((f) => f.layer === landmarks.id).length).toBe(
+      built.counts.landmarks,
+    );
+    expect(MapFileSchema.safeParse(built.map).success).toBe(true);
+    const without = buildWorldMap(made(), { ...input, parts: { ...ALL_PARTS, resources: false } });
+    expect(without.map.layers.some((l) => l.name === "Resources")).toBe(false);
+    expect(without.counts.resources).toBeUndefined();
+    expect(summaryWords(built.counts)).toMatch(/resource markers/);
+  });
+
   it("leaves out what is unticked", () => {
     const built = buildWorldMap(made(), {
       ...input,

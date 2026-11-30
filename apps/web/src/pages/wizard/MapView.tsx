@@ -42,6 +42,7 @@ import {
   paintCells,
   splitBuffers,
 } from "./mapDraw.ts";
+import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
 import { type MapPins, drawPins, lookAt, nearestPin, pressOutcome } from "./features/mapPins.ts";
 import {
@@ -62,6 +63,8 @@ export interface MapViewProps {
   seaM: number;
   view: ViewId;
   month: MonthValue;
+  /** Which resource the resources view shows. */
+  resource?: ResourceId | undefined;
   mode: MapMode;
   overlays: Overlays;
   meta: Record<string, { name?: string | undefined }>;
@@ -93,8 +96,21 @@ const GREY = (grid: Grid): Uint8ClampedArray => {
 };
 
 export function MapView(props: MapViewProps) {
-  const { frame, compare, show, seaM, view, month, mode, overlays, meta, paint, lockMask, pins } =
-    props;
+  const {
+    frame,
+    compare,
+    show,
+    seaM,
+    view,
+    month,
+    resource,
+    mode,
+    overlays,
+    meta,
+    paint,
+    lockMask,
+    pins,
+  } = props;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>(structuredClone(INITIAL_CAMERA));
@@ -117,16 +133,22 @@ export function MapView(props: MapViewProps) {
   const main = useMemo(() => {
     if (!frame) return null;
     const world = worldFor(frame, seaM);
-    return { world, colours: colourCells(view, world, { month: monthArg }) };
-  }, [frame, seaM, view, monthArg]);
+    return {
+      world,
+      colours: colourCells(view, world, { month: monthArg, ...(resource ? { resource } : {}) }),
+    };
+  }, [frame, seaM, view, monthArg, resource]);
   const pair = useMemo(() => {
     if (!compare) return null;
     const make = (f: Frame) => {
       const world = worldFor(f, seaM);
-      return { world, colours: colourCells(view, world, { month: monthArg }) };
+      return {
+        world,
+        colours: colourCells(view, world, { month: monthArg, ...(resource ? { resource } : {}) }),
+      };
     };
     return { before: make(compare.before), after: make(compare.after) };
-  }, [compare, seaM, view, monthArg]);
+  }, [compare, seaM, view, monthArg, resource]);
 
   const draw = (quality: "fast" | "good") => {
     const cv = canvas.current;

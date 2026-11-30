@@ -193,7 +193,10 @@ export function erode(input: ErodeInput): ErodeResult {
       else {
         // A river mouth: part of the load settles as a delta shelf under the water, never above it.
         const room = Math.max(0, sea - 1 - hn[r]!);
-        const put = Math.min((out * DELTA_SHARE * Math.min(1, input.deposition)) / g.area[r]!, room);
+        const put = Math.min(
+          (out * DELTA_SHARE * Math.min(1, input.deposition)) / g.area[r]!,
+          room,
+        );
         if (put > 0) {
           addDeposit(r, put);
           out -= put * g.area[r]!;

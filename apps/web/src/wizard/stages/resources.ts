@@ -81,15 +81,17 @@ const ABUNDANCE_SCALE: Record<ResourceAbundance, number> = { scarce: 0.7, normal
 const DEPOSIT_COUNT: Record<ResourceAbundance, number> = { scarce: 3, normal: 6, rich: 10 };
 
 /** The deposit feature kinds, and the resource each one marks. */
-export const DEPOSIT_KINDS: Record<string, { resource: ResourceId; singular: string; plural: string }> =
-  {
-    "ore-deposit": { resource: "metals", singular: "Ore deposit", plural: "Ore deposits" },
-    "coal-field": { resource: "coal", singular: "Coal field", plural: "Coal fields" },
-    "oil-field": { resource: "oil", singular: "Oil and gas field", plural: "Oil and gas fields" },
-    "salt-flat": { resource: "salt", singular: "Salt flat", plural: "Salt flats" },
-    quarry: { resource: "stone", singular: "Quarry", plural: "Quarries" },
-    "fishing-ground": { resource: "fish", singular: "Fishing ground", plural: "Fishing grounds" },
-  };
+export const DEPOSIT_KINDS: Record<
+  string,
+  { resource: ResourceId; singular: string; plural: string }
+> = {
+  "ore-deposit": { resource: "metals", singular: "Ore deposit", plural: "Ore deposits" },
+  "coal-field": { resource: "coal", singular: "Coal field", plural: "Coal fields" },
+  "oil-field": { resource: "oil", singular: "Oil and gas field", plural: "Oil and gas fields" },
+  "salt-flat": { resource: "salt", singular: "Salt flat", plural: "Salt flats" },
+  quarry: { resource: "stone", singular: "Quarry", plural: "Quarries" },
+  "fishing-ground": { resource: "fish", singular: "Fishing ground", plural: "Fishing grounds" },
+};
 
 /** The least value (percent, before abundance) a place needs to be named as a deposit. */
 const DEPOSIT_MIN = 45;
@@ -201,7 +203,8 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
   const metalPatch = patches(g, input.seed, 11, 3);
   make("metals", (i) => {
     if (!isLand(i)) return 0;
-    const high = smoothstep((alt[i]! - 300) / 1400) * (1 - 0.5 * smoothstep((alt[i]! - 4500) / 2500));
+    const high =
+      smoothstep((alt[i]! - 300) / 1400) * (1 - 0.5 * smoothstep((alt[i]! - 4500) / 2500));
     const steep = smoothstep((slope[i]! - 0.001) / 0.005);
     const opened = input.removed ? smoothstep((input.removed[i]! - 20) / 180) : 0;
     const base = 0.55 * high + 0.35 * steep + 0.25 * opened;
@@ -213,7 +216,9 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
     if (!isLand(i) || alt[i]! > 800) return 0;
     const wet = smoothstep((rain[i]! - 450) / 1000);
     const lowland = 1 - smoothstep((alt[i]! - 200) / 600);
-    return (0.55 + 0.45 * basin[i]!) * (0.3 + 0.7 * wet) * lowland * (0.15 + 0.85 * coalPatch[i]!) * 1.1;
+    return (
+      (0.55 + 0.45 * basin[i]!) * (0.3 + 0.7 * wet) * lowland * (0.15 + 0.85 * coalPatch[i]!) * 1.1
+    );
   });
 
   const oilPatch = patches(g, input.seed, 37, 2);
@@ -246,7 +251,10 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
     if (!isLand(i)) return 0;
     const hills = smoothstep((alt[i]! - 250) / 1000);
     const steep = smoothstep((slope[i]! - 0.001) / 0.005);
-    return clamp(0.04 + 0.6 * hills + 0.4 * steep * (0.3 + 0.7 * hills), 0, 1) * (biome[i] === ICE ? 0.3 : 1);
+    return (
+      clamp(0.04 + 0.6 * hills + 0.4 * steep * (0.3 + 0.7 * hills), 0, 1) *
+      (biome[i] === ICE ? 0.3 : 1)
+    );
   });
 
   make("fertile", (i) => {
@@ -281,7 +289,8 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
     if (input.lake[i] === 1) return 1;
     if (input.lake[i] === 2) return 0.1;
     const rainy = 0.6 * smoothstep((rain[i]! - 100) / 900);
-    const river = input.river[i]! > 0 ? 0.3 + 0.1 * input.river[i]! : near(input.river, i) ? 0.3 : 0;
+    const river =
+      input.river[i]! > 0 ? 0.3 + 0.1 * input.river[i]! : near(input.river, i) ? 0.3 : 0;
     const lakeShore = near(input.lake, i) ? 0.4 : 0;
     const ice = biome[i] === ICE ? 0.25 : 0;
     return clamp(Math.max(rainy + river * 0.7, lakeShore, ice), 0, 1);
