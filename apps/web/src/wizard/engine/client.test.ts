@@ -44,7 +44,13 @@ describe("the engine client on the main thread", () => {
     }
     const frame = await e.frame(PREVIEW_N);
     expect(Object.keys(frame.rasters)).toEqual(
-      expect.arrayContaining(["crust.mask", "height.v0", "climate.temp.01", "water.river", "biomes.class"]),
+      expect.arrayContaining([
+        "crust.mask",
+        "height.v0",
+        "climate.temp.01",
+        "water.river",
+        "biomes.class",
+      ]),
     );
     expect(frame.rasters["height.v0"]!.length).toBe(6 * PREVIEW_N * PREVIEW_N);
   });
@@ -108,7 +114,9 @@ describe("the engine client on the main thread", () => {
     );
     const pv = await e.preview("crust", PREVIEW_N).done;
     expect(pv.summary.stage).toBe("crust");
-    expect(pv.summary.layers.find((l) => l.layer === "crust.mask")!.changedFraction).toBeGreaterThan(0);
+    expect(
+      pv.summary.layers.find((l) => l.layer === "crust.mask")!.changedFraction,
+    ).toBeGreaterThan(0);
     expect(Array.from(pv.before.rasters["crust.mask"]!)).toEqual(old);
     expect(Array.from(pv.after.rasters["crust.mask"]!)).not.toEqual(old);
     // Nothing else is touched in the "after" world.
@@ -124,7 +132,9 @@ describe("the engine client on the main thread", () => {
     expect(Array.from((await e.frame(PREVIEW_N)).rasters["crust.mask"]!)).not.toEqual(old);
     expect(status(snap, "crust")).toBe("generated");
     expect(status(snap, "height")).toBe("stale");
-    expect(snap.stages.find((r) => r.id === "height")!.reason).toBe("Upstream changed: Land and sea");
+    expect(snap.stages.find((r) => r.id === "height")!.reason).toBe(
+      "Upstream changed: Land and sea",
+    );
   });
 
   it("a snapshot's version changes when data does, and not when only a status does", async () => {

@@ -760,6 +760,9 @@ mark {
   backdrop-filter: none;
 }
 
+.maps-world {
+  padding-inline: 0.8rem;
+}
 @media (max-width: 47.99rem) {
   .maps-page .lede,
   .maps-new-label,

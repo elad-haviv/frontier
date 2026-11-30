@@ -46,9 +46,13 @@ const percent = (share: number): string => {
   return p >= 10 ? `${Math.round(p)}%` : p >= 1 ? `${p.toFixed(1)}%` : "under 1%";
 };
 
+/** Layers that are working values, not something the person sees: left out of the sentences. */
+const INTERNAL = new Set(["crust.field", "water.to", "water.level"]);
+
 export function describePreview(summary: PreviewSummary): PreviewWords {
   const share = new Map<string, number>();
   for (const l of summary.layers) {
+    if (INTERNAL.has(l.layer)) continue;
     // A layer that did not exist before counts as wholly changed.
     const s = Number.isFinite(l.changedFraction) ? l.changedFraction : 1;
     const name = layerWords(l.layer);

@@ -92,6 +92,35 @@ function Card({
   );
 }
 
+/** The worlds of the World Wizard, most recently changed first. Not shown when there are none. */
+function Worlds() {
+  const offline = useNeedsConnection();
+  const worlds = useAsync(() => api.worlds(), `home-worlds:${!!offline}`);
+  if (worlds.state !== "ready" || worlds.value.worlds.length === 0) return null;
+  const list = [...worlds.value.worlds]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, 5);
+  return (
+    <Card id="worlds" title="Worlds">
+      <ul className="home-mini">
+        {list.map((w) => (
+          <li key={w.id}>
+            <Link to={`/world/${w.id}`} className="home-lnk">
+              {w.name}
+            </Link>
+            <span className="home-when">{ago(Date.parse(w.updatedAt))}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="home-actions">
+        <Link to="/worlds" className="home-btn">
+          All worlds
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
 /** What a card says when the server cannot be reached, with the way back when it can. */
 const NeedsConnection = ({ what }: { what: string }) => (
   <p className="muted home-offline">{what} needs a connection.</p>
@@ -723,6 +752,7 @@ export function Home() {
           <div className="home-stack">
             <DiceCard dice={dice} lastFolder={lastFolder} />
             <Pins pins={pins} />
+            <Worlds />
             <Recently />
             <Week />
             {queue.state === "ready" && <Folders queue={queue.value} />}

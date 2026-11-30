@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { PreviewSummary } from "./protocol.ts";
+import { changedKeys, explainStale } from "./reasons.ts";
+import { describePreview, layerWords } from "./words.ts";
+
+const summary = (over: Partial<PreviewSummary> = {}): PreviewSummary => ({
+  stage: "crust",
+  n: 32,
+  layers: [],
+  featuresKept: 0,
+  featuresAdded: 0,
+  featuresRemoved: 0,
+  ...over,
+});
+const layer = (l: string, c: number) => ({
+  layer: l,
+  changedFraction: c,
+  meanAbsDelta: 0,
+  maxAbsDelta: 0,
+});
+
+describe("saying what a re-run changed", () => {
+  it("names layers the way people know them, and months as one", () => {
+    expect(layerWords("climate.temp.03")).toBe("Temperature");
+    expect(layerWords("crust.mask")).toBe("Land and sea");
+    expect(layerWords("something.else")).toBe("something.else");
+  });
+  it("lists what changed, biggest first, and the features", () => {
+    const w = describePreview(
+      summary({
+        layers: [layer("crust.mask", 0.5), layer("crust.field", 1), layer("height.v0", 0.02)],
+        featuresAdded: 3,
+        featuresRemoved: 1,
+        featuresKept: 4,
+      }),
+    );
+    expect(w.nothing).toBe(false);
+    expect(w.lines[0]).toBe("Land and sea changed over 50% of the surface.");
+    expect(w.lines[1]).toBe("Heights changed over 2.0% of the surface.");
+    expect(w.lines[2]).toBe("Features: 4 kept, 3 added, 1 removed.");
+  });
+  it("says nothing changed when nothing did", () => {
+    expect(describePreview(summary({ layers: [layer("crust.mask", 0)] })).nothing).toBe(true);
+  });
+  it("counts a layer that was not there before as wholly changed", () => {
+    const w = describePreview(summary({ layers: [{ ...layer("water.river", NaN) }] }));
+    expect(w.lines[0]).toContain("Rivers changed over 100%");
+  });
+});
+
+describe("saying why a stage is stale", () => {
+  it("finds the leaves that differ", () => {
+    expect(
+      changedKeys(
+        { a: 1, planet: { seaLevelM: 0, spin: "x" } },
+        { a: 1, planet: { seaLevelM: 5, spin: "x" } },
+      ),
+    ).toEqual(["seaLevelM"]);
+    expect(changedKeys({ s: 1 }, { s: 1 })).toEqual([]);
+  });
+  const base = { before: {}, after: {}, seedBefore: 1, seedAfter: 1, upstream: [] as string[] };
+  it("names the changed settings", () => {
+    expect(explainStale({ ...base, before: { landFraction: 1 }, after: { landFraction: 2 } })).toBe(
+      "Land share changed",
+    );
+  });
+  it("names the seed first", () => {
+    expect(
+      explainStale({ ...base, seedAfter: 2, before: { roughness: 1 }, after: { roughness: 2 } }),
+    ).toBe("World seed, roughness changed");
+  });
+  it("falls back to the upstream stage", () => {
+    expect(explainStale({ ...base, upstream: ["Heights"] })).toBe("Upstream changed: Heights");
+    expect(explainStale(base)).toBeNull();
+  });
+});

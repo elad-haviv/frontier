@@ -1,4 +1,4 @@
-import { Grid2x2, List, Plus, Search, X } from "lucide-react";
+import { Globe2, Grid2x2, List, Plus, Search, X } from "lucide-react";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "../nav.tsx";
 import { api, mapUrl } from "../api.ts";
@@ -37,6 +37,7 @@ import { useNeedsConnection } from "../sync/connection.ts";
 import { failureOf, useAsync } from "../useAsync.ts";
 import "./Maps.css";
 import { projectWork } from "../projectWork.ts";
+import { makeWorld } from "./wizard/newWorld.ts";
 
 /**
  * The library of maps (stage 23). Each map is one card with a picture; a map that has maps lying
@@ -78,6 +79,20 @@ export function MapsPage() {
   // Making, editing, renaming and deleting maps are writers' (stage 31c).
   const canWrite = useCanWrite();
   useShortcut("maps.new", () => (canWrite ? setMaking("flat") : false));
+
+  // A world is built in the World Wizard: ask for its name, make it, and open it.
+  async function newWorld() {
+    const name = await dialogs.prompt({
+      title: "New world",
+      label: "Name",
+      initial: "Untitled world",
+      action: "Create the world",
+      body: "The World Wizard builds a planet's surface in stages.",
+    });
+    if (name === null) return;
+    const id = await makeWorld(api, name);
+    navigate(`/world/${id}`);
+  }
 
   const actions: MapActions = {
     offline,
@@ -201,6 +216,18 @@ export function MapsPage() {
               </button>
             ))}
           </div>
+        )}
+        {canWrite && (
+          <button
+            type="button"
+            className="quiet maps-new maps-world"
+            aria-label="New world"
+            title="Build a world step by step with the World Wizard"
+            onClick={() => void newWorld()}
+          >
+            <Globe2 size={18} aria-hidden="true" />
+            <span className="maps-new-label">New world…</span>
+          </button>
         )}
         {canWrite && (
           <button type="button" className="primary maps-new" onClick={() => setMaking("flat")}>

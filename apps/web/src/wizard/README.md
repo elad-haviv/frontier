@@ -168,11 +168,32 @@ resolution.
   `coalesceKey` for slider drags and brush strokes so each is one step. Group a change and the
   run it triggers into one `apply`.
 
+## The engine (`engine/`) and the screen (`../pages/wizard/`)
+
+`engine/host.ts` owns one `Pipeline` and answers the typed requests of `engine/protocol.ts`;
+`engine/worker.ts` connects it to a Web Worker and `engine/client.ts` is the page's typed API
+(`createEngine()`), which runs the same host on the main thread when there is no Worker. Requests
+run in order; `cancel` is acted on at the next stage boundary. Rasters travel as transferred copies.
+
+| Client call                                | What it does                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `setInputs(inputs)`                        | New inputs; dependants go stale; nothing runs. Returns a `Snapshot`.             |
+| `run({scope, stage?, stages?, n})`         | `stage`, `from`, `all` or `stages` at grid size `n`; a `Job` (cancel, progress). |
+| `preview(stage, n)` / `commit` / `discard` | Re-run without committing: `before` and `after` frames and a diff.               |
+| `frame(n)`                                 | Every raster and feature at size `n`.                                            |
+| `registerImport(assetId, picture)`         | Makes a picture available to an `ImportRef` (the pipeline's `resolveImport`).    |
+
+A `Snapshot` has the panel's `StageRow`s (status, lock, "why stale") and a `version` that changes
+exactly when coarse data does. Edits (brushes) go in through `setInputs` like everything else, and the
+page refetches the frame when `version` changes. `pages/wizard/session.ts` is the controller (history,
+coarse then full builds, comparison, saving); `pages/wizard/extensions.ts` is where brushes, import,
+the gallery and export plug into the toolbar and the side panel.
+
 ## Deliberately not built
 
 Any real stage (`run`), plates and tectonic time simulation, erosion loops, the satellite view,
 named-feature generation, encyclopedia linking, import UI, tile caching, branches/versions,
 event-driven edits to rasters (meteor craters), anomalies, the story-constraint solver,
-persistence of the cache, and the Web Worker wrapper (the core is worker-safe but not wrapped).
+persistence of the cache.
 `zod` is imported from the workspace root `node_modules`; `apps/web/package.json` does not list
 it yet.

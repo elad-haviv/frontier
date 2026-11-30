@@ -45,10 +45,16 @@ export function changedKeys(before: unknown, after: unknown): string[] {
   const walk = (a: unknown, b: unknown, key: string | null) => {
     if (same(a, b)) return;
     const objects =
-      a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b);
+      a &&
+      b &&
+      typeof a === "object" &&
+      typeof b === "object" &&
+      !Array.isArray(a) &&
+      !Array.isArray(b);
     if (objects) {
       const keys = new Set([...Object.keys(a as object), ...Object.keys(b as object)]);
-      for (const k of keys) walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], k);
+      for (const k of keys)
+        walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], k);
       return;
     }
     if (key !== null && !out.includes(key)) out.push(key);
@@ -69,7 +75,9 @@ export interface StaleFacts {
 }
 
 const list = (items: string[]): string =>
-  items.length <= 3 ? items.join(", ") : `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`;
+  items.length <= 3
+    ? items.join(", ")
+    : `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`;
 
 /** "Sea level changed", "Land share, preset changed", "Upstream changed: Heights", or null if unclear. */
 export function explainStale(f: StaleFacts): string | null {

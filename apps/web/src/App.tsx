@@ -59,6 +59,12 @@ const SystemMapPage = lazy(() =>
 const StackPage = lazy(() =>
   import("./pages/StackPage.tsx").then((m) => ({ default: m.StackPage })),
 );
+const WizardPage = lazy(() =>
+  import("./pages/wizard/WizardPage.tsx").then((m) => ({ default: m.WizardPage })),
+);
+const WorldsPage = lazy(() =>
+  import("./pages/wizard/WorldsPage.tsx").then((m) => ({ default: m.WorldsPage })),
+);
 const TreePage = lazy(() => import("./pages/TreePage.tsx").then((m) => ({ default: m.TreePage })));
 const ChroniclePage = lazy(() =>
   import("./pages/ChroniclePage.tsx").then((m) => ({ default: m.ChroniclePage })),
@@ -215,6 +221,15 @@ function ProjectPages() {
         <Route path="/history/*" element={<HistoryPage />} />
         <Route path="/versions" element={<LibraryHistoryPage />} />
         <Route path="/maps" element={<MapsPage />} />
+        <Route path="/worlds" element={<WorldsPage />} />
+        <Route
+          path="/world/:id"
+          element={
+            <WriterOnly what="build worlds">
+              <WizardPage />
+            </WriterOnly>
+          }
+        />
         <Route path="/map/:id" element={<OneMap />} />
         <Route
           path="/stack/:id"

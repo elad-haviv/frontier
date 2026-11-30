@@ -167,7 +167,8 @@ export function createEngine(options: EngineOptions = {}): WizardEngine {
     },
     snapshot: () => call<Snapshot>({ type: "snapshot" }),
     run: (request, onProgress) => send<RunResult>({ type: "run", ...request }, onProgress),
-    preview: (stage, n, onProgress) => send<PreviewResult>({ type: "preview", stage, n }, onProgress),
+    preview: (stage, n, onProgress) =>
+      send<PreviewResult>({ type: "preview", stage, n }, onProgress),
     frame: (n) => call<Frame>({ type: "frame", n }),
     commit: (stage, n) => call<Snapshot>({ type: "commit", stage, n }),
     discard: (stage, n) => call<Snapshot>({ type: "discard", stage, n }),

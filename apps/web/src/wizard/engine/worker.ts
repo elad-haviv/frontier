@@ -14,4 +14,5 @@ const scope = self as unknown as Scope;
 
 // Copies are sent and transferred away, so what the pipeline caches is never the thing that travels.
 const host = new EngineHost({ copy: true });
-scope.onmessage = (e) => host.receive(e.data, (reply, transfer) => scope.postMessage(reply, transfer));
+scope.onmessage = (e) =>
+  host.receive(e.data, (reply, transfer) => scope.postMessage(reply, transfer));

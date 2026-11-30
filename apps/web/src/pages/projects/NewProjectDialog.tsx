@@ -1,20 +1,25 @@
 import { slugFromName } from "@frontier/schema";
 import { useId, useRef, useState } from "react";
-import { api, ApiFailure, uploadVault } from "../../api.ts";
+import { api, apiFor, ApiFailure, uploadVault } from "../../api.ts";
 import { DialogFrame } from "../../components/Dialogs.tsx";
 import { useNavigate } from "../../nav.tsx";
 import { projectRoot } from "../../project.ts";
 import { loadProjects } from "../../projects.ts";
+import { makeWorld } from "../wizard/newWorld.ts";
 import { useSlugCheck } from "./useSlugCheck.ts";
 import "./NewProjectDialog.css";
 
-type Start = "empty" | "zip" | "sample";
+type Start = "empty" | "zip" | "sample" | "wizard";
 
 const START_WORDS: Record<Start, { title: string; about: string }> = {
   empty: { title: "An empty library", about: "One welcome entry to begin with." },
   zip: {
     title: "A vault zip",
     about: "Notes and pictures from a folder you zipped, such as an Obsidian vault.",
+  },
+  wizard: {
+    title: "The World Wizard",
+    about: "Build a planet's surface step by step: land, heights, climate, water and biomes.",
   },
   sample: { title: "The sample", about: "A small made-up world, to see how Frontier works." },
 };
@@ -106,6 +111,18 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     if (start === "zip" && zip && !(await send(slug, zip))) {
       setWorking(false);
       return;
+    }
+    // The World Wizard: the project is made empty, then a world named after it is made and opened.
+    if (start === "wizard") {
+      try {
+        const id = await makeWorld(apiFor(slug), name);
+        await loadProjects();
+        onClose();
+        void navigate(`${projectRoot(slug)}/world/${id}`);
+        return;
+      } catch {
+        // The project exists; it opens empty and the world can be made from there.
+      }
     }
     await open(slug);
   }
@@ -234,7 +251,11 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!ready}>
-          {working ? "Making it…" : "Make the project"}
+          {working
+            ? "Making it…"
+            : start === "wizard"
+              ? "Make it and start the wizard"
+              : "Make the project"}
         </button>
       </p>
     </DialogFrame>

@@ -109,7 +109,10 @@ export class EngineHost {
       const value = await this.handle(message, flag, (progress) =>
         send({ id: message.id, kind: "progress", progress }),
       );
-      send({ id: message.id, kind: "reply", ok: true, value }, this.options.copy ? buffersOf(value) : []);
+      send(
+        { id: message.id, kind: "reply", ok: true, value },
+        this.options.copy ? buffersOf(value) : [],
+      );
     } catch (e) {
       const cancelled = e instanceof CancelledError;
       send({
@@ -256,7 +259,8 @@ export class EngineHost {
 
     const report: RunReport = { ran: [], skipped: [] };
     // Stages that come later are reported, not counted: the bar should reach the end.
-    for (const id of list) if (!p.def(id).built) report.skipped.push({ stage: id, reason: "not-built" });
+    for (const id of list)
+      if (!p.def(id).built) report.skipped.push({ stage: id, reason: "not-built" });
     list = list.filter((id) => p.def(id).built);
     const total = list.length;
     for (let k = 0; k < total; k++) {

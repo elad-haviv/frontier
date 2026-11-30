@@ -1,0 +1,380 @@
+import { createHash } from "node:crypto";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { noSidewaysScroll, proj } from "./helpers.ts";
+
+/**
+ * The World Wizard's screen (stage 36): the worlds list, the pipeline panel, the map and its
+ * layers, the sea-level handle, before/after, locks, undo and saving. Every test that makes
+ * things works in a project of its own, so the sample library the other specs read is untouched.
+ */
+
+async function ownProject(page: Page, name: string, run: string): Promise<string> {
+  const slug = `${name}-${run}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const res = await page.request.post("/api/projects", {
+    data: { name: `${name} ${run}`, slug, start: "empty" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  return slug;
+}
+
+async function makeWorld(page: Page, project: string, name = "Test world"): Promise<string> {
+  const res = await page.request.post(`/api/p/${project}/worlds`, {
+    data: { name, inputs: { seed: 48213 } },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  return ((await res.json()) as { world: { id: string } }).world.id;
+}
+
+const stage = (page: Page, title: string): Locator =>
+  page.locator(".ww-stage", { hasText: title }).first();
+const chip = (page: Page, title: string): Locator => stage(page, title).locator(".ww-chip");
+
+async function open(page: Page, project: string, id: string): Promise<void> {
+  await page.goto(proj(`/world/${id}`, project));
+  await expect(page.getByLabel("World name")).toBeVisible();
+}
+
+/** Builds the world and waits for the five built stages to read Generated. */
+async function build(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Build the world" }).click();
+  for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
+    await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
+  }
+}
+
+/** Waits for the full-resolution build in the background to finish, so the picture stops changing. */
+async function settled(page: Page): Promise<void> {
+  // The map holds the full-size world (96 cells to a cube face edge) once the background build is done.
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 60_000 });
+}
+
+const legend = (page: Page): Locator => page.locator(".ww-legend summary");
+const layer = (page: Page, name: string): Locator =>
+  page.getByRole("group", { name: "Layers" }).getByRole("button", { name, exact: true });
+
+async function canvasBytes(page: Page): Promise<string> {
+  // The canvas's own pixels, not a screenshot, which would also catch what lies over it.
+  const url = await page
+    .locator(".ww-canvas")
+    .evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  return createHash("md5").update(url).digest("hex");
+}
+
+test("New project offers the World Wizard, makes the project and opens a world named after it", async ({
+  page,
+}, info) => {
+  const name = `Wizard start ${info.project.name}`;
+  await page.goto("/projects?new=1");
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByLabel("Name").fill(name);
+  await expect(dialog).toContainText("This address is free.");
+  await dialog.getByRole("radio", { name: /The World Wizard/ }).check();
+  await dialog.getByRole("button", { name: "Make it and start the wizard" }).click();
+  await expect(page).toHaveURL(/\/world\/[a-z0-9]{8}$/);
+  await expect(page.getByLabel("World name")).toHaveValue(name);
+  await noSidewaysScroll(page);
+});
+
+test("the list of maps has New world…, which makes a world and opens it", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard maps", info.project.name);
+  await page.goto(proj("/maps", project));
+  await page.getByRole("button", { name: "New world" }).click();
+  const dialog = page.getByRole("dialog", { name: "New world" });
+  await dialog.getByLabel("Name").fill("Maps world");
+  await dialog.getByRole("button", { name: "Create the world" }).click();
+  await expect(page).toHaveURL(/\/world\/[a-z0-9]{8}$/);
+  await expect(page.getByLabel("World name")).toHaveValue("Maps world");
+});
+
+test("the worlds list creates, renames and deletes, and Home lists the worlds", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard list", info.project.name);
+  await page.goto(proj("/worlds", project));
+  await expect(page.getByText("No worlds yet.")).toBeVisible();
+  await noSidewaysScroll(page);
+
+  await page.getByRole("button", { name: "New world" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Aldmere");
+  await page.getByRole("dialog").getByRole("button", { name: "Create the world" }).click();
+  await expect(page).toHaveURL(/\/world\/[a-z0-9]{8}$/);
+
+  await page.goto(proj("/worlds", project));
+  await expect(page.getByRole("link", { name: /Aldmere/ })).toBeVisible();
+  await expect(page.getByText(/Changed /)).toBeVisible();
+
+  await page.getByRole("button", { name: "Rename Aldmere" }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Title")
+    .or(page.getByRole("dialog").getByLabel("Name"))
+    .fill("Bellwether");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("link", { name: /Bellwether/ })).toBeVisible();
+
+  await page.goto(proj("/", project));
+  await expect(page.getByRole("heading", { name: "Worlds" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bellwether" })).toBeVisible();
+
+  await page.goto(proj("/worlds", project));
+  await page.getByRole("button", { name: "Delete Bellwether" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete the world" }).click();
+  await expect(page.getByText("No worlds yet.")).toBeVisible();
+});
+
+test("a fresh world offers to build, lists all 11 stages, and the later six cannot run", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard fresh", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+
+  // The breadcrumb: only Surface is live.
+  const crumbs = page.getByRole("navigation", { name: "Where you are" });
+  await expect(crumbs).toContainText("Space");
+  await expect(crumbs).toContainText("System");
+  await expect(crumbs.getByRole("link")).toHaveCount(0);
+  await expect(crumbs.locator("[aria-current=page]")).toHaveText("Surface");
+
+  await expect(page.locator(".ww-stage")).toHaveCount(11);
+  for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
+    await expect(chip(page, t)).toHaveText("Empty");
+  }
+  for (const t of [
+    "Tectonic plates",
+    "Erosion",
+    "Resources",
+    "Landmarks",
+    "Life",
+    "Civilisations",
+  ]) {
+    await expect(chip(page, t)).toHaveText("Later");
+    await expect(stage(page, t).getByRole("button")).toHaveCount(0);
+  }
+  await expect(page.getByRole("button", { name: "Build the world" })).toBeVisible();
+  // Layers that need stages not run yet say so.
+  await expect(layer(page, "Temperature")).toHaveAttribute("aria-disabled", "true");
+  await expect(layer(page, "Temperature")).toHaveAttribute("title", /Run Climate/);
+  await noSidewaysScroll(page);
+});
+
+test("Build the world runs the five stages; layers change the legend; months change the temperature view", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard build", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await expect(page.getByRole("button", { name: "Build the world" })).toHaveCount(0);
+
+  await expect(legend(page)).toContainText("Satellite");
+  await layer(page, "Height").click();
+  await expect(legend(page)).toContainText("Height above sea level");
+  await layer(page, "Biomes").click();
+  await expect(legend(page)).toContainText("Biomes");
+  await layer(page, "Temperature").click();
+  await expect(legend(page)).toContainText("Mean temperature");
+  const year = await canvasBytes(page);
+
+  await page.getByLabel("Month", { exact: true }).fill("7");
+  await expect(legend(page)).toContainText("Temperature this month");
+  await expect(page.locator(".ww-month-now")).toHaveText("Jul");
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).not.toBe(year);
+
+  // The keys: [ and ] step the months, 1 is the satellite, v is globe or flat.
+  await page.locator(".ww-map").focus();
+  await page.keyboard.press("]");
+  await expect(page.locator(".ww-month-now")).toHaveText("Aug");
+  await page.keyboard.press("[");
+  await expect(page.locator(".ww-month-now")).toHaveText("Jul");
+  await page.keyboard.press("1");
+  await expect(legend(page)).toContainText("Satellite");
+  await page.keyboard.press("v");
+  await expect(page.getByRole("button", { name: "Flat", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await noSidewaysScroll(page);
+});
+
+test("moving the sea level makes climate, water and biomes stale, and Re-run what's downstream clears it", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard sea", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+
+  const sea = page.getByRole("slider", { name: "Sea level" });
+  await sea.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect(sea).toHaveAttribute("aria-valuenow", "50");
+  for (const t of ["Climate", "Water", "Biomes"]) await expect(chip(page, t)).toHaveText("Stale");
+  for (const t of ["Land and sea", "Heights"]) await expect(chip(page, t)).toHaveText("Generated");
+  await expect(stage(page, "Climate")).toContainText("Sea level changed");
+
+  await page.getByRole("button", { name: /Re-run what.s downstream/ }).click();
+  for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
+    await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
+  }
+  await expect(page.getByRole("button", { name: /Re-run what.s downstream/ })).toBeDisabled();
+});
+
+test("re-running a stage shows before and after: Cancel keeps the old world, Confirm takes the new one", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard compare", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await layer(page, "Crust").click();
+  await settled(page);
+  const original = await canvasBytes(page);
+
+  // Cancel.
+  await page.getByRole("button", { name: /Archipelago/ }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Stale");
+  await page.getByRole("button", { name: "Run Land and sea" }).click();
+  const cmp = page.getByRole("region", { name: "Before and after" });
+  await expect(cmp).toBeVisible({ timeout: 30_000 });
+  await expect(cmp).toContainText("Land and sea changed");
+  await expect(
+    page
+      .getByRole("slider", { name: "Before and after split" })
+      .or(page.getByRole("button", { name: "After", exact: true }))
+      .first(),
+  ).toBeVisible();
+  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(cmp).toHaveCount(0);
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).toBe(original);
+
+  // Confirm.
+  await page.getByRole("button", { name: "Run Land and sea" }).click();
+  await expect(cmp).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await expect(cmp).toHaveCount(0);
+  await expect(chip(page, "Land and sea")).toHaveText("Generated");
+  await expect(chip(page, "Heights")).toHaveText("Stale");
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).not.toBe(original);
+  await noSidewaysScroll(page);
+});
+
+test("undo and redo step through changes, and the map follows", async ({ page }, info) => {
+  const project = await ownProject(page, "Wizard undo", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await settled(page);
+  await expect(page.locator(".ww-undo").getByRole("button", { name: "Undo" })).toBeDisabled();
+
+  await page.getByRole("slider", { name: "Land share" }).fill("0.5");
+  await expect(chip(page, "Land and sea")).toHaveText("Stale");
+  await page.getByRole("button", { name: "Run Land and sea" }).click();
+  await page.getByRole("group", { name: "Run" }).getByRole("button", { name: "Confirm" }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Generated");
+  await layer(page, "Crust").click();
+  await settled(page);
+  const changed = await canvasBytes(page);
+
+  await page.locator(".ww-undo").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("slider", { name: "Land share" })).toHaveValue("0.3");
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).not.toBe(changed);
+  await expect(chip(page, "Land and sea")).toHaveText("Generated");
+
+  await page.locator(".ww-undo").getByRole("button", { name: "Redo" }).click();
+  await expect(page.getByRole("slider", { name: "Land share" })).toHaveValue("0.5");
+  await settled(page);
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).toBe(changed);
+});
+
+test("a locked stage survives Run everything", async ({ page }, info) => {
+  const project = await ownProject(page, "Wizard lock", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await layer(page, "Crust").click();
+  await settled(page);
+  const original = await canvasBytes(page);
+
+  await page.getByRole("button", { name: "Lock Land and sea" }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Locked");
+  await page.getByRole("button", { name: /Pangaea/ }).click();
+  await page.getByRole("button", { name: "Run everything" }).click();
+  await expect(page.locator(".ww-busy")).toHaveCount(0, { timeout: 30_000 });
+  await expect(chip(page, "Land and sea")).toHaveText("Locked");
+  await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).toBe(original);
+  // Unlocking is possible too.
+  await page.getByRole("button", { name: "Lock Land and sea" }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Stale");
+});
+
+test("the planet card marks stages stale without running them, and the world survives a reload", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard reload", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+
+  await page.getByLabel("World name").fill("Reloaded world");
+  await page.getByLabel("World name").blur();
+  await page.getByRole("button", { name: "Reloaded world", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Planet card" })).toBeFocused();
+  await page.getByRole("slider", { name: "Axial tilt" }).fill("40");
+  for (const t of ["Climate", "Water", "Biomes"]) await expect(chip(page, t)).toHaveText("Stale");
+  await expect(chip(page, "Heights")).toHaveText("Generated");
+  await noSidewaysScroll(page);
+  await expect(page.locator(".ww-save")).toHaveText("Saved", { timeout: 15_000 });
+
+  await page.reload();
+  await expect(page.getByLabel("World name")).toHaveValue("Reloaded world");
+  // A world that was built is built again when it is opened, from the settings that were saved:
+  // the change is still there and what depends on it is up to date again.
+  for (const t of ["Land and sea", "Climate", "Biomes"]) {
+    await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
+  }
+  await page.getByRole("button", { name: "Reloaded world", exact: true }).click();
+  await expect(page.getByRole("slider", { name: "Axial tilt" })).toHaveValue("40");
+});
+
+test("saving from a stale copy says another device changed the world and offers its version", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Wizard stale", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  // Another device saves first.
+  const other = await page.request.get(`/api/p/${project}/worlds/${id}`);
+  const { world } = (await other.json()) as { world: { revision: number; inputs: object } };
+  const put = await page.request.put(`/api/p/${project}/worlds/${id}`, {
+    data: { name: "From elsewhere", inputs: world.inputs, revision: world.revision },
+  });
+  expect(put.ok()).toBe(true);
+
+  await page.getByLabel("World name").fill("Mine");
+  await page.getByLabel("World name").blur();
+  await expect(page.locator(".ww-save")).toContainText("Another device changed this world", {
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Load that version" }).click();
+  await expect(page.getByLabel("World name")).toHaveValue("From elsewhere");
+  await expect(page.locator(".ww-save")).toHaveText("Saved");
+});
+
+test("your own noise stack can be edited: layers added and removed", async ({ page }, info) => {
+  const project = await ownProject(page, "Wizard stack", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await page.getByText("My own stack", { exact: true }).click();
+  await page.getByText("Advanced", { exact: true }).click();
+  const layers = page.locator(".ww-layer");
+  const before = await layers.count();
+  expect(before).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Add a layer" }).click();
+  await expect(layers).toHaveCount(before + 1);
+  await page.getByRole("button", { name: `Remove layer ${before + 1}` }).click();
+  await expect(layers).toHaveCount(before);
+  await noSidewaysScroll(page);
+});

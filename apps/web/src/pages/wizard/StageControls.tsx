@@ -1,0 +1,410 @@
+/**
+ * The controls of one built stage. Each parameter has a default and a dice; the complex ones sit
+ * under Advanced. Changing a value never runs anything: the stage and what depends on it turn
+ * stale, and Run (below) shows what the new value does.
+ */
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import {
+  BLEND_MODES,
+  NOISE_KINDS,
+  NOISE_KIND_LABELS,
+  NOISE_PRESETS,
+  type NoiseLayer,
+  type StageId,
+  type WorldInputs,
+  presetById,
+} from "../../wizard/index.ts";
+import { Icon } from "../../components/ui/Icon.tsx";
+import { Advanced, Check, Choice, Slider, pct, rand } from "./Fields.tsx";
+import {
+  MASK_CHOICES,
+  MASK_LABELS,
+  type MaskChoice,
+  addLayer,
+  changeLayer,
+  maskChoiceOf,
+  maskFor,
+  moveLayer,
+  removeLayer,
+  withIds,
+} from "./stackOps.ts";
+
+export type Edit = (label: string, fn: (d: WorldInputs) => void, coalesce?: string) => void;
+
+export interface ControlsProps {
+  inputs: WorldInputs;
+  edit: Edit;
+  openPlanet: () => void;
+}
+
+export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
+  crust:
+    "Where the planet has continental crust and where it has oceanic crust. This is crust, not the coastline: the coast is where the heights meet sea level.",
+  height: "Heights in metres, built from the crust, the planet's gravity and noise.",
+  climate: "Twelve months of temperature, rain and wind, from the planet card and the heights.",
+  water: "Rivers run downhill to the sea; lakes fill the hollows.",
+  biomes: "Each place is classed by its temperature, rain and height.",
+};
+
+const roll = () => Math.floor(Math.random() * 100000);
+
+export function CrustControls({ inputs, edit }: ControlsProps) {
+  const s = inputs.stages.crust;
+  return (
+    <>
+      <Slider
+        label="Land share"
+        value={s.landFraction}
+        min={0.05}
+        max={0.8}
+        step={0.01}
+        format={pct}
+        onChange={(v) =>
+          edit("Land share", (d) => void (d.stages.crust.landFraction = v), "crust.landFraction")
+        }
+        random={() => Math.round(rand(0.15, 0.5) * 100) / 100}
+        hint="How much of the surface is continental crust."
+      />
+      <Choice
+        label="Where the shape comes from"
+        value={s.source}
+        options={[
+          { id: "preset", title: "A preset" },
+          { id: "stack", title: "My own stack", note: "Edit the noise layers yourself (Advanced)" },
+        ]}
+        onChange={(v) =>
+          edit("Land source", (d) => {
+            const c = d.stages.crust;
+            c.source = v;
+            if (v === "stack" && c.stack.length === 0)
+              c.stack = withIds(presetById(c.presetId).stack);
+          })
+        }
+      />
+      <button type="button" className="ww-ghost" disabled title="Import comes later">
+        Import a mask…
+      </button>
+      {s.source === "preset" && (
+        <div className="ww-presets" role="group" aria-label="Presets">
+          {NOISE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="ww-preset"
+              aria-pressed={s.presetId === p.id}
+              onClick={() =>
+                edit("Preset", (d) => {
+                  d.stages.crust.presetId = p.id;
+                  d.stages.crust.landFraction = p.landFraction;
+                })
+              }
+            >
+              <strong>{p.name}</strong>
+              <span>{p.blurb}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ww-row">
+        <button
+          type="button"
+          className="ww-ghost"
+          onClick={() => edit("Roll again", (d) => void (d.stages.crust.seedOffset = roll()))}
+        >
+          Roll the land again
+        </button>
+      </div>
+      <Advanced>
+        {s.source === "stack" ? (
+          <NoiseStackEditor
+            stack={s.stack}
+            onChange={(stack, key) =>
+              edit("Noise stack", (d) => void (d.stages.crust.stack = stack), key)
+            }
+          />
+        ) : (
+          <p className="ww-hint">
+            Choose &ldquo;My own stack&rdquo; to edit the noise layers behind the preset.
+          </p>
+        )}
+      </Advanced>
+    </>
+  );
+}
+
+export function HeightControls({ inputs, edit }: ControlsProps) {
+  const s = inputs.stages.height;
+  return (
+    <>
+      <Slider
+        label="Mountain scale"
+        value={s.mountainScale}
+        min={0}
+        max={3}
+        step={0.05}
+        format={(v) => `${v.toFixed(2)}×`}
+        onChange={(v) =>
+          edit("Mountain scale", (d) => void (d.stages.height.mountainScale = v), "height.mountain")
+        }
+        random={() => Math.round(rand(0.4, 1.8) * 20) / 20}
+        hint="1 is as tall as this planet's gravity allows at full relief."
+      />
+      <Slider
+        label="Roughness"
+        value={s.roughness}
+        min={0}
+        max={2}
+        step={0.05}
+        format={(v) => v.toFixed(2)}
+        onChange={(v) =>
+          edit("Roughness", (d) => void (d.stages.height.roughness = v), "height.rough")
+        }
+        random={() => Math.round(rand(0.4, 1.6) * 20) / 20}
+      />
+      <div className="ww-row">
+        <button
+          type="button"
+          className="ww-ghost"
+          onClick={() => edit("Roll again", (d) => void (d.stages.height.seedOffset = roll()))}
+        >
+          Roll the relief again
+        </button>
+        <button type="button" className="ww-ghost" disabled title="Import comes later">
+          Import a height map…
+        </button>
+      </div>
+    </>
+  );
+}
+
+export function ClimateControls({ inputs, edit, openPlanet }: ControlsProps) {
+  const s = inputs.stages.climate;
+  const p = inputs.planet;
+  return (
+    <>
+      <Slider
+        label="Temperature offset"
+        value={s.tempOffsetC}
+        min={-20}
+        max={20}
+        step={0.5}
+        format={(v) => `${v > 0 ? "+" : ""}${v} °C`}
+        onChange={(v) =>
+          edit("Temperature offset", (d) => void (d.stages.climate.tempOffsetC = v), "climate.temp")
+        }
+        random={() => Math.round(rand(-8, 8) * 2) / 2}
+        hint="Added to every temperature, on top of the planet card."
+      />
+      <Slider
+        label="Rain scale"
+        value={s.precipScale}
+        min={0.25}
+        max={3}
+        step={0.05}
+        format={(v) => `${v.toFixed(2)}×`}
+        onChange={(v) =>
+          edit("Rain scale", (d) => void (d.stages.climate.precipScale = v), "climate.rain")
+        }
+        random={() => Math.round(rand(0.6, 1.6) * 20) / 20}
+      />
+      <section className="ww-reads" aria-label="Values read from the planet card">
+        <h4>Read from the planet card</h4>
+        <dl>
+          <dt>Axial tilt</dt>
+          <dd>{p.axialTiltDeg}&deg;</dd>
+          <dt>Day</dt>
+          <dd>{p.dayHours} h</dd>
+          <dt>Stellar flux</dt>
+          <dd>{p.fluxEarth}&times; Earth</dd>
+          <dt>Greenhouse</dt>
+          <dd>
+            {p.greenhouseOffsetC > 0 ? "+" : ""}
+            {p.greenhouseOffsetC} &deg;C
+          </dd>
+          <dt>Sea level</dt>
+          <dd>{p.seaLevelM} m</dd>
+        </dl>
+        <button type="button" className="ww-ghost" onClick={openPlanet}>
+          Open the planet card
+        </button>
+      </section>
+    </>
+  );
+}
+
+export function WaterControls({ inputs, edit }: ControlsProps) {
+  const s = inputs.stages.water;
+  return (
+    <Slider
+      label="River threshold"
+      value={s.riverThresholdPct}
+      min={0.005}
+      max={5}
+      scale="log"
+      format={(v) => `${v}% of land`}
+      onChange={(v) =>
+        edit("River threshold", (d) => void (d.stages.water.riverThresholdPct = v), "water.river")
+      }
+      random={() => Number(Math.exp(rand(Math.log(0.03), Math.log(1))).toPrecision(2))}
+      hint="The smallest catchment that counts as a river. Lower gives more, smaller rivers."
+    />
+  );
+}
+
+export function BiomeControls({ inputs, edit }: ControlsProps) {
+  return (
+    <Choice
+      label="Model"
+      value={inputs.stages.biomes.model}
+      options={[
+        { id: "whittaker", title: "Whittaker", note: "Temperature and rain" },
+        { id: "koppen", title: "Köppen", note: "The climate classes geographers use" },
+      ]}
+      onChange={(v) => edit("Biome model", (d) => void (d.stages.biomes.model = v))}
+    />
+  );
+}
+
+export const CONTROLS: Partial<Record<StageId, (p: ControlsProps) => React.JSX.Element>> = {
+  crust: CrustControls,
+  height: HeightControls,
+  climate: ClimateControls,
+  water: WaterControls,
+  biomes: BiomeControls,
+};
+
+// ---- The noise stack editor ------------------------------------------------------------------------------
+
+function NoiseStackEditor({
+  stack,
+  onChange,
+}: {
+  stack: NoiseLayer[];
+  onChange: (stack: NoiseLayer[], coalesce?: string) => void;
+}) {
+  return (
+    <div className="ww-stack">
+      <ol>
+        {stack.map((l, i) => {
+          const set = (patch: Partial<NoiseLayer>, key?: string) =>
+            onChange(changeLayer(stack, i, patch), key ? `stack.${l.id}.${key}` : undefined);
+          const mask = maskChoiceOf(l.mask);
+          return (
+            <li key={l.id || i} className="ww-layer">
+              <div className="ww-layer-head">
+                <Check label="On" checked={l.enabled} onChange={(v) => set({ enabled: v })} />
+                <select
+                  aria-label={`Layer ${i + 1} kind`}
+                  value={l.kind}
+                  onChange={(e) => set({ kind: e.target.value as NoiseLayer["kind"] })}
+                >
+                  {NOISE_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {NOISE_KIND_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label={`Move layer ${i + 1} up`}
+                  disabled={i === 0}
+                  onClick={() => onChange(moveLayer(stack, i, -1))}
+                >
+                  <Icon icon={ArrowUp} size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label={`Move layer ${i + 1} down`}
+                  disabled={i === stack.length - 1}
+                  onClick={() => onChange(moveLayer(stack, i, 1))}
+                >
+                  <Icon icon={ArrowDown} size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label={`Remove layer ${i + 1}`}
+                  disabled={stack.length <= 1}
+                  onClick={() => onChange(removeLayer(stack, i))}
+                >
+                  <Icon icon={Trash2} size="sm" />
+                </button>
+              </div>
+              <Slider
+                label={`Layer ${i + 1} scale`}
+                value={l.scale}
+                min={0.3}
+                max={8}
+                step={0.1}
+                format={(v) => v.toFixed(1)}
+                onChange={(v) => set({ scale: v }, "scale")}
+              />
+              <Slider
+                label={`Layer ${i + 1} strength`}
+                value={l.strength}
+                min={0}
+                max={1}
+                step={0.05}
+                format={pct}
+                onChange={(v) => set({ strength: v }, "strength")}
+              />
+              <Slider
+                label={`Layer ${i + 1} octaves`}
+                value={l.octaves}
+                min={1}
+                max={8}
+                step={1}
+                onChange={(v) => set({ octaves: v }, "octaves")}
+              />
+              <Slider
+                label={`Layer ${i + 1} warp`}
+                value={l.warp}
+                min={0}
+                max={3}
+                step={0.1}
+                format={(v) => v.toFixed(1)}
+                onChange={(v) => set({ warp: v }, "warp")}
+              />
+              <div className="ww-row">
+                <label className="ww-select">
+                  <span>Blend</span>
+                  <select
+                    aria-label={`Layer ${i + 1} blend`}
+                    value={l.blend}
+                    onChange={(e) => set({ blend: e.target.value as NoiseLayer["blend"] })}
+                  >
+                    {BLEND_MODES.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ww-select">
+                  <span>Mask</span>
+                  <select
+                    aria-label={`Layer ${i + 1} mask`}
+                    value={mask}
+                    onChange={(e) => set({ mask: maskFor(e.target.value as MaskChoice, l.mask) })}
+                  >
+                    {MASK_CHOICES.map((m) => (
+                      <option key={m} value={m}>
+                        {MASK_LABELS[m]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Check label="Invert" checked={l.invert} onChange={(v) => set({ invert: v })} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" className="ww-ghost" onClick={() => onChange(addLayer(stack))}>
+        <Icon icon={Plus} size="sm" /> Add a layer
+      </button>
+    </div>
+  );
+}
