@@ -80,6 +80,43 @@ describe("the solar system and the surface stages", () => {
     expect(s.state.inputs.planet.fluxEarth).toBeCloseTo(1, 6);
   });
 
+  it("says the same cause the same way before and after an undo and a redo", async () => {
+    const { s } = await open();
+    await s.runAll();
+    await s.edit("Star mass", (d) => editSystem(d, (sys) => patchStar(sys, { massSolar: 0.7 })));
+    expect(row(s, "climate").reason).toBe("The star changed");
+    await s.undo();
+    expect(status(s, "climate")).toBe("generated");
+    await s.redo();
+    expect(status(s, "climate")).toBe("stale");
+    expect(row(s, "climate").reason).toBe("The star changed");
+    expect(row(s, "water").status).toBe("stale");
+    // Undo, then move the planet instead: the orbit, never "starlight".
+    await s.undo();
+    await s.edit("Distance", (d) =>
+      editSystem(d, (sys) => patchPlanet(sys, sys.hostId, { semiMajorAU: 1.3 })),
+    );
+    expect(row(s, "climate").reason).toBe("This world's orbit changed");
+    await s.undo();
+    await s.redo();
+    expect(row(s, "climate").reason).toBe("This world's orbit changed");
+  });
+
+  it("says the same after the world is saved and opened again", async () => {
+    const { s, api } = await open();
+    await s.runAll();
+    await s.edit("Star mass", (d) => editSystem(d, (sys) => patchStar(sys, { massSolar: 0.7 })));
+    await vi.waitFor(() => expect(api.saves.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    session?.dispose();
+    const again = await open(api);
+    await vi.waitFor(() => expect(status(again.s, "height")).toBe("generated"), { timeout: 20000 });
+    expect(row(again.s, "climate").reason).toBe("The star changed");
+    await again.s.undo();
+    await again.s.redo();
+    expect(row(again.s, "climate").reason).toBe("The star changed");
+  }, 60_000);
+
   it("a tilt alone is named as the tilt, and the planet's mass reaches the land through gravity", async () => {
     const { s } = await open();
     await s.runAll();

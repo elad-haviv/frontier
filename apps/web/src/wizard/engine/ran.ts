@@ -35,6 +35,8 @@ export interface Projection {
   seed: number;
   mythMode: boolean;
   planet: WorldInputs["planet"];
+  /** The solar system: what a stage reads of the star and the orbit (see `systemKeys`). */
+  system: WorldInputs["system"];
   events: WorldInputs["events"];
   stages: Partial<WorldInputs["stages"]>;
 }
@@ -45,6 +47,7 @@ export function projectOf(inputs: WorldInputs, stage: StageId): Projection {
     seed: inputs.seed,
     mythMode: inputs.mythMode,
     planet: inputs.planet,
+    system: inputs.system,
     events: inputs.events,
     stages: own === undefined ? {} : ({ [stage]: own } as Partial<WorldInputs["stages"]>),
   };

@@ -144,7 +144,9 @@ export function matches(spec: string, e: KeyPress): boolean {
   if (!key) return false;
   if (want.mod !== (e.ctrlKey || e.metaKey)) return false;
   if (want.alt !== e.altKey) return false;
-  if ((letter || want.key.length > 1) && want.shift !== e.shiftKey) return false;
+  // A digit with Shift is its own key (Shift and 1 shows a layer; 1 alone shows another).
+  if ((letter || want.key.length > 1 || /^[0-9]$/.test(want.key)) && want.shift !== e.shiftKey)
+    return false;
   return true;
 }
 
@@ -811,7 +813,12 @@ keys.register(
     label: `Show the ${name} layer`,
   })),
   // The eleventh layer: Shift and 1 (the key reads "!" on most keyboards).
-  { id: "world.layer11", keys: ["!"], scope: "world", label: "Show the Resources layer" },
+  {
+    id: "world.layer11",
+    keys: ["Shift-1", "!"],
+    scope: "world",
+    label: "Show the Resources layer",
+  },
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },

@@ -337,6 +337,7 @@ export function SeaHandle({
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const last = useRef(value);
+  const keyed = useRef<{ v: number; at: number } | null>(null);
   const at = (e: ReactPointer<HTMLElement>): number => {
     const r = track.current!.getBoundingClientRect();
     const t = (e.clientY - r.top) / r.height;
@@ -393,15 +394,20 @@ export function SeaHandle({
           style={{ top: `${top}%` }}
           onKeyDown={(e) => {
             const big = e.shiftKey ? 5 : 1;
+            // Keys can arrive faster than the screen redraws: step from the value the last key
+            // set, not from the one drawn, so none is lost.
+            const now = Date.now();
+            const from = keyed.current && now - keyed.current.at < 500 ? keyed.current.v : value;
             let next: number | null = null;
-            if (e.key === "ArrowUp" || e.key === "ArrowRight") next = value + SEA_STEP * big;
-            else if (e.key === "ArrowDown" || e.key === "ArrowLeft") next = value - SEA_STEP * big;
-            else if (e.key === "PageUp") next = value + SEA_STEP * 5;
-            else if (e.key === "PageDown") next = value - SEA_STEP * 5;
+            if (e.key === "ArrowUp" || e.key === "ArrowRight") next = from + SEA_STEP * big;
+            else if (e.key === "ArrowDown" || e.key === "ArrowLeft") next = from - SEA_STEP * big;
+            else if (e.key === "PageUp") next = from + SEA_STEP * 5;
+            else if (e.key === "PageDown") next = from - SEA_STEP * 5;
             else if (e.key === "Home") next = SEA_MAX;
             else if (e.key === "End") next = SEA_MIN;
             if (next === null) return;
             e.preventDefault();
+            keyed.current = { v: clampSea(next), at: now };
             onCommit(clampSea(next));
           }}
         >

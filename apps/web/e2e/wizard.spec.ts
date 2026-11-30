@@ -186,7 +186,7 @@ test("Build the world runs the five stages; layers change the legend; months cha
   await expect(legend(page)).toContainText("Mean temperature");
   const year = await canvasBytes(page);
 
-  await page.getByLabel("Month", { exact: true }).fill("7");
+  await page.getByLabel("Season", { exact: true }).fill("7");
   await expect(legend(page)).toContainText("Temperature this month");
   await expect(page.locator(".ww-month-now")).toHaveText("Jul");
   await expect.poll(() => canvasBytes(page), { timeout: 30_000 }).not.toBe(year);

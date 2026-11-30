@@ -129,12 +129,15 @@
     overflow-y: auto;
     min-height: 0;
   }
+  /* The orbit view gives way, then the column scrolls: the bodies list and "Add a planet" are
+     always reachable. */
   .ws-center {
     min-height: 0;
+    overflow-y: auto;
   }
   .ws-view {
     flex: 1 1 0;
-    min-height: 12rem;
+    min-height: 16rem;
     display: grid;
   }
   .ws-orbit {
@@ -268,12 +271,25 @@
   .ws-ghost-narrow {
     display: none;
   }
+  /* The sentence may be cut short; the link to the surface never is. */
   .ws-stale {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.8rem;
+  }
+  .ws-stale-text {
+    flex: 1 1 auto;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding: 0.25rem 0.5rem;
-    font-size: 0.8rem;
+  }
+  .ws-stale .ws-link {
+    flex: none;
+    min-height: 2.75rem;
+    white-space: nowrap;
   }
   .ws-page {
     gap: 0.4rem;

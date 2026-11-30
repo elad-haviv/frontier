@@ -387,7 +387,9 @@ export function SystemScreen({
 
         {staleN > 0 && (
           <p className="ws-stale" role="status" data-testid="surface-stale">
-            Surface out of date{staleWhy ? `: ${staleWhy.toLowerCase()}` : ""}.{" "}
+            <span className="ws-stale-text">
+              Surface out of date{staleWhy ? `: ${staleWhy.toLowerCase()}` : ""}.
+            </span>{" "}
             <button type="button" className="ws-link" onClick={onSurface}>
               Go to the surface
             </button>
