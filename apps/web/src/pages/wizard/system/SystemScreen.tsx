@@ -106,6 +106,11 @@ export function SystemScreen({
   const planetSel = selectedPlanet ?? host;
   const isStarSel = selected === "star" || (selected === "companion" && system.companion !== null);
 
+  // Removing the second star while it is selected goes back to the star.
+  useEffect(() => {
+    if (selected === "companion" && !system.companion) setSelected("star");
+  }, [selected, system.companion]);
+
   // Time runs while playing, unless the person's system asks for less motion.
   useEffect(() => {
     if (!playing || reduced) return;

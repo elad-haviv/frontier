@@ -29,8 +29,22 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   Biomes with legends; month control; a sea-level handle; overlays for rivers, wind arrows, grid and
   places.
 - **Quick start**: a kind of world and a gallery of eight seeds drawn by the real stages.
-- **Planet card**: radius, gravity, tilt, day, spin, stellar flux, eccentricity, greenhouse,
-  biosphere, and myth mode.
+- **Planet card**: radius, gravity, tilt, day, spin, stellar flux, eccentricity, year length and
+  tidal locking come from the solar system and are shown on the card with an "Edit in System"
+  link; greenhouse offset, biosphere and myth mode are edited on the card itself.
+- **Solar-system level** (`?level=system`, from the breadcrumb): stages 1 The star, 3 Planets and
+  4 Planet card, with the five statuses and a lock per stage; 2, 5, 6 and 7 listed as coming later.
+  Star from mass on a log slider with named points (red dwarf to blue giant) and everything derived
+  (type, colour, luminosity, radius, lifetime, age, habitable zone, frost line, a small H-R
+  diagram); advanced age, metals, activity, colour; an optional second star (planets circle both
+  when close, the main star when far, with stability limits). Planets with distance, shape of the
+  orbit, mass, radius, type, colour, tilt, day, spin and tidal locking (automatic estimate, or set
+  by hand), a readout of what each gets (light, year, temperature, habitable zone, Hill sphere), and
+  warnings for unstable orbits. Orbit view: true ellipses, habitable-zone band, frost line, play and
+  pause, readable or to-scale distances, drag a planet to change its distance, place a planet by
+  clicking. Simple mode, Generate system (from the seed), add and remove planets, and a choice of
+  which rocky or ocean planet this world is. Changing the system marks the surface stages that read
+  it out of date ("The star changed", "The orbit changed"); nothing re-runs by itself.
 - **Places**: every feature can be named (by hand or by the name generator), noted, locked, hidden,
   and linked to an entry (none, a skeleton entry, or an AI draft). Authors can add their own.
 - **Make maps…**: a globe map with the satellite picture, terrain, biome zones, rivers, lakes and
@@ -40,8 +54,10 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 
 ## Not built yet (the spec's later steps)
 
-- The levels above and below the surface: space, the solar system (the planet card stands in for
-  it), region and site. The breadcrumb shows them as not built.
+- The levels above and below the surface: space, region and site. The breadcrumb shows space as
+  not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
+  the celestial clock and sky view, a third star, orbital inclination, atmosphere and magnetic
+  field on the card, and one world record per planet (one record holds one surface for now).
 - Stages 2 Tectonic plates, 6 Erosion, 8 Resources, 10 Life, and the rest of 11 (cultures, borders,
   routes, history).
 - The timeline with its three eras, events, the world-wide version selector and "split here".
@@ -51,7 +67,8 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 ## Differences from the spec
 
 - Frontier's own look (paper and ink) and English, not the spec's dark-blue Hebrew mockups.
-- A tidally locked world is inferred from a very long day; the planet card has no switch for it.
+- A tidally locked world is now an explicit flag written by the solar system (estimate or set by
+  hand); worlds saved before it still fall back to the old sign, a day of 50000 hours or more.
 - Cancelling a run takes effect between stages, not inside one.
 - Making maps twice makes a second map; it does not update the first.
 

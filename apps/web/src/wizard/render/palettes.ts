@@ -7,6 +7,7 @@
  * allocates nothing.
  */
 import { BIOMES, BIOME_KINDS } from "@frontier/schema";
+import { RESOURCE_NAMES, type ResourceId } from "../stages/resourceIds.ts";
 
 export type Rgb = [number, number, number];
 /** One ramp stop: value, then red, green, blue (0..255). */
@@ -198,6 +199,52 @@ export const RIVER_RGB: readonly Rgb[] = [
   [24, 70, 160],
 ];
 
+// ---- Ice, erosion, resources ----------------------------------------------------------------------
+
+/** Permanent land ice by thickness: thin and blue at the edge, thick and white in the middle. */
+const ICE_THICK_STOPS: readonly Stop[] = [
+  [0, 186, 214, 236],
+  [800, 214, 232, 246],
+  [2500, 250, 252, 255],
+];
+export const iceThicknessRgb = (m: number, out: Rgb = [0, 0, 0]): Rgb =>
+  rampInto(ICE_THICK_STOPS, m, out);
+/** Land with nothing on it in the ice view, and the snow laid over it. */
+export const BARE_LAND: Readonly<Rgb> = [150, 142, 124];
+export const SEASONAL_SNOW: Readonly<Rgb> = [214, 224, 236];
+export const SEA_ICE: Readonly<Rgb> = [196, 222, 236];
+
+/** Net change in metres: negative is rock taken away (warm), positive is silt laid down (cool). */
+export const EROSION_RANGE_M = 300;
+const EROSION_STOPS: readonly Stop[] = [
+  [-1, 130, 50, 28],
+  [-0.55, 200, 100, 50],
+  [-0.2, 232, 190, 140],
+  [0, 232, 228, 214],
+  [0.2, 170, 214, 208],
+  [0.55, 70, 160, 176],
+  [1, 24, 90, 140],
+];
+/** The colour of a net height change in metres (a square-root scale, so small changes show). */
+export function erosionRgb(netM: number, out: Rgb = [0, 0, 0]): Rgb {
+  const t = Math.sqrt(Math.min(1, Math.abs(netM) / EROSION_RANGE_M));
+  return rampInto(EROSION_STOPS, netM < 0 ? -t : t, out);
+}
+
+/** The colour each resource is drawn in; the map fades from the ground to this as it gets likelier. */
+export const RESOURCE_RGB: Record<ResourceId, Readonly<Rgb>> = {
+  metals: [226, 128, 38],
+  coal: [112, 70, 150],
+  oil: [196, 60, 120],
+  salt: [236, 244, 250],
+  stone: [182, 170, 156],
+  fertile: [112, 190, 70],
+  timber: [30, 120, 62],
+  fish: [64, 180, 200],
+  water: [60, 130, 230],
+  game: [214, 170, 60],
+};
+
 // ---- Legends ----------------------------------------------------------------------------------------
 
 export const VIEW_IDS = [
@@ -209,6 +256,9 @@ export const VIEW_IDS = [
   "wind",
   "water",
   "biomes",
+  "ice",
+  "erosion",
+  "resources",
 ] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 
@@ -217,6 +267,8 @@ export interface LegendContext {
   seaLevelM?: number;
   /** The month shown (1..12) or "year"; changes the precipitation scale. */
   month?: number | "year";
+  /** Which resource the resources view shows. */
+  resource?: ResourceId;
 }
 
 export interface LegendStop {
@@ -305,6 +357,39 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
           { colour: rgbHex(RIVER_RGB[4]!), label: "Great river" },
         ],
       };
+    case "ice":
+      return {
+        title: annual ? "Ice and snow, yearly mean" : "Ice and snow this month",
+        kind: "categories",
+        stops: [
+          { colour: rgbHex(iceThicknessRgb(2500)), label: "Ice sheet, thick" },
+          { colour: rgbHex(iceThicknessRgb(100)), label: "Glacier, thin ice" },
+          { colour: rgbHex(SEASONAL_SNOW), label: "Seasonal snow" },
+          { colour: rgbHex(SEA_ICE), label: "Sea ice" },
+          { colour: rgbHex(BARE_LAND), label: "Bare ground" },
+          { colour: rgbHex(oceanRgb(-1500)), label: "Open sea" },
+        ],
+      };
+    case "erosion":
+      return rampLegend(
+        "Rock removed (−) and laid down (+), metres",
+        [-300, -100, -30, 0, 30, 100, 300],
+        erosionRgb,
+        (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0"),
+      );
+    case "resources": {
+      const id = ctx.resource ?? "metals";
+      const hi = RESOURCE_RGB[id];
+      return {
+        title: `${RESOURCE_NAMES[id]}: how likely, %`,
+        kind: "ramp",
+        stops: [0, 25, 50, 75, 100].map((v) => ({
+          value: v,
+          colour: rgbHex(resourceMix([60, 62, 66], hi, v / 100)),
+          label: `${v}`,
+        })),
+      };
+    }
     case "satellite":
       return {
         title: "Satellite",
@@ -321,6 +406,12 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
         ],
       };
   }
+}
+
+/** A colour a fraction of the way from `a` to `b`. */
+export function resourceMix(a: Readonly<Rgb>, b: Readonly<Rgb>, t: number): Rgb {
+  const k = Math.max(0, Math.min(1, t));
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
 /** The sea colour in the water view (a muted dark blue, so lakes and rivers stand out). */

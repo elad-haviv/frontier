@@ -46,36 +46,9 @@ import { blurred } from "./climate.ts";
 import { fertilityOf } from "./civilisations.ts";
 import { heightsOf, neighbourDistances } from "./erosion.ts";
 import { pickSpaced } from "./landmarks.ts";
+import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId, resourceLayer } from "./resourceIds.ts";
 
-export const RESOURCE_IDS = [
-  "metals",
-  "coal",
-  "oil",
-  "salt",
-  "stone",
-  "fertile",
-  "timber",
-  "fish",
-  "water",
-  "game",
-] as const;
-export type ResourceId = (typeof RESOURCE_IDS)[number];
-
-export const RESOURCE_NAMES: Record<ResourceId, string> = {
-  metals: "Metal ores",
-  coal: "Coal",
-  oil: "Oil and gas",
-  salt: "Salt",
-  stone: "Building stone",
-  fertile: "Fertile soil",
-  timber: "Timber",
-  fish: "Fish",
-  water: "Fresh water",
-  game: "Game",
-};
-
-/** The layer id of a resource's raster. */
-export const resourceLayer = (id: ResourceId): string => `resources.${id}`;
+export { RESOURCE_IDS, RESOURCE_NAMES, resourceLayer, type ResourceId };
 
 /** How much life a resource needs: 0 none, 1 microbes will do, 2 complex life (plants and animals). */
 const LIFE_NEEDED: Record<ResourceId, 0 | 1 | 2> = {

@@ -9,24 +9,33 @@
 import { BIOME_KINDS } from "@frontier/schema";
 import type { Grid, Raster } from "../core/grid.ts";
 import { clamp, smoothstep } from "../core/util.ts";
+import { snowCover } from "../stages/ice.ts";
+import { RESOURCE_IDS, type ResourceId } from "../stages/resourceIds.ts";
 import {
+  BARE_LAND,
   BIOME_RGB,
   ICE,
   LAKE_FRESH,
   LAKE_SALT,
   NO_DATA,
+  RESOURCE_RGB,
   RIVER_RGB,
   SAT_BIOME_RGB,
+  SEASONAL_SNOW,
+  SEA_ICE,
   SNOW,
   WATER_OCEAN,
   type Rgb,
   type ViewId,
   VIEW_IDS,
   crustRgb,
+  erosionRgb,
   heightRgb,
+  iceThicknessRgb,
   oceanRgb,
   precipRgb,
   rampInto,
+  resourceMix,
   tempRgb,
   windRgb,
 } from "./palettes.ts";
@@ -45,6 +54,8 @@ export interface RenderWorld {
 export interface ViewOptions {
   /** 1..12, or "year" for the annual mean or total. */
   month: number | "year";
+  /** Which resource the resources view shows (the first one that exists when left out). */
+  resource?: ResourceId;
 }
 
 /** A `RenderWorld` over a plain record of rasters (what a worker or a test has to hand). */
@@ -76,6 +87,8 @@ export const VIEWS: readonly ViewDef[] = [
       "climate.temp.MM",
       "climate.temp.mean",
       "climate.precip.annual",
+      "climate.snow.MM",
+      "climate.seaice.MM",
       "water.lake",
       "water.river",
     ],
@@ -113,6 +126,24 @@ export const VIEWS: readonly ViewDef[] = [
     needs: ["water.lake", "water.river", "water.flow"],
   },
   { id: "biomes", title: "Biomes", uses: ["biomes.class"], needs: ["biomes.class"] },
+  {
+    id: "ice",
+    title: "Ice",
+    uses: ["climate.ice.thickness", "climate.snow.MM", "climate.seaice.MM", "height.v0"],
+    needs: ["climate.ice.thickness", "climate.snow.01", "climate.seaice.01"],
+  },
+  {
+    id: "erosion",
+    title: "Erosion",
+    uses: ["erosion.removed", "erosion.deposited", "erosion.height"],
+    needs: ["erosion.removed", "erosion.deposited"],
+  },
+  {
+    id: "resources",
+    title: "Resources",
+    uses: RESOURCE_IDS.map((r) => `resources.${r}`),
+    needs: RESOURCE_IDS.map((r) => `resources.${r}`),
+  },
 ];
 
 /** Whether the world has anything for a view to show. */
@@ -181,6 +212,11 @@ export function windOf(
   return u && v ? { u, v } : undefined;
 }
 
+/** The best heights there are: eroded when the erosion stage has run, else the first heights. */
+export function bestHeights(world: RenderWorld): Raster | undefined {
+  return world.raster("erosion.height") ?? world.raster("height.final") ?? world.raster("height.v0");
+}
+
 /**
  * Heights in metres relative to sea level, from the best layer there is. With no height raster
  * the continents (or failing that the biome raster) give flat land at 400 m and sea at 3000 m
@@ -189,7 +225,7 @@ export function windOf(
 export function relativeHeights(world: RenderWorld): { rel: Float32Array; real: boolean } {
   const { grid, seaLevelM } = world;
   const rel = new Float32Array(grid.count);
-  const h = world.raster("height.final") ?? world.raster("height.v0");
+  const h = bestHeights(world);
   if (h) {
     for (let i = 0; i < grid.count; i++) rel[i] = h[i]! - seaLevelM;
     return { rel, real: true };
@@ -333,7 +369,7 @@ const ROCK_HIGH: Rgb = [132, 120, 108];
 function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
   const { grid } = world;
   const { rel } = relativeHeights(world);
-  const heights = world.raster("height.final") ?? world.raster("height.v0");
+  const heights = bestHeights(world);
   const temp = temperatureOf(world, opts.month);
   const tempYear = temperatureOf(world, "year");
   const rain = precipitationOf(world, "year");
@@ -341,6 +377,8 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
   const lake = world.raster("water.lake");
   const river = world.raster("water.river");
   const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const snowIn = coverOf(world, "climate.snow", opts.month);
+  const seaIceIn = coverOf(world, "climate.seaice", opts.month);
   const out = new Uint8ClampedArray(grid.count * 4);
   const c: Rgb = [0, 0, 0];
   const w: Rgb = [0, 0, 0];
@@ -351,7 +389,8 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     const isLake = lake ? lake[i]! > 0 : false;
     if (h <= 0 && !isLake) {
       oceanRgb(h, c);
-      if (temp) mix(c, ICE, smoothstep((-1.5 - t) / 3));
+      if (seaIceIn) mix(c, ICE, seaIceIn[i]! / 100);
+      else if (temp) mix(c, ICE, smoothstep((-1.5 - t) / 3));
       put(out, i, c[0], c[1], c[2]);
       continue;
     }
@@ -374,7 +413,8 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     // Hill-shading, then snow on top (snow hides most of the relief colour but not its form).
     const s = light ? light[i]! : 0;
     let snow: number;
-    if (temp) snow = smoothstep((0.5 - t) / 5);
+    if (snowIn) snow = smoothstep(snowIn[i]! / 100);
+    else if (temp) snow = smoothstep((0.5 - t) / 5);
     else {
       const sl = grid.y[i]!;
       snow = smoothstep((h - (5200 - 5000 * sl * sl)) / 600);
@@ -409,10 +449,137 @@ function satellite(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
       }
     }
     if (wet > 0) {
-      if (temp) mix(w, ICE, smoothstep((-1.5 - t) / 3));
+      if (snowIn) mix(w, ICE, smoothstep(snowIn[i]! / 100));
+      else if (temp) mix(w, ICE, smoothstep((-1.5 - t) / 3));
       mix(c, w, wet);
     }
     put(out, i, c[0], c[1], c[2]);
+  }
+  return out;
+}
+
+/**
+ * Cover in percent from a monthly layer pair of the climate stage (`climate.snow.MM` or
+ * `climate.seaice.MM`): the month's own, or the mean of the months for a year. Undefined when the
+ * layer was not made.
+ */
+function coverOf(
+  world: RenderWorld,
+  base: string,
+  month: number | "year",
+): Raster | undefined {
+  if (month !== "year") return world.raster(`${base}.${mm(month)}`);
+  const all = monthsOf(world, base);
+  return all.length > 0 ? combine(world.grid, all, true) : undefined;
+}
+
+// ---- Ice, erosion and resources -------------------------------------------------------------------------
+
+function iceView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
+  const { grid } = world;
+  const thick = world.raster("climate.ice.thickness");
+  let snow = coverOf(world, "climate.snow", opts.month);
+  let seaIce = coverOf(world, "climate.seaice", opts.month);
+  const temp = temperatureOf(world, opts.month);
+  if (!thick && !snow && !seaIce && !temp) return fillGrey(grid);
+  // Without the ice layers, the temperature alone says where it would lie.
+  const { rel } = relativeHeights(world);
+  const heights = bestHeights(world);
+  const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const out = new Uint8ClampedArray(grid.count * 4);
+  const c: Rgb = [0, 0, 0];
+  if (!snow && temp) {
+    const s = new Float32Array(grid.count);
+    for (let i = 0; i < grid.count; i++) s[i] = 100 * snowCover(temp[i]!);
+    snow = s;
+  }
+  if (!seaIce && temp) {
+    const s = new Float32Array(grid.count);
+    for (let i = 0; i < grid.count; i++) s[i] = 100 * clamp((-1 - temp[i]!) / 6, 0, 1);
+    seaIce = s;
+  }
+  for (let i = 0; i < grid.count; i++) {
+    if (rel[i]! <= 0) {
+      oceanRgb(rel[i]!, c);
+      if (seaIce) mix(c, SEA_ICE, seaIce[i]! / 100);
+      put(out, i, c[0], c[1], c[2]);
+      continue;
+    }
+    const lit = 1 + 0.3 * (light ? light[i]! : 0);
+    const t = thick ? thick[i]! : 0;
+    if (t > 0) {
+      iceThicknessRgb(t, c);
+    } else {
+      c[0] = BARE_LAND[0];
+      c[1] = BARE_LAND[1];
+      c[2] = BARE_LAND[2];
+      if (snow) mix(c, SEASONAL_SNOW, smoothstep(snow[i]! / 100));
+    }
+    put(out, i, c[0] * lit, c[1] * lit, c[2] * lit);
+  }
+  return out;
+}
+
+function erosionView(world: RenderWorld): Uint8ClampedArray {
+  const { grid } = world;
+  const removed = world.raster("erosion.removed");
+  const laid = world.raster("erosion.deposited");
+  if (!removed && !laid) return fillGrey(grid);
+  const heights = bestHeights(world);
+  const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const { rel } = relativeHeights(world);
+  const out = new Uint8ClampedArray(grid.count * 4);
+  const c: Rgb = [0, 0, 0];
+  for (let i = 0; i < grid.count; i++) {
+    const net = (laid ? laid[i]! : 0) - (removed ? removed[i]! : 0);
+    if (rel[i]! <= 0 && Math.abs(net) < 0.5) {
+      // Open sea nothing happened to: dark, so the land and the delta shelves stand out.
+      put(out, i, WATER_OCEAN[0], WATER_OCEAN[1], WATER_OCEAN[2]);
+      continue;
+    }
+    erosionRgb(net, c);
+    const f = rel[i]! > 0 ? 1 + 0.2 * (light ? light[i]! : 0) : 0.9;
+    put(out, i, c[0] * f, c[1] * f, c[2] * f);
+  }
+  return out;
+}
+
+/** The resource the view shows: the one asked for, else the first that exists. */
+export function resourceShown(world: RenderWorld, wanted?: ResourceId): ResourceId | undefined {
+  if (wanted && world.raster(`resources.${wanted}`)) return wanted;
+  return RESOURCE_IDS.find((r) => world.raster(`resources.${r}`) !== undefined);
+}
+
+function resourcesView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
+  const { grid } = world;
+  const id = resourceShown(world, opts.resource);
+  const wanted = opts.resource ?? "metals";
+  const field = id ? world.raster(`resources.${id}`) : undefined;
+  const hi = RESOURCE_RGB[id ?? wanted];
+  const { rel, real } = relativeHeights(world);
+  if (!real && !field) return fillGrey(grid);
+  const heights = bestHeights(world);
+  const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
+  const out = new Uint8ClampedArray(grid.count * 4);
+  const c: Rgb = [0, 0, 0];
+  for (let i = 0; i < grid.count; i++) {
+    // The ground in muted greys, so the colour of the resource is what stands out.
+    if (rel[i]! <= 0) {
+      c[0] = 30;
+      c[1] = 40;
+      c[2] = 54;
+    } else {
+      const f = 1 + 0.25 * (light ? light[i]! : 0);
+      c[0] = 96 * f;
+      c[1] = 98 * f;
+      c[2] = 100 * f;
+    }
+    const v = field ? field[i]! / 100 : 0;
+    if (v > 0.04) {
+      const k = smoothstep((v - 0.04) / 0.8);
+      const m = resourceMix(c, hi, 0.15 + 0.85 * k);
+      put(out, i, m[0], m[1], m[2]);
+    } else put(out, i, c[0], c[1], c[2]);
   }
   return out;
 }
@@ -438,7 +605,7 @@ function heightView(world: RenderWorld): Uint8ClampedArray {
   const { grid } = world;
   const { rel, real } = relativeHeights(world);
   if (!real) return world.raster("crust.mask") ? crustView(world) : fillGrey(grid);
-  const heights = world.raster("height.final") ?? world.raster("height.v0")!;
+  const heights = bestHeights(world)!;
   const light = shade(grid, heights, world.seaLevelM);
   const out = new Uint8ClampedArray(grid.count * 4);
   for (let i = 0; i < grid.count; i++) {
@@ -474,7 +641,7 @@ function windView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
 function waterView(world: RenderWorld): Uint8ClampedArray {
   const { grid } = world;
   const { rel, real } = relativeHeights(world);
-  const heights = world.raster("height.final") ?? world.raster("height.v0");
+  const heights = bestHeights(world);
   const light = heights ? shade(grid, heights, world.seaLevelM) : undefined;
   const lake = world.raster("water.lake");
   let river = world.raster("water.river");
@@ -557,5 +724,11 @@ export function colourCells(
       return waterView(world);
     case "biomes":
       return biomeView(world);
+    case "ice":
+      return iceView(world, opts);
+    case "erosion":
+      return erosionView(world);
+    case "resources":
+      return resourcesView(world, opts);
   }
 }

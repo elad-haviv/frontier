@@ -231,9 +231,17 @@ function geometry(grid: Grid): Geo {
 
 // ---- Land blur (continentality) --------------------------------------------------------------------
 
-/** A field smoothed over about `radius` radians (done on a coarse grid, then put back). */
-export function blurred(grid: Grid, field: Float32Array, radius: number): Float32Array {
-  const coarse = makeGrid(Math.min(grid.n, 32));
+/**
+ * A field smoothed over about `radius` radians. The smoothing is done on a coarse grid; the result
+ * is put back on the full grid, or, with `onto` (that coarse grid), left on it.
+ */
+export function blurred(
+  grid: Grid,
+  field: Float32Array,
+  radius: number,
+  onto?: Grid,
+): Float32Array {
+  const coarse = onto ?? makeGrid(Math.min(grid.n, 32));
   let f: Float32Array = grid.n === coarse.n ? field.slice() : resample(grid, coarse, field);
   // Each pass of a 9-cell average spreads about 0.82 cell; enough passes for the wanted radius.
   const passes = Math.max(1, Math.round(Math.pow(radius / coarse.cellWidth, 2) / 0.67));
@@ -253,7 +261,7 @@ export function blurred(grid: Grid, field: Float32Array, radius: number): Float3
     }
     [f, g] = [g, f];
   }
-  return grid.n === coarse.n ? f : resample(coarse, grid, f);
+  return onto || grid.n === coarse.n ? f : resample(coarse, grid, f);
 }
 
 /** How land-like the surroundings are, 0 (open ocean) to 1 (deep inland), blurred over a few hundred km. */
@@ -263,29 +271,34 @@ function landness(grid: Grid, land: Float32Array): Float32Array {
   return out;
 }
 
-/** The seasonal monsoon wind (east, north) of each month, m/s, from the temperatures. */
+/**
+ * The seasonal monsoon wind (east, north) of each month, m/s, from the temperatures. Worked out on
+ * the coarse grid (it only needs the shape of the continents) and put back on the full one.
+ */
 function monsoonWinds(
   grid: Grid,
-  geo: Geo,
   temps: readonly Float32Array[],
   rise: Float32Array,
 ): { u: Float32Array; v: Float32Array }[] {
-  const n = grid.count;
+  const coarse = makeGrid(Math.min(grid.n, 32));
+  const same = coarse.n === grid.n;
+  const geo = geometry(coarse);
+  const n = coarse.count;
   const BINS = 90;
   // Temperatures at sea level, smoothed, with the zonal mean taken away: what is left is where it
   // is warmer or cooler than other places at the same latitude (land against sea).
   const anomaly: Float32Array[] = [];
+  const bin = (i: number) =>
+    Math.min(BINS - 1, Math.floor(((coarse.lat[i]! / DEG + 90) / 180) * BINS));
   for (const t of temps) {
-    const flat = new Float32Array(n);
-    for (let i = 0; i < n; i++) flat[i] = t[i]! + (rise[i]! / 1000) * LAPSE_C_PER_KM;
-    const smooth = blurred(grid, flat, MONSOON_RADIUS);
+    const flat = new Float32Array(grid.count);
+    for (let i = 0; i < grid.count; i++) flat[i] = t[i]! + (rise[i]! / 1000) * LAPSE_C_PER_KM;
+    const smooth = blurred(grid, flat, MONSOON_RADIUS, coarse);
     const sum = new Float64Array(BINS);
     const w = new Float64Array(BINS);
-    const bin = (i: number) =>
-      Math.min(BINS - 1, Math.floor(((grid.lat[i]! / DEG + 90) / 180) * BINS));
     for (let i = 0; i < n; i++) {
-      sum[bin(i)] = sum[bin(i)]! + smooth[i]! * grid.area[i]!;
-      w[bin(i)] = w[bin(i)]! + grid.area[i]!;
+      sum[bin(i)] = sum[bin(i)]! + smooth[i]! * coarse.area[i]!;
+      w[bin(i)] = w[bin(i)]! + coarse.area[i]!;
     }
     for (let i = 0; i < n; i++) smooth[i] = smooth[i]! - sum[bin(i)]! / (w[bin(i)]! || 1);
     anomaly.push(smooth);
@@ -297,7 +310,7 @@ function monsoonWinds(
     const u = new Float32Array(n);
     const v = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const aLat = Math.abs(grid.lat[i]!) / DEG;
+      const aLat = Math.abs(coarse.lat[i]!) / DEG;
       const band = smoothstepRange(aLat, 3, 10) * (1 - smoothstepRange(aLat, 22, 36));
       if (band <= 0) continue;
       // Slope of the seasonal anomaly in the cell's own east/north frame (least squares).
@@ -310,7 +323,7 @@ function monsoonWinds(
       for (let k = 0; k < 8; k++) {
         const ang = geo.angle[i * 8 + k]!;
         if (Number.isNaN(ang)) continue;
-        const j = grid.nbr8[i * 8 + k]!;
+        const j = coarse.nbr8[i * 8 + k]!;
         const d = geo.dist[i * 8 + k]!;
         const c = Math.cos(ang) * d;
         const s = Math.sin(ang) * d;
@@ -332,7 +345,7 @@ function monsoonWinds(
       u[i] = ((gE * MONSOON_GAIN) / mag) * cap * band;
       v[i] = ((gN * MONSOON_GAIN) / mag) * cap * band;
     }
-    return { u, v };
+    return same ? { u, v } : { u: resample(coarse, grid, u), v: resample(coarse, grid, v) };
   });
 }
 
@@ -520,7 +533,7 @@ function runClimate(ctx: StageContext) {
     }
     tempAll.push(temp);
   }
-  const monsoon = locked ? null : monsoonWinds(grid, geo, tempAll, rise);
+  const monsoon = locked ? null : monsoonWinds(grid, tempAll, rise);
 
   for (let m = 0; m < 12; m++) {
     ctx.throwIfCancelled();
