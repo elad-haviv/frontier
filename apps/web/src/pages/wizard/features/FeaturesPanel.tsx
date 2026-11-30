@@ -18,6 +18,7 @@ import {
   USER_KINDS,
   type UserKind,
   deleteIn,
+  describe,
   groupRows,
   kindWords,
   listLabel,
@@ -37,7 +38,7 @@ import { settlementsSkipped } from "../../../wizard/stages/civilisations.ts";
 import type { ExtensionContext } from "../extensions.ts";
 import { makeEntry, useEntryStatus } from "./entryLink.ts";
 import { type FeatureData, useFeatureData } from "./useFeatures.ts";
-import { flyTo, setFeaturesUi, useFeaturesUi } from "./store.ts";
+import { flyTo, noteFilesMade, setFeaturesUi, useFeaturesUi } from "./store.ts";
 
 const PLACE_WORDS: Record<UserKind, string> = {
   landmark: "Landmark",
@@ -165,7 +166,9 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
                     {r.user && <em>yours</em>}
                     {r.entryPath && <em>entry</em>}
                   </button>
-                  {r.id === ui.selected && <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />}
+                  {r.id === ui.selected && (
+                    <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -232,7 +235,7 @@ function FeatureDetail({
     <section className="wf-detail" aria-label={`The picked place: ${placeHeading(row)}`}>
       <h3>{placeHeading(row)}</h3>
       <p className="ww-hint">
-        {row.name ? kindWords(row.kind).singular : listLabel(row).replace(/^Unnamed( · )?/, "")}
+        {describe(row.kind, row.props)}
         {why && ` · sited for: ${why}`}
       </p>
       <div className="wf-name">
@@ -363,6 +366,7 @@ function EntryLink({
         ...(paragraphs ? { paragraphs } : {}),
       });
       const result = await makeEntry(work, path, text);
+      if (result === "made") noteFilesMade(1);
       await session.edit("Link to an entry", (d) => setEntryIn(d, row.id, path));
       setAgain((n) => n + 1);
       setDraft(null);

@@ -78,6 +78,23 @@ export const DEFAULT_PLAN = (title: string): Plan => ({
   biomeLayer: false,
 });
 
+/** Titles of the maps made on this page since it was opened: the project's list may not have them yet. */
+const madeTitles = new Set<string>();
+export const titlesMadeHere = (): ReadonlySet<string> => madeTitles;
+
+/**
+ * A title for a new map that none of `taken` has: the world's name, then "…, map 2", "…, map 3".
+ * (Making maps again makes another map, so the second should not look like the first.)
+ */
+export function freshTitle(base: string, taken: Iterable<string>): string {
+  const used = new Set([...taken].map((t) => t.trim().toLowerCase()));
+  if (!used.has(base.trim().toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const t = `${base}, map ${n}`;
+    if (!used.has(t.toLowerCase())) return t;
+  }
+}
+
 /** The build input without the pictures: what the dialog counts. */
 export function buildInput(p: Prepared, plan: Plan, styles: readonly MapStyle[]): BuildInput {
   return {
@@ -167,6 +184,7 @@ export async function makeMaps(
     ...(built.link.length ? { link: built.link } : {}),
   });
   await work.queue.sendNow(`map:${id}`);
+  madeTitles.add(plan.title);
   return {
     map: id,
     title: plan.title,

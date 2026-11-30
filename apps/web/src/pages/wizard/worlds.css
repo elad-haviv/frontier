@@ -74,3 +74,18 @@
   background: var(--paper);
   padding: 0;
 }
+
+.worlds-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 4.2rem;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 8%, var(--paper));
+}
+.worlds-thumb svg {
+  width: 70%;
+  height: auto;
+}

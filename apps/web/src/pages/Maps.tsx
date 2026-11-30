@@ -47,6 +47,7 @@ import { makeWorld } from "./wizard/newWorld.ts";
  */
 export function MapsPage() {
   const maps = useAsync(() => api.maps(), "maps");
+  const worlds = useAsync(() => api.worlds(), "maps-worlds");
   const navigate = useNavigate();
   const refresh = useRefresh();
   const dialogs = useDialogs();
@@ -191,6 +192,11 @@ export function MapsPage() {
               ? `${shown.length} of ${rows.length} maps`
               : `${rows.length} ${rows.length === 1 ? "map" : "maps"}`}
           </span>
+        )}
+        {worlds.state === "ready" && worlds.value.worlds.length > 0 && (
+          <Link to="/worlds" className="maps-worlds-link">
+            Worlds ({worlds.value.worlds.length})
+          </Link>
         )}
         <span className="maps-grow" />
         {tools.view && (

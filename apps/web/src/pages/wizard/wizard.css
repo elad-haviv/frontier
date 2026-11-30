@@ -206,6 +206,8 @@
 .ww-actions > button {
   flex: 1 1 auto;
   min-height: 2.6rem;
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 .ww-busy {
   flex: 1 0 100%;
@@ -564,8 +566,9 @@
   pointer-events: none;
 }
 .ww-tag {
-  left: 50%;
-  transform: translateX(-50%);
+  /* Under "Before", not on the split line. */
+  left: 0.5rem;
+  top: 2.3rem;
 }
 .ww-side-before {
   left: 0.5rem;

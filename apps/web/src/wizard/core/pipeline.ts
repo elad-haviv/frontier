@@ -256,6 +256,10 @@ export interface LayerDiff {
   changedFraction: number;
   meanAbsDelta: number;
   maxAbsDelta: number;
+  /** Area-weighted mean of (after - before): positive when the layer went up. NaN with no before. */
+  meanDelta?: number;
+  /** Area-weighted mean of the layer before. NaN with no before. */
+  meanBefore?: number;
 }
 
 export interface Preview {
@@ -283,20 +287,40 @@ export function diffOutputs(
     const a = after.rasters[layer]!;
     const b = before?.rasters[layer];
     if (!b || b.length !== a.length) {
-      return { layer, changedFraction: 1, meanAbsDelta: Number.NaN, maxAbsDelta: Number.NaN };
+      return {
+        layer,
+        changedFraction: 1,
+        meanAbsDelta: Number.NaN,
+        maxAbsDelta: Number.NaN,
+        meanDelta: Number.NaN,
+        meanBefore: Number.NaN,
+      };
     }
     let changed = 0;
     let sum = 0;
+    let signed = 0;
+    let before0 = 0;
     let max = 0;
     for (let i = 0; i < a.length; i++) {
-      const d = Math.abs(a[i]! - b[i]!);
+      const w = grid.area[i]!;
+      before0 += b[i]! * w;
+      const delta = a[i]! - b[i]!;
+      const d = Math.abs(delta);
       if (d > 0) {
-        changed += grid.area[i]!;
-        sum += d * grid.area[i]!;
+        changed += w;
+        sum += d * w;
+        signed += delta * w;
         if (d > max) max = d;
       }
     }
-    return { layer, changedFraction: changed / total, meanAbsDelta: sum / total, maxAbsDelta: max };
+    return {
+      layer,
+      changedFraction: changed / total,
+      meanAbsDelta: sum / total,
+      maxAbsDelta: max,
+      meanDelta: signed / total,
+      meanBefore: before0 / total,
+    };
   });
 }
 

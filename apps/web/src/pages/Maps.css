@@ -763,6 +763,11 @@ mark {
 .maps-world {
   padding-inline: 0.8rem;
 }
+.maps-worlds-link {
+  align-self: center;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
 @media (max-width: 47.99rem) {
   .maps-page .lede,
   .maps-new-label,
@@ -774,6 +779,14 @@ mark {
     height: 2.5rem;
     padding: 0;
     justify-content: center;
+  }
+  /* The world button keeps its words: a lone globe does not say what it does. */
+  .maps-world {
+    width: auto;
+    padding-inline: 0.7rem;
+  }
+  .maps-world .maps-new-label {
+    display: inline;
   }
   .maps-tools {
     position: sticky;

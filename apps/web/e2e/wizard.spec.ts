@@ -218,7 +218,13 @@ test("moving the sea level makes climate, water and biomes stale, and Re-run wha
   for (const t of ["Land and sea", "Heights"]) await expect(chip(page, t)).toHaveText("Generated");
   await expect(stage(page, "Climate")).toContainText("Sea level changed");
 
+  // One before/after for everything that follows, with a line for each stage made again.
   await (await runBar(page, /Re-run what.s downstream/)).click();
+  const both = page.getByRole("region", { name: "Before and after" });
+  await expect(both).toBeVisible({ timeout: 30_000 });
+  await expect(both).toContainText("Climate:");
+  await expect(both).toContainText("Biomes:");
+  await compareButton(page, "Confirm").click();
   for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
     await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
   }
@@ -334,10 +340,14 @@ test("the planet card marks stages stale without running them, and the world sur
 
   await page.reload();
   await expect(page.getByLabel("World name")).toHaveValue("Reloaded world");
-  // A world that was built is built again when it is opened, from the settings that were saved:
-  // the change is still there and what depends on it is up to date again.
-  for (const t of ["Land and sea", "Climate", "Biomes"]) {
+  // A world that was built is built again when it is opened, each stage as it was when it last
+  // ran: the change is still there, and what depends on it is still out of date (nothing is re-run
+  // until the person does it).
+  for (const t of ["Land and sea", "Heights"]) {
     await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
+  }
+  for (const t of ["Climate", "Water", "Biomes"]) {
+    await expect(chip(page, t)).toHaveText("Out of date", { timeout: 30_000 });
   }
   await page.getByRole("button", { name: "Reloaded world", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Axial tilt" })).toHaveValue("40");

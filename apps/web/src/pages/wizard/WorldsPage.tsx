@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, ApiFailure } from "../../api.ts";
 import { useDialogs } from "../../components/Dialogs.tsx";
 import { useCanWrite } from "../../components/projectContext.ts";
+import { KIND_PICTURES } from "../../components/maps/KindPictures.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Problem } from "../../components/ui/Problem.tsx";
 import { Progress } from "../../components/ui/Progress.tsx";
@@ -112,7 +113,9 @@ export function WorldsPage() {
           {list.map((w) => (
             <li key={w.id}>
               <Link to={`/world/${w.id}`} className="worlds-open">
-                <Icon icon={Globe2} />
+                <span className="worlds-thumb" aria-hidden="true">
+                  {KIND_PICTURES.sphere}
+                </span>
                 <span className="worlds-name">{w.name}</span>
                 <span className="muted worlds-when">Changed {ago(Date.parse(w.updatedAt))}</span>
               </Link>

@@ -732,6 +732,10 @@ test("import a height map: black and white in metres, a detected sea grey, the a
   await expect(chip(page, "Land and sea")).toHaveText("Generated");
   await expect(chip(page, "Heights")).toHaveText("Out of date");
   await (await runBar(page, /Re-run what.s downstream/)).click();
+  await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await compareButton(page, "Confirm").click();
   await expect(chip(page, "Heights")).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.getByRole("region", { name: "Imported picture for Heights" })).toContainText(
     "relief.png",
@@ -793,4 +797,41 @@ test("a picture that is gone says so, and the stage can be picked again or made 
     .click();
   await expect(card).toContainText("again.png", { timeout: 30_000 });
   await expect(card).not.toContainText("missing");
+});
+
+test("on a phone the brush's settings are a sheet inside the screen, and Done puts the brush down", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "phone", "A phone-size layout");
+  const project = await ownProject(page, "Tools phone brush", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await stage(page, "Heights").locator(".ww-stage-pick").click();
+  await brushButton(page).click();
+  await expect(brushButton(page)).toHaveAttribute("aria-pressed", "true");
+
+  const width = page.viewportSize()!.width;
+  const bar = page.getByRole("group", { name: "Brush", exact: true });
+  await expect(bar).toBeVisible();
+  const controls = bar.locator("button, input, select, output");
+  const n = await controls.count();
+  expect(n).toBeGreaterThan(4);
+  for (let i = 0; i < n; i++) {
+    const c = controls.nth(i);
+    if (!(await c.isVisible())) continue;
+    const b = (await c.boundingBox())!;
+    expect(b.x, `control ${i} left`).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width, `control ${i} right`).toBeLessThanOrEqual(width + 1);
+  }
+  // The toolbar did not grow sideways, and the map is still on screen above the sheet.
+  await noSidewaysScroll(page);
+  const map = (await page.locator(".ww-map").boundingBox())!;
+  const sheet = (await bar.boundingBox())!;
+  expect(map.y + map.height).toBeGreaterThan(100);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(brushButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(bar).toHaveCount(0);
 });

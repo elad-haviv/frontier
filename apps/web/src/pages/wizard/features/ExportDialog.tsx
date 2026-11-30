@@ -21,13 +21,16 @@ import {
   type Plan,
   type Prepared,
   buildInput,
+  freshTitle,
   geoJsonFile,
   heightFile,
   makeMaps,
   prepare,
   satelliteFile,
+  titlesMadeHere,
 } from "./exportToFrontier.ts";
 import { saveFile } from "./png.ts";
+import { noteFilesMade } from "./store.ts";
 
 const SIZES = [2048, 4096] as const;
 
@@ -56,11 +59,32 @@ export function ExportDialog({
   const refresh = useRefresh();
   const { styles, change } = useMapStyles();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  const [plan, setPlan] = useState<Plan>(() => DEFAULT_PLAN(state.name));
+  const [plan, setPlan] = useState<Plan>(() =>
+    DEFAULT_PLAN(freshTitle(state.name, titlesMadeHere())),
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const [made, setMade] = useState<Made | null>(null);
   const [saved, setSaved] = useState("");
+
+  // A title no map of the project has yet, unless the person has already typed their own.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(work.api.maps())
+      .then((r) => r.maps.map((m) => m.title))
+      .catch(() => [] as string[])
+      .then((titles) => {
+        const title = freshTitle(state.name, [...titles, ...titlesMadeHere()]);
+        if (live)
+          setPlan((p) =>
+            p.title === freshTitle(state.name, titlesMadeHere()) ? { ...p, title } : p,
+          );
+      });
+    return () => {
+      live = false;
+    };
+    // Once, as the dialog opens.
+  }, []);
 
   // The full-resolution world is waited for, so the pictures and zones are made from the best data.
   useEffect(() => {
@@ -105,6 +129,7 @@ export function ExportDialog({
         setBusy,
       );
       refresh();
+      noteFilesMade(1 + result.pictures.length);
       setMade(result);
     } catch (err) {
       setProblem(

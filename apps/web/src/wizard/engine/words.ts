@@ -49,17 +49,58 @@ const percent = (share: number): string => {
 /** Layers that are working values, not something the person sees: left out of the sentences. */
 const INTERNAL = new Set(["crust.field", "water.to", "water.level"]);
 
+/** A signed number with its sign: "+1.0", "−0.4". */
+const signed = (v: number, digits: number): string =>
+  `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(digits)}`;
+
 export function describePreview(summary: PreviewSummary): PreviewWords {
   const share = new Map<string, number>();
+  // For temperature and rain, how big the change is, not how much of the surface it touches.
+  const temp = { delta: 0, n: 0 };
+  const rain = { delta: 0, before: 0 };
   for (const l of summary.layers) {
     if (INTERNAL.has(l.layer)) continue;
     // A layer that did not exist before counts as wholly changed.
     const s = Number.isFinite(l.changedFraction) ? l.changedFraction : 1;
     const name = layerWords(l.layer);
     share.set(name, Math.max(share.get(name) ?? 0, s));
+    if (l.meanDelta !== undefined && Number.isFinite(l.meanDelta)) {
+      if (name === "Temperature") {
+        temp.delta += l.meanDelta;
+        temp.n++;
+      } else if (name === "Rainfall" && l.meanBefore !== undefined) {
+        rain.delta += l.meanDelta;
+        rain.before += l.meanBefore;
+      }
+    }
   }
   const changed = [...share].filter(([, s]) => s >= NOTICEABLE).sort((a, b) => b[1] - a[1]);
-  const lines = changed.map(([name, s]) => `${name} changed over ${percent(s)} of the surface.`);
+  const lines: string[] = [];
+  let climateDone = false;
+  for (const [name, s] of changed) {
+    const isClimate = name === "Temperature" || name === "Rainfall";
+    if (isClimate && temp.n > 0) {
+      // One sentence for both: "Mean +1.0 °C; rain unchanged."
+      if (climateDone) continue;
+      climateDone = true;
+      const tempMean = temp.delta / temp.n;
+      const rainShare = rain.before > 0 ? rain.delta / rain.before : 0;
+      const tempText =
+        share.get("Temperature")! >= NOTICEABLE && Math.abs(tempMean) >= 0.05
+          ? `mean ${signed(tempMean, 1)} °C`
+          : "temperature unchanged";
+      const rainText =
+        share.get("Rainfall") !== undefined &&
+        share.get("Rainfall")! >= NOTICEABLE &&
+        Math.abs(rainShare) >= 0.005
+          ? `rainfall ${signed(rainShare * 100, Math.abs(rainShare) < 0.1 ? 1 : 0)}%`
+          : "rain unchanged";
+      const text = `${tempText}; ${rainText}.`;
+      lines.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}`);
+      continue;
+    }
+    lines.push(`${name} changed over ${percent(s)} of the surface.`);
+  }
   const { featuresKept: kept, featuresAdded: added, featuresRemoved: removed } = summary;
   if (added > 0 || removed > 0) {
     lines.push(`Places: ${kept} kept, ${added} new, ${removed} gone.`);

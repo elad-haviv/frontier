@@ -19,6 +19,8 @@ export interface FeaturesUi {
   fly: { seq: number; position: Vec3 } | null;
   /** The Make maps dialog is open. */
   exporting: boolean;
+  /** Files (entries, pictures, maps) this page made that wait among the unsaved changes. */
+  filesMade: number;
 }
 
 let state: FeaturesUi = {
@@ -28,6 +30,7 @@ let state: FeaturesUi = {
   open: null,
   fly: null,
   exporting: false,
+  filesMade: 0,
 };
 const listeners = new Set<() => void>();
 
@@ -44,8 +47,21 @@ export function flyTo(id: string, position: Vec3): void {
   setFeaturesUi({ selected: id, fly: { seq: ++flights, position } });
 }
 
+/** Notes that the page made files, which now wait among the unsaved changes. */
+export function noteFilesMade(n: number): void {
+  setFeaturesUi({ filesMade: state.filesMade + n });
+}
+
 export function resetFeaturesUi(): void {
-  state = { selected: null, placing: null, filter: "", open: null, fly: null, exporting: false };
+  state = {
+    selected: null,
+    placing: null,
+    filter: "",
+    open: null,
+    fly: null,
+    exporting: false,
+    filesMade: 0,
+  };
   for (const l of [...listeners]) l();
 }
 

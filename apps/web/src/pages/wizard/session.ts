@@ -71,6 +71,8 @@ export interface Compare {
 export interface SessionState {
   phase: "loading" | "ready" | "failed";
   error: string | null;
+  /** The world is not there (a 404): trying again cannot help. */
+  missing: boolean;
   name: string;
   inputs: WorldInputs;
   canUndo: boolean;
@@ -187,6 +189,7 @@ export class WizardSession {
     this.state = {
       phase: "loading",
       error: null,
+      missing: false,
       name: "",
       inputs,
       canUndo: false,
@@ -241,7 +244,11 @@ export class WizardSession {
       const { world } = await this.o.api.world(this.o.worldId);
       await this.adopt(world);
     } catch (e) {
-      this.set({ phase: "failed", error: failureText(e) });
+      this.set({
+        phase: "failed",
+        error: failureText(e),
+        missing: (e as { status?: number } | null)?.status === 404,
+      });
     }
   }
 
@@ -265,6 +272,7 @@ export class WizardSession {
     this.set({
       phase: "ready",
       error: null,
+      missing: false,
       name: world.name,
       inputs,
       canUndo: false,
@@ -296,7 +304,8 @@ export class WizardSession {
     const refs = new Map<string, ImportRef>();
     for (const r of importRefs(inputs)) refs.set(r.assetId, r);
     for (const v of ran?.versions ?? []) {
-      for (const r of importRefs(applyPatch(inputs, v))) if (!refs.has(r.assetId)) refs.set(r.assetId, r);
+      for (const r of importRefs(applyPatch(inputs, v)))
+        if (!refs.has(r.assetId)) refs.set(r.assetId, r);
     }
     for (const ref of refs.values()) {
       let picture: ImportPicture | null = null;
@@ -499,7 +508,10 @@ export class WizardSession {
         };
       });
       const share = (s: PreviewSummary) =>
-        Math.max(0, ...s.layers.map((l) => (Number.isFinite(l.changedFraction) ? l.changedFraction : 1)));
+        Math.max(
+          0,
+          ...s.layers.map((l) => (Number.isFinite(l.changedFraction) ? l.changedFraction : 1)),
+        );
       const main = res.summaries.reduce((a, b) => (share(b) > share(a) ? b : a));
       const changed = parts.filter((p) => p.changed);
       this.set({

@@ -97,7 +97,7 @@ export const crustStage: StageDef = {
       source: s.source === "import" ? "import" : "generated",
       landFraction: s.landFraction,
       seedOffset: s.seedOffset,
-      stack: effectiveStack(s).map(({ id: _id, ...rest }) => rest),
+      stack: effectiveStack(s).map((l) => ({ ...l, id: "" })),
       import: s.source === "import" ? s.import : null,
     };
   },

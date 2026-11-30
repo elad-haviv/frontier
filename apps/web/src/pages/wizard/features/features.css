@@ -215,3 +215,9 @@
 .wf-busy {
   color: var(--ink-soft);
 }
+
+.ww-files-waiting {
+  margin-left: 0.6rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}

@@ -54,7 +54,13 @@ describe("name generator", () => {
       expect(name, name).not.toMatch(/[aeiouyö]{3}/i);
     }
     // The same request still gives the same name.
-    const req2 = { seed: 5, id: "settlement-x", kind: "settlement", flavour: "soft", roll: 1 } as const;
+    const req2 = {
+      seed: 5,
+      id: "settlement-x",
+      kind: "settlement",
+      flavour: "soft",
+      roll: 1,
+    } as const;
     expect(makeName(req2)).toBe(makeName({ ...req2 }));
   });
 

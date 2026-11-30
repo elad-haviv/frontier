@@ -126,6 +126,10 @@ test("a name given to a place stays when water is run again and everything after
   });
   await compareButton(page, "Confirm").click();
   await (await runBar(page, /Re-run what.s downstream/)).click();
+  await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await compareButton(page, "Confirm").click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
 
   await page.getByRole("button", { name: "9 Landmarks" }).click();

@@ -31,6 +31,9 @@ import { LayerBar, Legend, MonthBar, SeaHandle } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
+import { useCounts } from "../../components/shell/LeftBar.tsx";
+import { useWords } from "../../components/Shell.tsx";
+import { useFeaturesUi } from "./features/store.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
 import {
   MakeMaps,
@@ -278,7 +281,7 @@ function Wizard({ session }: { session: WizardSession }) {
       <div className="center">
         <Problem
           reason={state.error ?? "The world could not be opened."}
-          onRetry={() => void session.load()}
+          {...(state.missing ? {} : { onRetry: () => void session.load() })}
         />
         <p>
           <Link to="/worlds">Back to the worlds</Link>
@@ -771,11 +774,26 @@ function NameField({ name, onCommit }: { name: string; onCommit: (n: string) => 
   );
 }
 
+/** The files the wizard made (entries, pictures, maps), which wait among the unsaved changes. */
+function FilesWaiting() {
+  const { filesMade } = useFeaturesUi();
+  const { waiting } = useCounts();
+  const words = useWords();
+  const n = Math.min(filesMade, waiting);
+  if (n <= 0) return null;
+  return (
+    <Link to="/unpublished" className="ww-files-waiting">
+      {n} new {n === 1 ? "file waits" : "files wait"} in {words.title.toLowerCase()}
+    </Link>
+  );
+}
+
 function SaveLine({ session }: { session: WizardSession }) {
   const { save } = useSyncExternalStore(session.subscribe, session.getState);
   return (
     <span className={`ww-save is-${save.state}`} role="status">
       {save.message}
+      <FilesWaiting />
       {save.state === "failed" && (
         <button type="button" className="quiet" onClick={() => session.retrySave()}>
           Retry

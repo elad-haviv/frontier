@@ -39,6 +39,34 @@ describe("saying what a re-run changed", () => {
     expect(w.lines[1]).toBe("Heights changed over 2.0% of the surface.");
     expect(w.lines[2]).toBe("Places: 4 kept, 3 new, 1 gone.");
   });
+  it("says how big a climate change is, not how much of the surface it touches", () => {
+    const month = (n: number, dT: number) => ({
+      layer: `climate.temp.${String(n).padStart(2, "0")}`,
+      changedFraction: 1,
+      meanAbsDelta: Math.abs(dT),
+      maxAbsDelta: Math.abs(dT),
+      meanDelta: dT,
+      meanBefore: 10,
+    });
+    const w = describePreview(summary({ layers: [month(1, 1), month(2, 1), month(3, 1)] }));
+    expect(w.lines).toEqual(["Mean +1.0 °C; rain unchanged."]);
+    const both = describePreview(
+      summary({
+        layers: [
+          month(1, -2),
+          {
+            layer: "climate.precip.annual",
+            changedFraction: 0.8,
+            meanAbsDelta: 0,
+            maxAbsDelta: 0,
+            meanDelta: 120,
+            meanBefore: 1000,
+          },
+        ],
+      }),
+    );
+    expect(both.lines).toEqual(["Mean −2.0 °C; rainfall +12%."]);
+  });
   it("says nothing changed when nothing did", () => {
     expect(describePreview(summary({ layers: [layer("crust.mask", 0)] })).nothing).toBe(true);
   });

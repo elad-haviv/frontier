@@ -6,6 +6,7 @@
 import { Dices } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { Icon } from "../../components/ui/Icon.tsx";
+import "./fields.css";
 
 export interface SliderProps {
   label: string;
