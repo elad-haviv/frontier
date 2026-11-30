@@ -161,7 +161,7 @@ export function editSystem(draft: WorldInputs, fn: (system: SystemInputs) => voi
 
 /**
  * Short strings for what the surface reads from the star and the orbit, so that "why is climate
- * out of date" can say "The star changed" or "The orbit changed" (see engine/reasons.ts).
+ * out of date" can say "The star changed" or "This world's orbit changed" (see engine/reasons.ts).
  */
 export function systemKeys(inputs: WorldInputs): { star: string; orbit: string } {
   const s = systemOf(inputs);

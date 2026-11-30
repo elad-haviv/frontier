@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
-import { compareButton, overlays, runBar } from "./wizardHelpers.ts";
+import { compareButton, overlays, pickLayer, runBar } from "./wizardHelpers.ts";
 
 /**
  * The World Wizard's map tools (stage 36): the quick start gallery, the brush and its strokes as
@@ -49,9 +49,6 @@ async function build(page: Page): Promise<void> {
 async function settled(page: Page): Promise<void> {
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 60_000 });
 }
-
-const layer = (page: Page, name: string): Locator =>
-  page.getByRole("group", { name: "Layers" }).getByRole("button", { name, exact: true });
 
 async function canvasBytes(page: Page): Promise<string> {
   const url = await page
@@ -384,7 +381,7 @@ test("Alt does the opposite, and the brush follows the stage and says why it is 
   await pickStage(page, "Heights");
   await mode(page, "Raise").click();
   await page.getByLabel("Brush size").fill("800");
-  await layer(page, "Height").click();
+  await pickLayer(page, "Height");
   await settled(page);
   const brightness = async () => {
     const [r, g, b] = await colourAt(page, 0.48, 0.5);
@@ -473,7 +470,7 @@ test("painting a biome changes the biomes and marks only that stage edited", asy
   await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await pickStage(page, "Biomes");
-  await layer(page, "Biomes").click();
+  await pickLayer(page, "Biomes");
   await settled(page);
   const original = await canvasBytes(page);
 
@@ -503,7 +500,7 @@ test("a locked area is hatched, can be hidden and unlocked, and keeps its land w
   await open(page, project, id);
   await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   const plain = await canvasBytes(page);
 
@@ -635,7 +632,7 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
     timeout: 30_000,
   });
   await compareButton(page, "Confirm").click();
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
 
   // The card under the controls: what is imported and what it implies.
@@ -662,7 +659,7 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
   await page.reload();
   await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
   await page.getByRole("button", { name: "Flat", exact: true }).click();
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   await expect(
     page
@@ -731,7 +728,7 @@ test("import a height map: black and white in metres, a detected sea grey, the a
   await compareButton(page, "Confirm").click();
   await expect(chip(page, "Land and sea")).toHaveText("Generated");
   await expect(chip(page, "Heights")).toHaveText("Out of date");
-  await (await runBar(page, /Re-run what.s downstream/)).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 60_000,
   });

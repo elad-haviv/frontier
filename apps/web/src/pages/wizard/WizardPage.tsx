@@ -300,7 +300,6 @@ function Wizard({ session }: { session: WizardSession }) {
       foldBefore.current = null;
     }
     // Only a comparison opening or closing moves the fold.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!compare]);
 
   // Picking a resource deposit shows that resource on the map.

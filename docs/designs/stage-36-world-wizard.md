@@ -51,7 +51,7 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   floodplains and oases (from the ice, the erosion and the water), and in myth mode natural wonders
   (the world's highest summit, deepest canyon, greatest falls and ice cap).
 - **Pipeline panel** with the five statuses (empty, generated, edited by hand, out of date, locked),
-  Run, Re-run what's downstream, Run everything, and a lock per stage.
+  Run, Run what's out of date, Run everything, and a lock per stage. Running a stage whose upstream is out of date offers the chain ("Run Climate → Erosion (3)") as one before/after, with "Run Erosion only" as the second choice. Picking a stage shows the layer it made.
 - **Three ways per stage**: generate (presets, Random, an Advanced noise stack), draw (brushes for
   land and sea, heights and biomes, kept as an override layer that survives re-runs, with locked
   areas), and upload (a land mask or height map, with an audit of what it implies).
@@ -59,8 +59,8 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 - **Map**: globe or flat; layers Satellite, Land and sea, Heights, Temperature, Rainfall, Wind, Water,
   Biomes, Ice (per month), Erosion (rock removed and silt laid down) and Resources (with a chooser
   for which one) with legends; month control (the satellite picture and the Ice layer follow it);
-  a sea-level handle; overlays for rivers, wind arrows, grid and places. Layer keys are 1 to 9 and 0.
-- **Layout**: three columns when there is room; at a middle width (a laptop with the library
+  a sea-level handle; overlays for rivers, wind arrows, grid and places. The layers are in three groups (Ground, Air and water, Life and use), or one "Layer: …" list where the map is narrow; keys 1 to 9 and 0, and Shift+1 for Resources.
+- **Layout**: three columns from 70rem wide (a 1440 laptop with the library closed); at a middle width (a laptop with the library
   open) the pipeline stays on the left and the stage's controls sit under the map in a panel that
   folds away; the toolbar is at most two rows (the layers scroll sideways in one row when the map
   is narrow).

@@ -38,3 +38,31 @@ export function compareButton(page: Page, name: "Cancel" | "Confirm"): Locator {
     .or(page.getByRole("group", { name: "Run" }).getByRole("button", { name }))
     .first();
 }
+
+/**
+ * The control for a layer. Where the map is wide the layers are three groups of buttons in a row;
+ * where it is narrow (a laptop with the library open, a phone) they are one button, "Layer: …",
+ * that opens a list of options, which this opens (and leaves open).
+ */
+export async function layerControl(page: Page, name: string): Promise<Locator> {
+  const row = page.getByRole("group", { name: "Layers" });
+  if ((await row.count()) > 0) return row.getByRole("button", { name, exact: true });
+  const option = page.getByRole("option", { name, exact: true });
+  if ((await option.count()) === 0) await page.getByRole("button", { name: /^Layer:/ }).click();
+  return option;
+}
+
+/** Shows a layer, by its name, through whichever control the width has. */
+export async function pickLayer(page: Page, name: string): Promise<void> {
+  await (await layerControl(page, name)).click();
+}
+
+/** The name of the layer the map shows now. */
+export async function currentLayer(page: Page): Promise<string> {
+  const row = page.getByRole("group", { name: "Layers" });
+  if ((await row.count()) > 0) {
+    return (await row.locator('button[aria-pressed="true"]').first().textContent()) ?? "";
+  }
+  const text = (await page.getByRole("button", { name: /^Layer:/ }).textContent()) ?? "";
+  return text.replace(/^Layer:\s*/, "").trim();
+}

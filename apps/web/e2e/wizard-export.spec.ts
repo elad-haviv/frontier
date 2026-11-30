@@ -128,7 +128,7 @@ test("a name given to a place stays when water is run again and everything after
   });
   await compareButton(page, "Confirm").click();
   await expect(chip(page, "Landmarks")).toHaveText("Out of date");
-  await (await runBar(page, /Re-run what.s downstream/)).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
   await expect(page.getByRole("region", { name: "Before and after" })).toBeVisible({
     timeout: 60_000,
   });

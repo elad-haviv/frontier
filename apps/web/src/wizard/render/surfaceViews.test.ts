@@ -5,7 +5,14 @@ import { defaultInputs } from "../core/worldState.ts";
 import { registerWizardStages } from "../stages/index.ts";
 import { RESOURCE_IDS } from "../stages/resourceIds.ts";
 import { FLAT_SEA, erosionRgb, hexRgb, legendOf, VIEW_IDS } from "./palettes.ts";
-import { colourCells, resourceShown, viewHasData, VIEWS, worldOf } from "./views.ts";
+import {
+  colourCells,
+  relativeHeights,
+  resourceShown,
+  viewHasData,
+  VIEWS,
+  worldOf,
+} from "./views.ts";
 
 async function built() {
   registerWizardStages();
@@ -109,7 +116,7 @@ describe("the ice, erosion and resources views", () => {
     expect(legendOf("resources", { resource: "fish" }).title).toMatch(/Fish/);
     expect(legendOf("ice", { month: 1 }).title).toBe("Ice and snow in January");
     expect(legendOf("ice", { month: "year" }).title).toBe("Ice and snow, average of the year");
-    expect(legendOf("ice", { month: "year" }).title).toMatch(/yearly/);
+    expect(legendOf("ice", { month: "year" }).title).toMatch(/average of the year/);
   }, 60_000);
 });
 
@@ -129,17 +136,22 @@ describe("colours that can be told apart", () => {
   it("draws the sea flat in the ice and erosion views, with deposits under it on top", async () => {
     const w = await built();
     const g = w.grid;
-    const h = w.raster("height.v0")!;
+    const { rel } = relativeHeights(w);
     const ice = colourCells("ice", w, { month: 7 });
     const ero = colourCells("erosion", w);
+    const laid = w.raster("erosion.deposited")!;
+    const cut = w.raster("erosion.removed")!;
     const sea = FLAT_SEA;
     let deep = 0;
     for (let i = 0; i < g.count; i++) {
       // Open sea far from the poles (no sea ice) and from any delta: exactly the flat colour.
-      if (h[i]! < -3000 && Math.abs(g.lat[i]!) < 0.6) {
+      if (rel[i]! < -3000 && Math.abs(g.lat[i]!) < 0.6) {
         deep++;
         expect([ice[i * 4], ice[i * 4 + 1], ice[i * 4 + 2]]).toEqual([sea[0], sea[1], sea[2]]);
-        expect([ero[i * 4], ero[i * 4 + 1], ero[i * 4 + 2]]).toEqual([sea[0], sea[1], sea[2]]);
+        const net = (laid[i] ?? 0) - (cut[i] ?? 0);
+        if (Math.abs(net) < 2) {
+          expect([ero[i * 4], ero[i * 4 + 1], ero[i * 4 + 2]]).toEqual([sea[0], sea[1], sea[2]]);
+        }
       }
     }
     expect(deep).toBeGreaterThan(0);
@@ -160,37 +172,29 @@ describe("colours that can be told apart", () => {
     expect(hexRgb(l.stops[5]!.colour)).toEqual([...FLAT_SEA]);
     expect(legendOf("ice", { month: "year" }).title).toBe("Ice and snow, average of the year");
   });
-  it("does not leave a checker of two colours on satellite land", async () => {
-    const w = await built();
-    const g = w.grid;
-    const base = colourCells("satellite", w, { month: "year" });
-    // A checker of two biomes on land: the satellite picture blends neighbours, so no two
-    // neighbouring land cells in the checker differ as much as the two biome colours did.
+  it("does not leave a checker of two colours on satellite land", () => {
+    const g = makeGrid(24);
+    // Flat land at 200 m under a checker of forest and desert, with no climate: nothing but the
+    // two ground colours (and no lighting) for the picture to show.
+    const height = new Float32Array(g.count).fill(200);
     const biome = new Uint8Array(g.count);
-    for (let i = 0; i < g.count; i++) biome[i] = (i % 32) % 2 === 0 ? 5 : 10;
-    const flat = worldOf(
-      g,
-      {
-        ...(Object.fromEntries(["height.v0"].map((k) => [k, w.raster(k)])) as object),
-        "biomes.class": biome,
-      } as never,
-      0,
+    for (let i = 0; i < g.count; i++) biome[i] = (i % 24) % 2 === 0 ? 5 : 10;
+    const out = colourCells(
+      "satellite",
+      worldOf(g, { "height.v0": height, "biomes.class": biome }, 0),
+      { month: "year" },
     );
-    const out = colourCells("satellite", flat, { month: "year" });
-    expect(out.length).toBe(base.length);
-    // Find a land cell with an east neighbour on the same row, both land.
-    const h = w.raster("height.v0")!;
     let worst = 0;
     let pairs = 0;
     for (let i = 0; i < g.count; i++) {
+      if (Math.abs(g.lat[i]!) > 0.5) continue;
       const j = g.nbr4[i * 4]!;
-      if (h[i]! > 100 && h[j]! > 100 && h[i]! < 400 && h[j]! < 400) {
-        pairs++;
-        worst = Math.max(worst, Math.abs(out[i * 4 + 1]! - out[j * 4 + 1]!));
-      }
+      pairs++;
+      worst = Math.max(worst, Math.abs(out[i * 4 + 1]! - out[j * 4 + 1]!));
     }
     expect(pairs).toBeGreaterThan(0);
-    // Forest green 110 and desert sand 196 differ by 86 in green; blended, far less.
-    expect(worst).toBeLessThan(60);
-  }, 60_000);
+    // Forest and desert sand differ by 86 in green; neighbours now differ by about a third of that.
+    expect(worst).toBeGreaterThan(5);
+    expect(worst).toBeLessThan(45);
+  });
 });

@@ -73,7 +73,7 @@ describe("the solar system and the surface stages", () => {
       editSystem(d, (sys) => patchPlanet(sys, sys.hostId, { semiMajorAU: 1.3 })),
     );
     expect(status(s, "climate")).toBe("stale");
-    expect(row(s, "climate").reason).toBe("The orbit changed");
+    expect(row(s, "climate").reason).toBe("This world's orbit changed");
     expect(status(s, "height")).toBe("generated");
     await s.undo();
     expect(status(s, "climate")).toBe("generated");

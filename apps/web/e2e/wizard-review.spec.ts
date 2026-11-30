@@ -65,7 +65,7 @@ const panel = (page: Page): Locator => page.locator("details.wf");
 const group = (page: Page, title: string): Locator =>
   panel(page).locator(".wf-group", { has: page.locator("summary", { hasText: title }) });
 
-test("a reopened world keeps what was out of date out of date, and Re-run what's downstream shows one before and after that Cancel takes back", async ({
+test("a reopened world keeps what was out of date out of date, and Run what's out of date shows one before and after that Cancel takes back", async ({
   page,
 }, info) => {
   test.setTimeout(150_000);
@@ -98,7 +98,7 @@ test("a reopened world keeps what was out of date out of date, and Re-run what's
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
   // One before/after for the stages that follow; Cancel leaves the world as it was opened.
   const before = await canvasBytes(page);
-  await (await runBar(page, /Re-run what.s downstream/)).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
   const compare = page.getByRole("region", { name: "Before and after" });
   await expect(compare).toBeVisible({ timeout: 60_000 });
   for (const t of ["Climate", "Water", "Biomes"]) await expect(compare).toContainText(`${t}:`);
@@ -108,7 +108,7 @@ test("a reopened world keeps what was out of date out of date, and Re-run what's
   await expect.poll(() => canvasBytes(page), { timeout: 15_000 }).toBe(before);
 
   // Again, and keep it.
-  await (await runBar(page, /Re-run what.s downstream/)).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
   await expect(compare).toBeVisible({ timeout: 60_000 });
   await compareButton(page, "Confirm").click();
   for (const t of BUILT) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });

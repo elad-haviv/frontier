@@ -588,7 +588,7 @@ function erosionView(world: RenderWorld): Uint8ClampedArray {
       c[0] = FLAT_SEA[0];
       c[1] = FLAT_SEA[1];
       c[2] = FLAT_SEA[2];
-      if (Math.abs(net) >= 0.5) {
+      if (Math.abs(net) >= 2) {
         const e = erosionRgb(net, w);
         mix(c, e, 0.8);
       }

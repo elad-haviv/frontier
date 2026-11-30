@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
-import { compareButton, runBar } from "./wizardHelpers.ts";
+import { compareButton, layerControl, pickLayer, runBar } from "./wizardHelpers.ts";
 
 /**
  * The World Wizard's screen (stage 36): the worlds list, the pipeline panel, the map and its
@@ -50,8 +50,6 @@ async function settled(page: Page): Promise<void> {
 }
 
 const legend = (page: Page): Locator => page.locator(".ww-legend summary");
-const layer = (page: Page, name: string): Locator =>
-  page.getByRole("group", { name: "Layers" }).getByRole("button", { name, exact: true });
 
 async function canvasBytes(page: Page): Promise<string> {
   // The canvas's own pixels, not a screenshot, which would also catch what lies over it.
@@ -164,8 +162,9 @@ test("a fresh world offers to build, lists all 11 stages, and the later four can
   }
   await expect(page.getByRole("button", { name: /Build from seed/ })).toBeVisible();
   // Layers that need stages not run yet say so.
-  await expect(layer(page, "Temperature")).toHaveAttribute("aria-disabled", "true");
-  await expect(layer(page, "Temperature")).toHaveAttribute("title", /Run Climate/);
+  const temperature = await layerControl(page, "Temperature");
+  await expect(temperature).toHaveAttribute("aria-disabled", "true");
+  await expect(temperature).toHaveAttribute("title", /Run Climate/);
   await noSidewaysScroll(page);
 });
 
@@ -179,11 +178,11 @@ test("Build the world runs the five stages; layers change the legend; months cha
   await expect(page.getByRole("button", { name: /Build from seed/ })).toHaveCount(0);
 
   await expect(legend(page)).toContainText("Satellite");
-  await layer(page, "Height").click();
+  await pickLayer(page, "Height");
   await expect(legend(page)).toContainText("Height above sea level");
-  await layer(page, "Biomes").click();
+  await pickLayer(page, "Biomes");
   await expect(legend(page)).toContainText("Biomes");
-  await layer(page, "Temperature").click();
+  await pickLayer(page, "Temperature");
   await expect(legend(page)).toContainText("Mean temperature");
   const year = await canvasBytes(page);
 
@@ -208,7 +207,7 @@ test("Build the world runs the five stages; layers change the legend; months cha
   await noSidewaysScroll(page);
 });
 
-test("moving the sea level makes climate, water and biomes stale, and Re-run what's downstream clears it", async ({
+test("moving the sea level makes climate, water and biomes stale, and Run what's out of date clears it", async ({
   page,
 }, info) => {
   const project = await ownProject(page, "Wizard sea", info.project.name);
@@ -229,7 +228,7 @@ test("moving the sea level makes climate, water and biomes stale, and Re-run wha
   } else await expect(stage(page, "Climate")).toContainText("Sea level changed");
 
   // One before/after for everything that follows, with a line for each stage made again.
-  await (await runBar(page, /Re-run what.s downstream/)).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
   const both = page.getByRole("region", { name: "Before and after" });
   await expect(both).toBeVisible({ timeout: 30_000 });
   await expect(both).toContainText("Climate:");
@@ -238,7 +237,7 @@ test("moving the sea level makes climate, water and biomes stale, and Re-run wha
   for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
     await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
   }
-  await expect(await runBar(page, /Re-run what.s downstream/)).toBeDisabled();
+  await expect(await runBar(page, /Run what.s out of date/)).toBeDisabled();
 });
 
 test("re-running a stage shows before and after: Cancel keeps the old world, Confirm takes the new one", async ({
@@ -248,7 +247,7 @@ test("re-running a stage shows before and after: Cancel keeps the old world, Con
   const id = await makeWorld(page, project);
   await open(page, project, id);
   await build(page);
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   const original = await canvasBytes(page);
 
@@ -293,7 +292,7 @@ test("undo and redo step through changes, and the map follows", async ({ page },
   await (await runBar(page, "Run Land and sea")).click();
   await compareButton(page, "Confirm").click();
   await expect(chip(page, "Land and sea")).toHaveText("Generated");
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   const changed = await canvasBytes(page);
 
@@ -313,7 +312,7 @@ test("a locked stage survives Run everything", async ({ page }, info) => {
   const id = await makeWorld(page, project);
   await open(page, project, id);
   await build(page);
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   const original = await canvasBytes(page);
 
@@ -342,6 +341,7 @@ test("the planet card marks stages stale without running them, and the world sur
   await page
     .getByRole("button", { name: "Reloaded world", exact: true })
     .or(page.getByRole("button", { name: "Planet card", exact: true }))
+    .first()
     .click();
   await expect(page.getByRole("heading", { name: "Planet card" })).toBeFocused();
   await page.getByRole("slider", { name: "Greenhouse offset" }).fill("40");
@@ -365,6 +365,7 @@ test("the planet card marks stages stale without running them, and the world sur
   await page
     .getByRole("button", { name: "Reloaded world", exact: true })
     .or(page.getByRole("button", { name: "Planet card", exact: true }))
+    .first()
     .click();
   await expect(page.getByRole("slider", { name: "Greenhouse offset" })).toHaveValue("40");
 });
@@ -440,7 +441,7 @@ test("the map still shows the world after the window is resized and after Brush 
   const id = await makeWorld(page, project);
   await open(page, project, id);
   await build(page);
-  await layer(page, "Land and sea").click();
+  await pickLayer(page, "Land and sea");
   await settled(page);
   expect(await worldShown(page)).toBeGreaterThan(0.5);
 

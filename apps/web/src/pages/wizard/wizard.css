@@ -460,7 +460,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.6rem;
-  align-items: center;
+  /* The layers have a caption over them: the buttons of every group still sit on one line. */
+  align-items: flex-end;
 }
 .ww-seg {
   display: inline-flex;
@@ -1130,7 +1131,8 @@
     flex: none;
     font-size: 1.15rem;
   }
-  .ww-name input {
+  .ww-name input,
+  .ww-layer-menu .ww-menu-button {
     min-height: 2.75rem;
   }
   .ww-check,
@@ -1439,6 +1441,9 @@
 .ww-layer-menu {
   display: none;
   position: relative;
+}
+.ww-layer-menu .ww-menu-button {
+  min-height: 2.2rem;
 }
 .ww-layer-list {
   min-width: 13rem;
