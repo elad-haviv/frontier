@@ -34,6 +34,7 @@ import { WorldStore } from "../worlds/store.js";
 import { Talks } from "../ai/talks.js";
 import { EntryPictures } from "../ai/pictures.js";
 import { EntryDrafter } from "../ai/draftEntry.js";
+import { PlaceEntry } from "../ai/placeEntry.js";
 import { LoreAsker } from "../ai/lore.js";
 import { KeepGoingAi } from "../ai/keepGoing.js";
 import { KeepGoingHistory } from "../keepGoing/history.js";
@@ -101,6 +102,7 @@ export interface Services {
   types: TypeStore;
   lore: LoreAsker;
   drafter: EntryDrafter;
+  placeEntry: PlaceEntry;
   /** Stage 25: the work queue, "From here", Link it, random entry and the steps after Publish. */
   keepGoing: KeepGoing;
   keepGoingHistory: KeepGoingHistory;
@@ -475,6 +477,7 @@ export async function buildServices(
     settings,
     mayRead: (path) => quarantine.aiMayRead(path) === null,
   });
+  const placeEntry = new PlaceEntry({ provider: ai });
   const keepGoingHistory = new KeepGoingHistory({ git, index });
   const keepGoing = new KeepGoing({
     index,
@@ -577,6 +580,7 @@ export async function buildServices(
     types,
     lore,
     drafter,
+    placeEntry,
     keepGoing,
     keepGoingHistory,
     keepGoingAi,

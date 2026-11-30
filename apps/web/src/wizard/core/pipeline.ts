@@ -689,6 +689,16 @@ export class Pipeline {
     this.changed();
   }
 
+  /** The generated features of a stage at the finest other resolution that holds any, or undefined. */
+  private featuresAtOtherResolution(id: StageId, n: number): Feature[] | undefined {
+    let best: { n: number; features: Feature[] } | undefined;
+    for (const [m, map] of this.entries) {
+      const e = map.get(id);
+      if (m !== n && e && (!best || m > best.n)) best = { n: m, features: e.base.features };
+    }
+    return best?.features;
+  }
+
   /** Keeps a replaced result for a while so undo can bring it back without recomputing. */
   private remember(n: number, id: StageId, entry: Entry): void {
     const key = `${n}|${id}|${entry.genHash}`;
@@ -775,7 +785,7 @@ export class Pipeline {
             latMax: ref.latMaxDeg * d,
             lonMin: ref.lonMinDeg * d,
             lonMax: ref.lonMaxDeg * d,
-            smooth: ref.kind === "heightmap",
+            smooth: ref.smooth ?? ref.kind === "heightmap",
           });
         },
       };
@@ -790,7 +800,16 @@ export class Pipeline {
         }
       }
       // Keep feature ids steady across regeneration (names and links hang on them).
-      const matched = matchFeatures(existing?.base.features ?? [], result.features);
+      // At a resolution that has not built this stage yet, ids are carried over from another
+      // resolution's features (the coarse preview and the full build name the same places), with
+      // a wider tolerance because cell centres differ.
+      const sameN = existing?.base.features;
+      const other = sameN ? undefined : this.featuresAtOtherResolution(id, n);
+      const matched = matchFeatures(
+        sameN ?? other ?? [],
+        result.features,
+        other ? 0.14 : undefined,
+      );
       base = { rasters: result.rasters, features: matched.features };
       report(id, 1);
     }

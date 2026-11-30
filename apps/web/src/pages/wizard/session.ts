@@ -13,6 +13,7 @@ import {
   FULL_N,
   History,
   PREVIEW_N,
+  type ImportRef,
   type StageId,
   type StageStatus,
   type WorldInputs,
@@ -24,6 +25,7 @@ import {
 } from "../../wizard/core/index.ts";
 import {
   type Frame,
+  type ImportPicture,
   type PreviewSummary,
   type PreviewWords,
   type Snapshot,
@@ -70,6 +72,17 @@ export interface SessionState {
   save: { state: SaveState; message: string };
   /** A sentence for a polite live region. */
   notice: string;
+  /** The asset ids of imported pictures the world refers to but that could not be found or read. */
+  missingImports: string[];
+}
+
+/** The imported pictures in a set of inputs, once each. */
+export function importRefs(inputs: WorldInputs): ImportRef[] {
+  const out = new Map<string, ImportRef>();
+  for (const r of [inputs.stages.crust.import, inputs.stages.height.import]) {
+    if (r && !out.has(r.assetId)) out.set(r.assetId, r);
+  }
+  return [...out.values()];
 }
 
 /** Whether inputs hold work a re-roll of the seed would throw away. */
@@ -97,6 +110,8 @@ export interface SessionOptions {
   refine?: boolean;
   /** Milliseconds to wait after a change before saving. Default 700. */
   saveDelay?: number;
+  /** Fetches and decodes an imported picture again when a world is opened; null when it is gone. */
+  loadImport?: (ref: ImportRef) => Promise<ImportPicture | null>;
 }
 
 export class WizardSession {
@@ -135,6 +150,7 @@ export class WizardSession {
       compare: null,
       save: { state: "saved", message: "Saved" },
       notice: "",
+      missingImports: [],
     };
   }
 
@@ -161,6 +177,7 @@ export class WizardSession {
   dispose(): void {
     if (this.saveTimer) void this.flushSave();
     this.disposed = true;
+    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
     this.cancelRefine();
     this.o.engine.dispose();
     this.listeners.clear();
@@ -187,6 +204,8 @@ export class WizardSession {
     this.revision = world.revision;
     this.history = new History(inputs);
     this.cancelRefine();
+    // Imported pictures come first: the first build must find them.
+    const missing = await this.restoreImports(inputs);
     const snap = await this.o.engine.setInputs(inputs);
     const built = raw.wizard?.built === true;
     this.dataVersion = snap.version;
@@ -201,9 +220,36 @@ export class WizardSession {
       built,
       frame: null,
       compare: null,
+      missingImports: missing,
       save: { state: "saved", message: "Saved" },
     });
     if (built) await this.buildCoarse({ scope: "all" }, "Opening the world");
+  }
+
+  // ---- Imported pictures ---------------------------------------------------------------------------------
+
+  /** Fetches every imported picture the inputs refer to and gives it to the engine. Returns the ones that failed. */
+  private async restoreImports(inputs: WorldInputs): Promise<string[]> {
+    const missing: string[] = [];
+    for (const ref of importRefs(inputs)) {
+      let picture: ImportPicture | null = null;
+      try {
+        picture = (await this.o.loadImport?.(ref)) ?? null;
+      } catch {
+        picture = null;
+      }
+      if (picture) await this.o.engine.registerImport(ref.assetId, picture);
+      else missing.push(ref.assetId);
+    }
+    return missing;
+  }
+
+  /** Hands the engine a picture just chosen, before the inputs that refer to it are set. */
+  async registerImport(assetId: string, picture: ImportPicture): Promise<void> {
+    await this.o.engine.registerImport(assetId, picture);
+    if (this.state.missingImports.includes(assetId)) {
+      this.set({ missingImports: this.state.missingImports.filter((a) => a !== assetId) });
+    }
   }
 
   // ---- Running ---------------------------------------------------------------------------------------
@@ -379,9 +425,11 @@ export class WizardSession {
     this.cancelRefine();
     const snap = await this.o.engine.setInputs(next);
     let frame = this.state.frame;
-    // Edits and locks are applied by the pipeline at once, so the data may have changed.
+    // Edits and locks are applied by the pipeline at once, so the data may have changed. The coarse
+    // world is drawn now; the full one is built again once the changes have stopped coming.
     if (snap.version !== this.dataVersion && this.state.built) {
       frame = await this.o.engine.frame(PREVIEW_N);
+      this.scheduleCatchUp();
     }
     this.dataVersion = snap.version;
     this.set({
@@ -407,8 +455,32 @@ export class WizardSession {
     const next = this.history.apply(label, fn, coalesceKey);
     this.set({ inputs: next, canUndo: this.history.canUndo, canRedo: this.history.canRedo });
     return this.queue(async () => {
+      // A stroke or a slider drag makes many steps in a row: when a newer one is already waiting,
+      // this one is skipped, since the newer one carries everything.
+      if (coalesceKey !== undefined && this.state.inputs !== next) return;
       await this.push(next);
       this.scheduleSave();
+    });
+  }
+
+  private catchUpTimer: ReturnType<typeof setTimeout> | null = null;
+  private scheduleCatchUp(): void {
+    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
+    this.catchUpTimer = setTimeout(() => {
+      this.catchUpTimer = null;
+      void this.catchUp();
+    }, 300);
+  }
+
+  /**
+   * After a brush stroke: builds the full resolution again in the background. (The edits were
+   * already applied to the full-size results by the pipeline, so this is quick.)
+   */
+  catchUp(): Promise<void> {
+    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
+    this.catchUpTimer = null;
+    return this.queue(async () => {
+      if (this.state.built && this.state.busy === null) this.startRefine();
     });
   }
 
@@ -490,6 +562,19 @@ export class WizardSession {
       if (restore.length > 0)
         await this.buildCoarse({ scope: "stages", stages: restore }, "Restoring");
     });
+  }
+
+  /**
+   * The best world there is for pictures and maps: the full resolution once it is built (this
+   * waits for the background build), else the coarse one. Null before anything is built.
+   */
+  async fullFrame(): Promise<Frame | null> {
+    const job = this.refineJob;
+    if (job) await job.done.catch(() => undefined);
+    const coarse = this.state.frame;
+    if (!coarse) return null;
+    const full = await this.o.engine.frame(FULL_N);
+    return Object.keys(coarse.rasters).every((k) => k in full.rasters) ? full : coarse;
   }
 
   // ---- Saving ----------------------------------------------------------------------------------------------------

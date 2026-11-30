@@ -790,6 +790,9 @@ keys.register(
   { id: "world.run", keys: ["r"], scope: "world", label: "Run the selected stage" },
   { id: "world.undo", keys: ["Mod-z"], scope: "world", label: "Undo" },
   { id: "world.redo", keys: ["Shift-Mod-z", "Mod-y"], scope: "world", label: "Redo" },
+  { id: "world.brush", keys: ["b"], scope: "world", label: "Brush on or off" },
+  { id: "world.sizeDown", keys: [","], scope: "world", label: "Smaller brush" },
+  { id: "world.sizeUp", keys: ["."], scope: "world", label: "Bigger brush" },
   ...["Satellite", "Crust", "Height", "Temperature", "Rainfall", "Wind", "Water", "Biomes"].map(
     (name, i) => ({
       id: `world.layer${i + 1}`,

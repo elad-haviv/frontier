@@ -124,7 +124,7 @@ test("the worlds list creates, renames and deletes, and Home lists the worlds", 
   await expect(page.getByText("No worlds yet.")).toBeVisible();
 });
 
-test("a fresh world offers to build, lists all 11 stages, and the later six cannot run", async ({
+test("a fresh world offers to build, lists all 11 stages, and the later four cannot run", async ({
   page,
 }, info) => {
   const project = await ownProject(page, "Wizard fresh", info.project.name);
@@ -139,17 +139,18 @@ test("a fresh world offers to build, lists all 11 stages, and the later six cann
   await expect(crumbs.locator("[aria-current=page]")).toHaveText("Surface");
 
   await expect(page.locator(".ww-stage")).toHaveCount(11);
-  for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
-    await expect(chip(page, t)).toHaveText("Empty");
-  }
   for (const t of [
-    "Tectonic plates",
-    "Erosion",
-    "Resources",
+    "Land and sea",
+    "Heights",
+    "Climate",
+    "Water",
+    "Biomes",
     "Landmarks",
-    "Life",
     "Civilisations",
   ]) {
+    await expect(chip(page, t)).toHaveText("Empty");
+  }
+  for (const t of ["Tectonic plates", "Erosion", "Resources", "Life"]) {
     await expect(chip(page, t)).toHaveText("Later");
     await expect(stage(page, t).getByRole("button")).toHaveCount(0);
   }

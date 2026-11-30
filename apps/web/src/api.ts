@@ -147,7 +147,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|world\/place-entry|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -214,6 +214,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/keep-going\/question/.test(url)) return "The question of the day";
   if (/^\/api\/keep-going\/whats-missing/.test(url)) return "What's missing here";
   if (/^\/api\/lore\/draft/.test(url)) return "Drafting an entry";
+  if (/^\/api\/world\/place-entry/.test(url)) return "Drafting an entry for a place";
   if (/^\/api\/lore\/[^/]+\/turns/.test(url)) return "Adding to an entry";
   if (/^\/api\/lore/.test(url)) return "Ask";
   if (/^\/api\/write/.test(url)) return "Writing help";
@@ -1077,6 +1078,18 @@ function projectCalls(slugOf: () => string) {
       paragraphs: string[];
       againstLore: { paragraph: number; path: string }[];
     }) => post<{ draft: string; path: string }>("/lore/draft/keep", body),
+    /** The World Wizard: a short entry for one named place, from what the wizard knows of it. Nothing is saved. */
+    draftPlaceEntry: (
+      body: {
+        world: string;
+        name: string;
+        kind: string;
+        facts: string[];
+        neighbours: string[];
+        note: string;
+      },
+      signal?: AbortSignal,
+    ) => post<{ draft: { paragraphs: string[] } }>("/world/place-entry", body, signal),
     comments: (path: string) =>
       call<{ comments: PassageComment[] }>(`/comments?path=${encodeURIComponent(path)}`),
     commentCount: (path: string) =>

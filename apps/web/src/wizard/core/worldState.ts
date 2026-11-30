@@ -124,6 +124,10 @@ export const importRefSchema = z.object({
   maxM: z.number().default(8000),
   /** Land mask: pixels above this (0..1) are land. */
   threshold: z.number().default(0.5),
+  /** For a height map: the grey (0..1) that stands for the sea's surface, as the importer set it. */
+  seaGrey: z.number().min(0).max(1).optional(),
+  /** Blend between pixels. Left out: on for a height map, off for a mask. */
+  smooth: z.boolean().optional(),
 });
 export type ImportRef = z.infer<typeof importRefSchema>;
 
@@ -181,6 +185,26 @@ export const biomeSettingsSchema = z.object({
   model: z.enum(["whittaker", "koppen"]).catch("whittaker"),
 });
 export type BiomeSettings = z.infer<typeof biomeSettingsSchema>;
+
+/** How many landmarks stage 9 picks out: a few of each kind, a usual number, or many. */
+export const LANDMARK_AMOUNTS = ["few", "normal", "many"] as const;
+export type LandmarkAmount = (typeof LANDMARK_AMOUNTS)[number];
+/** The flavours of the name generator (see wizard/features/names.ts). */
+export const NAME_FLAVOURS = ["soft", "northern", "southern", "eastern", "island"] as const;
+export type NameFlavour = (typeof NAME_FLAVOURS)[number];
+
+export const landmarkSettingsSchema = z.object({
+  amount: z.enum(LANDMARK_AMOUNTS).catch("normal"),
+  /** The sound of the names the Name button makes. It does not change the landmarks themselves. */
+  nameFlavour: z.enum(NAME_FLAVOURS).catch("soft"),
+});
+export type LandmarkSettings = z.infer<typeof landmarkSettingsSchema>;
+
+export const civilisationSettingsSchema = z.object({
+  /** How many settlement sites to pick (towns, cities and capital candidates together). */
+  settlements: num(14, 1, 80),
+});
+export type CivilisationSettings = z.infer<typeof civilisationSettingsSchema>;
 
 // ---- Features ------------------------------------------------------------------------------------------------------
 
@@ -339,6 +363,10 @@ export const featureMetaSchema = z.object({
   name: z.string().optional(),
   /** The encyclopedia entry this feature links to. */
   entryId: z.string().optional(),
+  /** The path of that entry in the project library: what the link is remembered by. */
+  entryPath: z.string().optional(),
+  /** How many times the Name button has made a new name here: the same roll gives the same name. */
+  nameRoll: z.number().int().optional(),
   note: z.string().optional(),
 });
 export type FeatureMeta = z.infer<typeof featureMetaSchema>;
@@ -378,6 +406,8 @@ const stagesSchema = z.object({
   climate: section(climateSettingsSchema),
   water: section(waterSettingsSchema),
   biomes: section(biomeSettingsSchema),
+  landmarks: section(landmarkSettingsSchema),
+  civilisations: section(civilisationSettingsSchema),
 });
 
 export const worldInputsSchema = z.object({

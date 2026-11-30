@@ -65,6 +65,8 @@ describe("which requests carry the keys", () => {
       "/api/maps/abc/generate",
       "/api/maps/abc/discoveries/d1/art",
       "/api/comments/c1/work",
+      "/api/world/place-entry",
+      "/api/p/atlas/world/place-entry",
       "/api/write/review",
       "/api/keep-going/whats-missing",
       "/api/keep-going/question?tz=60",

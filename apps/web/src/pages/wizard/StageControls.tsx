@@ -17,6 +17,12 @@ import {
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Advanced, Check, Choice, Slider, pct, rand } from "./Fields.tsx";
 import {
+  CivilisationControls,
+  FEATURE_STAGE_ABOUT,
+  LandmarkControls,
+} from "./features/StageSettings.tsx";
+import { openImport } from "./tools/toolsStore.ts";
+import {
   MASK_CHOICES,
   MASK_LABELS,
   type MaskChoice,
@@ -44,6 +50,7 @@ export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
   climate: "Twelve months of temperature, rain and wind, from the planet card and the heights.",
   water: "Rivers run downhill to the sea; lakes fill the hollows.",
   biomes: "Each place is classed by its temperature, rain and height.",
+  ...FEATURE_STAGE_ABOUT,
 };
 
 const roll = () => Math.floor(Math.random() * 100000);
@@ -71,6 +78,15 @@ export function CrustControls({ inputs, edit }: ControlsProps) {
         options={[
           { id: "preset", title: "A preset" },
           { id: "stack", title: "My own stack", note: "Edit the noise layers yourself (Advanced)" },
+          ...(s.source === "import"
+            ? [
+                {
+                  id: "import" as const,
+                  title: "An imported mask",
+                  note: "From the picture you imported",
+                },
+              ]
+            : []),
         ]}
         onChange={(v) =>
           edit("Land source", (d) => {
@@ -81,8 +97,8 @@ export function CrustControls({ inputs, edit }: ControlsProps) {
           })
         }
       />
-      <button type="button" className="ww-ghost" disabled title="Import comes later">
-        Import a mask…
+      <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
+        {s.import ? "Replace the imported mask…" : "Import a mask…"}
       </button>
       {s.source === "preset" && (
         <div className="ww-presets" role="group" aria-label="Presets">
@@ -169,8 +185,8 @@ export function HeightControls({ inputs, edit }: ControlsProps) {
         >
           Roll the relief again
         </button>
-        <button type="button" className="ww-ghost" disabled title="Import comes later">
-          Import a height map…
+        <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
+          {s.import ? "Replace the imported height map…" : "Import a height map…"}
         </button>
       </div>
     </>
@@ -271,6 +287,8 @@ export const CONTROLS: Partial<Record<StageId, (p: ControlsProps) => React.JSX.E
   climate: ClimateControls,
   water: WaterControls,
   biomes: BiomeControls,
+  landmarks: LandmarkControls,
+  civilisations: CivilisationControls,
 };
 
 // ---- The noise stack editor ------------------------------------------------------------------------------

@@ -22,6 +22,9 @@ import { LayerBar, Legend, MonthBar, SeaHandle } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
+import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
+import { MakeMaps, useFeaturePins } from "./features/index.tsx";
+import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
 import { STAGE_VIEW, layerChoices, monthLabel, staleCount, stepMonth } from "./viewModel.ts";
 import "./wizard.css";
@@ -37,7 +40,12 @@ export function WizardPage() {
   const [session, setSession] = useState<WizardSession | null>(null);
 
   useEffect(() => {
-    const s = new WizardSession({ worldId: id, api: work.api, engine: createEngine() });
+    const s = new WizardSession({
+      worldId: id,
+      api: work.api,
+      engine: createEngine(),
+      loadImport: (ref) => loadPicture(ref, work.ref.slug),
+    });
     setSession(s);
     void s.load();
     return () => s.dispose();
@@ -68,6 +76,9 @@ function Wizard({ session }: { session: WizardSession }) {
   useScope("world");
 
   const { inputs, stages, frame, compare, busy, refining } = state;
+  const tools = useTools();
+  const { paint, lockMask } = useMapPaint(session, state, selected, setView);
+  const pins = useFeaturePins(session, state);
   const seaM = state.liveSeaM ?? inputs.planet.seaLevelM;
   const row = (id: StageId) => stages.find((s) => s.id === id);
   const selectedRow = selected === "planet" ? undefined : row(selected);
@@ -135,7 +146,7 @@ function Wizard({ session }: { session: WizardSession }) {
   const fresh = !stages.some((s) => s.built && s.hasOutputs);
   const stale = staleCount(stages);
   const Controls = selected === "planet" ? null : CONTROLS[selected];
-  const ctx = { session, state, view, month };
+  const ctx = { session, state, view, month, selected, setView };
   const extensions = wizardExtensions();
 
   async function reroll() {
@@ -202,6 +213,14 @@ function Wizard({ session }: { session: WizardSession }) {
               onClick={() => void reroll()}
             >
               <Icon icon={Dices} size="sm" />
+            </button>
+            <button
+              type="button"
+              className="ww-ghost ww-browse-seeds"
+              disabled={working}
+              onClick={() => setTools({ browsing: true })}
+            >
+              Browse seeds…
             </button>
           </div>
           <div className="ww-undo">
@@ -281,6 +300,9 @@ function Wizard({ session }: { session: WizardSession }) {
             mode={mode}
             overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
             meta={{}}
+            paint={paint}
+            lockMask={lockMask}
+            pins={pins}
           >
             {!compare && frame && <Legend view={view} seaM={seaM} month={month} />}
             <SeaHandle
@@ -289,7 +311,10 @@ function Wizard({ session }: { session: WizardSession }) {
               onCommit={(m) => void session.commitSea(m)}
             />
             {compare && <span className="ww-tag">Preview, coarse</span>}
-            {fresh && !working && (
+            {fresh && !working && !tools.quickDismissed && (
+              <QuickStart session={session} state={state} />
+            )}
+            {fresh && !working && tools.quickDismissed && (
               <div className="ww-empty" data-nodrag>
                 <p>
                   <b>An empty world.</b> Build it in one go and then change what you like, or run
@@ -448,6 +473,7 @@ function Wizard({ session }: { session: WizardSession }) {
               <button type="button" disabled={working} onClick={() => void session.runAll()}>
                 Run everything
               </button>
+              <MakeMaps session={session} state={state} />
             </>
           )}
         </div>

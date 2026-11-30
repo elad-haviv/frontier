@@ -189,10 +189,26 @@ page refetches the frame when `version` changes. `pages/wizard/session.ts` is th
 coarse then full builds, comparison, saving); `pages/wizard/extensions.ts` is where brushes, import,
 the gallery and export plug into the toolbar and the side panel.
 
+## Places, names, entries and export
+
+- `stages/landmarks.ts` (stage 9) and `stages/civilisations.ts` (stage 11, settlement sites only)
+  make point features: `range river-mouth river-source waterfall island cape bay strait desert
+forest ice-cap` and `settlement` (`props.size`, `props.reasons`). Settings: `stages.landmarks`
+  (`amount`, `nameFlavour`) and `stages.civilisations.settlements`. The pipeline carries feature ids
+  across resolutions too, so a name given on the coarse picture is still there on the full one.
+- `features/` is the pure model of the Places panel (`model.ts`: rows, groups, every edit as a
+  function of the inputs draft) and the name generator (`names.ts`). Names, notes and entry links
+  live in `inputs.featureMeta[id]`; hidden places are `feature-delete` edits; the author's own are
+  `inputs.userFeatures`; locks are `lockFeature`.
+- `export/` is the pure half of Make maps: tracing zones, lakes and rivers from rasters
+  (`build.ts`), the map objects (checked against the schema package in the tests), skeleton
+  entries (`entries.ts`), facts about a place (`facts.ts`), pictures and GeoJSON. The screen half is
+  `pages/wizard/features/`.
+
 ## Deliberately not built
 
-Any real stage (`run`), plates and tectonic time simulation, erosion loops, the satellite view,
-named-feature generation, encyclopedia linking, import UI, tile caching, branches/versions,
+Plates and tectonic time simulation, erosion loops, the satellite view,
+tile caching, branches/versions,
 event-driven edits to rasters (meteor craters), anomalies, the story-constraint solver,
 persistence of the cache.
 `zod` is imported from the workspace root `node_modules`; `apps/web/package.json` does not list

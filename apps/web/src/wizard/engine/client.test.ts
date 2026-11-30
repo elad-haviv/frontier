@@ -12,7 +12,7 @@ afterEach(() => {
 
 const status = (s: Snapshot, id: string) => s.stages.find((r) => r.id === id)!.status;
 const world = () => defaultInputs(48213, "Test");
-const BUILT = ["crust", "height", "climate", "water", "biomes"];
+const BUILT = ["crust", "height", "climate", "water", "biomes", "landmarks", "civilisations"];
 
 async function built(): Promise<WizardEngine> {
   engine = createEngine();
@@ -27,7 +27,7 @@ describe("the engine client on the main thread", () => {
     expect(engine.mode).toBe("inline");
   });
 
-  it("lists all eleven stages, and only five of them can run", async () => {
+  it("lists all eleven stages, and only seven of them can run", async () => {
     engine = createEngine();
     const s = await engine.setInputs(world());
     expect(s.stages.map((r) => r.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
@@ -35,11 +35,11 @@ describe("the engine client on the main thread", () => {
     expect(s.stages.every((r) => r.status === "empty")).toBe(true);
   });
 
-  it("run all makes the five built stages generated and leaves the later ones empty", async () => {
+  it("run all makes the seven built stages generated and leaves the later ones empty", async () => {
     const e = await built();
     const s = await e.snapshot();
     for (const id of BUILT) expect(status(s, id)).toBe("generated");
-    for (const id of ["plates", "erosion", "resources", "landmarks", "life", "civilisations"]) {
+    for (const id of ["plates", "erosion", "resources", "life"]) {
       expect(status(s, id)).toBe("empty");
     }
     const frame = await e.frame(PREVIEW_N);

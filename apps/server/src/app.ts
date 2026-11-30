@@ -28,6 +28,7 @@ import { emailRoutes } from "./routes/email.js";
 import { discoverRoutes } from "./routes/discover.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { entryDraftRoutes } from "./routes/entryDraft.js";
+import { placeEntryRoutes } from "./routes/placeEntry.js";
 import { entryRoutes } from "./routes/entries.js";
 import { exportRoutes } from "./routes/export.js";
 import { folderRoutes } from "./routes/folders.js";
@@ -433,6 +434,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   loreRoutes(forProject, s);
   worldRoutes(forProject, s);
   entryDraftRoutes(forProject, s);
+  placeEntryRoutes(forProject, s);
   keepGoingRoutes(forProject, s);
   writingRoutes(forProject, s);
   commentRoutes(forProject, s);

@@ -11,7 +11,7 @@
  *   });
  */
 import type { ReactNode } from "react";
-import type { ViewId } from "../../wizard/index.ts";
+import type { StageId, ViewId } from "../../wizard/index.ts";
 import type { SessionState, WizardSession } from "./session.ts";
 
 export interface ExtensionContext {
@@ -19,6 +19,10 @@ export interface ExtensionContext {
   state: SessionState;
   view: ViewId;
   month: number;
+  /** The stage whose controls are open ("planet" for the planet card). */
+  selected: StageId | "planet";
+  /** Changes the map's layer. */
+  setView: (view: ViewId) => void;
 }
 
 export interface WizardExtension {

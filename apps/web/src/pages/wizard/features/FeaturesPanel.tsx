@@ -1,0 +1,511 @@
+/**
+ * The Places panel: every place of the world (those the stages found and those the author added)
+ * grouped by kind with a filter. Picking one flies the map there; for the picked place the author
+ * can name it (by hand or with the Name dice), write a note, lock it, hide or delete it, and link it
+ * to an encyclopedia entry. Every change is one undoable step of the world's inputs.
+ */
+import { Dices, Lock, LockOpen, MapPin, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "../../../nav.tsx";
+import { entryUrl } from "../../../api.ts";
+import { Icon } from "../../../components/ui/Icon.tsx";
+import { ActionButton } from "../../../components/ui/ActionButton.tsx";
+import { useDeviceKeys } from "../../../aiKeys.ts";
+import { useProjectWork } from "../../../projectWork.ts";
+import { makeGrid, worldOf } from "../../../wizard/index.ts";
+import {
+  type FeatureRow,
+  USER_KINDS,
+  type UserKind,
+  deleteIn,
+  groupRows,
+  kindWords,
+  nameAllIn,
+  nameOne,
+  restoreIn,
+  setEntryIn,
+  setLockIn,
+  setNameIn,
+  setNoteIn,
+  unnamedCount,
+} from "../../../wizard/features/model.ts";
+import { entryPathFor, entryText } from "../../../wizard/export/entries.ts";
+import { featureFacts, nearbyFacts } from "../../../wizard/export/facts.ts";
+import { settlementsSkipped } from "../../../wizard/stages/civilisations.ts";
+import type { ExtensionContext } from "../extensions.ts";
+import { makeEntry, useEntryStatus } from "./entryLink.ts";
+import { type FeatureData, useFeatureData } from "./useFeatures.ts";
+import { flyTo, setFeaturesUi, useFeaturesUi } from "./store.ts";
+
+const PLACE_WORDS: Record<UserKind, string> = {
+  landmark: "Landmark",
+  settlement: "Settlement",
+  custom: "Custom",
+};
+
+export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
+  const { session, state, selected: stage } = ctx;
+  const ui = useFeaturesUi();
+  const data = useFeatureData(state);
+  const built = state.frame !== null;
+  const featureStage = stage === "landmarks" || stage === "civilisations";
+  const open = ui.open ?? (featureStage || ui.selected !== null);
+  const groups = useMemo(() => groupRows(data.rows, ui.filter), [data.rows, ui.filter]);
+  const row = data.rows.find((r) => r.id === ui.selected) ?? null;
+  const skipped = settlementsSkipped(state.inputs);
+  const unnamed = unnamedCount(data.rows);
+
+  // Escape puts the "add a place" mode down.
+  useEffect(() => {
+    if (!ui.placing) return;
+    const stop = (e: KeyboardEvent) => e.key === "Escape" && setFeaturesUi({ placing: null });
+    window.addEventListener("keydown", stop);
+    return () => window.removeEventListener("keydown", stop);
+  }, [ui.placing]);
+
+  if (!built) return null;
+
+  return (
+    <details
+      className="wf"
+      open={open}
+      onToggle={(e) => {
+        const now = (e.currentTarget as HTMLDetailsElement).open;
+        if (now !== open) setFeaturesUi({ open: now });
+      }}
+    >
+      <summary>
+        <MapPin size={14} aria-hidden="true" /> Places{" "}
+        <span className="wf-count">{data.rows.length}</span>
+      </summary>
+      <div className="wf-body">
+        <p className="ww-hint">
+          The places of this world. Pick one to fly the map there, name it, lock it, or link it to
+          an entry. Click a dot on the map to pick it; drag the picked one to move it.
+        </p>
+        <div className="wf-tools">
+          <input
+            type="search"
+            className="wf-filter"
+            aria-label="Filter places"
+            placeholder="Filter by name or kind"
+            value={ui.filter}
+            onChange={(e) => setFeaturesUi({ filter: e.target.value })}
+          />
+          <button
+            type="button"
+            className="ww-ghost"
+            disabled={unnamed === 0}
+            title="Gives every place that has no name a made-up one, in one step you can undo"
+            onClick={() =>
+              void session.edit("Name everything", (d) => {
+                nameAllIn(d, data.rows);
+              })
+            }
+          >
+            Name everything{unnamed > 0 ? ` (${unnamed})` : ""}
+          </button>
+        </div>
+        <div className="wf-add" role="group" aria-label="Add a place">
+          <span>Add a place</span>
+          {USER_KINDS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className="ww-ghost"
+              aria-pressed={ui.placing === k}
+              onClick={() => setFeaturesUi({ placing: ui.placing === k ? null : k })}
+            >
+              {PLACE_WORDS[k]}
+            </button>
+          ))}
+        </div>
+        {ui.placing && (
+          <p className="wf-placing" role="status">
+            Click the map to put a {ui.placing === "custom" ? "place" : ui.placing} there. Escape
+            stops.
+          </p>
+        )}
+        {skipped && (
+          <p className="ww-stale-note" role="status">
+            No settlement sites: {skipped}
+          </p>
+        )}
+
+        {groups.length === 0 && (
+          <p className="ww-hint">
+            {data.rows.length === 0
+              ? "No places yet. Run Landmarks and Civilisations, or add one by hand."
+              : "No place matches the filter."}
+          </p>
+        )}
+        {groups.map((g) => (
+          <details
+            key={g.kind}
+            className="wf-group"
+            open={ui.filter.trim() !== "" || g.rows.some((r) => r.id === ui.selected) || undefined}
+          >
+            <summary>
+              {g.title} <span className="wf-count">{g.rows.length}</span>
+            </summary>
+            <ul>
+              {g.rows.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    className={`wf-row${r.id === ui.selected ? " is-picked" : ""}`}
+                    aria-pressed={r.id === ui.selected}
+                    data-feature-id={r.id}
+                    onClick={() => flyTo(r.id, r.position)}
+                  >
+                    <span>{r.label}</span>
+                    {r.locked && <Icon icon={Lock} size="sm" />}
+                    {r.user && <em>yours</em>}
+                    {r.entryPath && <em>entry</em>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+
+        {data.hidden.length > 0 && (
+          <details className="wf-group">
+            <summary>
+              Hidden <span className="wf-count">{data.hidden.length}</span>
+            </summary>
+            <ul>
+              {data.hidden.map((h) => (
+                <li key={h.id} className="wf-hidden">
+                  <span>{h.name ?? kindWords(h.kind).singular}</span>
+                  <button
+                    type="button"
+                    className="ww-ghost"
+                    onClick={() => void session.edit("Restore a place", (d) => restoreIn(d, h.id))}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {row && <FeatureDetail key={row.id} ctx={ctx} row={row} data={data} />}
+      </div>
+    </details>
+  );
+}
+
+function FeatureDetail({
+  ctx,
+  row,
+  data,
+}: {
+  ctx: ExtensionContext;
+  row: FeatureRow;
+  data: FeatureData;
+}) {
+  const { session, state } = ctx;
+  const [name, setName] = useState(row.name ?? "");
+  const [note, setNote] = useState(row.note);
+  useEffect(() => setName(row.name ?? ""), [row.name]);
+  useEffect(() => setNote(row.note), [row.note]);
+  const feature = data.featureById.get(row.id);
+
+  const commitName = () => {
+    if (name.trim() === (row.name ?? "")) return;
+    void session.edit("Name a place", (d) => setNameIn(d, row.id, name), `name:${row.id}`);
+  };
+  const commitNote = () => {
+    if (note.trim() === row.note.trim()) return;
+    void session.edit("Note on a place", (d) => setNoteIn(d, row.id, note), `note:${row.id}`);
+  };
+  const why = typeof row.props["reasons"] === "string" ? String(row.props["reasons"]) : "";
+
+  return (
+    <section className="wf-detail" aria-label={`The picked place: ${row.label}`}>
+      <h3>{kindWords(row.kind).singular}</h3>
+      <p className="ww-hint">
+        {row.name ? `${kindWords(row.kind).singular}` : row.label}
+        {why && ` · sited for: ${why}`}
+      </p>
+      <div className="wf-name">
+        <input
+          type="text"
+          aria-label="Place name"
+          placeholder="No name yet"
+          value={name}
+          maxLength={120}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") setName(row.name ?? "");
+          }}
+        />
+        <button
+          type="button"
+          className="ww-ghost"
+          title={row.name ? "Another name" : "Make a name"}
+          onClick={() => void session.edit("Name a place", (d) => void nameOne(d, row))}
+        >
+          <Icon icon={Dices} size="sm" /> Name
+        </button>
+      </div>
+      <label className="wf-note">
+        <span>Notes</span>
+        <textarea
+          aria-label="Notes"
+          rows={3}
+          maxLength={2000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={commitNote}
+        />
+      </label>
+      <div className="wf-actions">
+        {!row.user && (
+          <button
+            type="button"
+            className="ww-ghost"
+            aria-pressed={row.locked}
+            disabled={!feature}
+            title={
+              row.locked
+                ? "Locked: it keeps its place and values when the stage runs again"
+                : "Lock it so it stays as it is when the stage runs again"
+            }
+            onClick={() =>
+              feature &&
+              void session.edit(row.locked ? "Unlock a place" : "Lock a place", (d) =>
+                setLockIn(d, feature, !row.locked),
+              )
+            }
+          >
+            <Icon icon={row.locked ? Lock : LockOpen} size="sm" /> {row.locked ? "Locked" : "Lock"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="ww-ghost"
+          title={
+            row.user
+              ? "Removes the place for good (undo brings it back)"
+              : "Hides it from now on, even when the stage runs again. It can be restored from Hidden."
+          }
+          onClick={() => {
+            setFeaturesUi({ selected: null });
+            void session.edit(row.user ? "Delete a place" : "Hide a place", (d) =>
+              deleteIn(d, row),
+            );
+          }}
+        >
+          <Icon icon={Trash2} size="sm" /> {row.user ? "Delete" : "Hide"}
+        </button>
+      </div>
+      {row.geom === "point" && !row.locked && (
+        <p className="ww-hint">Drag it on the map to move it.</p>
+      )}
+      <EntryLink ctx={ctx} row={row} data={data} state={state} />
+    </section>
+  );
+}
+
+function EntryLink({
+  ctx,
+  row,
+  data,
+  state,
+}: {
+  ctx: ExtensionContext;
+  row: FeatureRow;
+  data: FeatureData;
+  state: ExtensionContext["state"];
+}) {
+  const { session } = ctx;
+  const work = useProjectWork();
+  const keys = useDeviceKeys().keys;
+  const hasKey = Object.keys(keys).length > 0;
+  const [again, setAgain] = useState(0);
+  const status = useEntryStatus(work, row.entryPath, again);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
+  const [draft, setDraft] = useState<string[] | null>(null);
+
+  const frame = state.frame;
+  const world = useMemo(
+    () => (frame ? worldOf(makeGrid(frame.n), frame.rasters, state.inputs.planet.seaLevelM) : null),
+    [frame, state.inputs.planet.seaLevelM],
+  );
+  const path = row.name ? entryPathFor(row.name) : null;
+  const facts = useMemo(
+    () => (world ? featureFacts(row, world, data.rows, state.inputs.planet.radiusEarth) : []),
+    [world, row, data.rows, state.inputs.planet.radiusEarth],
+  );
+
+  async function create(paragraphs?: string[]) {
+    if (!path || !row.name || busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      const text = entryText({
+        title: row.name,
+        row,
+        facts,
+        worldName: state.name,
+        ...(paragraphs ? { paragraphs } : {}),
+      });
+      const result = await makeEntry(work, path, text);
+      await session.edit("Link to an entry", (d) => setEntryIn(d, row.id, path));
+      setAgain((n) => n + 1);
+      setDraft(null);
+      setMessage(
+        result === "made"
+          ? `Made the entry ${path}. It is waiting in your unsaved changes.`
+          : `An entry at ${path} was already there, so the place is linked to it and nothing was written.`,
+      );
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The entry could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function ask() {
+    if (!row.name || busy) return;
+    setBusy(true);
+    setProblem("");
+    setMessage("");
+    try {
+      const { draft: d } = await work.api.draftPlaceEntry({
+        world: state.name,
+        name: row.name,
+        kind: kindWords(row.kind).singular.toLowerCase(),
+        facts: facts.filter((f) => !f.startsWith("Near: ")).slice(0, 30),
+        neighbours: nearbyFacts(row, data.rows, 6371 * state.inputs.planet.radiusEarth, 6),
+        note: row.note,
+      });
+      setDraft(d.paragraphs);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The draft could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const unlink = () => {
+    setMessage("");
+    void session.edit("Unlink an entry", (d) => setEntryIn(d, row.id, null));
+  };
+
+  return (
+    <fieldset className="wf-entry">
+      <legend>Encyclopedia entry</legend>
+      {row.entryPath ? (
+        <div className="wf-linked">
+          {status === "missing" ? (
+            <>
+              <p role="status">
+                The entry <b>{row.entryPath}</b> was deleted.
+              </p>
+              <div className="wf-actions">
+                <button type="button" className="ww-ghost" onClick={unlink}>
+                  Unlink it
+                </button>
+                <ActionButton
+                  className="ww-ghost"
+                  disabled={busy || !path}
+                  onClick={() => void create()}
+                >
+                  Make it again
+                </ActionButton>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>
+                Linked to <b>{row.entryPath}</b>
+                {status === "checking" ? " …" : ""}
+              </p>
+              <div className="wf-actions">
+                <Link className="wf-open" to={entryUrl(row.entryPath)}>
+                  Open entry
+                </Link>
+                <button type="button" className="ww-ghost" onClick={unlink}>
+                  Unlink
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="ww-seg" role="group" aria-label="Entry choice">
+            <button type="button" aria-pressed={!draft}>
+              No entry
+            </button>
+            <ActionButton
+              disabled={!path || busy}
+              title={path ? "A skeleton entry with a few facts from the world" : "Name it first"}
+              onClick={() => void create()}
+            >
+              Make an entry
+            </ActionButton>
+            <ActionButton
+              aria-pressed={!!draft}
+              disabled={!path || busy || !hasKey}
+              title={
+                !hasKey
+                  ? "Needs an AI key set up on this device (Settings)"
+                  : path
+                    ? "The AI writes a short entry from the facts; you accept or discard it"
+                    : "Name it first"
+              }
+              onClick={() => void ask()}
+            >
+              Draft with AI
+            </ActionButton>
+          </div>
+          {!path && <p className="ww-hint">Give it a name to be able to make an entry of it.</p>}
+        </>
+      )}
+      {draft && (
+        <div className="wf-draft" role="group" aria-label="AI draft">
+          <p className="ww-hint">
+            The AI wrote this. Change it if you like, then accept or discard.
+          </p>
+          <textarea
+            aria-label="AI draft"
+            rows={7}
+            value={draft.join("\n\n")}
+            onChange={(e) => setDraft(e.target.value.split(/\n{2,}/).filter((p) => p.trim()))}
+          />
+          <div className="wf-actions">
+            <button type="button" className="ww-ghost" onClick={() => setDraft(null)}>
+              Discard
+            </button>
+            <ActionButton
+              className="primary"
+              disabled={busy || draft.length === 0}
+              onClick={() => void create(draft)}
+            >
+              Accept as an entry
+            </ActionButton>
+          </div>
+        </div>
+      )}
+      {message && (
+        <p className="wf-message" role="status">
+          {message}
+        </p>
+      )}
+      {problem && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      )}
+    </fieldset>
+  );
+}

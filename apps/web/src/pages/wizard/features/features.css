@@ -1,0 +1,208 @@
+/* The Places panel, the pins' cursor and the Make maps dialog. */
+.wf {
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.wf > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wf-count {
+  margin-left: 0.25rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wf-body {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 0.7rem 0.7rem;
+}
+.wf-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.wf-filter {
+  flex: 1 1 8rem;
+  min-width: 0;
+  min-height: 2.2rem;
+}
+.wf-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.wf-add [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.wf-placing {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  border-left: 3px solid var(--accent);
+  font-size: 0.85rem;
+}
+.wf-group > summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.wf-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 14rem;
+  overflow: auto;
+}
+.wf-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.2rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-size: 0.85rem;
+}
+.wf-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wf-row em {
+  color: var(--ink-faint);
+  font-size: 0.72rem;
+  font-style: normal;
+}
+.wf-row.is-picked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.wf-hidden {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.85rem;
+}
+.wf-detail {
+  display: grid;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.wf-detail h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.wf-name {
+  display: flex;
+  gap: 0.4rem;
+}
+.wf-name input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.2rem;
+}
+.wf-note {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.85rem;
+}
+.wf-note textarea,
+.wf-draft textarea {
+  width: 100%;
+  resize: vertical;
+}
+.wf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.wf-actions [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.wf-entry {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.wf-entry p {
+  margin: 0;
+}
+.wf-entry .ww-seg button {
+  min-height: 2.2rem;
+}
+.wf-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.2rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.wf-message {
+  color: var(--ink-soft);
+}
+.ww-map.is-placing {
+  cursor: crosshair;
+}
+
+/* The Make maps dialog */
+.wf-export {
+  max-width: 34rem;
+}
+.wf-parts,
+.wf-files {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.wf-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+}
+.wf-check small {
+  flex-basis: 100%;
+  margin-left: 1.6rem;
+  color: var(--ink-soft);
+}
+.wf-sub {
+  margin-left: 1.6rem;
+}
+.wf-will {
+  margin: 0.2rem 0 0;
+  font-weight: 600;
+}
+.wf-busy {
+  color: var(--ink-soft);
+}

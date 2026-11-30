@@ -22,10 +22,13 @@ import {
   type RenderWorld,
   type ViewId,
   PREVIEW_N,
+  type Vec3,
   colourCells,
   flatScale,
   globeRadius,
   makeGrid,
+  pickFlat,
+  pickGlobe,
   worldOf,
 } from "../../wizard/index.ts";
 import type { Frame } from "../../wizard/engine/index.ts";
@@ -40,6 +43,14 @@ import {
   splitBuffers,
 } from "./mapDraw.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
+import { type MapPins, drawPins, lookAt, nearestPin } from "./features/mapPins.ts";
+import {
+  type LockMask,
+  type MapPaint,
+  hatchInto,
+  lockColours,
+  ringSize,
+} from "./tools/mapTools.ts";
 
 export type CompareShow = "split" | "before" | "after";
 
@@ -54,6 +65,12 @@ export interface MapViewProps {
   mode: MapMode;
   overlays: Overlays;
   meta: Record<string, { name?: string | undefined }>;
+  /** The brush: when it is on, one pointer paints and two still pan and zoom. */
+  paint?: MapPaint | undefined;
+  /** Cells a locked area covers: drawn as hatching over the map. */
+  lockMask?: LockMask | null | undefined;
+  /** The places of the world: drawn over the map, picked by a click, moved by a drag. */
+  pins?: MapPins | undefined;
   children?: ReactNode;
 }
 
@@ -76,7 +93,8 @@ const GREY = (grid: Grid): Uint8ClampedArray => {
 };
 
 export function MapView(props: MapViewProps) {
-  const { frame, compare, show, seaM, view, month, mode, overlays, meta } = props;
+  const { frame, compare, show, seaM, view, month, mode, overlays, meta, paint, lockMask, pins } =
+    props;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>(structuredClone(INITIAL_CAMERA));
@@ -86,6 +104,13 @@ export function MapView(props: MapViewProps) {
   const markers = useRef<Marker[]>([]);
   const gesture = useRef({ moving: false, timer: 0 });
   const raf = useRef(0);
+
+  const lockCols = useMemo(() => (lockMask ? lockColours(lockMask.cells) : null), [lockMask]);
+  const ring = useRef<HTMLDivElement>(null);
+  const stroking = useRef(false);
+  // A press on the map that may become a click on a pin, a click that places one, or a pin drag.
+  const press = useRef<{ id: string | null; x: number; y: number; moved: boolean } | null>(null);
+  const dragPin = useRef<{ id: string; position: Vec3 } | null>(null);
 
   const monthArg = monthOf(month);
   // Colours per cell: recomputed only when the data, the layer, the month or the sea level change.
@@ -140,12 +165,16 @@ export function MapView(props: MapViewProps) {
     } else {
       const grid = main?.world.grid ?? makeGrid(PREVIEW_N);
       pixels = paintCells("a", mode, w, h, grid, main?.colours ?? GREY(grid), cam, smooth);
+      if (lockMask && lockCols) {
+        const m = paintCells("lock", mode, w, h, makeGrid(lockMask.n), lockCols, cam, false);
+        hatchInto(pixels, m, scale);
+      }
     }
     ctx.putImageData(new ImageData(pixels.data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
     if (source) {
       const feats = (compare ? (show === "before" ? compare.before : compare.after) : frame)
         ?.features;
-      markers.current = drawOverlays(
+      const overlay = drawOverlays(
         ctx,
         mode,
         w,
@@ -160,7 +189,30 @@ export function MapView(props: MapViewProps) {
           meta,
         },
         scale,
-      ).map((m) => ({ ...m, x: m.x / scale, y: m.y / scale }));
+      );
+      const placed =
+        pins && !compare
+          ? drawPins(
+              ctx,
+              mode,
+              w,
+              h,
+              cam,
+              {
+                points: overlays.features
+                  ? pins.points
+                  : pins.points.filter((p) => p.id === pins.selected),
+                selected: pins.selected,
+              },
+              scale,
+              dragPin.current,
+            )
+          : [];
+      markers.current = [...overlay, ...placed].map((m) => ({
+        ...m,
+        x: m.x / scale,
+        y: m.y / scale,
+      }));
     } else if (overlays.graticule) {
       // An empty world still shows its grid, so the map is not just grey.
       drawOverlays(
@@ -187,7 +239,21 @@ export function MapView(props: MapViewProps) {
   useEffect(() => {
     if (gesture.current.moving) return;
     draw("good");
-  }, [main, pair, mode, overlays, show, split, view, monthArg, meta]);
+  }, [
+    main,
+    pair,
+    mode,
+    overlays,
+    show,
+    split,
+    view,
+    monthArg,
+    meta,
+    lockMask,
+    lockCols,
+    pins?.points,
+    pins?.selected,
+  ]);
 
   useEffect(() => {
     const el = box.current;
@@ -225,6 +291,14 @@ export function MapView(props: MapViewProps) {
     },
     [],
   );
+
+  // The features panel asks the map to turn to a place.
+  const flySeq = pins?.fly?.seq;
+  useEffect(() => {
+    if (!pins?.fly) return;
+    lookAt(camera.current, pins.fly.position);
+    kick();
+  }, [flySeq]);
 
   // ---- Gestures -----------------------------------------------------------------------------------
 
@@ -264,17 +338,73 @@ export function MapView(props: MapViewProps) {
     return () => el.removeEventListener("wheel", wheel);
   }, [mode]);
 
+  /** The point of the world under the pointer, or null off the globe. */
+  const pointAt = (e: ReactPointer<HTMLDivElement>): Vec3 | null => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const { w, h } = size.current;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const cam = camera.current;
+    return mode === "globe" ? pickGlobe(x, y, w, h, cam.globe) : pickFlat(x, y, w, h, cam.flat);
+  };
+
+  /** Moves the brush's ring under the pointer, sized to the brush; hidden for touch and off the globe. */
+  const placeRing = (e: ReactPointer<HTMLDivElement> | null) => {
+    const el = ring.current;
+    if (!el) return;
+    if (!e || !paint?.on || e.pointerType === "touch" || !pointAt(e)) {
+      el.style.display = "none";
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const { w, h } = size.current;
+    const cam = camera.current;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const flat = mode === "flat";
+    const s = flat ? flatScale(w, h, cam.flat) : globeRadius(w, h, cam.globe);
+    const lat = flat ? (cam.flat.centreLat ?? 0) - (y - h / 2) / s : 0;
+    const { rx, ry } = ringSize(mode, paint.radius, s, lat);
+    el.style.display = "block";
+    el.style.width = `${2 * rx}px`;
+    el.style.height = `${2 * ry}px`;
+    el.style.transform = `translate(${x - rx}px, ${y - ry}px)`;
+  };
+
+  const endStroke = () => {
+    if (!stroking.current) return;
+    stroking.current = false;
+    paint?.end();
+  };
+
   const down = (e: ReactPointer<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("[data-nodrag]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pinch.current = 0;
     setHover(null);
+    if (pins && !paint?.on && pointers.current.size === 1 && e.button === 0) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const hit = nearestPin(markers.current, e.clientX - rect.left, e.clientY - rect.top);
+      press.current = { id: hit?.id ?? null, x: e.clientX, y: e.clientY, moved: false };
+    } else press.current = null;
+    if (paint?.on && pointers.current.size === 1 && (e.button === 0 || e.pointerType === "touch")) {
+      stroking.current = true;
+      paint.begin();
+      // A finger waits for its first move, so the start of a pinch does not leave a dab.
+      const at = e.pointerType === "touch" ? null : pointAt(e);
+      if (at) paint.stamp(at, e.altKey);
+    } else if (stroking.current) {
+      // A second finger: stop painting and let the two pan and zoom.
+      endStroke();
+    }
   };
   const move = (e: ReactPointer<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const was = pointers.current.get(e.pointerId);
+    placeRing(e);
     if (!was) {
+      if (paint?.on) return;
       // Not dragging: the nearest marker within reach gives its label.
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -292,7 +422,25 @@ export function MapView(props: MapViewProps) {
     }
     const now = { x: e.clientX, y: e.clientY };
     pointers.current.set(e.pointerId, now);
-    if (pointers.current.size === 1) turn(now.x - was.x, now.y - was.y);
+    const pr = press.current;
+    if (pr && pointers.current.size === 1) {
+      if (!pr.moved && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 4) pr.moved = true;
+      // The picked pin follows the pointer; any other press turns the map as before.
+      const pin =
+        pr.moved && pr.id === pins?.selected ? pins?.points.find((p) => p.id === pr.id) : null;
+      if (pin?.movable) {
+        const at = pointAt(e);
+        if (at) {
+          dragPin.current = { id: pin.id, position: at };
+          kick();
+        }
+        return;
+      }
+    } else if (pr) pr.moved = true;
+    if (stroking.current && pointers.current.size === 1) {
+      const at = pointAt(e);
+      if (at) paint?.stamp(at, e.altKey);
+    } else if (pointers.current.size === 1) turn(now.x - was.x, now.y - was.y);
     else if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
@@ -301,9 +449,36 @@ export function MapView(props: MapViewProps) {
     }
   };
   const up = (e: ReactPointer<HTMLDivElement>) => {
+    const pr = press.current;
+    if (pr && pins && pointers.current.has(e.pointerId)) {
+      press.current = null;
+      const dragged = dragPin.current;
+      dragPin.current = null;
+      if (dragged) {
+        pins.onMove(dragged.id, dragged.position);
+        draw("good");
+      } else if (!pr.moved) {
+        if (pr.id) pins.onPick(pr.id);
+        else if (pins.placing) {
+          const at = pointAt(e);
+          if (at) pins.onPlace(at);
+        } else if (pins.selected) pins.onPick(null);
+      }
+    }
     pointers.current.delete(e.pointerId);
     pinch.current = 0;
+    endStroke();
   };
+
+  // Putting the brush down (or off, or switching stage) ends a stroke and hides the ring.
+  useEffect(() => {
+    if (!paint?.on) {
+      if (stroking.current) {
+        stroking.current = false;
+      }
+      placeRing(null);
+    }
+  }, [paint?.on]);
 
   const key = (e: ReactKey<HTMLDivElement>) => {
     const step = 24;
@@ -324,7 +499,7 @@ export function MapView(props: MapViewProps) {
   return (
     <div
       ref={box}
-      className="ww-map"
+      className={`ww-map${paint?.on ? " is-painting" : ""}${pins?.placing ? " is-placing" : ""}`}
       role="group"
       aria-label="World map. Drag or use the arrow keys to turn it, the wheel or plus and minus to zoom."
       tabIndex={0}
@@ -332,10 +507,14 @@ export function MapView(props: MapViewProps) {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      onPointerLeave={() => setHover(null)}
+      onPointerLeave={() => {
+        setHover(null);
+        placeRing(null);
+      }}
       onKeyDown={key}
     >
       <canvas ref={canvas} className="ww-canvas" aria-hidden="true" />
+      {paint?.on && <div ref={ring} className="ww-brush-ring" aria-hidden="true" />}
       {hover && (
         <div className="ww-hover" style={{ left: hover.x, top: hover.y }} role="status">
           {hover.text}
