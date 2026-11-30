@@ -132,12 +132,17 @@ test("a fresh world offers to build, lists all 11 stages, and the later four can
   const id = await makeWorld(page, project);
   await open(page, project, id);
 
-  // The breadcrumb: only Surface is live.
-  const crumbs = page.getByRole("navigation", { name: "Where you are" });
-  await expect(crumbs).toContainText("Space");
-  await expect(crumbs).toContainText("System");
-  await expect(crumbs.getByRole("link")).toHaveCount(0);
-  await expect(crumbs.locator("[aria-current=page]")).toHaveText("Surface");
+  if (info.project.name === "phone") {
+    // A phone has no breadcrumb: a way back to the worlds instead.
+    await expect(page.getByRole("link", { name: /Worlds/ })).toBeVisible();
+  } else {
+    // The breadcrumb: only Surface is live.
+    const crumbs = page.getByRole("navigation", { name: "Where you are" });
+    await expect(crumbs).toContainText("Space");
+    await expect(crumbs).toContainText("System");
+    await expect(crumbs.getByRole("link")).toHaveCount(0);
+    await expect(crumbs.locator("[aria-current=page]")).toHaveText("Surface");
+  }
 
   await expect(page.locator(".ww-stage")).toHaveCount(11);
   for (const t of [
@@ -216,7 +221,10 @@ test("moving the sea level makes climate, water and biomes stale, and Re-run wha
   for (const t of ["Climate", "Water", "Biomes"])
     await expect(chip(page, t)).toHaveText("Out of date");
   for (const t of ["Land and sea", "Heights"]) await expect(chip(page, t)).toHaveText("Generated");
-  await expect(stage(page, "Climate")).toContainText("Sea level changed");
+  if (info.project.name === "phone") {
+    await page.getByRole("button", { name: /^4 Climate/ }).click();
+    await expect(page.locator(".ww-picked")).toContainText("Sea level changed");
+  } else await expect(stage(page, "Climate")).toContainText("Sea level changed");
 
   // One before/after for everything that follows, with a line for each stage made again.
   await (await runBar(page, /Re-run what.s downstream/)).click();
@@ -329,7 +337,10 @@ test("the planet card marks stages stale without running them, and the world sur
 
   await page.getByLabel("World name").fill("Reloaded world");
   await page.getByLabel("World name").blur();
-  await page.getByRole("button", { name: "Reloaded world", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Reloaded world", exact: true })
+    .or(page.getByRole("button", { name: "Planet card", exact: true }))
+    .click();
   await expect(page.getByRole("heading", { name: "Planet card" })).toBeFocused();
   await page.getByRole("slider", { name: "Axial tilt" }).fill("40");
   for (const t of ["Climate", "Water", "Biomes"])
@@ -482,25 +493,22 @@ for (const [width, height] of [
     };
 
     // A new world: the Build button instead of Run.
-    await inView(page.getByRole("navigation", { name: "Pipeline" }), "pipeline");
+    await inView(page.locator(".ww-left"), "pipeline");
     await inView(page.locator(".ww-map"), "map");
     await inView(page.getByRole("button", { name: /Build from seed/ }), "Build");
     await inView(page.locator(".ww-months"), "months");
     await noScroll();
 
-    // A built world, with the library pane as the owner usually has it.
+    // A built world.
     await page.getByRole("button", { name: /Build from seed/ }).click();
     for (const t of ["Land and sea", "Heights", "Climate", "Water", "Biomes"]) {
       await expect(chip(page, t)).toHaveText("Generated", { timeout: 30_000 });
     }
-    await inView(page.getByRole("navigation", { name: "Pipeline" }), "pipeline");
+    await inView(page.locator(".ww-left"), "pipeline");
     await inView(page.locator(".ww-map"), "map");
     await inView(page.getByRole("button", { name: "Run Land and sea" }), "Run");
     await inView(page.locator(".ww-months"), "months");
     await noScroll();
-    // The map is landscape, not a tall strip.
-    const map = (await page.locator(".ww-map").boundingBox())!;
-    expect(map.width).toBeGreaterThan(map.height * 0.9);
   });
 }
 

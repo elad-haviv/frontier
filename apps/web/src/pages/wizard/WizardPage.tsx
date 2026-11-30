@@ -83,7 +83,7 @@ export function WizardPage() {
 type Layout = "phone" | "tablet" | "wide";
 
 const layoutOf = (px: number, rem: number): Layout =>
-  px < 40 * rem ? "phone" : px < 62 * rem ? "tablet" : "wide";
+  px < 40 * rem ? "phone" : px < 52 * rem ? "tablet" : "wide";
 
 /** Which of the screen's three layouts fits the room it has (not the window: a library pane may take some). */
 function useLayout(root: React.RefObject<HTMLDivElement | null>): Layout {
@@ -233,6 +233,13 @@ function Wizard({ session }: { session: WizardSession }) {
     heading.current?.focus();
   }, [selected]);
 
+  // On a phone the brush's sheet covers the bottom of the screen: bring the map up above it.
+  const brushOn = tools.brushOn;
+  useEffect(() => {
+    if (brushOn && phone)
+      root.current?.querySelector(".ww-map")?.scrollIntoView({ block: "start" });
+  }, [brushOn, phone]);
+
   useEffect(() => {
     if (!state.notice) return;
     const id = ++saidId.current;
@@ -317,6 +324,7 @@ function Wizard({ session }: { session: WizardSession }) {
       busy={working}
       phone={phone}
       onSelect={pick}
+      onPlanet={() => pick("planet")}
       onToggleLock={(s) => void session.toggleLock(s)}
     />
   );
@@ -558,8 +566,8 @@ function Wizard({ session }: { session: WizardSession }) {
                   <Icon icon={Redo2} size="sm" />
                 </button>
               </div>
-              <SaveLine session={session} />
             </div>
+            <SaveLine session={session} />
           </div>
         </header>
 

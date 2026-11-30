@@ -53,6 +53,7 @@ export function PipelinePanel({
   onToggleLock,
   busy,
   phone,
+  onPlanet,
 }: {
   stages: StageRow[];
   selected: StageId | "planet" | null;
@@ -60,6 +61,8 @@ export function PipelinePanel({
   onToggleLock: (id: StageId) => void;
   busy: boolean;
   phone: boolean;
+  /** Opens the planet card (on a phone, where the breadcrumb that does it is not shown). */
+  onPlanet: () => void;
 }) {
   const built = stages.filter((s) => s.built);
   const later = stages.filter((s) => !s.built);
@@ -138,6 +141,9 @@ export function PipelinePanel({
         <div className="ww-dots-foot">
           <StatusFold />
           {later.length > 0 && <span className="ww-later-count">+{later.length} later</span>}
+          <button type="button" className="ww-ghost ww-planet-button" onClick={onPlanet}>
+            Planet card
+          </button>
         </div>
         {picked && (
           <div className="ww-picked">

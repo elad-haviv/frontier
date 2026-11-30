@@ -233,13 +233,13 @@
   }
 }
 /* Wide: three columns that fill the height, each scrolling by itself. */
-@container ww (min-width: 62rem) {
+@container ww (min-width: 52rem) {
   .ww-page {
     height: 100%;
     padding-bottom: 0.6rem;
   }
   .ww-body {
-    grid-template-columns: 15.5rem minmax(0, 1fr) 20rem;
+    grid-template-columns: 13.5rem minmax(0, 1fr) 17rem;
     grid-template-rows: minmax(0, 1fr) auto;
     grid-template-areas: "left center right" "actions center right";
     min-height: 0;
@@ -266,6 +266,13 @@
     flex: 1 1 0;
     height: auto;
     min-height: 14rem;
+  }
+}
+
+/* Roomier side columns when there is room for them. */
+@container ww (min-width: 66rem) {
+  .ww-body {
+    grid-template-columns: 15.5rem minmax(0, 1fr) 20rem;
   }
 }
 
@@ -317,7 +324,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.05rem 0.5rem;
-  padding: 0.4rem 0.55rem;
+  padding: 0.3rem 0.55rem;
   min-height: 2.4rem;
   background: none;
   border: 0;
@@ -405,8 +412,11 @@
 .ww-chip.is-later {
   font-style: italic;
 }
-.ww-stage.is-later .ww-chip {
-  grid-column: 2;
+/* A stage that is not built yet is one line: its number, its title and "Coming later". */
+.ww-stage.is-later .ww-stage-pick {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 2rem;
+  padding-block: 0.25rem;
 }
 
 /* How this works, on a world that has not been built. */
@@ -1057,14 +1067,19 @@
   /* The header: back link and name, then the seed, undo and save on one row. */
   .ww-head {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 0.4rem;
   }
   .ww-title {
     display: contents;
   }
+  .ww-save {
+    grid-column: 3;
+    grid-row: 1;
+  }
   .ww-head-row {
+    grid-row: 2;
     grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
@@ -1195,6 +1210,7 @@
   }
   .ww-dots .ww-stage-pick {
     display: grid;
+    grid-template-columns: 1fr;
     place-items: center;
     width: 2.75rem;
     height: 2.75rem;
@@ -1265,6 +1281,9 @@
     min-height: 2.75rem;
     cursor: pointer;
     color: var(--ink-soft);
+  }
+  .ww-dots-foot .ww-ghost {
+    margin: 0;
   }
   .ww-later-count {
     font-size: 0.78rem;
