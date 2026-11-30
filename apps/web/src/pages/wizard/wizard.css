@@ -923,6 +923,9 @@
 .ww-field input[type="range"],
 .ww-months input[type="range"] {
   width: 100%;
+  /* The browser's own 2px side margin would push the column's content wider than the column. */
+  margin-inline: 0;
+  box-sizing: border-box;
   min-height: 1.8rem;
   accent-color: var(--accent);
 }
@@ -1623,8 +1626,13 @@
 }
 
 /* ---- Life (stage 10): the layer's chooser, the species list and the form for a species of one's own ---- */
+.ww-life-pick {
+  max-width: calc(100% - var(--sea-room, 3.8rem) - 1rem);
+}
 .ww-life-pick select {
-  max-width: min(24rem, 100%);
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 24rem;
 }
 .ww-life-mine {
   margin: 0.6rem 0;
@@ -1710,6 +1718,7 @@
 }
 .ww-legend-title {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ww-legend-chev {
   margin-left: auto;
@@ -1751,7 +1760,7 @@
   font-weight: 400;
   max-width: 14rem;
 }
-.ww-legend summary {
+.ww-legend summary:has(.ww-legend-note) {
   flex-wrap: wrap;
 }
 .ww-swatch-row {
@@ -1859,9 +1868,8 @@
 }
 .ww-toast {
   position: absolute;
-  left: 50%;
-  bottom: 3.2rem;
-  transform: translateX(-50%);
+  left: 0.5rem;
+  top: 3.6rem;
   margin: 0;
   padding: 0.35rem 0.7rem;
   border-radius: 8px;
@@ -1887,4 +1895,26 @@
 .ww-segment.is-two-rows label:nth-child(3),
 .ww-segment.is-two-rows label:nth-child(5) {
   border-right: 0;
+}
+.ww-legend-total {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+
+/* With the sea-level column gone (a phone, away from Land and sea and Heights) the pickers on the
+   map's top-left leave room for the Sea button. */
+.ww-map[data-sea="off"] .ww-resource-pick,
+.ww-map[data-sea="off"] .ww-life-pick {
+  max-width: calc(100% - 7.2rem);
+}
+
+/* On a phone the "Full resolution" pill goes under the pickers, so it never covers the key. */
+@container ww (max-width: 39.99rem) {
+  .ww-refine {
+    top: 3.7rem;
+    bottom: auto;
+    left: 0.5rem;
+    right: auto;
+    max-width: calc(100% - 1rem);
+  }
 }

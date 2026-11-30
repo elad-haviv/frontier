@@ -8,6 +8,7 @@
 import type { MapStyle } from "@frontier/schema";
 import { isHistoryKind } from "../../../wizard/features/civ.ts";
 import { ownerColours } from "../../../wizard/render/civ.ts";
+import { KEYFRAMES } from "../../../wizard/stages/civ/types.ts";
 import type { ProjectWork } from "../../../projectWork.ts";
 import { type Feature, type WorldInputs } from "../../../wizard/index.ts";
 import {
@@ -66,7 +67,13 @@ export function prepare(frame: Frame, inputs: WorldInputs): Prepared {
     colours: stateRaster
       ? ownerColours(
           grid,
-          [stateRaster, ...[1, 2, 3, 4, 5].map((k) => frame.rasters[`civilisations.state.kf${k}`])],
+          [
+            stateRaster,
+            ...Array.from(
+              { length: KEYFRAMES },
+              (_, k) => frame.rasters[`civilisations.state.kf${k + 1}`],
+            ),
+          ],
           (o) => `state:${stateKey.get(o) ?? o}`,
         )
       : new Map(),

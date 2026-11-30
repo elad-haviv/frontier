@@ -61,7 +61,13 @@ import {
 } from "./civ/index.tsx";
 import { civUi as readCivUi } from "./civ/store.ts";
 import { CIV_MAP_TITLES, PRESENT_STEP } from "../../wizard/render/civ.ts";
-import { isCivPlace, nearestStep, timeStops } from "../../wizard/features/civ.ts";
+import {
+  civSummary,
+  isCivPlace,
+  nearestStep,
+  peopleText,
+  timeStops,
+} from "../../wizard/features/civ.ts";
 import { featureDataOf, isSketch, useFeatureData } from "./features/useFeatures.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
@@ -489,13 +495,18 @@ function Wizard({ session }: { session: WizardSession }) {
     picked: null,
     years: inputs.stages.civilisations.years,
   });
-  // On the plant-cover and population maps the places are read under their dots: only the
-  // settlements (and the picked place) are drawn.
-  const quiet = (view === "life" && !lifeId) || (civView && civUi.map === "population");
+  // On the Life and population maps the places are read under their dots: only the settlements
+  // (and the picked place) are drawn.
+  const quiet = view === "life" || (civView && civUi.map === "population");
+  // A number under the population key that an author can quote (the present only).
+  const people = useMemo(
+    () => (civView && frame ? (civSummary(frame.features)?.population ?? null) : null),
+    [civView, frame],
+  );
   const pins = useFeaturePins(session, state, {
     settlements: civData.settlements,
     holy: civView && civUi.map === "religions",
-    only: view === "life" && !lifeId,
+    only: view === "life",
     sketch,
   });
   const pickEvent = useEventPick(state, setView);
@@ -506,7 +517,7 @@ function Wizard({ session }: { session: WizardSession }) {
       const at = readCivUi().step;
       if (at >= PRESENT_STEP) setCivUi({ playing: false });
       else setCivUi({ step: at + 1, event: null });
-    }, 1300);
+    }, 700);
     return () => window.clearInterval(t);
   }, [civUi.playing]);
   // Picking a species in the chooser turns the globe to its range, and says so when it is small.
@@ -1044,7 +1055,16 @@ function Wizard({ session }: { session: WizardSession }) {
                     name: lifeRow ? listLabel(lifeRow) : undefined,
                     role: lifeRole,
                   }}
-                  civ={{ map: civUi.map, ...civData.legend }}
+                  civ={{
+                    map: civUi.map,
+                    ...civData.legend,
+                    ...(civUi.map === "population" &&
+                    civUi.step === PRESENT_STEP &&
+                    !sketch &&
+                    people !== null
+                      ? { total: `About ${peopleText(people)} people` }
+                      : {}),
+                  }}
                   afterErosion={!!shown?.rasters["erosion.height"]}
                   sketch={sketch && (civView || (view === "life" && !!lifeId))}
                   onPickEntry={(id) => {

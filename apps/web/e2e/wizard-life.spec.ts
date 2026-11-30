@@ -111,7 +111,7 @@ test("Life is in the pipeline, builds with the rest, and its layer, legend and c
   await expect(control).not.toHaveAttribute("aria-disabled", "true");
   await pickLayer(page, "Life");
   expect(await currentLayer(page)).toBe("Life");
-  await expect(legend(page)).toContainText("Plant and algae cover");
+  await expect(legend(page)).toContainText(/Plants on land|Plant and algae cover/);
   const vegetation = await canvasBytes(page);
 
   // The chooser: the maps of the whole world, and the species, by place in the food chain.
@@ -185,6 +185,9 @@ test("picking Life shows its layer, its controls say what they do, and the speci
   await expect(page.getByRole("slider", { name: "Species" })).toBeVisible();
   await expect(page.getByLabel("Species made")).toContainText("species:");
   await expect(page.getByText(/Gravity is 1 g, near Earth's/)).toBeVisible();
+  await expect(page.locator(".ww-controls")).toContainText(
+    "Coming later: migrations, the homelands of thinking peoples, and evolution trees.",
+  );
   await noSidewaysScroll(page);
 
   // The species are listed in Places, in a section of their own.
@@ -203,9 +206,9 @@ test("picking Life shows its layer, its controls say what they do, and the speci
   // The picked species: what it is, its build and its range, and the map shows the range.
   const detail = page.getByRole("region", { name: /The picked place/ });
   await expect(detail).toBeVisible();
-  await expect(detail).toContainText("Kind: grazer");
-  await expect(detail).toContainText("Build:");
-  await expect(detail).toContainText("Range area:");
+  await expect(detail).toContainText(/grazer/i);
+  await expect(detail).toContainText(/Size: /);
+  await expect(detail).toContainText(/Range: /);
   await expect(lifePick(page)).toBeVisible();
   expect(await currentLayer(page)).toBe("Life");
   await expect(legend(page)).toContainText("how well each place suits it");

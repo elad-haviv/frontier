@@ -470,7 +470,7 @@ function SpeciesFacts({
   row: FeatureRow;
   data: FeatureData;
 }) {
-  const lines = speciesFacts(row, data.rows).filter((l) => !l.startsWith("Range: "));
+  const lines = speciesFacts(row, data.rows);
   const empty = row.props["empty"] === true;
   return (
     <div className="wf-species">

@@ -11,6 +11,7 @@ import {
   type CivMap,
   type CivViewOptions,
   PRESENT_STEP,
+  TIME_STEPS,
   ownerCells,
   ownerColours,
   ownerLayer,
@@ -101,7 +102,10 @@ export function useCiv(input: {
   // One colour per owner for the whole history, so a state keeps its colour from year to year.
   const colours = useMemo(() => {
     if (!active || !frame || !grid || !kind) return undefined;
-    const rasters = [0, 1, 2, 3, 4, 5].map((s) => frame.rasters[civLayer(ui.map, s)]);
+    const rasters = Array.from(
+      { length: TIME_STEPS },
+      (_, s) => frame.rasters[civLayer(ui.map, s)],
+    );
     return ownerColours(grid, rasters, (o) => `${kind}:${ids.get(`${kind}:${o}`) ?? o}`);
   }, [active, frame, grid, ui.map, kind, ids]);
 

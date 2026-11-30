@@ -203,6 +203,8 @@ export function Legend({
         when: string;
         entries: readonly { label: string; colour: string; hatch?: boolean; id?: string }[];
         sketch?: boolean;
+        /** A line under the ramp: "About 268 million people". */
+        total?: string;
       }
     | undefined;
   /** Erosion has run, so the heights shown are the eroded ones. */
@@ -287,6 +289,7 @@ export function Legend({
               ) : null,
             )}
           </div>
+          {civ?.total && view === "civ" && <p className="ww-legend-total">{civ.total}</p>}
         </div>
       ) : (
         <ul className="ww-swatches">

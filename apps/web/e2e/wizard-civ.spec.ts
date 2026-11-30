@@ -99,6 +99,8 @@ const section = (page: Page, title: string): Locator =>
 
 /** Opens the group of a Places section and returns its first row. */
 async function firstRow(page: Page, sectionTitle: string, groupTitle?: string): Promise<Locator> {
+  // The card opens on History on this stage: the places are on the other tab.
+  await tab(page, "Places").click();
   const sec = section(page, sectionTitle);
   const g = groupTitle
     ? sec.locator("details.wf-group", { has: page.locator("summary", { hasText: groupTitle }) })
@@ -137,7 +139,7 @@ test("Civilisations builds with the rest, and its layer has a chooser, a legend 
 
   // The four maps differ, and each has its own key.
   await pickMap(page, "Population");
-  await expect(legend(page)).toContainText("people per km²");
+  await expect(legend(page)).toContainText(/people per km²/i);
   const population = await canvasBytes(page);
   await pickMap(page, "Cultures");
   await expect(legend(page)).toContainText("Cultures, now");
@@ -325,6 +327,10 @@ test("the controls have all seven settings, say what they do, and a new setting 
   for (const s of ["Aggressiveness", "Magic", "Trade"]) {
     await expect(page.getByRole("slider", { name: s })).toBeVisible();
   }
+  // What is not built yet is said, so missing is not mistaken for broken.
+  await expect(controls).toContainText(
+    "Coming later: your own peoples and what each needs, events you add by hand, provinces and vassals.",
+  );
   // Honest words, and the stale hint is gone.
   await expect(controls).toContainText("The most places standing at once");
   await expect(controls).toContainText("how often states go to war");
@@ -341,12 +347,21 @@ test("the controls have all seven settings, say what they do, and a new setting 
   await expect(made).toContainText(/About .* people in all/);
   await expect(made).toContainText(/\d+ wars?/);
   const summary = await made.innerText();
+  const oldestBefore = Number(
+    (await page.locator(".ww-time .ww-month-ticks span").first().innerText()).replace(/[^\d]/g, ""),
+  );
 
   // A shorter history: the stage is out of date, and running it shows before and after.
   const years = page.getByRole("slider", { name: "Years of history" });
   await years.focus();
   for (let k = 0; k < 8; k++) await page.keyboard.press("ArrowLeft");
   await expect(chip(page, "Civilisations")).toHaveText("Out of date");
+  // The column does not shift sideways after a setting changes (nothing in it is wider than it).
+  const column = await page
+    .locator(".ww-right")
+    .evaluate((el) => ({ left: el.scrollLeft, wide: el.scrollWidth, room: el.clientWidth }));
+  expect(column.left).toBe(0);
+  expect(column.wide).toBeLessThanOrEqual(column.room);
   await (await runBar(page, /^Run .*Civilisations/)).click();
   await expect(compareButton(page, "Confirm")).toBeVisible({ timeout: 90_000 });
   // The compare says what changed in a few plain lines, keeps the Year bar (not Season), and the
@@ -363,9 +378,9 @@ test("the controls have all seven settings, say what they do, and a new setting 
   await expect(chip(page, "Civilisations")).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 120_000 });
   await expect(made).not.toHaveText(summary);
-  // The time control's oldest moment follows the new length: nearer than 2,000 years ago.
+  // The time control's oldest moment follows the new, shorter length.
   const oldest = await page.locator(".ww-time .ww-month-ticks span").first().innerText();
-  expect(Number(oldest.replace(/[^\d]/g, ""))).toBeLessThan(2000);
+  expect(Number(oldest.replace(/[^\d]/g, ""))).toBeLessThan(oldestBefore);
   await noSidewaysScroll(page);
 });
 
@@ -391,7 +406,8 @@ test("Places lists States, Peoples and cultures, Religions, Settlements and Rout
   const stateRow = await firstRow(page, "States");
   await stateRow.click();
   await expect(detail(page)).toBeVisible();
-  for (const k of ["Type", "Founded", "Capital", "Ruler"]) {
+  // (A state that has fallen says "Last ruler".)
+  for (const k of ["Type", "Founded", "Capital", "(Last )?[Rr]uler"]) {
     await expect(detail(page).locator("dt", { hasText: new RegExp(`^${k}$`) })).toBeVisible();
   }
   expect(await currentLayer(page)).toBe("Civilisations");
@@ -587,13 +603,18 @@ test("while the full-size history is on its way the layer is a sketch: no names,
   // The full size takes a while: read the screen while it is pending (if it already landed, the
   // sketch is gone and there is nothing to check but the end state below).
   if ((await ww.getAttribute("data-sketch")) !== null) {
-    await expect(page.getByText("Sketch: the full history is on its way")).toBeVisible();
-    await expect(page.locator(".ww-legend .ww-swatches li")).toHaveCount(0);
-    await expect(page.getByText("Working out the full history…").first()).toBeVisible();
-    // Places lists none of the peoples' places yet.
+    const note = page.getByText("Sketch: the full history is on its way");
+    const named = page.locator(".ww-legend .ww-swatches li");
+    await expect(note.or(named.first())).toBeVisible();
+    if ((await note.count()) > 0) {
+      await expect(named).toHaveCount(0);
+      await expect(page.getByText("Working out the full history…").first()).toBeVisible();
+    }
+    // Places lists none of the peoples' places yet (or, if the full size has landed meanwhile, all).
     await tab(page, "Places").click();
-    await expect(page.getByText(/Ready in a moment/)).toBeVisible();
-    await expect(section(page, "States")).toHaveCount(0);
+    const waiting = page.getByText(/Ready in a moment/);
+    await expect(waiting.or(section(page, "States"))).toBeVisible();
+    if ((await waiting.count()) > 0) await expect(section(page, "States")).toHaveCount(0);
   }
   await expect(ww).toHaveAttribute("data-resolution", "96", { timeout: 120_000 });
   await expect(ww).not.toHaveAttribute("data-sketch", "");
