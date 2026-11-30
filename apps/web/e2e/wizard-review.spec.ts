@@ -92,6 +92,8 @@ test("a reopened world keeps what was out of date out of date, and Re-run what's
   );
   await noSidewaysScroll(page);
 
+  // The full-size world is built in the background after opening, stale stages included.
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
   // One before/after for the stages that follow; Cancel leaves the world as it was opened.
   const before = await canvasBytes(page);
   await (await runBar(page, /Re-run what.s downstream/)).click();

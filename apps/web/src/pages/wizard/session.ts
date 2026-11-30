@@ -173,6 +173,8 @@ export class WizardSession {
   private refineJob: { cancel(): void; done: Promise<unknown> } | null = null;
   private busyJob: { cancel(): void } | null = null;
   private dataVersion = "";
+  /** A reopened world builds its full resolution as it was saved, stale stages included. */
+  private reopened = false;
   /** What a saved world said it had, until it has been built again (so a failed open loses nothing). */
   private opened: { have: StageId[]; ran: RanRecord } | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -257,6 +259,7 @@ export class WizardSession {
     const raw = world.inputs as { wizard?: { built?: boolean } };
     const parts = savedParts(world.inputs);
     this.opened = parts;
+    this.reopened = parts !== null;
     let inputs = parseInputs(world.inputs);
     inputs = updateInputs(inputs, (d) => {
       d.name = world.name;
@@ -401,9 +404,17 @@ export class WizardSession {
       refining: { fraction: 0 },
       notice: "Building the full resolution in the background.",
     });
-    const job = this.o.engine.run({ scope: "stages", stages, n: FULL_N }, (p) =>
-      this.set({ refining: { fraction: p.overall } }),
-    );
+    const onProgress = (p: { overall: number }) => this.set({ refining: { fraction: p.overall } });
+    // A reopened world with stages out of date: they are built at full size as they were saved,
+    // or the full picture could never be whole.
+    const asSaved = this.reopened && this.state.ran.versions.length > 0;
+    this.reopened = false;
+    const job = asSaved
+      ? this.o.engine.restore(
+          { have: stagesWithResults(this.state.stages), ran: this.state.ran, n: FULL_N },
+          onProgress,
+        )
+      : this.o.engine.run({ scope: "stages", stages, n: FULL_N }, onProgress);
     this.refineJob = job;
     void job.done.then(
       async () => {

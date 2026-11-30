@@ -23,7 +23,8 @@ describe("saying what a re-run changed", () => {
   it("names layers the way people know them, and months as one", () => {
     expect(layerWords("climate.temp.03")).toBe("Temperature");
     expect(layerWords("crust.mask")).toBe("Land and sea");
-    expect(layerWords("something.else")).toBe("something.else");
+    expect(layerWords("something.else")).toBe("Else");
+    expect(layerWords("civilisations.habitability")).toBe("Habitability");
   });
   it("lists what changed, biggest first, and the features", () => {
     const w = describePreview(
@@ -120,5 +121,26 @@ describe("saying why a stage is stale", () => {
     expect(explainStale({ ...base, upstream: ["Heights"] })).toBe("Heights changed");
     expect(explainStale({ ...base, edited: ["Heights"] })).toBe("Heights edited by hand");
     expect(explainStale(base)).toBeNull();
+  });
+});
+
+describe("plain names for every layer", () => {
+  it("no layer id of any registered stage appears raw in the sentences", async () => {
+    const { Pipeline, defaultInputs } = await import("../core/index.ts");
+    const { registerWizardStages } = await import("../stages/index.ts");
+    registerWizardStages();
+    const p = new Pipeline(defaultInputs(3), { resolution: 32 });
+    await p.runAll();
+    const ids = new Set<string>();
+    for (const s of p.stages(32)) {
+      for (const id of Object.keys(p.outputs(s.id, 32)?.rasters ?? {})) ids.add(id);
+    }
+    expect(ids.size).toBeGreaterThan(10);
+    const layers = [...ids].map((id) => layer(id, 0.5));
+    const lines = describePreview(summary({ layers })).lines.join("\n");
+    for (const id of ids) {
+      expect(lines, id).not.toContain(id);
+      expect(layerWords(id), id).not.toContain(".");
+    }
   });
 });

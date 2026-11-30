@@ -287,8 +287,9 @@ export class EngineHost {
     const p = this.pipeline;
     const current = p.inputs;
     this.batchUndo = null;
-    p.clear();
-    this.notes.clear();
+    // Only the size being built is forgotten: a full-size build must not undo the coarse world.
+    p.clear(req.n);
+    if (req.n === PREVIEW_N) this.notes.clear();
     const have = p
       .stages(req.n)
       .filter((s) => s.built && req.have.includes(s.id))
@@ -322,6 +323,7 @@ export class EngineHost {
       await breathe();
     }
     p.setInputs(current);
+    if (req.n !== PREVIEW_N) return { report, snapshot: this.snapshot() };
     // The stages that were saved as out of date are older than the ones that were not.
     have.forEach((id, k) => {
       const plan = plans.get(id)!;

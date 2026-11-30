@@ -28,7 +28,14 @@ export function layerWords(layer: string): string {
     if (parts[1] === "precip") return "Rainfall";
     if (parts[1] === "windU" || parts[1] === "windV") return "Wind";
   }
-  return layer;
+  // Any other layer: its own name, in words ("civilisations.habitability" is "Habitability").
+  const own = parts
+    .slice(1)
+    .filter((x) => !/^\d+$/.test(x))
+    .join(" ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+  return own ? `${own.charAt(0).toUpperCase()}${own.slice(1)}` : layer;
 }
 
 export interface PreviewWords {
