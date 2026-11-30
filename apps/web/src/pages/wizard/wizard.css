@@ -265,7 +265,22 @@
   .ww-map {
     flex: 1 1 0;
     height: auto;
-    min-height: 14rem;
+    min-height: 9rem;
+  }
+  /* The comparison gives way to the map: its list scrolls and Cancel and Confirm stay in view. */
+  .ww-compare {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 8rem;
+  }
+  .ww-compare ul,
+  .ww-compare p {
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .ww-compare-actions {
+    flex: none;
   }
 }
 
