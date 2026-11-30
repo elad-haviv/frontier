@@ -1,13 +1,7 @@
-/** The History list, registered as an extension: a section under the stage's controls. */
-import { registerWizardExtension } from "../extensions.ts";
+/** The Civilisations layer's screen parts: the map chooser, the time control, the History tab. */
 import "./civ.css";
-import { HistoryPanel } from "./HistoryPanel.tsx";
-
-registerWizardExtension({
-  id: "history",
-  sidePanel: (ctx) => <HistoryPanel ctx={ctx} />,
-});
 
 export { CivMapPick, TimeBar } from "./CivWidgets.tsx";
+export { HistoryBody, useEventPick } from "./HistoryPanel.tsx";
 export { resetCivUi, setCivUi, useCivUi } from "./store.ts";
 export { useCiv } from "./useCiv.ts";

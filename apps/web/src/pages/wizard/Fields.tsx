@@ -89,16 +89,19 @@ export function Choice<T extends string>({
   value,
   options,
   onChange,
+  twoRows,
 }: {
   label: string;
   value: T;
   options: readonly { id: T; title: string; note?: string }[];
   onChange: (v: T) => void;
+  /** Five options on two rows (three, then two) so none is left alone on a row of its own. */
+  twoRows?: boolean;
 }) {
   return (
     <fieldset className="ww-choice">
       <legend>{label}</legend>
-      <div className="ww-segment">
+      <div className={`ww-segment${twoRows ? " is-two-rows" : ""}`}>
         {options.map((o) => (
           <label key={o.id} className={value === o.id ? "on" : ""} title={o.note}>
             <input

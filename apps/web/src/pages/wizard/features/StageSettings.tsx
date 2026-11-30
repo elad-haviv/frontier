@@ -73,7 +73,7 @@ const ERA_WORDS: Record<CivEra, { title: string; note: string }> = {
   renaissance: { title: "Renaissance", note: "Trading powers, big capitals" },
 };
 
-export function CivilisationControls({ inputs, edit, frame }: ControlsProps) {
+export function CivilisationControls({ inputs, edit, frame, sketch }: ControlsProps) {
   const s = inputs.stages.civilisations;
   const skipped = settlementsSkipped(inputs);
   const summary = frame ? civSummary(frame.features) : null;
@@ -117,10 +117,11 @@ export function CivilisationControls({ inputs, edit, frame }: ControlsProps) {
         format={(v) => `${v.toLocaleString("en")} years`}
         random={() => Math.round((800 + Math.random() * 4000) / 100) * 100}
         onChange={(v) => set("Years of history", "years", (c) => void (c.years = v))}
-        hint="How long the history runs, from the first settlement to now (year 0). A longer history has more rise and fall: states, splits of culture and faith, and larger cities."
+        hint="How long the history runs, from the first settlement to now. A longer history has more rise and fall: states, splits of culture and faith, and larger cities."
       />
       <Choice
         label="How far technology gets"
+        twoRows
         value={s.era}
         options={CIV_ERAS.map((e) => ({
           id: e,
@@ -169,7 +170,11 @@ export function CivilisationControls({ inputs, edit, frame }: ControlsProps) {
       </Advanced>
       <section className="ww-civ-summary" aria-label="What this run made">
         <h3>What this run made</h3>
-        {summary ? (
+        {sketch ? (
+          <p className="ww-hint" role="status">
+            Working out the full history…
+          </p>
+        ) : summary ? (
           <ul>
             {summaryLines(summary).map((l) => (
               <li key={l}>{l}</li>
@@ -179,6 +184,10 @@ export function CivilisationControls({ inputs, edit, frame }: ControlsProps) {
           <p className="ww-hint">Run the stage to see what it makes.</p>
         )}
       </section>
+      <p className="ww-later-note">
+        <b>Coming later:</b> your own peoples and what each needs, events you add by hand, provinces
+        and vassals.
+      </p>
     </>
   );
 }

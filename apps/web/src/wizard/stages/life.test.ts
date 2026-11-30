@@ -354,6 +354,53 @@ describe("life: the species", () => {
     expect(smallIds.filter((id) => fullIds.has(id)).length).toBeGreaterThan(smallIds.length * 0.6);
   }, 120_000);
 
+  it("gives every made species a two-word name of its own, kept from the preview to the full size", async () => {
+    const small = await build();
+    const full = await build(() => {}, FULL_N);
+    const names = (p: Pipeline, n: number) =>
+      new Map(species(p, n).map((f) => [f.id, String(prop(f, "name") ?? "")]));
+    const a = names(small, PREVIEW_N);
+    expect(a.size).toBeGreaterThan(18);
+    for (const [id, name] of a) {
+      expect(name, id).toMatch(/^\S+ \S+$/);
+      expect(name, id).toMatch(/^\p{Lu}/u);
+    }
+    expect(new Set([...a.values()].map((v) => v.toLowerCase())).size).toBe(a.size);
+    // A grazer or hunter is named by its form ("... burrower"), a plant by its own.
+    for (const f of species(small, PREVIEW_N)) {
+      const noun = String(prop(f, "form")).split(" ").pop()!;
+      expect(String(prop(f, "name")).toLowerCase()).toContain(noun.toLowerCase());
+    }
+    const b = names(full, FULL_N);
+    const shared = [...a].filter(([id]) => b.has(id));
+    expect(shared.length).toBeGreaterThan(10);
+    expect(shared.filter(([id, name]) => b.get(id) === name).length).toBeGreaterThan(
+      shared.length * 0.7,
+    );
+    // The same world made again has the same names.
+    const again = await build();
+    expect([...names(again, PREVIEW_N)]).toEqual([...a]);
+  }, 120_000);
+
+  it("lets the food web say what eats what, by name, in plain figures", async () => {
+    const p = await build();
+    const { rowsOf } = await import("../features/model.ts");
+    const { speciesFacts } = await import("../export/facts.ts");
+    const rows = rowsOf(out(p).features, p.inputs);
+    const hunters = rows.filter((r) => r.kind === "predator" && Array.isArray(r.props["eatsIds"]));
+    expect(hunters.length).toBeGreaterThan(0);
+    for (const h of hunters) {
+      const lines = speciesFacts(h, rows);
+      expect(lines.some((l) => l.startsWith("Eats: "))).toBe(true);
+      const range = lines.find((l) => l.startsWith("Range: about "))!;
+      // Two figures at most: "9 million km²", "45,000 km²", never "9,027,100".
+      const digits = range.replace(/[^0-9]/g, "").replace(/0+$/, "");
+      expect(digits.length, range).toBeLessThanOrEqual(2);
+      expect(lines[0]).toMatch(/^An? /);
+      expect(lines.some((l) => /^Size: .* (long|tall), /.test(l))).toBe(true);
+    }
+  }, 60_000);
+
   it("is made in under a second and a half at full size", async () => {
     const p = await build(() => {}, FULL_N);
     const t = performance.now();

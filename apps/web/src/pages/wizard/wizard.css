@@ -1624,7 +1624,7 @@
 
 /* ---- Life (stage 10): the layer's chooser, the species list and the form for a species of one's own ---- */
 .ww-life-pick select {
-  max-width: 15rem;
+  max-width: min(24rem, 100%);
 }
 .ww-life-mine {
   margin: 0.6rem 0;
@@ -1691,4 +1691,200 @@
 .wf-species ul {
   margin: 0 0 0.4rem;
   padding-left: 1.1rem;
+}
+
+/* ---- UX review 3: the key, the sea-level button, the right column ------------------------------ */
+
+/* The key is a solid panel (names under it are written round it, see MapView's occupied boxes). */
+.ww-legend {
+  background: rgb(17 21 28 / 0.92);
+}
+.ww-legend summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  list-style: none;
+}
+.ww-legend summary::-webkit-details-marker {
+  display: none;
+}
+.ww-legend-title {
+  min-width: 0;
+}
+.ww-legend-chev {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.ww-legend-chev svg {
+  width: 1rem;
+  height: 1rem;
+}
+.ww-legend-peek {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.ww-legend-peek i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+}
+.ww-legend-peek b {
+  font-weight: 500;
+  font-size: 0.7rem;
+  opacity: 0.85;
+}
+.ww-legend-bar {
+  display: block;
+  width: 4rem;
+  height: 6px;
+  border-radius: 3px;
+}
+.ww-legend-note {
+  flex-basis: 100%;
+  order: 3;
+  font-weight: 400;
+  max-width: 14rem;
+}
+.ww-legend summary {
+  flex-wrap: wrap;
+}
+.ww-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ww-swatch-row:hover,
+.ww-swatch-row:focus-visible {
+  text-decoration: underline;
+}
+.ww-swatches i.is-hatch-people {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgb(0 0 0 / 0.55) 0 1.5px,
+    transparent 1.5px 4px
+  );
+}
+
+/* The sea-level column gives way, on a phone, to a button; with it gone the picture is wider. */
+.ww-map[data-sea="off"] {
+  --sea-room: 0px;
+}
+.ww-sea-button {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  min-height: 2.75rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--map-panel);
+  color: var(--map-ink);
+  font-size: 0.8rem;
+}
+.ww-sea.is-sheet {
+  top: 3.6rem;
+  z-index: 3;
+}
+.ww-map[data-sea="off"] .ww-civ-pick {
+  max-width: calc(100% - 7rem);
+}
+.ww-map[data-sea="off"] .ww-legend {
+  max-width: calc(100% - 1rem);
+}
+
+/* The right column never scrolls sideways: a child wider than it is clipped, not shifted. */
+.ww-right {
+  overflow-x: clip;
+}
+.ww-stale-note {
+  outline-offset: -2px;
+}
+
+/* The year readout and the marks under the track, on a phone, sit close under the map. */
+@container ww (max-width: 39.99rem) {
+  .ww-time {
+    margin-top: -0.15rem;
+  }
+}
+
+/* Life: the species form's rows, and the lines that say what is not built yet. */
+.ww-life-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  font-size: 0.85rem;
+}
+.ww-life-range .ww-num-input {
+  width: 4.6rem;
+  min-height: 2.25rem;
+}
+.ww-life-form input[type="text"] {
+  min-height: 2.25rem;
+}
+.ww-biome-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.ww-life-list li:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ww-later-note {
+  margin: 0.8rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.ww-counts {
+  padding-left: 0;
+}
+@container ww (min-width: 40rem) {
+  .ww-life-pick select {
+    min-width: 18rem;
+  }
+}
+.ww-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 3.2rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  background: rgb(17 21 28 / 0.92);
+  color: var(--map-ink);
+  font-size: 0.8rem;
+  max-width: calc(100% - 2rem);
+}
+
+/* Five choices on two rows: three, then two that fill the row. */
+.ww-segment.is-two-rows {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+.ww-segment.is-two-rows label {
+  grid-column: span 2;
+  border-bottom: 1px solid var(--rule);
+}
+.ww-segment.is-two-rows label:nth-child(n + 4) {
+  grid-column: span 3;
+  border-bottom: 0;
+}
+.ww-segment.is-two-rows label:nth-child(3),
+.ww-segment.is-two-rows label:nth-child(5) {
+  border-right: 0;
 }

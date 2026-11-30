@@ -84,7 +84,7 @@ export function brushFor(
       return {
         ok: false,
         reason:
-          "Pick a species in the Life layer's list (or in Places) to paint its range. Plants and animals each have a range of their own.",
+          "Pick a species in Showing (or in Places) to paint its range. Plants and animals each have a range of their own.",
       };
     }
     brush = { ...brush, layer: speciesLayer };

@@ -6,7 +6,8 @@
  * Owners (a state, a culture, a religion) are coloured from a small palette. A colour is chosen
  * from the owner's key (its feature id), so it is the same on every run and every time it is drawn,
  * and then moved to the nearest palette entry that no neighbour of the owner uses, so two states
- * that touch never share a colour.
+ * that touch never share a colour. When there are no more owners than palette entries, each owner
+ * gets an entry of its own, so no two on the map share a colour.
  */
 import type { Grid, Raster } from "../core/grid.ts";
 import { hashString } from "../core/util.ts";
@@ -113,12 +114,17 @@ export function ownerColours(
     return ka < kb ? -1 : ka > kb ? 1 : a - b;
   });
   const slot = new Map<number, number>();
+  // With no more owners than colours, every owner has a colour of its own (neighbours or not).
+  const unique = seen.size <= n;
+  const used = new Set<number>();
   for (const o of order) {
     const taken = new Set<number>();
-    for (const t of touch.get(o) ?? []) {
-      const s = slot.get(t);
-      if (s !== undefined) taken.add(s);
-    }
+    if (unique) for (const u of used) taken.add(u);
+    else
+      for (const t of touch.get(o) ?? []) {
+        const s = slot.get(t);
+        if (s !== undefined) taken.add(s);
+      }
     const want = prefer.get(o)!;
     let pick = want;
     for (let d = 0; d < n; d++) {
@@ -134,6 +140,7 @@ export function ownerColours(
       }
     }
     slot.set(o, pick);
+    used.add(pick);
   }
   const out = new Map<number, Rgb>();
   for (const o of seen) {
@@ -145,8 +152,11 @@ export function ownerColours(
 
 // ---- Population ------------------------------------------------------------------------------------
 
-/** People per square kilometre at the legend's marks. */
-export const POPULATION_MARKS = [1, 5, 20, 60, 150, 400] as const;
+/**
+ * People per square kilometre at the legend's marks: the stops of the ramp (0.5 times 2.6 to the
+ * power of 0 to 5, rounded), so every mark is a colour the map really has. The last is "60 or more".
+ */
+export const POPULATION_MARKS = [0.5, 2, 5, 10, 25, 60] as const;
 const POPULATION_STOPS: readonly (readonly [number, number, number, number])[] = [
   [0, 248, 226, 150],
   [1, 244, 196, 98],

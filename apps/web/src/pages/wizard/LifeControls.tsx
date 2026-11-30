@@ -6,7 +6,7 @@
  */
 import { BIOME_KINDS } from "@frontier/schema";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   type CustomSpecies,
   LIFE_RICHNESS,
@@ -33,11 +33,6 @@ const RICHNESS_WORDS: Record<LifeRichness, string> = {
   sparse: "Sparse",
   normal: "Normal",
   lush: "Lush",
-};
-const RICHNESS_NOTES: Record<LifeRichness, string> = {
-  sparse: "Thin cover and narrow ranges",
-  normal: "As the climate makes it",
-  lush: "Thick cover and wide ranges",
 };
 const ROLE_WORDS: Record<SpeciesRole, string> = {
   producer: "Plant or alga",
@@ -114,7 +109,7 @@ function counts(frame: ControlsProps["frame"]) {
   };
 }
 
-export function LifeControls({ inputs, edit, openPlanet, frame }: ControlsProps) {
+export function LifeControls({ inputs, edit, openPlanet, frame, sketch }: ControlsProps) {
   const s = inputs.stages.life;
   const p = inputs.planet;
   const complex = hasComplexLife(p.biosphere, inputs.mythMode);
@@ -138,13 +133,11 @@ export function LifeControls({ inputs, edit, openPlanet, frame }: ControlsProps)
         options={LIFE_RICHNESS.map((r) => ({
           id: r,
           title: RICHNESS_WORDS[r],
-          note: RICHNESS_NOTES[r],
         }))}
         onChange={(v) => edit("How rich the life is", (d) => void (d.stages.life.richness = v))}
       />
       <p className="ww-hint">
-        Sparse thins the plant cover, the farmland and the pasture and keeps each species to its
-        best ground; lush thickens them and lets species spread to marginal ground.
+        Sparse: thin cover, narrow ranges. Lush: thick cover, species spread to marginal ground.
       </p>
       <Slider
         label="Species"
@@ -159,7 +152,12 @@ export function LifeControls({ inputs, edit, openPlanet, frame }: ControlsProps)
         random={() => Math.round(rand(12, 40))}
         hint="How many species the wizard makes: plants and algae, grazers and predators, on land and in the sea. Yours come on top."
       />
-      {frame && n.all > 0 && (
+      {sketch && (
+        <p className="ww-hint ww-counts" role="status">
+          Working out the species at full size…
+        </p>
+      )}
+      {frame && n.all > 0 && !sketch && (
         <p className="ww-hint ww-counts" aria-label="Species made">
           {n.all} species: {n.flora} plants and algae, {n.grazer} grazers, {n.predator} predators;{" "}
           {n.all - n.sea} on land, {n.sea} in the sea.
@@ -173,6 +171,9 @@ export function LifeControls({ inputs, edit, openPlanet, frame }: ControlsProps)
         </button>
       </section>
       <MySpecies inputs={inputs} edit={edit} frame={frame} empty={n.empty} complex={complex} />
+      <p className="ww-later-note">
+        <b>Coming later:</b> migrations, the homelands of thinking peoples, and evolution trees.
+      </p>
       <Advanced>
         <button
           type="button"
@@ -180,12 +181,12 @@ export function LifeControls({ inputs, edit, openPlanet, frame }: ControlsProps)
           onClick={() =>
             edit("Roll the species again", (d) => void (d.stages.life.seedOffset += 1))
           }
-          title="Makes a different set of species from the same world. Names of the made ones are lost; yours stay."
+          title="Makes a different set of species from the same world. The made ones get new names; yours stay."
         >
           Roll the species again
         </button>
         <p className="ww-hint">
-          A different set of species from the same world. The ones the wizard made lose their names;
+          A different set of species from the same world. The ones the wizard made get new names;
           your own species keep everything.
         </p>
       </Advanced>
@@ -207,6 +208,11 @@ function MySpecies({
   const custom = inputs.stages.life.custom;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
+  // The species just added: its row takes the focus and a line says what to do next.
+  const [added, setAdded] = useState<string | null>(null);
+  useEffect(() => {
+    if (added) document.getElementById(`ww-mine-${added}`)?.focus();
+  }, [added, custom.length]);
   const nameOf = (id: string): string => inputs.featureMeta[id]?.name?.trim() || "Unnamed species";
 
   function save(d: Draft) {
@@ -231,6 +237,7 @@ function MySpecies({
     });
     setDraft(null);
     setEditing(false);
+    setAdded(editing ? null : spec.id);
   }
 
   function remove(id: string) {
@@ -258,7 +265,7 @@ function MySpecies({
       {custom.length > 0 && (
         <ul className="ww-life-list">
           {custom.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} id={`ww-mine-${c.id}`} tabIndex={-1}>
               <span>
                 <b>{nameOf(c.id)}</b>
                 <small>
@@ -296,6 +303,11 @@ function MySpecies({
             </li>
           ))}
         </ul>
+      )}
+      {added && custom.some((c) => c.id === added) && (
+        <p className="ww-hint" role="status">
+          Added. Run Life to place it.
+        </p>
       )}
       {!complex && custom.length > 0 && (
         <p className="ww-hint">Yours are not placed while the planet has no complex life.</p>
@@ -342,13 +354,20 @@ function SpeciesForm({
   onCancel: () => void;
 }) {
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
-  const num = (label: string, key: keyof Draft, unit: string, min: number, max: number) => (
-    <label className="ww-mini">
-      <span>{label}</span>
+  /** "Average temperature: from [5] to [28] °C": one row for the two ends of a range. */
+  const range = (
+    label: string,
+    lo: keyof Draft,
+    hi: keyof Draft,
+    unit: string,
+    min: number,
+    max: number,
+  ) => {
+    const field = (key: keyof Draft, end: string) => (
       <input
         type="number"
         className="ww-num-input"
-        aria-label={label}
+        aria-label={`${label}, ${end}`}
         min={min}
         max={max}
         step={unit === "mm" ? 50 : 1}
@@ -358,9 +377,17 @@ function SpeciesForm({
           if (Number.isFinite(v)) set({ [key]: Math.max(min, Math.min(max, v)) } as Partial<Draft>);
         }}
       />
-      <span>{unit}</span>
-    </label>
-  );
+    );
+    return (
+      <div className="ww-life-range" role="group" aria-label={label}>
+        <span>{label}: from</span>
+        {field(lo, "from")}
+        <span>to</span>
+        {field(hi, "to")}
+        <span>{unit}</span>
+      </div>
+    );
+  };
   return (
     <form
       className="ww-life-form"
@@ -396,16 +423,10 @@ function SpeciesForm({
         }))}
         onChange={(habitat) => set({ habitat })}
       />
-      <div className="ww-life-pair">
-        {num("Coldest year, from", "tempMinC", "°C", -80, 80)}
-        {num("Warmest year, to", "tempMaxC", "°C", -80, 80)}
-      </div>
+      {range("Average temperature", "tempMinC", "tempMaxC", "°C", -80, 80)}
       {draft.habitat === "land" && (
         <>
-          <div className="ww-life-pair">
-            {num("Least rain, from", "rainMinMm", "mm", 0, 12000)}
-            {num("Most rain, to", "rainMaxMm", "mm", 0, 12000)}
-          </div>
+          {range("Rain a year", "rainMinMm", "rainMaxMm", "mm", 0, 12000)}
           <fieldset className="ww-biome-grid">
             <legend>Biomes (none picked means any)</legend>
             {LAND_BIOMES.map((b) => (

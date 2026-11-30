@@ -45,9 +45,16 @@ import {
 import type { SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import type { CivViewOptions } from "../../wizard/render/civ.ts";
-import { type CivDraw, NO_CIV, drawCiv } from "./civ/draw.ts";
+import { type CivDraw, NO_CIV, drawCiv, hatchPeople } from "./civ/draw.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
-import { type MapPins, drawPins, lookAt, nearestPin, pressOutcome } from "./features/mapPins.ts";
+import {
+  type LabelBox,
+  type MapPins,
+  drawPins,
+  lookAt,
+  nearestPin,
+  pressOutcome,
+} from "./features/mapPins.ts";
 import {
   type LockMask,
   type MapPaint,
@@ -57,6 +64,26 @@ import {
 } from "./tools/mapTools.ts";
 
 export type CompareShow = "split" | "before" | "after";
+
+/** The boxes of what sits over the map (marked `data-occupies`), in the picture's pixels. */
+function occupiedBoxes(box: HTMLElement | null, scale: number): LabelBox[] {
+  if (!box) return [];
+  const at = box.getBoundingClientRect();
+  return [...box.querySelectorAll<HTMLElement>("[data-occupies]")].flatMap((el, i) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return [];
+    return [
+      {
+        id: `occupied-${i}`,
+        x: (r.left - at.left - 4) * scale,
+        y: (r.top - at.top - 4) * scale,
+        w: (r.width + 8) * scale,
+        h: (r.height + 8) * scale,
+        rank: -2,
+      },
+    ];
+  });
+}
 
 export interface MapViewProps {
   frame: Frame | null;
@@ -73,6 +100,17 @@ export interface MapViewProps {
   /** What the Civilisations layer shows (the map, the moment, the colours) and what it draws over it. */
   civView?: CivViewOptions | undefined;
   civ?: CivDraw | undefined;
+  /** In a comparison: the layer's options and overlay for each half. */
+  civPair?:
+    | {
+        before: { view: CivViewOptions; draw: CivDraw };
+        after: { view: CivViewOptions; draw: CivDraw };
+      }
+    | undefined;
+  /** Whole-world maps (plant cover, population): the places' own dots are left off, settlements stay. */
+  quiet?: boolean | undefined;
+  /** The sea-level column is drawn, so the picture stops short of it. Default true. */
+  seaRoom?: boolean | undefined;
   mode: MapMode;
   overlays: Overlays;
   meta: Record<string, { name?: string | undefined }>;
@@ -115,6 +153,9 @@ export function MapView(props: MapViewProps) {
     life,
     civView,
     civ = NO_CIV,
+    civPair,
+    quiet,
+    seaRoom = true,
     mode,
     overlays,
     meta,
@@ -163,15 +204,18 @@ export function MapView(props: MapViewProps) {
   }, [frame, seaM, view, viewOptions]);
   const pair = useMemo(() => {
     if (!compare) return null;
-    const make = (f: Frame) => {
+    const make = (f: Frame, civ: CivViewOptions | undefined) => {
       const world = worldFor(f, seaM);
       return {
         world,
-        colours: colourCells(view, world, viewOptions),
+        colours: colourCells(view, world, civ ? { ...viewOptions, civ } : viewOptions),
       };
     };
-    return { before: make(compare.before), after: make(compare.after) };
-  }, [compare, seaM, view, viewOptions]);
+    return {
+      before: make(compare.before, civPair?.before.view),
+      after: make(compare.after, civPair?.after.view),
+    };
+  }, [compare, seaM, view, viewOptions, civPair]);
 
   const draw = (quality: "fast" | "good") => {
     const cv = canvas.current;
@@ -210,6 +254,19 @@ export function MapView(props: MapViewProps) {
     } else {
       const grid = main?.world.grid ?? makeGrid(PREVIEW_N);
       pixels = paintCells("a", mode, w, h, grid, main?.colours ?? GREY(grid), cam, smooth);
+      if (civ.hatch) {
+        const m = paintCells(
+          "hatch",
+          mode,
+          w,
+          h,
+          makeGrid(civ.hatch.n),
+          civ.hatch.colours,
+          cam,
+          false,
+        );
+        hatchPeople(pixels, m, scale);
+      }
       if (lockMask && lockCols) {
         const m = paintCells("lock", mode, w, h, makeGrid(lockMask.n), lockCols, cam, false);
         hatchInto(pixels, m, scale);
@@ -228,14 +285,32 @@ export function MapView(props: MapViewProps) {
         {
           world: source.world,
           features: feats ?? [],
-          overlays,
+          overlays: quiet ? { ...overlays, features: false } : overlays,
           month: monthArg,
           forceWind: view === "wind",
           meta,
         },
         scale,
       );
-      const civBoxes = compare ? [] : drawCiv(ctx, mode, w, h, cam, civ, scale);
+      // What lies over the map (the key, the pickers) is not written under.
+      const occupied = occupiedBoxes(box.current, scale);
+      let civBoxes: LabelBox[] = [];
+      if (compare && civPair) {
+        // Both halves keep their borders and names, each on its own side of the split.
+        const from = show === "before" ? w : show === "after" ? 0 : split * w;
+        for (const [half, x0, x1] of [
+          [civPair.before, 0, from],
+          [civPair.after, from, w],
+        ] as const) {
+          if (x1 - x0 < 1) continue;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x0, 0, x1 - x0, h);
+          ctx.clip();
+          drawCiv(ctx, mode, w, h, cam, half.draw, scale, occupied);
+          ctx.restore();
+        }
+      } else if (!compare) civBoxes = drawCiv(ctx, mode, w, h, cam, civ, scale, occupied);
       const placed =
         pins && !compare
           ? drawPins(
@@ -252,7 +327,7 @@ export function MapView(props: MapViewProps) {
               },
               scale,
               dragPin.current,
-              civBoxes,
+              [...civBoxes, ...occupied],
             )
           : [];
       markers.current = [...overlay, ...placed].map((m) => ({
@@ -301,6 +376,7 @@ export function MapView(props: MapViewProps) {
     pins?.points,
     pins?.selected,
     civ,
+    civPair,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would
@@ -320,6 +396,15 @@ export function MapView(props: MapViewProps) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // The key opening or folding changes what the names must keep clear of.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const again = () => drawRef.current("good");
+    el.addEventListener("toggle", again, true);
+    return () => el.removeEventListener("toggle", again, true);
   }, []);
 
   /** Redraws now at gesture quality, and properly shortly after the gesture stops. */
@@ -570,6 +655,7 @@ export function MapView(props: MapViewProps) {
     <div
       ref={box}
       className={`ww-map${paint?.on ? " is-painting" : ""}${pins?.placing ? " is-placing" : ""}`}
+      data-sea={seaRoom ? undefined : "off"}
       role="group"
       aria-label="World map. Drag or use the arrow keys to turn it, the wheel or plus and minus to zoom."
       tabIndex={0}

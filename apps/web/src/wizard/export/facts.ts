@@ -6,6 +6,7 @@ import { BIOME_NAMES } from "../render/palettes.ts";
 import type { RenderWorld } from "../render/views.ts";
 import { type Vec3, cellAt, vecToLatLon } from "../core/index.ts";
 import { type FeatureRow, kindWords } from "../features/model.ts";
+import { roundSig } from "../core/util.ts";
 import { civFactLines, isCivRow, isRouteKind, isTerritoryKind } from "../features/civ.ts";
 
 const EARTH_KM = 6371;
@@ -80,6 +81,42 @@ export function nearbyFacts(
   );
 }
 
+/** "9 million km²", "45,000 km²", "820 km²": an area to two figures, never "9,027,100". */
+export function areaText(km2: number): string {
+  const v = roundSig(km2, 2);
+  if (v >= 1e6)
+    return `${(v / 1e6).toLocaleString("en", { maximumFractionDigits: 1 })} million km²`;
+  return `${v.toLocaleString("en")} km²`;
+}
+
+/** "30 cm", "1.8 m", "28 m": a length to two figures, in centimetres under a metre. */
+export function lengthText(m: number): string {
+  if (m < 1) return `${roundSig(m * 100, 2).toLocaleString("en")} cm`;
+  return `${roundSig(m, 2).toLocaleString("en")} m`;
+}
+
+const DOING: Record<string, string> = {
+  burrower: "burrowing",
+  climber: "climbing",
+  hopper: "hopping",
+  trekker: "trekking",
+  stalker: "stalking",
+  ambusher: "ambushing",
+  browser: "browsing",
+  swarm: "swarming",
+};
+
+/** "A burrowing grazer, on land", "A tall grass, on land", "A reef hunter (predator), in the sea". */
+function kindLine(role: string, form: string, where: string): string {
+  const doing = DOING[form];
+  const roleWord = role === "producer" ? "" : role;
+  if (!form) return `${role === "producer" ? "A plant or alga" : `A ${role}`}, ${where}`;
+  if (role === "producer") return `A ${form}, ${where}`;
+  if (form === roleWord) return `A ${form}, ${where}`;
+  if (doing) return `A ${doing} ${roleWord}, ${where}`;
+  return `A ${form} (${roleWord}), ${where}`;
+}
+
 /** What a species' feature says about it: its place in the food chain, its build, its range and its food. */
 export function speciesFacts(row: FeatureRow, all: readonly FeatureRow[]): string[] {
   const p = row.props;
@@ -87,23 +124,20 @@ export function speciesFacts(row: FeatureRow, all: readonly FeatureRow[]): strin
   const role = typeof p["role"] === "string" ? p["role"] : "";
   const where = p["habitat"] === "sea" ? "in the sea" : "on land";
   const form = typeof p["form"] === "string" ? p["form"] : "";
-  out.push(
-    `Kind: ${role === "producer" ? "plant or alga" : role}${form ? ` (${form})` : ""}, ${where}`,
-  );
-  if (typeof p["reasons"] === "string" && p["reasons"]) out.push(`Range: it ${p["reasons"]}`);
+  out.push(kindLine(role, form, where));
+  if (typeof p["reasons"] === "string" && p["reasons"]) out.push(`Habitat: ${p["reasons"]}`);
   const area = typeof p["areaKm2"] === "number" ? p["areaKm2"] : null;
   if (area !== null) {
-    out.push(
-      area > 0
-        ? `Range area: about ${round(area, 100).toLocaleString("en")} km²`
-        : "Range area: none (no place fits it)",
-    );
+    out.push(area > 0 ? `Range: about ${areaText(area)}` : "Range: none (no place fits it)");
   }
   const size = typeof p["sizeM"] === "number" ? p["sizeM"] : null;
   const at1g = typeof p["sizeAt1gM"] === "number" ? p["sizeAt1gM"] : null;
   if (size !== null) {
+    const build = typeof p["build"] === "string" ? p["build"] : "of an Earth-like build";
+    const how = build === "of an Earth-like build" ? "built much as on Earth" : build;
+    const dim = role === "producer" ? "tall" : "long";
     out.push(
-      `Build: ${typeof p["build"] === "string" ? p["build"] : "of an Earth-like build"}, ${size.toLocaleString("en")} m${at1g !== null && at1g !== size ? ` (${at1g.toLocaleString("en")} m at Earth's gravity)` : ""}`,
+      `Size: ${lengthText(size)} ${dim}, ${how}${at1g !== null && at1g !== size ? ` (${lengthText(at1g)} at Earth's gravity)` : ""}`,
     );
   }
   if (typeof p["massKg"] === "number")
@@ -158,7 +192,7 @@ export function featureFacts(
   if (typeof p["size"] === "string") lines.push(`Size: ${String(p["size"]).replace(/-/g, " ")}`);
   if (typeof p["reasons"] === "string" && p["reasons"]) lines.push(`Sited for: ${p["reasons"]}`);
   const area = num("areaKm2");
-  if (area !== null) lines.push(`Area: about ${round(area, 100).toLocaleString("en")} km²`);
+  if (area !== null) lines.push(`Area: about ${areaText(area)}`);
   const len = num("length") ?? num("lengthKm");
   if (len !== null) lines.push(`Length: about ${round(len, 10).toLocaleString("en")} km`);
   const drop = num("dropM");

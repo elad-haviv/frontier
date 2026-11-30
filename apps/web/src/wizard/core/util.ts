@@ -188,3 +188,11 @@ export const smoothstep = (t: number): number => {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
 };
+
+/** A number rounded to `sig` significant figures: 685,200 to 690,000 at 2, 9,027,100 to 9,000,000. */
+export function roundSig(n: number, sig = 2): number {
+  if (!Number.isFinite(n) || n === 0) return n;
+  const mag = Math.floor(Math.log10(Math.abs(n)));
+  const unit = Math.pow(10, Math.max(0, mag - sig + 1));
+  return Math.round(n / unit) * unit;
+}

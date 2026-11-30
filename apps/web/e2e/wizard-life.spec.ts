@@ -188,8 +188,8 @@ test("picking Life shows its layer, its controls say what they do, and the speci
   await noSidewaysScroll(page);
 
   // The species are listed in Places, in a section of their own.
-  const places = page.locator("details.wf");
-  await expect(places).toHaveJSProperty("open", true);
+  const places = page.locator(".wf");
+  await expect(places.getByRole("tabpanel")).toBeVisible();
   const life = places.getByRole("region", { name: "Life" });
   await expect(life).toBeVisible();
   for (const g of ["Plants and algae", "Grazers", "Predators"]) {
@@ -238,21 +238,23 @@ test("richer life changes the species, a species of one's own is placed by its c
   const form = page.getByRole("form", { name: "New species" });
   await form.getByRole("textbox", { name: "Species name" }).fill("Dune runner");
   await form.getByRole("radio", { name: "Grazer" }).check({ force: true });
-  await form.getByRole("spinbutton", { name: "Coldest year, from" }).fill("12");
-  await form.getByRole("spinbutton", { name: "Warmest year, to" }).fill("30");
-  await form.getByRole("spinbutton", { name: "Least rain, from" }).fill("100");
-  await form.getByRole("spinbutton", { name: "Most rain, to" }).fill("900");
+  await form.getByRole("spinbutton", { name: "Average temperature, from" }).fill("12");
+  await form.getByRole("spinbutton", { name: "Average temperature, to" }).fill("30");
+  await form.getByRole("spinbutton", { name: "Rain a year, from" }).fill("100");
+  await form.getByRole("spinbutton", { name: "Rain a year, to" }).fill("900");
   await form.getByRole("button", { name: "Add the species" }).click();
   await expect(page.getByRole("region", { name: "My species" })).toContainText("Dune runner");
+  // The new row takes the focus and a line says what to do next.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Added. Run Life to place it." }),
+  ).toBeVisible();
 
   // Run Life: the species is placed, listed in Places under its name, and in the chooser.
   await runLife(page);
   await expect(chip(page, "Life")).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
   await expect(lifePick(page).locator("option", { hasText: "Dune runner" })).toBeAttached();
-  await expect(
-    page.locator("details.wf").locator(".wf-row", { hasText: "Dune runner" }),
-  ).toBeAttached();
+  await expect(page.locator(".wf").locator(".wf-row", { hasText: "Dune runner" })).toBeAttached();
 
   // Pick a made species and name it; the name is still there after a re-run (the id is stable).
   const grazers = page.locator("details.wf-group", { hasText: "Grazers" }).first();
@@ -267,14 +269,10 @@ test("richer life changes the species, a species of one's own is placed by its c
   await expect(chip(page, "Life")).toHaveText("Out of date");
   await runLife(page);
   await expect(chip(page, "Life")).toHaveText("Generated", { timeout: 60_000 });
-  await expect(
-    page.locator("details.wf").locator(".wf-row", { hasText: made }).first(),
-  ).toBeAttached({
+  await expect(page.locator(".wf").locator(".wf-row", { hasText: made }).first()).toBeAttached({
     timeout: 30_000,
   });
-  await expect(
-    page.locator("details.wf").locator(".wf-row", { hasText: "Dune runner" }),
-  ).toBeAttached();
+  await expect(page.locator(".wf").locator(".wf-row", { hasText: "Dune runner" })).toBeAttached();
 });
 
 test("the brush paints a species' range, and the painting stays when Life is run again", async ({

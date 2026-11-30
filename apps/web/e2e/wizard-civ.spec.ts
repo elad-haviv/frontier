@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
+import { KEYFRAMES } from "../src/wizard/stages/civilisations.ts";
 import {
   compareButton,
   currentLayer,
@@ -88,8 +89,10 @@ async function pickMap(page: Page, title: string): Promise<void> {
 }
 
 const year = (page: Page): Locator => page.getByRole("slider", { name: "Year", exact: true });
-const panel = (page: Page): Locator => page.locator("details.wf");
-const history = (page: Page): Locator => page.locator("details.ww-history");
+const panel = (page: Page): Locator => page.locator(".wf");
+const tab = (page: Page, name: "Places" | "History"): Locator =>
+  page.getByRole("tab", { name: new RegExp(`^${name}`) });
+const history = (page: Page): Locator => page.locator(".ww-history");
 const detail = (page: Page): Locator => page.getByRole("region", { name: /The picked place/ });
 const section = (page: Page, title: string): Locator =>
   panel(page).getByRole("region", { name: title, exact: true });
@@ -129,7 +132,7 @@ test("Civilisations builds with the rest, and its layer has a chooser, a legend 
   await expect(legend(page)).toContainText("States, now");
   const items = page.locator(".ww-legend .ww-swatches li");
   expect(await items.count()).toBeGreaterThan(2);
-  await expect(items.last()).toContainText("Land no one holds");
+  await expect(items.last()).toContainText("Empty land");
   const states = await canvasBytes(page);
 
   // The four maps differ, and each has its own key.
@@ -145,16 +148,18 @@ test("Civilisations builds with the rest, and its layer has a chooser, a legend 
   expect(new Set([states, population, cultures, religions]).size).toBe(4);
   await pickMap(page, "States");
 
-  // The time control: five moments of the past and the present, the present first shown.
+  // The time control: the keyframes of the past and the present, the present first shown. Only
+  // the first, the middle and Now are marked.
   const slider = year(page);
-  await expect(slider).toHaveAttribute("max", "5");
-  await expect(slider).toHaveValue("5");
-  await expect(page.locator(".ww-time .ww-month-ticks span")).toHaveCount(6);
+  await expect(slider).toHaveAttribute("max", String(KEYFRAMES));
+  await expect(slider).toHaveValue(String(KEYFRAMES));
+  await expect(page.locator(".ww-time .ww-month-ticks span")).toHaveCount(3);
+  await expect(page.locator(".ww-time .ww-month-ticks span").first()).toHaveText(/ ya$/);
   await expect(page.locator(".ww-time .ww-month-ticks span").last()).toHaveText("Now");
   const now = await canvasBytes(page);
   await slider.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(slider).toHaveValue("4");
+  await expect(slider).toHaveValue(String(KEYFRAMES - 1));
   await expect(legend(page)).toContainText("years ago");
   const before = await canvasBytes(page);
   expect(before).not.toBe(now);
@@ -166,7 +171,7 @@ test("Civilisations builds with the rest, and its layer has a chooser, a legend 
   expect(first).not.toBe(before);
   // Play walks to the present and stops there.
   await page.getByRole("button", { name: "Play through the history" }).click();
-  await expect(slider).toHaveValue("5", { timeout: 15_000 });
+  await expect(slider).toHaveValue(String(KEYFRAMES), { timeout: 40_000 });
   await expect(page.getByRole("button", { name: "Play through the history" })).toBeVisible();
   expect(await canvasBytes(page)).toBe(now);
 
@@ -200,9 +205,9 @@ test("Shift+3 shows the Civilisations layer, the thirteenth, and the bracket key
   await page.keyboard.press("Shift+3");
   expect(await currentLayer(page)).toBe("Civilisations");
   await page.keyboard.press("[");
-  await expect(year(page)).toHaveValue("4");
+  await expect(year(page)).toHaveValue(String(KEYFRAMES - 1));
   await page.keyboard.press("]");
-  await expect(year(page)).toHaveValue("5");
+  await expect(year(page)).toHaveValue(String(KEYFRAMES));
   await page.keyboard.press("1");
   expect(await currentLayer(page)).toBe("Satellite");
 });
@@ -215,10 +220,18 @@ test("History lists the events in date order, filters them, and an event turns t
   await pickStage(page, info, "Civilisations");
   expect(await currentLayer(page)).toBe("Civilisations");
 
+  // The card opens on History on this stage, and it has the two tabs.
+  await expect(tab(page, "History")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Places")).toHaveAttribute("aria-selected", "false");
   const h = history(page);
   await expect(h).toBeVisible();
-  await expect(h).toHaveJSProperty("open", true);
   const rows = h.locator(".ww-event");
+  // A phone lists the first fifteen and then a button (the page scrolls, not the list).
+  const expand = async () => {
+    const more = h.getByRole("button", { name: /^Show \d+ more/ });
+    if ((await more.count()) > 0) await more.click();
+  };
+  await expand();
   const notable = await rows.count();
   expect(notable).toBeGreaterThan(10);
   // In date order.
@@ -231,27 +244,47 @@ test("History lists the events in date order, filters them, and an event turns t
   // The filter: all of it, the notable and major, the major alone.
   const how = h.getByRole("group", { name: "How much history" });
   await how.getByRole("button", { name: "All" }).click();
+  await expand();
   const all = await rows.count();
+  // The filter line says how many of how many.
+  await expect(h.getByText(new RegExp(`Showing ${all} of ${all}:`))).toBeVisible();
   await how.getByRole("button", { name: "Major" }).click();
+  await expand();
   const major = await rows.count();
   expect(all).toBeGreaterThan(notable);
   expect(notable).toBeGreaterThan(major);
   await how.getByRole("button", { name: "Notable" }).click();
+  await expand();
   expect(await rows.count()).toBe(notable);
+  await expect(h.getByText(new RegExp(`Showing ${notable} of ${all}:`))).toBeVisible();
+  // The tab's own count is the whole history, not the filtered list.
+  await expect(tab(page, "History").locator(".wf-count")).toHaveText(String(all));
 
   // Picking an event: the time control jumps to the nearest moment and the map turns to it.
   const slider = year(page);
-  await expect(slider).toHaveValue("5");
+  await expect(slider).toHaveValue(String(KEYFRAMES));
   const before = await canvasBytes(page);
   const early = rows.nth(Math.floor(notable / 4));
   await early.scrollIntoViewIfNeeded();
   await early.click();
   await expect(early).toHaveAttribute("aria-pressed", "true");
-  await expect(slider).not.toHaveValue("5");
+  await expect(slider).not.toHaveValue(String(KEYFRAMES));
   await expect(h.locator(".ww-event-detail")).toBeVisible();
   await expect(h.locator(".ww-event-detail")).toContainText(/years ago/);
   await expect(legend(page)).toContainText("years ago");
   await expect.poll(() => canvasBytes(page)).not.toBe(before);
+
+  // Picking a place in Places afterwards brings the map back to now and puts the pin down.
+  await tab(page, "Places").click();
+  const place = await firstRow(page, "Settlements");
+  await place.click();
+  await expect(slider).toHaveValue(String(KEYFRAMES));
+  await expect(legend(page)).toContainText("now");
+  await tab(page, "History").click();
+  await expect(h.locator(".ww-event-detail")).toHaveCount(0);
+  await expand();
+  await early.scrollIntoViewIfNeeded();
+  await early.click();
   // Picking it again puts it down; moving the time control puts the pick down too.
   await early.click();
   await expect(h.locator(".ww-event-detail")).toHaveCount(0);
@@ -316,6 +349,16 @@ test("the controls have all seven settings, say what they do, and a new setting 
   await expect(chip(page, "Civilisations")).toHaveText("Out of date");
   await (await runBar(page, /^Run .*Civilisations/)).click();
   await expect(compareButton(page, "Confirm")).toBeVisible({ timeout: 90_000 });
+  // The compare says what changed in a few plain lines, keeps the Year bar (not Season), and the
+  // time control still steps the two worlds.
+  const cmp = page.getByRole("region", { name: "Before and after" });
+  await expect(cmp).toContainText(/States now: \d+ → \d+/);
+  await expect(cmp).toContainText(/Peoples: \d+ → \d+/);
+  await expect(cmp).toContainText(/People: .* → /);
+  await expect(cmp).toContainText(/History: \d+ events? → \d+/);
+  expect(await cmp.locator("ul > li").count()).toBeLessThanOrEqual(5);
+  await expect(year(page)).toBeVisible();
+  await expect(page.getByText("Season", { exact: true })).toHaveCount(0);
   await compareButton(page, "Confirm").click();
   await expect(chip(page, "Civilisations")).toHaveText("Generated", { timeout: 60_000 });
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 120_000 });
@@ -332,7 +375,8 @@ test("Places lists States, Peoples and cultures, Religions, Settlements and Rout
   test.setTimeout(240_000);
   await openWorld(page, info, "Civ places");
   await pickStage(page, info, "Civilisations");
-  await expect(panel(page)).toHaveJSProperty("open", true);
+  await tab(page, "Places").click();
+  await expect(panel(page).getByRole("tabpanel")).toBeVisible();
 
   await expect(section(page, "Routes")).toBeVisible();
   const heads = await panel(page).locator(".wf-section > h3").allTextContents();
@@ -435,7 +479,7 @@ test("Make maps… puts the states as named zones, the roads and sea lanes as pa
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/Will hold/)).toBeVisible({ timeout: 60_000 });
   for (const label of [
-    "States as zones, with their names",
+    "States as they are now, as zones with their names",
     "Roads and sea lanes as paths",
     "Settlements as markers",
     "Holy sites as markers",
@@ -498,6 +542,7 @@ test("everything on the screen comes from one run: the key, the list of states a
   test.setTimeout(200_000);
   await openWorld(page, info, "Civ one run");
   await pickStage(page, info, "Civilisations");
+  await tab(page, "Places").click();
   const names = await section(page, "States")
     .locator("details.wf-group")
     .first()
@@ -508,7 +553,7 @@ test("everything on the screen comes from one run: the key, the list of states a
   expect(names.length).toBeGreaterThan(2);
   // The key lists states of this run, by name.
   const keyed = await page.locator(".ww-legend .ww-swatches li").allTextContents();
-  const standing = keyed.filter((t) => !/no one holds/.test(t));
+  const standing = keyed.filter((t) => !/Empty land|no one holds|\(no state\)/.test(t));
   expect(standing.length).toBeGreaterThan(1);
   for (const t of standing) expect(names, t).toContain(t.trim());
   // The summary says as many states as Places lists (those that stood by the end and those that fell).
@@ -517,13 +562,77 @@ test("everything on the screen comes from one run: the key, the list of states a
   expect(Number(match![1])).toBe(names.length);
   // The count of the history is the count the summary names.
   const total = (await made.innerText()).match(/among (\d+) events/);
-  await history(page)
-    .locator("summary")
-    .click({ trial: true })
-    .catch(() => undefined);
+  await tab(page, "History").click();
+  await expect(tab(page, "History").locator(".wf-count")).toHaveText(total![1]!);
   await history(page)
     .getByRole("group", { name: "How much history" })
     .getByRole("button", { name: "All" })
     .click();
+  const more = history(page).getByRole("button", { name: /^Show \d+ more/ });
+  if ((await more.count()) > 0) await more.click();
   await expect(history(page).locator(".ww-event")).toHaveCount(Number(total![1]));
+});
+
+test("while the full-size history is on its way the layer is a sketch: no names, nothing to pick, then the real thing", async ({
+  page,
+}, info) => {
+  test.setTimeout(240_000);
+  const project = await ownProject(page, "Civ sketch", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await page.getByRole("button", { name: /Build from seed/ }).click();
+  for (const t of TEN) await expect(chip(page, t)).toHaveText("Generated", { timeout: 90_000 });
+  await pickStage(page, info, "Civilisations");
+  const ww = page.locator(".ww");
+  // The full size takes a while: read the screen while it is pending (if it already landed, the
+  // sketch is gone and there is nothing to check but the end state below).
+  if ((await ww.getAttribute("data-sketch")) !== null) {
+    await expect(page.getByText("Sketch: the full history is on its way")).toBeVisible();
+    await expect(page.locator(".ww-legend .ww-swatches li")).toHaveCount(0);
+    await expect(page.getByText("Working out the full history…").first()).toBeVisible();
+    // Places lists none of the peoples' places yet.
+    await tab(page, "Places").click();
+    await expect(page.getByText(/Ready in a moment/)).toBeVisible();
+    await expect(section(page, "States")).toHaveCount(0);
+  }
+  await expect(ww).toHaveAttribute("data-resolution", "96", { timeout: 120_000 });
+  await expect(ww).not.toHaveAttribute("data-sketch", "");
+  await expect(page.getByText("Sketch: the full history is on its way")).toHaveCount(0);
+  expect(await page.locator(".ww-legend .ww-swatches li").count()).toBeGreaterThan(2);
+  await tab(page, "Places").click();
+  await expect(section(page, "States")).toBeVisible();
+});
+
+test("on a phone the key shows its colours folded, the year bar is under the map, and the page scrolls, not the list", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "phone", "This is the phone's.");
+  test.setTimeout(240_000);
+  await openWorld(page, info, "Civ phone");
+  await pickStage(page, info, "Civilisations");
+  expect(await currentLayer(page)).toBe("Civilisations");
+  // Folded, the key still shows some of its colours, and a chevron says it opens.
+  const key = page.locator(".ww-legend");
+  await expect(key).toBeVisible();
+  if (await key.evaluate((el) => (el as HTMLDetailsElement).open))
+    await key.locator("summary").click();
+  await expect(key.locator(".ww-legend-peek i").first()).toBeVisible();
+  await expect(key.locator(".ww-legend-chev")).toBeVisible();
+  await expect(key.locator("summary")).toHaveAttribute("aria-label", /^Key: States, now\. Show$/);
+  // The sea-level column is for Land and sea and Heights only: here it is a button.
+  await expect(page.locator(".ww-sea")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Sea .* m$/ })).toBeVisible();
+  // The year bar sits right under the map, above the stage dots.
+  const map = (await page.locator(".ww-map").boundingBox())!;
+  const bar = (await page.getByRole("group", { name: "Time" }).boundingBox())!;
+  const dots = (await page.locator(".ww-dots").boundingBox())!;
+  expect(bar.y - (map.y + map.height)).toBeLessThan(60);
+  expect(bar.y).toBeLessThan(dots.y);
+  // The History list does not scroll inside the page.
+  await expect(tab(page, "History")).toHaveAttribute("aria-selected", "true");
+  const overflow = await history(page)
+    .locator(".ww-history-list")
+    .evaluate((el) => getComputedStyle(el).overflowY);
+  expect(overflow).toBe("visible");
+  await noSidewaysScroll(page);
 });

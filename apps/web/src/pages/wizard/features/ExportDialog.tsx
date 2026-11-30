@@ -12,6 +12,7 @@ import { ActionButton } from "../../../components/ui/ActionButton.tsx";
 import { useMapStyles } from "../../../map/useMapStyles.ts";
 import { useNavigate } from "../../../nav.tsx";
 import { useProjectWork } from "../../../projectWork.ts";
+import { civSummary } from "../../../wizard/features/civ.ts";
 import { ALL_PARTS, buildWorldMap, summaryWords } from "../../../wizard/export/build.ts";
 import type { ExportParts, IconSet } from "../../../wizard/export/build.ts";
 import type { WizardSession, SessionState } from "../session.ts";
@@ -301,8 +302,8 @@ export function ExportDialog({
           onChange={(v) => setPart("resources", v)}
         />
         <Part
-          label="States as zones, with their names"
-          n={each?.states ?? 0}
+          label="States as they are now, as zones with their names"
+          n={prepared ? (civSummary(prepared.frame.features)?.statesNow ?? 0) : 0}
           on={parts.states !== false}
           onChange={(v) => setPart("states", v)}
         />

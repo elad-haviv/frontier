@@ -19,12 +19,20 @@ export const ERA_CAP: Record<CivEra, number> = {
 };
 
 /** Number of keyframes before the present that the simulation keeps rasters for. */
-export const KEYFRAMES = 5;
+export const KEYFRAMES = 12;
 
-/** The years (0 is the present, the past is negative) of keyframes 1..KEYFRAMES. */
+/** How far into the history the first keyframe is (a share of the years): near the start. */
+const FIRST_KEYFRAME_SHARE = 0.03;
+
+/**
+ * The years (0 is the present, the past is negative) of keyframes 1..KEYFRAMES: the first a little
+ * after the history begins, then even steps, the last one a step before the present.
+ */
 export function keyframeYears(years: number): number[] {
   const out: number[] = [];
-  for (let k = 1; k <= KEYFRAMES; k++) out.push(Math.round(-years + (years * k) / (KEYFRAMES + 1)));
+  const first = years * FIRST_KEYFRAME_SHARE;
+  const step = (years - first) / KEYFRAMES;
+  for (let k = 0; k < KEYFRAMES; k++) out.push(Math.round(-years + first + step * k));
   return out;
 }
 
@@ -35,6 +43,12 @@ export type ReligionStructure = "animism" | "ancestor" | "pantheon" | "monotheis
 /** Pop at which a settlement counts as a town and as a city. */
 export const TOWN_POP = 1500;
 export const CITY_POP = 8000;
+/**
+ * A town is at least this share of the biggest place, a city this share: with the rank-size rule
+ * of `settle.ts` that makes about half the places hamlets, a third towns, and a few cities.
+ */
+export const TOWN_SHARE = 0.015;
+export const CITY_SHARE = 0.07;
 
 export interface ForcedSite {
   /** The feature id the settlement keeps (the author's own, or a locked one). */
@@ -167,6 +181,8 @@ export interface SimState {
   born: number;
   fell: number | null;
   capital: number;
+  /** The capital's name (a city-state is named after it). */
+  capitalName: string;
   type: StateType;
   religion: number;
   suzerain: number;

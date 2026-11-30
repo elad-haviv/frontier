@@ -180,7 +180,10 @@ export function buildRoutes(s: Sim): SimRoute[] {
       }
     }
     if (pairs.length === 0) break;
-    pairs.sort((x, y) => x.d - y.d || x.i - y.i || x.j - y.j);
+    // Pairs on one landmass first (a road can join them whatever the sea does), then the nearest.
+    const sameIsle = (x: { i: number; j: number }) =>
+      s.t.isle[alive[x.i]!.cell] === s.t.isle[alive[x.j]!.cell] ? 0 : 1;
+    pairs.sort((x, y) => sameIsle(x) - sameIsle(y) || x.d - y.d || x.i - y.i || x.j - y.j);
     let joined = false;
     for (const p of pairs.slice(0, 60)) {
       if (tryLink(p.i, p.j)) {

@@ -268,7 +268,7 @@ export const LIFE_RGB: Record<string, Readonly<Rgb>> = {
   "life.pasture": [128, 176, 96],
 };
 /** The colour of the sea where algae grow thick in the Life layer. */
-export const ALGAE_RGB: Readonly<Rgb> = [40, 190, 170];
+export const ALGAE_RGB: Readonly<Rgb> = [47, 111, 143];
 
 // ---- Legends ----------------------------------------------------------------------------------------
 
@@ -450,7 +450,9 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
         : (LIFE_RGB[layer] ?? LIFE_RGB["life.vegetation"]!);
       const title = range
         ? `${ctx.lifeName ?? "Species"}: how well each place suits it, %`
-        : `${LIFE_MAPS.find((m) => m.layer === layer)?.name ?? "Life"}, %`;
+        : layer === "life.vegetation"
+          ? "Plants on land, algae at sea, %"
+          : `${LIFE_MAPS.find((m) => m.layer === layer)?.name ?? "Life"}, %`;
       return {
         title,
         kind: "ramp",
@@ -466,12 +468,13 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
       const title = civTitle(civ.map, civ.when);
       if (civ.map === "population") {
         return {
-          title: `${title} (people per km²)`,
+          title: `People per km², ${civ.when}`,
           kind: "ramp",
-          stops: POPULATION_MARKS.map((v) => ({
+          stops: POPULATION_MARKS.map((v, k) => ({
             value: v,
             colour: rgbCss(populationRgb(v)),
-            label: `${v}`,
+            // The ramp stops at its darkest colour: the last mark is "60 or more".
+            label: k === POPULATION_MARKS.length - 1 ? `${v}+` : `${v}`,
           })),
         };
       }

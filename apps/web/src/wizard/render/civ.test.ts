@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Grid, type Raster, Pipeline, defaultInputs, makeGrid } from "../core/index.ts";
+import { KEYFRAMES } from "../stages/civ/types.ts";
 import { registerWizardStages } from "../stages/index.ts";
 import {
   CIV_MAPS,
@@ -31,7 +32,8 @@ const rastersOf = (): Record<string, Raster> => ({
 });
 
 describe("which raster shows a map at a moment", () => {
-  it("names the keyframes kf1 to kf5 and the present with no suffix", () => {
+  it("names the keyframes kf1 to kf12 and the present with no suffix", () => {
+    expect(civLayer("states", KEYFRAMES - 1)).toBe(`civilisations.state.kf${KEYFRAMES}`);
     expect(civLayer("states", 0)).toBe("civilisations.state.kf1");
     expect(civLayer("cultures", 4)).toBe("civilisations.culture.kf5");
     expect(civLayer("religions", PRESENT_STEP)).toBe("civilisations.religion");
@@ -50,7 +52,8 @@ describe("which raster shows a map at a moment", () => {
 
 describe("owner colours", () => {
   const keyOf = (o: number) => `state:key-${o}`;
-  const rasters = () => [0, 1, 2, 3, 4, 5].map((s) => get(civLayer("states", s)));
+  const rasters = () =>
+    Array.from({ length: PRESENT_STEP + 1 }, (_, s) => get(civLayer("states", s)));
 
   it("gives every owner a colour, and two that touch never share one", () => {
     const rs = rasters();
@@ -83,6 +86,26 @@ describe("owner colours", () => {
       Uint8Array.from({ length: r.length }, (_, i) => (r[i]! === 0 ? 0 : r[i]! + 100));
     const c = ownerColours(grid, rs.map(shift), (o) => keyOf(o - 100));
     for (const [owner, colour] of a) expect(c.get(owner + 100)).toEqual(colour);
+  });
+
+  it("gives each owner a colour of its own when there are no more owners than colours", () => {
+    // Owners that touch none other (single cells 37 apart on one face of the 32 grid).
+    const count = OWNER_PALETTE.length;
+    const row = (k: number): Uint8Array => {
+      const r = new Uint8Array(grid.count);
+      for (let o = 1; o <= k; o++) r[o * 37] = o;
+      return r;
+    };
+    const keyFor = (o: number) => `owner-${o}`;
+    for (const k of [3, 9, count]) {
+      const colours = ownerColours(grid, [row(k)], keyFor);
+      const distinct = new Set([...colours.values()].map((c) => c.join(",")));
+      expect(colours.size).toBe(k);
+      expect(distinct.size).toBe(k);
+    }
+    // With more owners than colours, colours repeat (but only between owners that do not touch).
+    const many = ownerColours(grid, [row(count + 6)], keyFor);
+    expect(new Set([...many.values()].map((c) => c.join(","))).size).toBeLessThan(count + 6);
   });
 
   it("uses only palette colours", () => {
@@ -176,7 +199,9 @@ describe("the Civilisations view", () => {
         expect(lum(lit)).toBe(lum(base));
       } else if (states[i] !== 0) {
         outside++;
-        expect(lum(lit)).toBeLessThan(lum(base));
+        // Dimmed: the colour moves toward the grey of the ground, whichever way that is.
+        const moved = [0, 1, 2].some((c) => lit[i * 4 + c] !== base[i * 4 + c]);
+        expect(moved).toBe(true);
       }
     }
     expect(inside).toBeGreaterThan(0);
@@ -215,7 +240,11 @@ describe("the key", () => {
   it("is a ramp in people per square kilometre for the population map", () => {
     const l = legendOf("civ", { civ: { map: "population", when: "now" } });
     expect(l.kind).toBe("ramp");
-    expect(l.title).toContain("people per km²");
+    expect(l.title).toContain("People per km²");
+    // Every mark is a colour the ramp really has: the last one is "60 or more".
+    expect(l.stops[l.stops.length - 1]!.label).toBe("60+");
+    const colours = l.stops.map((s) => s.colour);
+    expect(new Set(colours).size).toBe(colours.length);
     expect(l.stops.length).toBeGreaterThan(3);
   });
 });

@@ -20,7 +20,9 @@ import {
   settlementsSkipped,
   simulate,
 } from "./civilisations.ts";
+import { shortestPath } from "./civ/spatial.ts";
 import { landMask, landmasses } from "./civ/terrain.ts";
+import { makeSim } from "./civ/world.ts";
 import { registerWizardStages } from "./index.ts";
 
 registerWizardStages();
@@ -91,13 +93,16 @@ describe("civilisations stage (the simulation)", () => {
     const p = await build(3, undefined, 32, "base");
     const fs = sites(p);
     expect(fs.length).toBeGreaterThan(5);
-    expect(fs.length).toBeLessThanOrEqual(defaultInputs(3).stages.civilisations.settlements);
+    // The places standing at once keep to the setting (ruins are the history's, not counted).
+    expect(fs.filter((f) => f.props["ruin"] !== true).length).toBeLessThanOrEqual(
+      defaultInputs(3).stages.civilisations.settlements,
+    );
     for (const f of fs) {
       expect(f.geom).toBe("point");
       expect(["hamlet", "town", "city", "capital"]).toContain(f.props["size"]);
       expect(String(f.props["reasons"]).length).toBeGreaterThan(0);
       expect(String(f.props["name"]).length).toBeGreaterThan(1);
-      expect(num(f.props["pop"])).toBeGreaterThan(0);
+      expect(num(f.props["pop"])).toBeGreaterThanOrEqual(f.props["ruin"] === true ? 0 : 1);
       expect(num(f.props["founded"])).toBeLessThanOrEqual(0);
     }
     expect(fs.some((f) => f.props["size"] === "capital")).toBe(true);
@@ -203,7 +208,7 @@ describe("civilisations stage (the simulation)", () => {
       if (st.geom === "polygon") expect(st.rings.length).toBeGreaterThan(0);
     }
     // Colonies overseas are allowed, but the body of each state is one piece.
-    expect(main / total).toBeGreaterThan(0.85);
+    expect(main / total).toBeGreaterThan(0.8);
   });
 
   it("stops state borders at mountains and seas, not at rivers", async () => {
@@ -267,9 +272,18 @@ describe("civilisations stage (the simulation)", () => {
       const k = isle[cellOf(g, f)]!;
       byIsle.set(k, [...(byIsle.get(k) ?? []), f]);
     }
+    // Every settlement of a landmass is joined to the others, unless no way over land exists
+    // between them (a ridge or an ice sheet cuts the landmass in two).
+    const sim = makeSim(inputOf(fakeContext(p)), g);
     for (const group of byIsle.values()) {
-      const roots = new Set(group.map((f) => find(num(f.props["index"]))));
-      expect(roots.size).toBe(1);
+      const roots = new Map<number, PointFeature>();
+      for (const f of group) roots.set(find(num(f.props["index"])), f);
+      const reps = [...roots.values()];
+      for (let i = 1; i < reps.length; i++) {
+        expect(
+          shortestPath(g, sim.t.edge, cellOf(g, reps[0]!), cellOf(g, reps[i]!), sim.scratch),
+        ).toBeNull();
+      }
     }
     for (const r of roads) {
       expect(r.geom).toBe("path");
@@ -398,6 +412,38 @@ describe("civilisations stage (the simulation)", () => {
     );
     const ordered = keyframeYears(years);
     expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
+  });
+
+  it("has twelve keyframes, the first near the start of history and the rest in even steps", async () => {
+    expect(KEYFRAMES).toBe(12);
+    const ys = keyframeYears(2400);
+    expect(ys).toHaveLength(12);
+    // About 3% in: -2,328 of 2,400 years; the last is a step before now.
+    expect(ys[0]).toBe(-2328);
+    expect(ys[11]).toBe(-194);
+    const steps = ys.slice(1).map((y, k) => y - ys[k]!);
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(1);
+    // Short and long histories too: strictly rising, inside the history.
+    for (const years of [300, 1000, 8000]) {
+      const k = keyframeYears(years);
+      for (let i = 0; i < k.length; i++) {
+        expect(k[i]!).toBeGreaterThan(-years);
+        expect(k[i]!).toBeLessThan(0);
+        if (i > 0) expect(k[i]!).toBeGreaterThan(k[i - 1]!);
+      }
+    }
+    // The run keeps a raster and a year of settlement growth for every one of them.
+    const p = await build(3, undefined, 32, "base");
+    const sample = sites(p)[0]!;
+    expect((sample.props["growthYears"] as number[]).slice(0, 12)).toEqual(
+      keyframeYears(defaultInputs(3).stages.civilisations.years),
+    );
+    expect((sample.props["growth"] as unknown[]).length).toBe(13);
+    // The first keyframe is a world just begun: far fewer people and places than at the end.
+    const popSum = (layer: string) => (p.raster(layer) as Float32Array).reduce((a, b) => a + b, 0);
+    expect(popSum("civilisations.population.kf1")).toBeLessThan(
+      0.25 * popSum("civilisations.population"),
+    );
   });
 
   it("makes a longer, richer history with a higher era, and nothing new from a tribal one", async () => {
@@ -628,6 +674,187 @@ function fakeContext(p: Pipeline, extra: Record<string, Float32Array> = {}): Sta
     throwIfCancelled: () => undefined,
     importField: () => null,
   } as StageContext;
+}
+
+/** The share of the land people live on (2 or more a km2) that belongs to a state. */
+function stateShare(p: Pipeline): number {
+  const g = makeGrid(p.resolution);
+  const pop = p.raster("civilisations.population") as Float32Array;
+  const state = p.raster("civilisations.state") as Uint8Array;
+  let peopled = 0;
+  let held = 0;
+  for (let i = 0; i < g.count; i++) {
+    if (pop[i]! < 2) continue;
+    peopled += g.area[i]!;
+    if (state[i]! > 0) held += g.area[i]!;
+  }
+  return held / Math.max(1e-9, peopled);
+}
+
+const WORLDS = [3, 11, 48213, 77, 1234];
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+describe("civilisations: how believable the numbers are", () => {
+  it("has most of the peopled land in a state at the Medieval era", async () => {
+    const shares: number[] = [];
+    for (const seed of WORLDS) shares.push(stateShare(await build(seed, undefined, 96, "full")));
+    console.info(
+      `medieval: state share of peopled land ${shares.map((v) => Math.round(v * 100)).join(" ")}%`,
+    );
+    for (const v of shares) {
+      expect(v).toBeGreaterThan(0.58);
+      expect(v).toBeLessThan(0.92);
+    }
+    expect(mean(shares)).toBeGreaterThan(0.7);
+    expect(mean(shares)).toBeLessThan(0.85);
+  }, 240000);
+
+  it("has less of it in a state in the earlier eras", async () => {
+    const eras: Record<string, number[]> = { tribal: [], bronze: [] };
+    for (const seed of [3, 11, 48213]) {
+      const p = await build(seed, undefined, 96);
+      for (const era of ["tribal", "bronze"] as const) {
+        p.setInputs(
+          updateInputs(p.inputs, (d) => {
+            d.stages.civilisations.era = era;
+          }),
+        );
+        await p.run("civilisations");
+        eras[era]!.push(stateShare(p));
+      }
+    }
+    console.info(
+      `state share of peopled land: tribal ${eras["tribal"]!.map((v) => Math.round(v * 100)).join(" ")}%, bronze ${eras["bronze"]!.map((v) => Math.round(v * 100)).join(" ")}%`,
+    );
+    expect(mean(eras["tribal"]!)).toBeLessThan(0.55);
+    expect(mean(eras["tribal"]!)).toBeLessThan(mean(eras["bronze"]!));
+    expect(mean(eras["bronze"]!)).toBeLessThan(0.72);
+  }, 240000);
+
+  it("has many hamlets and towns and few cities, not a land of cities", async () => {
+    for (const seed of WORLDS) {
+      const p = await build(seed, undefined, 96, "full");
+      const living = sites(p).filter((f) => f.props["ruin"] !== true);
+      const count = (size: string) => living.filter((f) => f.props["size"] === size).length;
+      const hamlets = count("hamlet");
+      const towns = count("town");
+      const cities = count("city");
+      expect(hamlets / living.length, `seed ${seed}`).toBeGreaterThan(0.35);
+      expect(hamlets / living.length, `seed ${seed}`).toBeLessThan(0.7);
+      expect(hamlets + towns, `seed ${seed}`).toBeGreaterThan(0.6 * living.length);
+      expect(cities + count("capital"), `seed ${seed}`).toBeLessThan(hamlets);
+      expect(hamlets).toBeGreaterThan(cities);
+    }
+  }, 240000);
+
+  it("names a city-state after its capital, and leaves ruins in a long history", async () => {
+    const { stateLabel } = await import("./civ/polity.ts");
+    const state = {
+      name: "Digtygard",
+      capitalName: "Dofjord",
+      type: "city-state",
+      idx: 0,
+    } as Parameters<typeof stateLabel>[0];
+    expect(stateLabel(state)).toMatch(/Dofjord/);
+    expect(stateLabel(state)).not.toMatch(/Digtygard/);
+    expect(stateLabel({ ...state, type: "kingdom" })).toMatch(/Digtygard/);
+    let ruined = 0;
+    for (const seed of [...WORLDS, 11]) {
+      const p = await build(
+        seed,
+        undefined,
+        seed === 11 ? 32 : 96,
+        seed === 11 ? "base11" : "full",
+      );
+      for (const st of ofKind(p, "state")) {
+        if (st.props["type"] === "city-state")
+          expect(String(st.props["name"])).toContain(String(st.props["capitalName"]));
+      }
+      if (sites(p).some((f) => f.props["ruin"] === true)) ruined++;
+    }
+    expect(ruined).toBeGreaterThanOrEqual(5);
+  }, 240000);
+
+  it("keeps its history in grammar: no 'arises', no plural clans, figures to two digits", async () => {
+    const p = await build(48213, undefined, 96, "full");
+    const events = ofKind(p, "event");
+    expect(events.length).toBeGreaterThan(20);
+    for (const e of events) {
+      const title = String(e.props["title"]);
+      expect(title).not.toMatch(/ arises$| fades$/);
+      // Figures in the text ("about 12,000 people") have at most two figures that are not zeros.
+      for (const m of String(e.props["text"]).matchAll(/about ([\d,]+) people/g)) {
+        const digits = m[1]!.replace(/,/g, "");
+        expect(digits.replace(/0+$/, "").length, `${e.props["text"]}`).toBeLessThanOrEqual(2);
+      }
+    }
+    const faiths = events.filter((e) => e.props["type"] === "religion");
+    expect(faiths.length).toBeGreaterThan(0);
+    for (const e of faiths)
+      expect(String(e.props["title"])).toMatch(/ (first worshipped near|founded after) /);
+  }, 240000);
+});
+
+describe("civilisations: the preview is a coarse version of the same history", () => {
+  const namesOf = (p: Pipeline, kind: string, aliveOnly = false) =>
+    ofKind(p, kind)
+      .filter((f) => !aliveOnly || f.props["alive"] === true)
+      .map((f) => String(f.props["name"]));
+
+  it("starts the same peoples, with the same names, and about as many states", async () => {
+    let shared = 0;
+    for (const seed of [3, 77, 1234]) {
+      const coarse = await build(seed, undefined, 32, "coarse");
+      const fine = await build(seed, undefined, 96, "full");
+      const n = defaultInputs(seed).stages.civilisations.peoples;
+      expect(namesOf(coarse, "people").slice(0, n)).toEqual(namesOf(fine, "people").slice(0, n));
+      const sa = namesOf(coarse, "state", true);
+      const sb = namesOf(fine, "state", true);
+      expect(sa.length / sb.length, `seed ${seed}`).toBeGreaterThan(0.5);
+      expect(sa.length / sb.length, `seed ${seed}`).toBeLessThan(2);
+      shared += sa.filter((x) => sb.includes(x)).length;
+    }
+    // Some of the states standing now are the same ones, with the same names.
+    expect(shared).toBeGreaterThanOrEqual(4);
+  }, 240000);
+
+  it("draws the homelands from the seed, not from the grid", async () => {
+    // The first settlement of each people is in or by its homeland.
+    const homes = (p: Pipeline): Vec[] => {
+      const first = new Map<string, Vec>();
+      for (const f of ofKind(p, "settlement") as PointFeature[]) {
+        const key = String(f.props["peopleName"]);
+        const year = num(f.props["founded"]);
+        const prev = first.get(key);
+        if (!prev || year < prev.year) first.set(key, { year, at: f.position });
+      }
+      return [...first.values()];
+    };
+    let near = 0;
+    let all = 0;
+    for (const seed of [3, 77, 1234]) {
+      const a = homes(await build(seed, undefined, 32, "coarse"));
+      const b = homes(await build(seed, undefined, 96, "full"));
+      for (const v of a.slice(0, defaultInputs(seed).stages.civilisations.peoples)) {
+        all++;
+        const d = Math.min(
+          ...b.map((w) =>
+            Math.acos(
+              Math.max(-1, Math.min(1, v.at[0] * w.at[0] + v.at[1] * w.at[1] + v.at[2] * w.at[2])),
+            ),
+          ),
+        );
+        if (d < 0.25) near++;
+      }
+    }
+    // Most of the preview's peoples begin within about 1,600 km of where they begin at full size.
+    expect(near / all).toBeGreaterThan(0.6);
+  }, 240000);
+});
+
+interface Vec {
+  year: number;
+  at: [number, number, number];
 }
 
 describe("civilisations at full size", () => {

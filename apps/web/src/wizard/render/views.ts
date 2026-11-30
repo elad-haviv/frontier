@@ -658,9 +658,9 @@ function resourcesView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray
   for (let i = 0; i < grid.count; i++) {
     // The ground in muted greys, so the colour of the resource is what stands out.
     if (rel[i]! <= 0) {
-      c[0] = 30;
-      c[1] = 40;
-      c[2] = 54;
+      c[0] = 27;
+      c[1] = 36;
+      c[2] = 51;
     } else {
       const f = 1 + 0.25 * (light ? light[i]! : 0);
       c[0] = 96 * f;
@@ -702,9 +702,9 @@ function lifeView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     const v = field ? (byte ? field[i]! / 100 : field[i]!) : 0;
     const sea = rel[i]! <= 0;
     if (sea) {
-      c[0] = 30;
-      c[1] = 40;
-      c[2] = 54;
+      c[0] = 27;
+      c[1] = 36;
+      c[2] = 51;
     } else {
       const f = 1 + 0.25 * (light ? light[i]! : 0);
       c[0] = 96 * f;

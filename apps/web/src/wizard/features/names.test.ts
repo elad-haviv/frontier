@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { NAME_FLAVOURS, makeName } from "./names.ts";
+import { NAME_FLAVOURS, isUnfortunate, makeName, word } from "./names.ts";
+import { makeRng } from "../core/util.ts";
+import { cultureWord } from "../stages/civ/names.ts";
 
 const req = { seed: 7, id: "range-1a2b3c4d", kind: "range", flavour: "soft", roll: 0 } as const;
 
@@ -90,5 +92,30 @@ describe("name generator", () => {
       ),
     );
     expect(names.size).toBeGreaterThan(60);
+  });
+});
+
+describe("unfortunate sounds", () => {
+  it("knows the sounds a name should not contain, in any letter case and inside a longer word", () => {
+    for (const bad of ["Kaka", "Pipi", "Kus", "Zayin", "Poo", "Xkukx", "Shitar", "Fukan"])
+      expect(isUnfortunate(bad), bad).toBe(true);
+    for (const fine of ["Dofjord", "Mai", "Skeilddyfjord", "Tolpiore", "Vustarud"])
+      expect(isUnfortunate(fine), fine).toBe(false);
+  });
+
+  it("never makes a name with one, in every flavour, however many are made", () => {
+    for (const flavour of NAME_FLAVOURS) {
+      const rng = makeRng(11, "unfortunate", flavour);
+      for (let k = 0; k < 4000; k++) expect(isUnfortunate(word(rng, flavour))).toBe(false);
+      for (let k = 0; k < 600; k++)
+        expect(
+          isUnfortunate(
+            cultureWord(5, `k${k}`, 0, [
+              ["a", "o"],
+              ["r", "l"],
+            ]),
+          ),
+        ).toBe(false);
+    }
   });
 });

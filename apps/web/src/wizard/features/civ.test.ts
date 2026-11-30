@@ -45,7 +45,7 @@ describe("the years", () => {
     expect(yearWords(0)).toBe("now");
   });
 
-  it("has six moments, the five keyframes and then the present, read from the run", () => {
+  it("has the twelve keyframes and then the present as its moments, read from the run", () => {
     const stops = timeStops(features, YEARS);
     expect(stops).toHaveLength(TIME_STEPS);
     expect(stops[PRESENT_STEP]!.year).toBe(0);
@@ -150,7 +150,9 @@ describe("a ruin", () => {
       ruin: true,
       pop: null,
     });
-    expect(civDescribe("settlement", ruin.props)).toMatch(/^Ruin of a hamlet, once 900 people$/);
+    expect(civDescribe("settlement", ruin.props)).toMatch(
+      /^Ruin of a hamlet, once about 900 people$/,
+    );
   });
 
   it("says so in its facts", () => {
@@ -212,7 +214,10 @@ describe("the summary of a run", () => {
 
   it("writes numbers of people the way a person would", () => {
     expect(peopleText(1_206_207)).toBe("1.2 million");
-    expect(peopleText(45_321)).toBe("45,300");
+    expect(peopleText(45_321)).toBe("45,000");
+    expect(peopleText(685_200)).toBe("690,000");
+    expect(peopleText(326_200)).toBe("330,000");
+    expect(peopleText(1_834)).toBe("1,800");
     expect(peopleText(850)).toBe("850");
     expect(peopleText(24_000_000)).toBe("24 million");
   });

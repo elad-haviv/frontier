@@ -253,7 +253,7 @@ describe("the life view", () => {
   });
 
   it("has a legend for the world's maps and for one species", () => {
-    expect(legendOf("life").title).toMatch(/Plant and algae cover/);
+    expect(legendOf("life").title).toMatch(/Plants on land, algae at sea/);
     expect(legendOf("life", { life: "life.habitability" }).title).toMatch(/Where people can live/);
     const sp = legendOf("life", {
       life: "life.range.sp-1",

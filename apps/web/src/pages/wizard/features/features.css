@@ -5,13 +5,47 @@
   border-radius: 10px;
   background: var(--paper-raised);
 }
-.wf > summary {
+/* One card, two tabs: Places and History (the second once the history exists). */
+.wf-card {
+  container-type: inline-size;
+  container-name: wfcard;
+}
+.wf-tabs {
   display: flex;
+  align-items: stretch;
+  gap: 0.1rem;
+  padding: 0.25rem 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.wf-tabs [role="tab"] {
+  display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.5rem 0.7rem;
+  min-height: 2.4rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
   font-weight: 600;
-  cursor: pointer;
+  font-size: 0.9rem;
+}
+.wf-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--accent);
+}
+.wf-fold {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  min-height: 2.4rem;
+  border: 0;
+  background: transparent;
+}
+.wf-fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.wf-card > .wf-body {
+  padding-top: 0.6rem;
 }
 .wf-count {
   margin-left: 0.25rem;
@@ -118,8 +152,18 @@
 }
 .wf-name {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   gap: 0.4rem;
+}
+.wf-name input {
+  width: 100%;
+}
+/* A narrow card stacks the three ways to make an entry, so "Draft with AI" is never cut. */
+@container wfcard (max-width: 20rem) {
+  .wf-entry .ww-seg {
+    flex-direction: column;
+  }
 }
 .wf-name input {
   flex: 1;
@@ -238,7 +282,8 @@
 
 /* Phone: every row and summary of the panel is a full touch target. */
 @container ww (max-width: 39.99rem) {
-  .wf > summary,
+  .wf-tabs [role="tab"],
+  .wf-fold,
   .wf-group > summary,
   .wf-row,
   .wf-hidden {
@@ -254,6 +299,11 @@
     min-height: 2.75rem;
     display: flex;
     align-items: center;
+  }
+  /* The page scrolls, not the list inside it. */
+  .wf-group ul {
+    max-height: none;
+    overflow: visible;
   }
 }
 

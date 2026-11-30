@@ -103,8 +103,53 @@ const TEMPLATES: Record<string, readonly string[]> = {
 
 const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
+/**
+ * Sounds that read as a rude or childish word in a language many people speak ("Kaka", "Pipi",
+ * "Kus"...): a made-up name that contains one of them is rolled again.
+ */
+const UNFORTUNATE = [
+  "kaka",
+  "caka",
+  "caca",
+  "pipi",
+  "poo",
+  "shit",
+  "fuk",
+  "fuck",
+  "kuk",
+  "zayin",
+  "kus",
+  "puta",
+  "puto",
+  "merd",
+  "cunt",
+  "cock",
+  "dick",
+  "piss",
+  "twat",
+  "wank",
+  "nigg",
+  "gook",
+  "kike",
+  "spic",
+];
+
+/** Whether a made-up word contains a sound from the short list of unfortunate ones. */
+export function isUnfortunate(word: string): boolean {
+  const w = word.toLowerCase();
+  return UNFORTUNATE.some((bad) => w.includes(bad));
+}
+
 /** One invented word: two or three syllables ending in the flavour's usual ending. */
 export function word(rng: ReturnType<typeof makeRng>, flavour: NameFlavour): string {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const w = rawWord(rng, flavour);
+    if (!isUnfortunate(w)) return w;
+  }
+  return rawWord(rng, flavour);
+}
+
+function rawWord(rng: ReturnType<typeof makeRng>, flavour: NameFlavour): string {
   const s = SETS[flavour];
   const syllables = rng.next() < 0.45 ? 1 : 2;
   let out = "";

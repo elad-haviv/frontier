@@ -5,18 +5,38 @@
  * go to war, win ground, take whole states, make vassals, split in revolt and fall, and every
  * change goes into the history.
  */
-import { clamp, hashString } from "../../core/util.ts";
+import { clamp, hashString, roundSig } from "../../core/util.ts";
 import { spreadFrom } from "./spatial.ts";
 import { cultureWord, leaderTitle, stateName, uniqueName } from "./names.ts";
 import { type SimSettlement, type SimState, type StateType, TOWN_POP } from "./types.ts";
 import { addSettlement, destroySettlement } from "./settle.ts";
 import { cellCapacity, populate, newPeople } from "./demography.ts";
-import { type Sim, aliveSettlements, aliveStates, emit, kmBetween, techOf } from "./world.ts";
+import {
+  type Sim,
+  aliveSettlements,
+  aliveStates,
+  emit,
+  keyed,
+  kmBetween,
+  techOf,
+} from "./world.ts";
 
 const MAX_STATES = 200;
+/** A place smaller than this, within this many km of a battle, can be burnt down. */
+const RAZE_BELOW = 4000;
+const RAZE_KM = 600;
+/**
+ * Over land that is lived on, a state's rule reaches 1 + this times the square of its technology
+ * (0..1), times its reach: a people with ploughs and roads rules far beyond its towns, a tribe
+ * hardly beyond them.
+ */
+const OUTER_PER_TECH = 12;
+/** People per km2 from which land counts as lived on (a state rules it, out to its far reach). */
+const SETTLED_KM2 = 0.4;
 
 /** The state's name as it reads now (its type decides the form). */
-export const stateLabel = (st: SimState): string => stateName(st.name, st.type, st.idx);
+export const stateLabel = (st: SimState): string =>
+  stateName(st.type === "city-state" ? st.capitalName : st.name, st.type, hashString(st.name));
 
 const isTheocratic = (s: Sim, idx: number): boolean =>
   hashString(`${s.inp.seed}|theocracy|${idx}`) % 100 < 14;
@@ -24,7 +44,7 @@ const isTheocratic = (s: Sim, idx: number): boolean =>
 /** How far a settlement's own state reaches, in km of travel effort. */
 export function reachKm(s: Sim, st: SimSettlement): number {
   const T = techOf(s, st.people);
-  const size = clamp(Math.sqrt((st.pop + 300) / 15000), 0.35, 1.5);
+  const size = clamp(Math.sqrt((st.pop + 300) / 8000), 0.5, 1.5);
   const capital = st.state >= 0 && s.states[st.state]!.capital === st.idx;
   return (
     (350 + 1500 * T) * (0.5 + 0.5 * size) * (capital ? 1.3 : 1) * (1 + 0.4 * s.inp.settings.magic)
@@ -61,8 +81,11 @@ export function createState(
   const cu = s.cultures[capital.culture]!;
   const T = techOf(s, capital.people);
   const type: StateType = T < 0.22 ? "tribe" : "kingdom";
+  // The word is the people's own (its first state, its second...), not the state's number, so a
+  // coarse run and a fine one that found the same states give them the same names.
+  const nth = s.states.filter((x) => x.people === capital.people).length;
   const base = uniqueName(s.taken, (a) =>
-    cultureWord(s.inp.seed, `state-${idx}`, cu.flavour, cu.shifts, a),
+    cultureWord(s.inp.seed, `state-${capital.people}-${nth}`, cu.flavour, cu.shifts, a),
   );
   const st: SimState = {
     idx,
@@ -71,6 +94,7 @@ export function createState(
     born: s.year,
     fell: null,
     capital: capital.idx,
+    capitalName: capital.name,
     type,
     religion: capital.religion,
     suzerain: -1,
@@ -130,10 +154,21 @@ export function foundStates(s: Sim): void {
   for (const c of cands) {
     if (made >= 2) break;
     if (c.state >= 0) continue;
-    if (s.rng.next() < 0.65) {
+    if (keyed(s, "found", c.name).next() < 0.65) {
       createState(s, c, {});
       made++;
     }
+  }
+}
+
+/** Gives a cell to a state (number `st`, from 0) and counts it in the state's totals. */
+function claim(s: Sim, i: number, st: number): void {
+  s.stateOf[i] = st + 1;
+  if (s.t.land[i]) {
+    s.statePop[st + 1]! += s.pop[i]!;
+    s.stateCap[st + 1]! += s.K[i]! > 0 ? s.K[i]! : 0;
+    s.stateCells[st + 1]!++;
+    s.stateArea[st + 1]! += s.t.areaKm2[i]!;
   }
 }
 
@@ -156,19 +191,34 @@ export function territory(s: Sim): void {
   s.stateArea.fill(0);
   s.borders.clear();
   if (sources.length === 0) return;
-  const field = spreadFrom(g, s.t.edge, sources, s.scratch, 1);
+  const field = spreadFrom(g, s.t.edge, sources, s.scratch, 1 + OUTER_PER_TECH);
+  const outer: { cell: number; key: number }[] = [];
   for (let i = 0; i < g.count; i++) {
     const lab = field.label[i]!;
     if (lab < 0) continue;
     const st = s.settlements[lab]!.state;
     if (st < 0) continue;
-    s.stateOf[i] = st + 1;
-    if (s.t.land[i]) {
-      s.statePop[st + 1]! += s.pop[i]!;
-      s.stateCap[st + 1]! += s.K[i]! > 0 ? s.K[i]! : 0;
-      s.stateCells[st + 1]!++;
-      s.stateArea[st + 1]! += s.t.areaKm2[i]!;
+    // Out to the first reach every cell is the state's.
+    if (field.key[i]! > 1) {
+      // Beyond it, a state rules the land that its people live on, as far as its technology
+      // carries its rule (below), and only where that land runs on without a break (further down).
+      if (s.t.land[i] && s.pop[i]! >= SETTLED_KM2 * s.t.areaKm2[i]!)
+        outer.push({ cell: i, key: field.key[i]! });
+      continue;
     }
+    claim(s, i, st);
+  }
+  outer.sort((a, b) => a.key - b.key || a.cell - b.cell);
+  for (const { cell, key } of outer) {
+    const lab = field.label[cell]!;
+    const owner = s.settlements[lab]!;
+    if (key > 1 + OUTER_PER_TECH * techOf(s, owner.people) ** 2) continue;
+    let joined = false;
+    for (let k = 0; k < 8 && !joined; k++) {
+      const j = g.nbr8[cell * 8 + k]!;
+      joined = j !== cell && s.stateOf[j] === owner.state + 1;
+    }
+    if (joined) claim(s, cell, owner.state);
   }
   // Independent settlements inside a state's reach join it.
   for (const x of s.settlements) {
@@ -223,7 +273,7 @@ function endState(s: Sim, st: SimState, how: string, to: number): void {
 }
 
 function war(s: Sim, a: SimState, b: SimState, borderCells: number[]): void {
-  const rng = s.rng;
+  const rng = keyed(s, "war", a.name, b.name);
   const pa = power(s, a) * (0.85 + 0.3 * rng.next());
   const pb = power(s, b) * 1.15 * (0.85 + 0.3 * rng.next());
   const ratio = pa / Math.max(1, pb);
@@ -295,7 +345,8 @@ function war(s: Sim, a: SimState, b: SimState, borderCells: number[]): void {
     for (const x of loseSet) {
       if (rng.next() < 0.4)
         x.religion = winSet.length ? s.settlements[win.capital]!.religion : x.religion;
-      if (x.pop < TOWN_POP && rng.next() < 0.2 && x !== loserCap) destroySettlement(s, x);
+      if (x.pop < TOWN_POP && rng.next() < 0.2 && x !== loserCap)
+        destroySettlement(s, x, "is sacked");
       else x.pop *= 0.75;
     }
     emit(s, {
@@ -309,6 +360,11 @@ function war(s: Sim, a: SimState, b: SimState, borderCells: number[]): void {
       importance: 3,
     });
     return;
+  }
+  // Small places near the fighting may be burnt and never rebuilt.
+  for (const x of loseSet) {
+    if (x === loserCap || x.pop >= RAZE_BELOW || kmBetween(s, x.cell, battle) > RAZE_KM) continue;
+    if (rng.next() < 0.3) destroySettlement(s, x, "is burnt");
   }
   if (rng.next() < 0.2 && ns >= 2) {
     lose.suzerain = win.idx;
@@ -325,7 +381,7 @@ function war(s: Sim, a: SimState, b: SimState, borderCells: number[]): void {
   }
   const give = clamp(Math.round(1 + (margin - 0.5) * ns * 0.8), 1, Math.max(1, ns - 1));
   const candidates = loseSet
-    .filter((x) => x !== loserCap)
+    .filter((x) => x !== loserCap && x.died === null)
     .sort((x, y) => kmBetween(s, x.cell, battle) - kmBetween(s, y.cell, battle) || x.idx - y.idx);
   const taken = candidates.slice(0, give);
   for (const x of taken) {
@@ -371,7 +427,6 @@ export function diplomacy(s: Sim): void {
   const cfg = s.inp.settings;
   const aggr = cfg.aggressiveness;
   const tickYears = s.years / s.ticks;
-  const rng = s.rng;
   const alive = aliveStates(s);
   const warChance = (0.02 + 0.45 * aggr * aggr) * (tickYears / 60);
   const warred = new Set<number>();
@@ -381,7 +436,7 @@ export function diplomacy(s: Sim): void {
   for (const a of order) {
     if (a.fell !== null || warred.has(a.idx)) continue;
     if (s.year - a.born < 60) continue;
-    if (rng.next() > warChance) continue;
+    if (keyed(s, "war-roll", a.name).next() > warChance) continue;
     // Neighbours.
     let best: { b: SimState; w: number; cells: number[] } | null = null;
     for (const [key, rec] of s.borders) {
@@ -429,7 +484,9 @@ export function diplomacy(s: Sim): void {
     if (cap.died !== null || cap.state !== st.idx) {
       const next = mine.reduce((a, b) => (b.pop > a.pop ? b : a), mine[0]!);
       st.capital = next.idx;
+      st.capitalName = next.name;
     }
+    const rng = keyed(s, "revolt", st.name);
     const fill = s.statePop[st.idx + 1]! / Math.max(1, s.stateCap[st.idx + 1]!);
     const over = clamp(s.stateArea[st.idx + 1]! / (0.1 * s.t.landAreaKm2) - 1, 0, 2);
     const unrest = 0.3 + clamp(fill - 0.8, 0, 1) * 1.2 + over * 0.6;
@@ -472,7 +529,7 @@ export function diplomacy(s: Sim): void {
           year: s.year,
           type: "state-religion",
           title: `${stateLabel(st)} adopts ${s.religions[cap.religion]!.name}`,
-          text: `${s.religions[cap.religion]!.name} becomes the faith of ${stateLabel(st)}.`,
+          text: `${stateLabel(st)} takes up ${s.religions[cap.religion]!.name} as its faith.`,
           cell: cap.cell,
           states: [st.idx],
           religions: [cap.religion],
@@ -582,7 +639,7 @@ export function manualEvents(s: Sim): void {
         year: s.year,
         type: ev.kind,
         title: ev.kind === "plague" ? "Plague" : "Famine",
-        text: `${ev.kind === "plague" ? "A plague" : "A famine"} strikes: about ${Math.round(lost / 1000) * 1000} people die.`,
+        text: `${ev.kind === "plague" ? "A plague" : "A famine"} strikes: about ${roundSig(lost, 2).toLocaleString("en")} people die.`,
         cell,
         importance: 3,
         pinned: true,

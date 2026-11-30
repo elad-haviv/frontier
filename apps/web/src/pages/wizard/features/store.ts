@@ -15,6 +15,8 @@ export interface FeaturesUi {
   filter: string;
   /** The panel is open; null means "as the stage suggests". */
   open: boolean | null;
+  /** The tab of the Places and History card the author chose last, for each stage. */
+  tabs: Record<string, "places" | "history">;
   /** Says "go there" to the map: a new `seq` is a new request. */
   fly: { seq: number; position: Vec3 } | null;
   /** The Make maps dialog is open. */
@@ -28,6 +30,7 @@ let state: FeaturesUi = {
   placing: null,
   filter: "",
   open: null,
+  tabs: {},
   fly: null,
   exporting: false,
   filesMade: 0,
@@ -52,6 +55,11 @@ export function flyOnly(position: Vec3): void {
   setFeaturesUi({ fly: { seq: ++flights, position } });
 }
 
+/** Remembers which tab of the card a stage was left on. */
+export function setCardTab(stage: string, tab: "places" | "history"): void {
+  setFeaturesUi({ tabs: { ...state.tabs, [stage]: tab } });
+}
+
 /** Notes that the page made files, which now wait among the unsaved changes. */
 export function noteFilesMade(n: number): void {
   setFeaturesUi({ filesMade: state.filesMade + n });
@@ -63,6 +71,7 @@ export function resetFeaturesUi(): void {
     placing: null,
     filter: "",
     open: null,
+    tabs: {},
     fly: null,
     exporting: false,
     filesMade: 0,

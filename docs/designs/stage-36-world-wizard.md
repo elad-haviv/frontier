@@ -90,18 +90,20 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   sea lanes and gates join the places that trade, and every founding, war, battle, fall, plague,
   voyage and split is a dated event. It makes rasters (`civilisations.population`, `.capacity`,
   `.habitability`, `.state`, `.culture`, `.religion`, `.people`, `.road`, and the state, culture,
-  religion and population maps again at five moments before the present, `.kf1` to `.kf5`) and the
+  religion and population maps again at twelve moments before the present, `.kf1` to `.kf12`, the
+  first about 3% into the history) and the
   features `settlement`, `state`, `people`, `culture`, `religion`, `holy-site`, `road`, `sea-lane`,
   `portal`, `event`, `battle` and `campaign`, each with the span it existed in. The screen:
   - **The Civilisations layer** (Shift+3, in the Life and use group) with four maps: States (a
     political map: borders, the names of states, capitals, towns and hamlets by size), Population
     (a ramp in people per km²), Cultures and Religions (with the holy sites). Owners are coloured
     from a palette of fourteen by the hash of the feature's id, moved to the nearest colour no
-    neighbour has, over all six moments together, so a state keeps its colour through the history
+    neighbour has, over all thirteen moments together (with fourteen owners or fewer, each has a colour
+    of its own), so a state keeps its colour through the history
     and on every run, and two that touch never share one. The key lists the owners standing at the
     moment shown, by name. **Routes** are an overlay of their own (roads by class, sea lanes dashed
     blue, gates dotted violet), drawn on any layer.
-  - **The time control**: the five moments before the present and the present, with play, and
+  - **The time control**: the twelve moments before the present and the present, with play, and
     the bracket keys. It switches the four maps to that moment and shows only the settlements (at
     the size they had then, from their growth), states and routes that existed then; at the present
     a ruin is kept and drawn as a ruin. A state's name is written only where the state is big
@@ -186,9 +188,9 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   provinces and vassals as their own layer, bridges and passes as points, the trade layer with
   the goods on each route as its own layer (the goods are in the route's facts), the cultural
   and religious areas as polygons in Make maps (the screen draws them, the map file has states
-  only), and the time control between the six moments (it jumps; it does not slide through
-  every year). Ruins are kept and drawn as ruins, but the simulation leaves one only when a state
-  is conquered and a small place destroyed, which is rare. Of stage 10
+  only), and the time control between the thirteen moments (it jumps; it does not slide through
+  every year). Ruins are kept and drawn as ruins: small places are burnt in wars, sacked when a state is
+  conquered, and given up now and then to flood, fever or bad harvests, so a long history leaves a few. Of stage 10
   Life: migration routes (paths between summer and winter ranges), the homelands of the sapient
   races (with their preferences) and races as species at all, evolution trees (and the tree tool
   they would be kept in), arrivals from outside as events with a place and time (a species can say it came

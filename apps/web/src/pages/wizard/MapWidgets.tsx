@@ -2,7 +2,7 @@
  * The controls around the map: the layer switcher, the legend, the month control and the sea-level
  * handle. They only report what the person did; the page decides what it means.
  */
-import { ChevronDown, Pause, Play } from "lucide-react";
+import { ChevronDown, ChevronUp, Pause, Play } from "lucide-react";
 import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
 import { type ViewId, legendOf } from "../../wizard/index.ts";
 import { LIFE_MAPS, type SpeciesKind } from "../../wizard/stages/lifeIds.ts";
@@ -187,6 +187,8 @@ export function Legend({
   life,
   civ,
   afterErosion,
+  sketch,
+  onPickEntry,
 }: {
   view: ViewId;
   seaM: number;
@@ -199,14 +201,20 @@ export function Legend({
     | {
         map: CivMap;
         when: string;
-        entries: readonly { label: string; colour: string }[];
+        entries: readonly { label: string; colour: string; hatch?: boolean; id?: string }[];
+        sketch?: boolean;
       }
     | undefined;
   /** Erosion has run, so the heights shown are the eroded ones. */
   afterErosion?: boolean;
+  /** Only the shape of the territories is known: the key says so and names nothing. */
+  sketch?: boolean | undefined;
+  /** A row of the key was clicked: pick that state, culture or faith. */
+  onPickEntry?: ((id: string) => void) | undefined;
 }) {
   // On a phone the legend starts folded to its title, so it does not hide the map.
-  const [open] = useState(() => window.innerWidth >= 640);
+  const [open, setOpen] = useState(() => window.innerWidth >= 640);
+  const asSketch = sketch === true && view === "civ";
   const legend = legendOf(view, {
     seaLevelM: seaM,
     month: month === 0 ? "year" : month,
@@ -214,41 +222,103 @@ export function Legend({
     ...(life ? { life: life.layer } : {}),
     ...(life?.name ? { lifeName: life.name } : {}),
     ...(life?.role ? { lifeRole: life.role } : {}),
-    ...(civ ? { civ } : {}),
+    ...(civ ? { civ: asSketch ? { map: civ.map, when: civ.when } : civ } : {}),
   });
+  const stops =
+    legend.kind === "categories"
+      ? legend.stops.map((st) => ({
+          ...st,
+          label: st.label === "Land no one holds" ? "Empty land" : st.label,
+        }))
+      : [];
+  const ids = new Map((civ?.entries ?? []).map((e) => [e.label, e]));
   return (
-    <details className="ww-legend" open={open}>
-      <summary>
-        <span>{legend.title}</span>
+    <details
+      className="ww-legend"
+      open={open}
+      data-occupies
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary aria-label={`Key: ${legend.title}. ${open ? "Hide" : "Show"}`}>
+        <span className="ww-legend-title">{legend.title}</span>
         {view === "height" && afterErosion && (
           <small className="ww-legend-sub"> after erosion</small>
         )}
+        {asSketch && (
+          <span className="ww-legend-note" role="status">
+            Sketch: the full history is on its way
+          </span>
+        )}
+        {/* Folded, the colours still show: a few swatches, or the bar of a ramp. */}
+        {!open && legend.kind === "categories" && !asSketch && (
+          <span className="ww-legend-peek" aria-hidden="true">
+            {stops.slice(0, 4).map((st) => (
+              <i key={st.label} style={{ background: st.colour }} />
+            ))}
+            {stops.length > 4 && <b>+{stops.length - 4}</b>}
+          </span>
+        )}
+        {!open && legend.kind === "ramp" && (
+          <span
+            className="ww-legend-peek ww-legend-bar"
+            aria-hidden="true"
+            style={{
+              background: `linear-gradient(to right, ${legend.stops.map((st) => st.colour).join(", ")})`,
+            }}
+          />
+        )}
+        <span className="ww-legend-chev" aria-hidden="true">
+          <Icon icon={open ? ChevronUp : ChevronDown} size="sm" />
+        </span>
       </summary>
-      {legend.kind === "ramp" ? (
+      {asSketch ? null : legend.kind === "ramp" ? (
         <div className="ww-ramp">
           <div
             className="ww-ramp-bar"
             style={{
-              background: `linear-gradient(to right, ${legend.stops.map((s) => s.colour).join(", ")})`,
+              background: `linear-gradient(to right, ${legend.stops.map((st) => st.colour).join(", ")})`,
             }}
             aria-hidden="true"
           />
           <div className="ww-ramp-labels">
-            {legend.stops.map((s, i) =>
+            {legend.stops.map((st, i) =>
               i % Math.ceil(legend.stops.length / 5) === 0 || i === legend.stops.length - 1 ? (
-                <span key={s.label + i}>{s.label}</span>
+                <span key={st.label + i}>{st.label}</span>
               ) : null,
             )}
           </div>
         </div>
       ) : (
         <ul className="ww-swatches">
-          {legend.stops.map((s) => (
-            <li key={s.label}>
-              <i style={{ background: s.colour }} aria-hidden="true" />
-              {s.label}
-            </li>
-          ))}
+          {stops.map((st) => {
+            const entry = ids.get(st.label);
+            const swatch = (
+              <>
+                <i
+                  className={entry?.hatch ? "is-hatch-people" : undefined}
+                  style={{ background: st.colour }}
+                  aria-hidden="true"
+                />
+                {st.label}
+              </>
+            );
+            return (
+              <li key={st.label}>
+                {entry?.id && onPickEntry ? (
+                  <button
+                    type="button"
+                    className="ww-swatch-row"
+                    title={`Pick ${st.label}`}
+                    onClick={() => onPickEntry(entry.id!)}
+                  >
+                    {swatch}
+                  </button>
+                ) : (
+                  swatch
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </details>
@@ -269,7 +339,7 @@ export function ResourcePick({
   has: (r: ResourceId) => boolean;
 }) {
   return (
-    <label className="ww-resource-pick" data-nodrag>
+    <label className="ww-resource-pick" data-nodrag data-occupies>
       <span>Resource</span>
       <select
         aria-label="Resource"
@@ -311,7 +381,7 @@ export function LifePick({
   species: readonly { title: string; items: readonly LifeChoice[] }[];
 }) {
   return (
-    <label className="ww-resource-pick ww-life-pick" data-nodrag>
+    <label className="ww-resource-pick ww-life-pick" data-nodrag data-occupies>
       <span>Showing</span>
       <select aria-label="Life layer" value={value} onChange={(e) => onChange(e.target.value)}>
         <optgroup label="The whole world">
@@ -395,10 +465,13 @@ export function SeaHandle({
   value,
   onLive,
   onCommit,
+  below,
 }: {
   value: number;
   onLive: (m: number) => void;
   onCommit: (m: number) => void;
+  /** Opened from the Sea button: the column starts under it. */
+  below?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -416,7 +489,7 @@ export function SeaHandle({
     onLive(last.current);
   };
   return (
-    <div className="ww-sea" data-nodrag>
+    <div className={`ww-sea${below ? " is-sheet" : ""}`} data-nodrag data-occupies>
       <span className="ww-sea-cap" aria-hidden="true">
         Sea
         <br />
@@ -481,5 +554,33 @@ export function SeaHandle({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * On a phone, on the stages where the sea level does not matter, the column gives way to one
+ * button, "Sea 0 m", at the map's top right. It opens the same slider.
+ */
+export function SeaButton(props: {
+  value: number;
+  onLive: (m: number) => void;
+  onCommit: (m: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="ww-sea-button"
+        data-nodrag
+        data-occupies
+        aria-expanded={open}
+        title="The sea level: open the slider"
+        onClick={() => setOpen((o) => !o)}
+      >
+        Sea {seaText(props.value)}
+      </button>
+      {open && <SeaHandle {...props} below />}
+    </>
   );
 }

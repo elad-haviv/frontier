@@ -55,6 +55,8 @@ export interface ControlsProps {
   frame?: Frame | null;
   /** Undoes the last change (for the one-step buttons that say so). */
   undo?: () => void;
+  /** The full-size run is still on its way: what depends on the peoples and species is a sketch. */
+  sketch?: boolean;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */

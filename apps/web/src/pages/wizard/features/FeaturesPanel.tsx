@@ -4,7 +4,7 @@
  * can name it (by hand or with the Name dice), write a note, lock it, hide or delete it, and link it
  * to an encyclopedia entry. Every change is one undoable step of the world's inputs.
  */
-import { Dices, Lock, LockOpen, MapPin, Trash2 } from "lucide-react";
+import { ChevronDown, Dices, Lock, LockOpen, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../../nav.tsx";
 import { entryUrl } from "../../../api.ts";
@@ -44,11 +44,13 @@ import {
   yearLabel,
 } from "../../../wizard/features/civ.ts";
 import { setTools } from "../tools/toolsStore.ts";
+import { HistoryBody } from "../civ/HistoryPanel.tsx";
+import { historyOf } from "../../../wizard/features/civ.ts";
 import { settlementsSkipped } from "../../../wizard/stages/civilisations.ts";
 import type { ExtensionContext } from "../extensions.ts";
 import { makeEntry, useEntryStatus } from "./entryLink.ts";
-import { type FeatureData, useFeatureData } from "./useFeatures.ts";
-import { flyTo, noteFilesMade, setFeaturesUi, useFeaturesUi } from "./store.ts";
+import { type FeatureData, isSketch, useFeatureData } from "./useFeatures.ts";
+import { flyTo, noteFilesMade, setCardTab, setFeaturesUi, useFeaturesUi } from "./store.ts";
 
 const PLACE_WORDS: Record<UserKind, string> = {
   landmark: "Landmark",
@@ -67,6 +69,23 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
   const row = data.rows.find((r) => r.id === ui.selected) ?? null;
   const skipped = settlementsSkipped(state.inputs);
   const unnamed = unnamedCount(data.rows);
+  const sketch = isSketch(state);
+  // The History tab comes once the history exists (the stage has run); the full-size run is still
+  // working it out while a sketch stands in for it.
+  const ran = state.stages.some((s) => s.id === "civilisations" && s.hasOutputs);
+  const events = useMemo(
+    () => (sketch ? 0 : historyOf(state.frame?.features ?? [], 1).length),
+    [state.frame, sketch],
+  );
+  const hasHistory = ran && skipped === null;
+  const remembered = stage === "planet" ? undefined : ui.tabs[stage];
+  const tab: "places" | "history" = !hasHistory
+    ? "places"
+    : (remembered ?? (stage === "civilisations" ? "history" : "places"));
+  const choose = (t: "places" | "history") => {
+    if (stage !== "planet") setCardTab(stage, t);
+    if (!open) setFeaturesUi({ open: true });
+  };
 
   // Escape puts the "add a place" mode down.
   useEffect(() => {
@@ -78,147 +97,198 @@ export function FeaturesPanel({ ctx }: { ctx: ExtensionContext }) {
 
   if (!built) return null;
 
+  const tabs: readonly ("places" | "history")[] = hasHistory ? ["places", "history"] : ["places"];
+  const move = (e: React.KeyboardEvent<HTMLElement>) => {
+    const at = tabs.indexOf(tab);
+    let next = at;
+    if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    else return;
+    e.preventDefault();
+    choose(tabs[next]!);
+    requestAnimationFrame(() => document.getElementById(`wf-tab-${tabs[next]!}`)?.focus());
+  };
+
   return (
-    <details
-      className="wf"
-      open={open}
-      onToggle={(e) => {
-        const now = (e.currentTarget as HTMLDetailsElement).open;
-        if (now !== open) setFeaturesUi({ open: now });
-      }}
-    >
-      <summary>
-        <MapPin size={14} aria-hidden="true" /> Places{" "}
-        <span className="wf-count">{data.rows.length}</span>
-      </summary>
-      <div className="wf-body">
-        <p className="ww-hint">
-          The places of this world. Pick one to fly the map there, name it, lock it, or link it to
-          an entry. Click a dot on the map to pick it; drag the picked one to move it.
-        </p>
-        <div className="wf-tools">
-          <input
-            type="search"
-            className="wf-filter"
-            aria-label="Filter places"
-            placeholder="Filter by name or kind"
-            value={ui.filter}
-            onChange={(e) => setFeaturesUi({ filter: e.target.value })}
-          />
+    <section className="wf wf-card" aria-label="Places and history">
+      <div className="wf-tabs" role="tablist" aria-label="Places and history" onKeyDown={move}>
+        {tabs.map((t) => (
           <button
+            key={t}
             type="button"
-            className="ww-ghost"
-            disabled={unnamed === 0}
-            title="Gives every place that has no name a made-up one, in one step you can undo"
-            onClick={() =>
-              void session.edit("Name everything", (d) => {
-                nameAllIn(d, data.rows);
-              })
-            }
+            role="tab"
+            id={`wf-tab-${t}`}
+            aria-selected={tab === t}
+            aria-controls="wf-panel"
+            tabIndex={tab === t ? 0 : -1}
+            onClick={() => choose(t)}
           >
-            Name everything{unnamed > 0 ? ` (${unnamed})` : ""}
+            {t === "places" ? "Places" : "History"}{" "}
+            <span className="wf-count">{t === "places" ? data.rows.length : events}</span>
           </button>
+        ))}
+        <button
+          type="button"
+          className="wf-fold"
+          aria-expanded={open}
+          aria-label={open ? "Fold the card" : "Open the card"}
+          title={open ? "Fold" : "Open"}
+          onClick={() => setFeaturesUi({ open: !open })}
+        >
+          <Icon icon={ChevronDown} size="sm" />
+        </button>
+      </div>
+      {open && tab === "history" && (
+        <div className="wf-body" role="tabpanel" id="wf-panel" aria-labelledby="wf-tab-history">
+          {sketch ? (
+            <p className="ww-hint" role="status">
+              Working out the full history…
+            </p>
+          ) : (
+            <HistoryBody ctx={ctx} />
+          )}
         </div>
-        <div className="wf-add" role="group" aria-label="Add a place">
-          <span>Add a place</span>
-          {USER_KINDS.map((k) => (
+      )}
+      {open && tab === "places" && (
+        <div className="wf-body" role="tabpanel" id="wf-panel" aria-labelledby="wf-tab-places">
+          {sketch && (stage === "civilisations" || stage === "life") && (
+            <p className="ww-hint" role="status">
+              Ready in a moment: the {stage === "life" ? "species" : "peoples and their places"} are
+              being worked out at full size.
+            </p>
+          )}
+          <p className="ww-hint">
+            The places of this world. Pick one to fly the map there, name it, lock it, or link it to
+            an entry. Click a dot on the map to pick it; drag the picked one to move it.
+          </p>
+          <div className="wf-tools">
+            <input
+              type="search"
+              className="wf-filter"
+              aria-label="Filter places"
+              placeholder="Filter by name or kind"
+              value={ui.filter}
+              onChange={(e) => setFeaturesUi({ filter: e.target.value })}
+            />
             <button
-              key={k}
               type="button"
               className="ww-ghost"
-              aria-pressed={ui.placing === k}
-              onClick={() => setFeaturesUi({ placing: ui.placing === k ? null : k })}
+              disabled={unnamed === 0}
+              title="Gives every place that has no name a made-up one, in one step you can undo"
+              onClick={() =>
+                void session.edit("Name everything", (d) => {
+                  nameAllIn(d, data.rows);
+                })
+              }
             >
-              {PLACE_WORDS[k]}
+              Name everything{unnamed > 0 ? ` (${unnamed})` : ""}
             </button>
-          ))}
-        </div>
-        {ui.placing && (
-          <p className="wf-placing" role="status">
-            Click the map to put a {ui.placing === "custom" ? "place" : ui.placing} there. Escape
-            stops.
-          </p>
-        )}
-        {skipped && (
-          <p className="ww-stale-note" role="status">
-            No settlement sites: {skipped}
-          </p>
-        )}
-
-        {groups.length === 0 && (
-          <p className="ww-hint">
-            {data.rows.length === 0
-              ? "No places yet. Run Landmarks and Civilisations, or add one by hand."
-              : "No place matches the filter."}
-          </p>
-        )}
-        {sectionsOf(groups).map((sec) => (
-          <section key={sec.id} className="wf-section" aria-label={sec.title}>
-            <h3>{sec.title}</h3>
-            {sec.groups.map((g) => (
-              <details
-                key={g.kind}
-                className="wf-group"
-                open={
-                  ui.filter.trim() !== "" || g.rows.some((r) => r.id === ui.selected) || undefined
-                }
+          </div>
+          <div className="wf-add" role="group" aria-label="Add a place">
+            <span>Add a place</span>
+            {USER_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className="ww-ghost"
+                aria-pressed={ui.placing === k}
+                onClick={() => setFeaturesUi({ placing: ui.placing === k ? null : k })}
               >
-                <summary>
-                  {g.title} <span className="wf-count">{g.rows.length}</span>
-                </summary>
-                <ul>
-                  {g.rows.map((r) => (
-                    <li key={r.id}>
-                      <button
-                        type="button"
-                        className={`wf-row${r.id === ui.selected ? " is-picked" : ""}`}
-                        aria-pressed={r.id === ui.selected}
-                        data-feature-id={r.id}
-                        onClick={() => flyTo(r.id, r.position)}
-                      >
-                        <span>{listLabel(r)}</span>
-                        {r.locked && <Icon icon={Lock} size="sm" />}
-                        {r.user && <em>yours</em>}
-                        {r.entryPath && <em>entry</em>}
-                      </button>
-                      {r.id === ui.selected && (
-                        <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+                {PLACE_WORDS[k]}
+              </button>
             ))}
-          </section>
-        ))}
+          </div>
+          {ui.placing && (
+            <p className="wf-placing" role="status">
+              Click the map to put a {ui.placing === "custom" ? "place" : ui.placing} there. Escape
+              stops.
+            </p>
+          )}
+          {skipped && (
+            <p className="ww-stale-note" role="status">
+              No settlement sites: {skipped}
+            </p>
+          )}
 
-        {data.hidden.length > 0 && (
-          <details className="wf-group">
-            <summary>
-              Hidden <span className="wf-count">{data.hidden.length}</span>
-            </summary>
-            <ul>
-              {data.hidden.map((h) => (
-                <li key={h.id} className="wf-hidden">
-                  <span>{h.name ?? kindWords(h.kind).singular}</span>
-                  <button
-                    type="button"
-                    className="ww-ghost"
-                    onClick={() => void session.edit("Restore a place", (d) => restoreIn(d, h.id))}
-                  >
-                    Restore
-                  </button>
-                </li>
+          {groups.length === 0 && (
+            <p className="ww-hint">
+              {data.rows.length === 0
+                ? "No places yet. Run Landmarks and Civilisations, or add one by hand."
+                : "No place matches the filter."}
+            </p>
+          )}
+          {sectionsOf(groups).map((sec) => (
+            <section key={sec.id} className="wf-section" aria-label={sec.title}>
+              <h3>{sec.title}</h3>
+              {sec.groups.map((g) => (
+                <details
+                  key={g.kind}
+                  className="wf-group"
+                  open={
+                    ui.filter.trim() !== "" || g.rows.some((r) => r.id === ui.selected) || undefined
+                  }
+                >
+                  <summary>
+                    {g.title} <span className="wf-count">{g.rows.length}</span>
+                  </summary>
+                  <ul>
+                    {g.rows.map((r) => (
+                      <li key={r.id}>
+                        <button
+                          type="button"
+                          className={`wf-row${r.id === ui.selected ? " is-picked" : ""}`}
+                          aria-pressed={r.id === ui.selected}
+                          data-feature-id={r.id}
+                          onClick={() => flyTo(r.id, r.position)}
+                        >
+                          <span>{listLabel(r)}</span>
+                          {r.locked && <Icon icon={Lock} size="sm" />}
+                          {r.user && <em>yours</em>}
+                          {r.entryPath && <em>entry</em>}
+                        </button>
+                        {r.id === ui.selected && (
+                          <FeatureDetail key={r.id} ctx={ctx} row={r} data={data} />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               ))}
-            </ul>
-          </details>
-        )}
+            </section>
+          ))}
 
-        {row && !groups.some((g) => g.rows.some((r) => r.id === row.id)) && (
-          <FeatureDetail key={row.id} ctx={ctx} row={row} data={data} />
-        )}
-      </div>
-    </details>
+          {data.hidden.length > 0 && (
+            <details className="wf-group">
+              <summary>
+                Hidden <span className="wf-count">{data.hidden.length}</span>
+              </summary>
+              <ul>
+                {data.hidden.map((h) => (
+                  <li key={h.id} className="wf-hidden">
+                    <span>{h.name ?? kindWords(h.kind).singular}</span>
+                    <button
+                      type="button"
+                      className="ww-ghost"
+                      onClick={() =>
+                        void session.edit("Restore a place", (d) => restoreIn(d, h.id))
+                      }
+                    >
+                      Restore
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {row && !groups.some((g) => g.rows.some((r) => r.id === row.id)) && (
+            <FeatureDetail key={row.id} ctx={ctx} row={row} data={data} />
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -20,7 +20,7 @@ import {
 } from "../biomes.ts";
 import { cultureWord, newShift, uniqueName } from "./names.ts";
 import { type ReligionStructure, type SimReligion, type SimSettlement } from "./types.ts";
-import { type Sim, aliveSettlements, emit, kmBetween, techOf } from "./world.ts";
+import { type Sim, aliveSettlements, emit, keyed, kmBetween, techOf } from "./world.ts";
 
 const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
@@ -83,8 +83,8 @@ export function holyLandmark(
   return best;
 }
 
-function structureFor(s: Sim, tech: number): ReligionStructure {
-  const r = s.rng.next();
+function structureFor(s: Sim, tech: number, key: string): ReligionStructure {
+  const r = keyed(s, "structure", key).next();
   if (tech < 0.15) return r < 0.7 ? "animism" : "ancestor";
   if (tech < 0.35) return r < 0.35 ? "animism" : r < 0.65 ? "ancestor" : "pantheon";
   return r < 0.45 ? "pantheon" : r < 0.85 ? "monotheism" : "ancestor";
@@ -127,10 +127,12 @@ export function foundReligion(
   const idx = s.religions.length;
   const tech = techOf(s, origin.people);
   const domains = o.domains ?? domainsAt(s, origin.cell);
-  const structure = o.structure ?? structureFor(s, tech);
-  const domain = domains[s.rng.int(Math.min(2, domains.length))]!;
+  const structure = o.structure ?? structureFor(s, tech, origin.name);
+  const domain = domains[keyed(s, "domain", origin.name).int(Math.min(2, domains.length))]!;
+  // Named by the culture's own count of faiths, not the world's, so the names hold at any size.
+  const nth = s.religions.filter((x) => s.settlements[x.origin]?.culture === origin.culture).length;
   const deity = uniqueName(s.taken, (a) =>
-    cultureWord(s.inp.seed, `deity-${idx}`, culture.flavour, culture.shifts, a),
+    cultureWord(s.inp.seed, `deity-${culture.name}-${nth}`, culture.flavour, culture.shifts, a),
   );
   const landmark = holyLandmark(s, o.holyCell ?? origin.cell, domains);
   const rel: SimReligion = {
@@ -153,13 +155,19 @@ export function foundReligion(
     emit(s, {
       year: s.year,
       type: o.parent !== undefined && o.parent >= 0 ? "schism" : "religion",
-      title: `${rel.name} arises`,
+      // Titles that read right for a name that is plural ("The Forest Spirits") or singular.
+      title:
+        o.anomaly !== undefined && o.anomaly
+          ? `${rel.name} founded after the ${o.anomaly}`
+          : o.parent !== undefined && o.parent >= 0
+            ? `Schism in ${s.religions[o.parent]!.name}: ${rel.name}`
+            : `${rel.name} first worshipped near ${origin.name}`,
       text:
         o.anomaly !== undefined && o.anomaly
-          ? `After the ${o.anomaly}, the ${culture.name} begin to worship: ${rel.name} is founded.`
+          ? `After the ${o.anomaly}, the ${culture.name} begin to worship ${rel.name}.`
           : o.parent !== undefined && o.parent >= 0
-            ? `${rel.name} breaks away from ${s.religions[o.parent]!.name}.`
-            : `${rel.name} first appears among the ${culture.name} near ${origin.name}.`,
+            ? `A sect of ${s.religions[o.parent]!.name} breaks away and follows ${rel.name}.`
+            : `Worship of ${rel.name} begins among the ${culture.name} near ${origin.name}.`,
       cell: rel.holyCell,
       religions: o.parent !== undefined && o.parent >= 0 ? [idx, o.parent] : [idx],
       settlements: [origin.idx],
@@ -187,7 +195,7 @@ export function religionForNew(s: Sim, st: SimSettlement): number {
 }
 
 /** What a culture's way of life is, from where it began (with the odd surprise). */
-export function culturalTraits(s: Sim, cell: number, culture: number): string[] {
+export function culturalTraits(s: Sim, cell: number, culture: number | string): string[] {
   const doms = domainsAt(s, cell);
   const rng = s.rng.fork(`traits-${culture}`);
   const table: Record<string, string[][]> = {
@@ -238,14 +246,17 @@ export function driftCultures(s: Sim): void {
       let far: SimSettlement | null = null;
       let farKm = 0;
       for (const x of mine) {
-        let km = kmBetween(s, x.cell, core.cell);
-        if (s.t.isle[x.cell] !== s.t.isle[core.cell]) km *= 1.7;
+        const km = kmBetween(s, x.cell, core.cell);
         if (km > reachKm && km > farKm) {
           farKm = km;
           far = x;
         }
       }
-      if (far && s.rng.next() < 0.25 * (tickYears / 60) && s.cultures.length < 120)
+      if (
+        far &&
+        keyed(s, "split", c.name).next() < 0.25 * (tickYears / 60) &&
+        s.cultures.length < 120
+      )
         splitCulture(s, c.idx, far, core, mine);
     }
   }
@@ -258,7 +269,7 @@ export function driftCultures(s: Sim): void {
     if (st < 0 || !mine.every((x) => x.state === st)) continue;
     const bigger = alive.filter((x) => x.state === st && x.culture !== c.idx);
     if (bigger.length < 3) continue;
-    if (s.rng.next() > 0.08 * (tickYears / 60)) continue;
+    if (keyed(s, "absorb", c.name).next() > 0.08 * (tickYears / 60)) continue;
     const counts = new Map<number, number>();
     for (const b of bigger) counts.set(b.culture, (counts.get(b.culture) ?? 0) + 1);
     let into = -1;
@@ -294,16 +305,19 @@ function splitCulture(
 ): void {
   const m = s.cultures[mother]!;
   const idx = s.cultures.length;
-  const shift = newShift(s.inp.seed, `culture-${idx}`, m.shifts);
+  // Keyed by the mother's name and how many daughters she has had, not the culture's number.
+  const key = `culture-${m.name}-${s.cultures.filter((x) => x.parent === mother).length}`;
+  const shift = newShift(s.inp.seed, key, m.shifts);
   const shifts: [string, string][] = [...m.shifts, shift];
-  const name = uniqueName(s.taken, (a) =>
-    cultureWord(s.inp.seed, `culture-${idx}`, m.flavour, shifts, a),
-  );
+  const name = uniqueName(s.taken, (a) => cultureWord(s.inp.seed, key, m.flavour, shifts, a));
   // A daughter culture with its own people when it lies far from, or across the sea from, the mother.
   let people = far.people;
-  const separate =
-    s.t.isle[far.cell] !== s.t.isle[core.cell] || kmBetween(s, far.cell, core.cell) > 1100;
-  if (separate && s.rng.next() < 0.7 && s.peoples.length < 2 * s.inp.settings.peoples + 2) {
+  const separate = kmBetween(s, far.cell, core.cell) > 1100;
+  if (
+    separate &&
+    keyed(s, "daughter-people", key).next() < 0.7 &&
+    s.peoples.length < 2 * s.inp.settings.peoples + 2
+  ) {
     const pIdx = s.peoples.length;
     const base = s.peoples[far.people]!;
     s.peoples.push({
@@ -328,7 +342,7 @@ function splitCulture(
     flavour: m.flavour,
     shifts,
     core: far.idx,
-    traits: culturalTraits(s, far.cell, idx),
+    traits: culturalTraits(s, far.cell, name),
     lastSplit: s.year,
   });
   m.lastSplit = s.year;
@@ -386,7 +400,7 @@ export function spreadReligions(s: Sim): void {
     }
     if (best >= 0) {
       const p = clamp((0.35 * bestV) / (bestV + own * 1.2), 0, 0.5) * (tickYears / 60);
-      if (s.rng.next() < p) next.set(a.idx, best);
+      if (keyed(s, "relspread", a.name).next() < p) next.set(a.idx, best);
     }
   }
   for (const [idx, r] of next) s.settlements[idx]!.religion = r;
@@ -398,8 +412,8 @@ export function spreadReligions(s: Sim): void {
       emit(s, {
         year: s.year,
         type: "religion-fades",
-        title: `${r.name} fades`,
-        text: `${r.name} loses its last followers.`,
+        title: `End of ${r.name}`,
+        text: `No one follows ${r.name} any more.`,
         religions: [r.idx],
         importance: 1,
       });
@@ -414,10 +428,11 @@ export function newFaiths(s: Sim): void {
   const tickYears = s.years / s.ticks;
   // New faith in a big place.
   const tech = Math.max(...alive.map((x) => techOf(s, x.people)));
-  if (tech >= 0.2 && s.rng.next() < 0.04 * (tickYears / 60) * (0.5 + tech)) {
+  const fr = keyed(s, "newfaith");
+  if (tech >= 0.2 && fr.next() < 0.04 * (tickYears / 60) * (0.5 + tech)) {
     const weights = alive.map((x) => Math.sqrt(x.pop + 50));
     const total = weights.reduce((a, b) => a + b, 0);
-    let r = s.rng.next() * total;
+    let r = fr.next() * total;
     let pick = alive[0]!;
     for (let k = 0; k < alive.length; k++) {
       r -= weights[k]!;
@@ -433,7 +448,7 @@ export function newFaiths(s: Sim): void {
   for (const r of [...s.religions]) {
     if (r.ended !== null || s.year - r.lastSplit < 300) continue;
     const mine = alive.filter((x) => x.religion === r.idx);
-    if (mine.length < 4 || s.rng.next() > 0.06 * (tickYears / 60)) continue;
+    if (mine.length < 4 || keyed(s, "sect", r.name).next() > 0.06 * (tickYears / 60)) continue;
     let far = mine[0]!;
     let farKm = 0;
     for (const x of mine) {

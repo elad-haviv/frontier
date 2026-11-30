@@ -35,6 +35,7 @@ import {
   LifePick,
   MonthBar,
   ResourcePick,
+  SeaButton,
   SeaHandle,
 } from "./MapWidgets.tsx";
 import { type CompareShow, MapView } from "./MapView.tsx";
@@ -49,16 +50,24 @@ import {
   rangeLayer,
   speciesOfLayer,
 } from "../../wizard/stages/lifeIds.ts";
-import { CivMapPick, TimeBar, resetCivUi, setCivUi, useCiv, useCivUi } from "./civ/index.tsx";
+import {
+  CivMapPick,
+  TimeBar,
+  resetCivUi,
+  setCivUi,
+  useCiv,
+  useCivUi,
+  useEventPick,
+} from "./civ/index.tsx";
 import { civUi as readCivUi } from "./civ/store.ts";
-import { PRESENT_STEP } from "../../wizard/render/civ.ts";
-import { isCivPlace } from "../../wizard/features/civ.ts";
-import { useFeatureData } from "./features/useFeatures.ts";
+import { CIV_MAP_TITLES, PRESENT_STEP } from "../../wizard/render/civ.ts";
+import { isCivPlace, nearestStep, timeStops } from "../../wizard/features/civ.ts";
+import { featureDataOf, isSketch, useFeatureData } from "./features/useFeatures.ts";
 import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
 import { useWords } from "../../components/Shell.tsx";
-import { useFeaturesUi } from "./features/store.ts";
+import { flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
 import {
   MakeMaps,
@@ -83,8 +92,23 @@ import {
   stepMonth,
 } from "./viewModel.ts";
 import { DEPOSIT_KINDS } from "../../wizard/stages/resources.ts";
-import { kindOfId, listLabel } from "../../wizard/features/model.ts";
+import { type FeatureRow, kindOfId, kindWords, listLabel } from "../../wizard/features/model.ts";
 import "./wizard.css";
+
+/** "Grey burrower · grazer, 30 cm": a species in the chooser, its size never cut off. */
+function speciesChoice(r: FeatureRow): string {
+  if (!r.name) return listLabel(r);
+  const size = typeof r.props["sizeM"] === "number" ? r.props["sizeM"] : null;
+  const sizeText =
+    size === null
+      ? ""
+      : size >= 1
+        ? `${size.toLocaleString("en")} m`
+        : `${Math.round(size * 100)} cm`;
+  const sea = r.props["habitat"] === "sea" ? "in the sea" : "";
+  const bits = [kindWords(r.kind).singular.toLowerCase(), sea, sizeText].filter(Boolean);
+  return `${r.name} · ${bits.join(", ")}`;
+}
 
 function LayerKey({ n, onPress }: { n: number; onPress: () => void }) {
   useShortcut(`world.layer${n}`, onPress);
@@ -358,9 +382,24 @@ function Wizard({ session }: { session: WizardSession }) {
       setView("civ");
       setCivUi({ map: "cultures" });
     }
+    // A place picked from the list is shown as it is now: the time goes back to the present and
+    // the event that was pinned is put down. A ruin or a fallen state shows the last moment it
+    // stood, so there is something to see.
+    const span = featureData.featureById.get(row.id)?.span;
+    const fallen = row.props["ruin"] === true || row.props["alive"] === false;
+    let step = PRESENT_STEP;
+    if (fallen && span && span[1] !== null) {
+      const stops = timeStops(state.frame?.features ?? [], inputs.stages.civilisations.years);
+      step = nearestStep(stops, span[1] - 1);
+    }
+    setCivUi({ event: null, step, playing: false });
   }, [pickedPlace]);
   // Another world starts at the present with nothing picked.
   useEffect(() => resetCivUi, [session]);
+  // The pinned event belongs to the Civilisations layer: leaving it puts the pin down.
+  useEffect(() => {
+    if (view !== "civ") setCivUi({ event: null, playing: false });
+  }, [view]);
   useEffect(() => {
     const row = pickedPlace ? featureData.rows.find((r) => r.id === pickedPlace) : undefined;
     if (!row || !isSpeciesKind(row.kind)) return;
@@ -385,8 +424,14 @@ function Wizard({ session }: { session: WizardSession }) {
     return { ...frame, rasters };
   }, [frame, erosionStale]);
   const world = worldOf(makeGrid(shown?.n ?? 32), shown?.rasters ?? {}, seaM);
+  // While the full-size run is on its way the peoples and the species are a sketch: no names, no
+  // list, nothing to pick (see `isSketch`).
+  const sketch = isSketch(state);
   // What the Life layer shows: a map of the world, or the range of the species picked.
-  const lifeLayer = frame?.rasters[tools.lifeLayer] ? tools.lifeLayer : VEGETATION_LAYER;
+  const lifeLayer =
+    frame?.rasters[tools.lifeLayer] && !(sketch && speciesOfLayer(tools.lifeLayer))
+      ? tools.lifeLayer
+      : VEGETATION_LAYER;
   const lifeId = speciesOfLayer(lifeLayer);
   const lifeRow = lifeId ? featureData.rows.find((r) => r.id === lifeId) : undefined;
   const lifeRole: SpeciesKind | undefined =
@@ -397,7 +442,7 @@ function Wizard({ session }: { session: WizardSession }) {
     items: featureData.rows
       .filter((r) => r.kind === k && !!frame?.rasters[rangeLayer(r.id)])
       .sort((a, b) => listLabel(a).localeCompare(listLabel(b)))
-      .map((r): LifeChoice => ({ layer: rangeLayer(r.id), text: listLabel(r) })),
+      .map((r): LifeChoice => ({ layer: rangeLayer(r.id), text: speciesChoice(r) })),
   })).filter((g) => g.items.length > 0);
   // The Civilisations layer: the map and moment shown, what is drawn over it, the places picked.
   const pickedRow = pickedPlace
@@ -412,11 +457,48 @@ function Wizard({ session }: { session: WizardSession }) {
     routes: overlays.routes,
     picked: pickedRow,
     years: inputs.stages.civilisations.years,
+    sketch,
   });
+  // A comparison draws the layer on both halves: each world with its own borders and names.
+  const cmpData = useMemo(
+    () =>
+      compare
+        ? {
+            before: featureDataOf(compare.before.features, inputs),
+            after: featureDataOf(compare.after.features, inputs),
+          }
+        : null,
+    [compare, inputs],
+  );
+  const civCmp = civView && !!compare;
+  const cmpBefore = useCiv({
+    frame: civCmp ? compare.before : null,
+    rows: cmpData?.before.rows ?? [],
+    ui: civUi,
+    active: civCmp,
+    routes: false,
+    picked: null,
+    years: inputs.stages.civilisations.years,
+  });
+  const cmpAfter = useCiv({
+    frame: civCmp ? compare.after : null,
+    rows: cmpData?.after.rows ?? [],
+    ui: civUi,
+    active: civCmp,
+    routes: false,
+    picked: null,
+    years: inputs.stages.civilisations.years,
+  });
+  // On the plant-cover and population maps the places are read under their dots: only the
+  // settlements (and the picked place) are drawn.
+  const quiet = (view === "life" && !lifeId) || (civView && civUi.map === "population");
   const pins = useFeaturePins(session, state, {
     settlements: civData.settlements,
     holy: civView && civUi.map === "religions",
+    only: view === "life" && !lifeId,
+    sketch,
   });
+  const pickEvent = useEventPick(state, setView);
   // Playing walks the time control from the first moment to the present, and stops there.
   useEffect(() => {
     if (!civUi.playing) return;
@@ -427,6 +509,35 @@ function Wizard({ session }: { session: WizardSession }) {
     }, 1300);
     return () => window.clearInterval(t);
   }, [civUi.playing]);
+  // Picking a species in the chooser turns the globe to its range, and says so when it is small.
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+  const pickLife = (layer: string) => {
+    setTools({ lifeLayer: layer });
+    const id = speciesOfLayer(layer);
+    const r = id ? featureData.rows.find((x) => x.id === id) : undefined;
+    const raster = frame?.rasters[layer];
+    if (!r || !raster || !frame) return;
+    flyOnly(r.position);
+    const grid = makeGrid(frame.n);
+    const h = frame.rasters["height.v0"];
+    const sea = r.props["habitat"] === "sea";
+    let inRange = 0;
+    let all = 0;
+    for (let i = 0; i < grid.count; i++) {
+      if (h && h[i]! > seaM === sea) continue;
+      all += grid.area[i]!;
+      if (raster[i]! > 0) inRange += grid.area[i]!;
+    }
+    const share = all > 0 ? (100 * inRange) / all : 0;
+    if (inRange > 0 && share < 1)
+      setToast(`Its range is small: ${share.toFixed(1)}% of the ${sea ? "sea" : "land"}.`);
+    else setToast(null);
+  };
   const choices = layerChoices(world, stages);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
@@ -699,9 +810,41 @@ function Wizard({ session }: { session: WizardSession }) {
   }));
 
   const showHow = fresh && !picked;
+  // The sea-level column matters on Land and sea and on Heights. On a phone it takes room the
+  // other stages need, so there it gives way to a button.
+  const seaShown = !phone || selected === "crust" || selected === "height";
+
+  const timeData = civCmp ? cmpAfter : civData;
+  const owners = civData.legend.entries.filter((e) => !e.hatch).length;
+  const timeBar = (
+    <TimeBar
+      stops={timeData.stops}
+      step={Math.min(civUi.step, timeData.stops.length - 1)}
+      onChange={(step) => setCivUi({ step, event: null, playing: false })}
+      playing={civUi.playing}
+      onPlay={() =>
+        setCivUi(
+          civUi.playing
+            ? { playing: false }
+            : { playing: true, ...(civUi.step >= PRESENT_STEP ? { step: 0 } : {}) },
+        )
+      }
+      majors={sketch || compare ? [] : civData.history.filter((e) => e.importance === 3)}
+      onPickEvent={pickEvent}
+      announce={`${CIV_MAP_TITLES[civUi.map]}, ${civData.legend.when}${
+        civUi.map === "population" || sketch ? "" : `: ${owners} ${civUi.map}`
+      }`}
+    />
+  );
 
   return (
-    <div className="ww" ref={root} data-resolution={frame?.n ?? 0} data-layout={layout}>
+    <div
+      className="ww"
+      ref={root}
+      data-resolution={frame?.n ?? 0}
+      data-layout={layout}
+      data-sketch={sketch ? "" : undefined}
+    >
       <div className="ww-page">
         <header className="ww-head">
           {phone ? (
@@ -873,6 +1016,16 @@ function Wizard({ session }: { session: WizardSession }) {
               life={{ layer: lifeLayer, role: lifeRole }}
               civView={compare ? undefined : civData.options}
               civ={compare ? undefined : civData.draw}
+              civPair={
+                civCmp
+                  ? {
+                      before: { view: cmpBefore.options, draw: cmpBefore.draw },
+                      after: { view: cmpAfter.options, draw: cmpAfter.draw },
+                    }
+                  : undefined
+              }
+              quiet={quiet}
+              seaRoom={seaShown}
               mode={mode}
               overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
               meta={{}}
@@ -893,6 +1046,11 @@ function Wizard({ session }: { session: WizardSession }) {
                   }}
                   civ={{ map: civUi.map, ...civData.legend }}
                   afterErosion={!!shown?.rasters["erosion.height"]}
+                  sketch={sketch && (civView || (view === "life" && !!lifeId))}
+                  onPickEntry={(id) => {
+                    const r = featureData.rows.find((x) => x.id === id);
+                    if (r) flyTo(r.id, r.position);
+                  }}
                 />
               )}
               {!compare && frame && civView && (
@@ -901,7 +1059,7 @@ function Wizard({ session }: { session: WizardSession }) {
               {!compare && frame && view === "life" && (
                 <LifePick
                   value={lifeLayer}
-                  onChange={(layer) => setTools({ lifeLayer: layer })}
+                  onChange={pickLife}
                   maps={lifeMaps}
                   species={lifeSpecies}
                 />
@@ -913,12 +1071,33 @@ function Wizard({ session }: { session: WizardSession }) {
                   has={(r) => !!frame.rasters[`resources.${r}`]}
                 />
               )}
-              <SeaHandle
-                value={seaM}
-                onLive={(m) => session.setLiveSea(m)}
-                onCommit={(m) => void session.commitSea(m)}
-              />
-              {compare && <span className="ww-tag">Preview, coarse</span>}
+              {seaShown ? (
+                <SeaHandle
+                  value={seaM}
+                  onLive={(m) => session.setLiveSea(m)}
+                  onCommit={(m) => void session.commitSea(m)}
+                />
+              ) : (
+                phone && (
+                  <SeaButton
+                    value={seaM}
+                    onLive={(m) => session.setLiveSea(m)}
+                    onCommit={(m) => void session.commitSea(m)}
+                  />
+                )
+              )}
+              {toast && (
+                <p className="ww-toast" role="status" data-nodrag data-occupies>
+                  {toast}
+                </p>
+              )}
+              {compare && (
+                <span className="ww-tag">
+                  {compare.sketch
+                    ? "After is a sketch: the full history follows"
+                    : "Preview, coarse"}
+                </span>
+              )}
               {fresh && !working && !tools.quickDismissed && (
                 <QuickStart session={session} state={state} />
               )}
@@ -958,6 +1137,12 @@ function Wizard({ session }: { session: WizardSession }) {
                     ))}
                   </ul>
                 )}
+                {compare.sketch && !compare.words.nothing && (
+                  <p className="ww-hint">
+                    The counts are from a quick sketch of the new world. The full history is worked
+                    out once you keep it.
+                  </p>
+                )}
                 {compare.batch && compare.batch.parts.some((p) => p.details.length > 0) && (
                   <details className="ww-compare-details">
                     <summary>Details</summary>
@@ -987,22 +1172,11 @@ function Wizard({ session }: { session: WizardSession }) {
               </section>
             )}
 
+            {phone && civView && timeBar}
             {phone && pipeline}
 
-            {civView && !compare ? (
-              <TimeBar
-                stops={civData.stops}
-                step={civUi.step}
-                onChange={(step) => setCivUi({ step, event: null, playing: false })}
-                playing={civUi.playing}
-                onPlay={() =>
-                  setCivUi(
-                    civUi.playing
-                      ? { playing: false }
-                      : { playing: true, ...(civUi.step >= PRESENT_STEP ? { step: 0 } : {}) },
-                  )
-                }
-              />
+            {civView ? (
+              !phone && timeBar
             ) : (
               <MonthBar
                 value={month}
@@ -1073,6 +1247,7 @@ function Wizard({ session }: { session: WizardSession }) {
                       openPlanet={() => pick("planet")}
                       frame={frame}
                       undo={() => void session.undo()}
+                      sketch={sketch}
                     />
                   )}
                   <Check

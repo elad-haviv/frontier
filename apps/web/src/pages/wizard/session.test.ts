@@ -60,6 +60,31 @@ async function open(
 const status = (s: WizardSession, id: string) => s.state.stages.find((r) => r.id === id)!.status;
 
 describe("the wizard session", () => {
+  it("says the full size is pending while it is built in the background, then that it landed", async () => {
+    const s = (session = new WizardSession({
+      worldId: "abcd1234",
+      api: fakeApi(),
+      engine: createEngine({ mode: "inline" }),
+      saveDelay: 5,
+    }));
+    await s.load();
+    expect(s.state.fullPending).toBe(false);
+    await s.runAll();
+    // The coarse world is drawn and the full size is on its way: the screen shows a sketch.
+    expect(s.state.frame?.n).toBe(32);
+    expect(s.state.fullPending).toBe(true);
+    expect(s.state.refining).not.toBeNull();
+    await vi.waitFor(() => expect(s.state.fullPending).toBe(false), { timeout: 100_000 });
+    expect(s.state.frame?.n).toBe(96);
+  }, 120_000);
+
+  it("never says it is pending when the full size is not being built", async () => {
+    const { s } = await open();
+    await s.runAll();
+    expect(s.state.frame?.n).toBe(32);
+    expect(s.state.fullPending).toBe(false);
+  });
+
   it("opens an unbuilt world empty, then builds it all", async () => {
     const { s } = await open();
     expect(s.state.phase).toBe("ready");

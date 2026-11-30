@@ -5,6 +5,7 @@
  * itself is in `stages/civ/`; this reads only the features and rasters it made.
  */
 import { type Feature, type Grid, type Raster, type Vec3, featureAnchor } from "../core/index.ts";
+import { roundSig } from "../core/util.ts";
 import { KEYFRAMES, keyframeYears } from "../stages/civ/types.ts";
 import { sizeOfSettlement } from "../stages/civ/features.ts";
 import type { SettlementSize } from "../stages/civ/types.ts";
@@ -283,7 +284,13 @@ export interface CivSummary {
   religionsNow: number;
   religionsEver: number;
   settlements: number;
+  /** Cities and capitals together. */
   cities: number;
+  hamlets: number;
+  towns: number;
+  /** Cities that are not capitals, and capitals. */
+  citiesOnly: number;
+  capitals: number;
   ruins: number;
   population: number;
   wars: number;
@@ -313,6 +320,10 @@ export function civSummary(features: readonly Feature[]): CivSummary | null {
     settlements: living.length,
     cities: living.filter((f) => f.props["size"] === "city" || f.props["size"] === "capital")
       .length,
+    hamlets: living.filter((f) => f.props["size"] === "hamlet").length,
+    towns: living.filter((f) => f.props["size"] === "town").length,
+    citiesOnly: living.filter((f) => f.props["size"] === "city").length,
+    capitals: living.filter((f) => f.props["size"] === "capital").length,
     ruins: places.length - living.length,
     population,
     wars: mine.filter((f) => f.kind === "event" && f.props["type"] === "war").length,
@@ -320,12 +331,11 @@ export function civSummary(features: readonly Feature[]): CivSummary | null {
   };
 }
 
-/** "1.2 million", "45,300", "850": a count of people, rounded to what is believable. */
+/** "1.2 million", "690,000", "850": a count of people, rounded to two or three figures. */
 export function peopleText(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} billion`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} million`;
-  if (n >= 1e4) return (Math.round(n / 100) * 100).toLocaleString("en");
-  return Math.round(n).toLocaleString("en");
+  if (n >= 1e9) return `${Number((n / 1e9).toFixed(1))} billion`;
+  if (n >= 1e6) return `${Number((n / 1e6).toFixed(n >= 1e7 ? 0 : 1))} million`;
+  return roundSig(Math.round(n), 2).toLocaleString("en");
 }
 
 /** The summary as sentences for the controls. */
@@ -335,7 +345,7 @@ export function summaryLines(s: CivSummary): string[] {
   const lines = [
     `${n(s.statesNow, "state", "states")} stand now (${s.statesEver} rose in all), among ${n(s.peoples, "people", "peoples")}.`,
     `${n(s.culturesNow, "culture", "cultures")} and ${n(s.religionsNow, "religion", "religions")} live on (${s.culturesEver} and ${s.religionsEver} in all).`,
-    `${n(s.settlements, "settlement", "settlements")}, ${n(s.cities, "of them a city or capital", "of them cities or capitals")}${s.ruins > 0 ? `; ${n(s.ruins, "ruin", "ruins")}` : ""}.`,
+    `${n(s.settlements, "settlement", "settlements")}: ${n(s.hamlets, "hamlet", "hamlets")}, ${n(s.towns, "town", "towns")}, ${n(s.citiesOnly, "city", "cities")} and ${n(s.capitals, "capital", "capitals")}${s.ruins > 0 ? `; ${n(s.ruins, "ruin", "ruins")}` : ""}.`,
     `About ${peopleText(s.population)} people in all.`,
     `${n(s.wars, "war", "wars")} among ${n(s.events, "event", "events")} in the history.`,
   ];
@@ -389,10 +399,10 @@ export function civDescribe(kind: string, props: Record<string, unknown>): strin
       const size = SIZE_WORDS[str(props["size"])] ?? "Settlement";
       if (props["ruin"] === true) {
         const peak = num(props["peak"]);
-        return `Ruin of a ${size.toLowerCase()}${peak ? `, once ${peopleText(peak)} people` : ""}`;
+        return `Ruin of a ${size.toLowerCase()}${peak ? `, once about ${peopleText(peak)} people` : ""}`;
       }
       const pop = num(props["pop"]);
-      return pop !== null ? `${size}, ${peopleText(pop)} people` : size;
+      return pop !== null ? `${size}, about ${peopleText(pop)} people` : size;
     }
     case "state": {
       const type = STATE_TYPES[str(props["type"])] ?? "State";
@@ -401,7 +411,7 @@ export function civDescribe(kind: string, props: Record<string, unknown>): strin
         : `${type}, ${str(props["leaderTitle"]) || "ruled"}`;
     }
     case "people":
-      return `${str(props["race"]) || "People"}, ${peopleText(num(props["pop"]) ?? 0)} people`;
+      return `${str(props["race"]) || "People"}, about ${peopleText(num(props["pop"]) ?? 0)} people`;
     case "culture":
       return `Culture${str(props["language"]) ? `, ${str(props["language"]).toLowerCase()} speech` : ""}`;
     case "religion":

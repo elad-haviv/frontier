@@ -4,7 +4,14 @@
  */
 import { type Grid } from "../../core/grid.ts";
 import { type Rng, clamp, makeRng } from "../../core/util.ts";
-import { type CivInput, ERA_CAP, type HistoryEvent, KEYFRAMES, type Keyframe } from "./types.ts";
+import {
+  type CivInput,
+  ERA_CAP,
+  type HistoryEvent,
+  KEYFRAMES,
+  type Keyframe,
+  keyframeYears,
+} from "./types.ts";
 import {
   type SimCulture,
   type SimPeople,
@@ -80,7 +87,8 @@ export function makeSim(inp: CivInput, grid: Grid): Sim {
   const t = buildTerrain(inp);
   const cfg = inp.settings;
   const years = cfg.years;
-  const m = clamp(Math.round(years / 420), 2, 8);
+  // Enough ticks for every keyframe to have a tick of its own, and about as many as ever for speed.
+  const m = clamp(Math.round(years / 840), 2, 4);
   const ticks = (KEYFRAMES + 1) * m;
   const stepsPerTick = clamp(Math.round(years / ticks / 22), 1, 4);
   const dt = years / (ticks * stepsPerTick);
@@ -138,8 +146,24 @@ export function makeSim(inp: CivInput, grid: Grid): Sim {
     manualDone: new Set(),
     seq: 0,
   };
-  for (let k = 1; k <= KEYFRAMES; k++) sim.keyframeAt.add(k * m - 1);
+  // Each keyframe is taken at the end of the tick nearest its year (never two on one tick).
+  const tickYears = years / ticks;
+  let last = -1;
+  for (const y of keyframeYears(years)) {
+    const tick = clamp(Math.round((y + years) / tickYears) - 1, last + 1, ticks - 2);
+    sim.keyframeAt.add(tick);
+    last = tick;
+  }
   return sim;
+}
+
+/**
+ * A random source for one decision, keyed by what is deciding and the tick (not by how many
+ * numbers were drawn before): the same state in the same tick makes the same choice however many
+ * other places the world has, so a coarse run and a fine one tell much the same story.
+ */
+export function keyed(s: Sim, ...salts: (string | number)[]): Rng {
+  return makeRng(s.inp.seed, "civ", s.tickIndex, ...salts);
 }
 
 /** Records an event in the history. The list is sorted by year at the end of the run. */

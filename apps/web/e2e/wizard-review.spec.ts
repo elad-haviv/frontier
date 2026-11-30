@@ -62,7 +62,7 @@ async function canvasBytes(page: Page): Promise<string> {
   return createHash("md5").update(url).digest("hex");
 }
 
-const panel = (page: Page): Locator => page.locator("details.wf");
+const panel = (page: Page): Locator => page.locator(".wf");
 const group = (page: Page, title: string): Locator =>
   panel(page).locator(".wf-group", { has: page.locator("summary", { hasText: title }) });
 
@@ -122,7 +122,7 @@ test("while adding a place, a click on the picked place adds one too", async ({ 
   await open(page, project, id);
   await build(page);
   await page.getByRole("button", { name: "9 Landmarks" }).click();
-  await expect(panel(page)).toHaveJSProperty("open", true);
+  await expect(panel(page).getByRole("tabpanel")).toBeVisible();
 
   // Pick a settlement: the map turns to centre it, so it is under the middle of the map.
   const settlements = group(page, "Settlements");

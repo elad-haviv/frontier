@@ -6,14 +6,16 @@
  * advances with the size of a people and with contact. Plague and famine thin the cells. Seafaring
  * peoples cross narrow seas to other landmasses.
  */
-import { clamp } from "../../core/util.ts";
+import { clamp, makeRng, roundSig } from "../../core/util.ts";
 import { ICE } from "../biomes.ts";
 import { capacityDensity } from "./terrain.ts";
-import { type Sim, emit, kmBetween, techOf } from "./world.ts";
+import { type Sim, aliveSettlements, emit, keyed, kmBetween, techOf } from "./world.ts";
 import { type SimPeople } from "./types.ts";
 import { cultureWord, flavourOf, uniqueName } from "./names.ts";
 
 const GROWTH_PER_YEAR = 0.011;
+/** The grid size the spread was tuned at (the full build). */
+const REFERENCE_N = 96;
 
 /** The carrying capacity (people) of a cell at a technology level. */
 export function cellCapacity(s: Sim, i: number, tech: number): number {
@@ -72,27 +74,84 @@ export function newPeople(s: Sim, home: number, index: number, year: number): Si
   return people;
 }
 
-/** Picks the homelands of the peoples: the best places, far apart, and puts the first people there. */
+/** How many points of the sphere the homelands are drawn from (the same at every grid size). */
+const HOMELAND_DRAWS = 160;
+/** A homeland's country is the ground within this angle (radians) of its drawn point. */
+const HOMELAND_REACH = 0.15;
+/** The homeland is the best ground within this angle of the drawn point. */
+const HOMELAND_NEAR = 0.1;
+
+/**
+ * Picks the homelands of the peoples. They are drawn as points of the sphere from the world seed
+ * alone (the same points at every grid size). A draw is judged by the average suitability of the
+ * country round it, which barely changes with the grid, and the best countries are kept first, as
+ * far as they leave room for each other. So the preview and the full size start the same peoples in
+ * the same places, to within a few cells, unless two countries are nearly as good as each other.
+ * If the draws find too few, the best remaining ground makes up the number.
+ */
 export function seedPeoples(s: Sim): void {
   const inp = s.inp;
-  const n = inp.grid.count;
-  const cand: number[] = [];
+  const g = inp.grid;
+  const n = g.count;
+  const live: number[] = [];
+  const isLive = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    if (s.t.land[i] && inp.score[i]! >= 0.12 && cellCapacity(s, i, 0.05) > 20) cand.push(i);
+    if (s.t.land[i] && inp.score[i]! >= 0.12 && cellCapacity(s, i, 0.05) > 20) {
+      live.push(i);
+      isLive[i] = 1;
+    }
   }
-  cand.sort((a, b) => inp.score[b]! - inp.score[a]! || a - b);
-  const want = Math.min(inp.settings.peoples, cand.length);
-  let apart = 0.7 * Math.sqrt(s.t.landAreaKm2 / Math.max(1, want));
+  const want = Math.min(inp.settings.peoples, live.length);
+  if (want === 0) return;
+  const rng = makeRng(inp.seed, "civilisations", "homelands");
+  const cosReach = Math.cos(HOMELAND_REACH);
+  const cosNear = Math.cos(HOMELAND_NEAR);
+  const draws: { home: number; country: number }[] = [];
+  for (let k = 0; k < HOMELAND_DRAWS; k++) {
+    const [x, y, z] = rng.onSphere();
+    let area = 0;
+    let suit = 0;
+    let home = -1;
+    for (let i = 0; i < n; i++) {
+      const d = g.x[i]! * x + g.y[i]! * y + g.z[i]! * z;
+      if (d < cosReach) continue;
+      area += g.area[i]!;
+      if (!isLive[i]) continue;
+      suit += g.area[i]! * inp.score[i]!;
+      if (d >= cosNear && (home < 0 || inp.score[i]! > inp.score[home]!)) home = i;
+    }
+    draws.push({ home, country: home >= 0 ? suit / area : 0 });
+  }
+  // The best country first, as far as each leaves room for the others.
+  const byCountry = draws
+    .map((d, k) => ({ ...d, k }))
+    .filter((d) => d.home >= 0 && d.country > 0)
+    .sort((a, b) => b.country - a.country || a.k - b.k);
+  const apart0 = 0.7 * Math.sqrt(s.t.landAreaKm2 / Math.max(1, want));
   let picked: number[] = [];
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let shrink = 1; shrink > 0.2; shrink *= 0.6) {
     picked = [];
-    for (const c of cand) {
+    for (const d of byCountry) {
       if (picked.length >= want) break;
-      if (picked.every((p) => kmBetween(s, p, c) >= apart)) picked.push(c);
+      if (picked.every((p) => kmBetween(s, p, d.home) >= apart0 * shrink)) picked.push(d.home);
     }
     if (picked.length >= want) break;
-    apart *= 0.6;
   }
+  // Too few draws found room (a small or poor world): the best ground left makes up the number.
+  live.sort((a, b) => inp.score[b]! - inp.score[a]! || a - b);
+  for (const c of live) {
+    if (picked.length >= want) break;
+    if (!picked.includes(c) && picked.every((p) => kmBetween(s, p, c) >= 0.5 * apart0))
+      picked.push(c);
+  }
+  for (const c of live) {
+    if (picked.length >= want) break;
+    if (!picked.includes(c)) picked.push(c);
+  }
+  // The peoples are numbered west to east (by where they begin, not by which draw was kept first),
+  // so the same homelands get the same names and numbers at every grid size.
+  const lon = (c: number) => Math.atan2(g.x[c]!, g.z[c]!);
+  picked.sort((a, b) => lon(a) - lon(b) || a - b);
   picked.forEach((cell, k) => {
     const p = newPeople(s, cell, k, s.year);
     const room = cellCapacity(s, cell, p.tech);
@@ -155,7 +214,9 @@ export function stepDemography(s: Sim): void {
 
   // Spread: people move toward neighbours that are less full, in proportion to their room.
   const sub = clamp(Math.round(g.n / 24), 1, 4);
-  const D = (0.2 / sub) * 1.1;
+  // The spread is the same in kilometres at every grid size: a coarse cell is wider, so the same
+  // share of people moving to a neighbour is a faster spread (and a preview a different history).
+  const D = (0.2 / sub) * 1.1 * (g.n / REFERENCE_N) ** 2;
   const delta = new Float32Array(g.count);
   const donor = new Int32Array(g.count).fill(-1);
   const donorFlow = new Float32Array(g.count);
@@ -272,13 +333,17 @@ export function disasters(s: Sim): void {
   const chaos = 0.4 + 1.2 * cfg.aggressiveness;
   const tickYears = s.years / s.ticks;
   // Famine where the land is full and the year is bad.
-  if (s.rng.next() < 0.05 * chaos * (tickYears / 60) && s.popList.length > 0) {
-    const pick = s.popList[s.rng.int(s.popList.length)]!;
+  const fam = keyed(s, "famine");
+  const places = aliveSettlements(s).sort((a, b) => (a.name < b.name ? -1 : 1));
+  if (fam.next() < 0.05 * chaos * (tickYears / 60) && places.length > 0) {
+    // It strikes round a place (by name, so the place does not depend on the grid).
+    const pick = places[fam.int(places.length)]!.cell;
     const full = s.K[pick]! > 0 ? s.pop[pick]! / s.K[pick]! : 0;
+    const reachKm = 450 + 250 * fam.next();
+    const share = 0.12 + 0.2 * fam.next();
     if (full > 0.6) {
-      const cells = cellsWithin(s, pick, 450 + 250 * s.rng.next());
+      const cells = cellsWithin(s, pick, reachKm);
       let lost = 0;
-      const share = 0.12 + 0.2 * s.rng.next();
       for (const c of cells) {
         const l = s.pop[c]! * share;
         s.pop[c] = s.pop[c]! - l;
@@ -289,7 +354,7 @@ export function disasters(s: Sim): void {
           year: s.year,
           type: "famine",
           title: "Famine",
-          text: `A bad harvest starves the land: about ${Math.round(lost / 1000) * 1000} people die.`,
+          text: `A bad harvest starves the land: about ${roundSig(lost, 2).toLocaleString("en")} people die.`,
           cell: pick,
           importance: 2,
         });
@@ -298,11 +363,13 @@ export function disasters(s: Sim): void {
   }
   // Plague among the big towns, once cities exist.
   const big = s.settlements.filter((x) => x.died === null && x.pop >= 3000);
-  if (big.length > 0 && s.rng.next() < 0.035 * chaos * (tickYears / 60)) {
-    const c = big[s.rng.int(big.length)]!;
-    const cells = cellsWithin(s, c.cell, 700 + 500 * s.rng.next());
+  const pl = keyed(s, "plague");
+  big.sort((a, b) => (a.name < b.name ? -1 : 1));
+  if (big.length > 0 && pl.next() < 0.035 * chaos * (tickYears / 60)) {
+    const c = big[pl.int(big.length)]!;
+    const cells = cellsWithin(s, c.cell, 700 + 500 * pl.next());
     let lost = 0;
-    const share = 0.1 + 0.18 * s.rng.next();
+    const share = 0.1 + 0.18 * pl.next();
     for (const cell of cells) {
       const l = s.pop[cell]! * share;
       s.pop[cell] = s.pop[cell]! - l;
@@ -313,7 +380,7 @@ export function disasters(s: Sim): void {
       year: s.year,
       type: "plague",
       title: `Plague at ${c.name}`,
-      text: `A sickness spreads from ${c.name} and kills about ${Math.round(lost / 1000) * 1000} people.`,
+      text: `A sickness spreads from ${c.name} and kills about ${roundSig(lost, 2).toLocaleString("en")} people.`,
       cell: c.cell,
       settlements: [c.idx],
       importance: 2,
@@ -334,7 +401,8 @@ export function colonise(s: Sim): void {
     if (made >= 2) break;
     const range = (250 + 1800 * p.tech) * (1 + cfg.magic);
     if (p.tech < 0.2 || p.pop < 20000) continue;
-    if (s.rng.next() > 0.25) continue;
+    const cr = keyed(s, "colonise", p.name);
+    if (cr.next() > 0.25) continue;
     // Coastal cells of this people that are full.
     const coasts: number[] = [];
     for (const i of s.popList) {
@@ -349,7 +417,7 @@ export function colonise(s: Sim): void {
       }
     }
     if (coasts.length === 0) continue;
-    const from = coasts[s.rng.int(coasts.length)]!;
+    const from = coasts[cr.int(coasts.length)]!;
     // Breadth-first over open water for a shore not yet lived in.
     const maxSteps = Math.max(2, Math.round(range / (s.inp.radiusKm * g.cellWidth)));
     const prev = new Map<number, number>();

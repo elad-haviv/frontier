@@ -109,22 +109,22 @@ function contactTech(s: Sim): void {
 }
 
 function makeRulers(s: Sim, st: SimState): void {
-  const rng = makeRng(s.inp.seed, "rulers", st.idx);
+  const rng = makeRng(s.inp.seed, "rulers", st.name);
   const cu = s.cultures[st.cultureOfCapital]!;
   const end = st.fell ?? 0;
   let t = st.born;
-  let dynasty = cultureWord(s.inp.seed, `dynasty-${st.idx}-0`, cu.flavour, cu.shifts);
+  let dynasty = cultureWord(s.inp.seed, `dynasty-${st.name}-0`, cu.flavour, cu.shifts);
   let d = 0;
   const all: SimState["rulers"] = [];
   let guard = 0;
   while ((t < end || all.length === 0) && guard++ < 200) {
     if (all.length > 0 && rng.next() < 0.18) {
       d++;
-      dynasty = cultureWord(s.inp.seed, `dynasty-${st.idx}-${d}`, cu.flavour, cu.shifts);
+      dynasty = cultureWord(s.inp.seed, `dynasty-${st.name}-${d}`, cu.flavour, cu.shifts);
     }
     const female = rng.next() < 0.3;
     const title = leaderTitle(st.type, female);
-    const given = cultureWord(s.inp.seed, `ruler-${st.idx}-${all.length}`, cu.flavour, cu.shifts);
+    const given = cultureWord(s.inp.seed, `ruler-${st.name}-${all.length}`, cu.flavour, cu.shifts);
     all.push({
       name: `${title[0]!.toUpperCase()}${title.slice(1)} ${given}`,
       from: Math.round(t),

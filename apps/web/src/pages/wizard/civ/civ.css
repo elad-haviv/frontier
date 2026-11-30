@@ -58,23 +58,20 @@
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
 }
 
-/* The History list: a panel like Places, under the controls (its own class: Places is `.wf`). */
+/* The History tab: the filter line, the list and the picked event's words. */
 .ww-history {
-  margin-top: 0.8rem;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--paper-raised);
+  display: grid;
+  gap: 0.4rem;
 }
-.ww-history > summary {
+.ww-history-filter {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.5rem 0.7rem;
-  font-weight: 600;
-  cursor: pointer;
+  gap: 0.3rem 0.5rem;
+  font-size: 0.85rem;
 }
-.ww-history .wf-body {
-  gap: 0.4rem;
+.ww-history-filter .ww-seg button {
+  min-height: 2.2rem;
 }
 .ww-history-list {
   list-style: none;
@@ -83,9 +80,12 @@
   max-height: 24rem;
   overflow: auto;
 }
+.ww-history-more {
+  justify-self: start;
+}
 .ww-event {
   display: grid;
-  grid-template-columns: 4.2rem minmax(0, 1fr);
+  grid-template-columns: 4.6rem minmax(0, 1fr);
   align-items: start;
   gap: 0.5rem;
   min-height: 2.2rem;
@@ -108,7 +108,7 @@
   color: var(--ink-soft);
 }
 .ww-event-detail {
-  margin: 0 0 0.35rem 4.7rem;
+  margin: 0 0 0.35rem 5.1rem;
   padding: 0.35rem 0.6rem;
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
@@ -117,6 +117,12 @@
 }
 .ww-event-detail p {
   margin: 0 0 0.2rem;
+}
+/* A narrow column gives the picked event's words the whole width. */
+@container wfcard (max-width: 22rem) {
+  .ww-event-detail {
+    margin-left: 0;
+  }
 }
 
 /* The facts of a picked place, and a settlement's growth. */
@@ -175,15 +181,73 @@
 
 @container ww (max-width: 39.99rem) {
   .ww-event,
-  .ww-history .ww-seg button {
+  .ww-history .ww-seg button,
+  .ww-history-more {
     min-height: 2.75rem;
   }
   .ww-event-detail {
-    margin-left: 0.5rem;
+    margin-left: 0;
+  }
+  /* No list that scrolls inside the page that scrolls: the first fifteen, then a button. */
+  .ww-history-list {
+    max-height: none;
+    overflow: visible;
   }
 }
 
 /* A picked place shows its facts under its row: the list scrolls only while nothing is picked. */
 .wf-group ul:has(.wf-detail) {
   max-height: none;
+}
+
+/* The time control: three marks on the track, and a dot for each major event under it. */
+.ww-year-ticks {
+  padding: 0 0.15rem;
+}
+.ww-month-track {
+  position: relative;
+}
+.ww-event-dots {
+  position: relative;
+  height: 0.9rem;
+  margin: 0 0.5rem;
+}
+.ww-event-dot {
+  position: absolute;
+  top: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+  min-height: 0;
+  margin-left: -0.45rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ww-event-dot::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #e0553c;
+}
+.ww-event-dot:hover::after,
+.ww-event-dot:focus-visible::after {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+}
+@container ww (max-width: 39.99rem) {
+  .ww-event-dot {
+    width: 1.4rem;
+    height: 1.4rem;
+    margin-left: -0.7rem;
+  }
+  .ww-event-dots {
+    height: 1.4rem;
+  }
 }

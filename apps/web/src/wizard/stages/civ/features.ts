@@ -15,10 +15,12 @@ import { flavourOf } from "./names.ts";
 import { stateLabel } from "./polity.ts";
 import {
   CITY_POP,
+  CITY_SHARE,
   type CivResult,
   KEYFRAMES,
   type SettlementSize,
   TOWN_POP,
+  TOWN_SHARE,
   keyframeYears,
 } from "./types.ts";
 
@@ -41,15 +43,15 @@ export const CIV_KINDS = {
 } as const;
 
 /**
- * A place's size: a capital, or by its people against the biggest place of the world (a city is
- * a twelfth of the biggest or more, a town a fortieth), and never under the plain minimums.
+ * A place's size: a capital, or by its people against the biggest place of the world (see
+ * `CITY_SHARE` and `TOWN_SHARE`), and never under the plain minimums.
  */
 export const sizeOfSettlement = (pop: number, capital: boolean, biggest = 0): SettlementSize =>
   capital
     ? "capital"
-    : pop >= Math.max(CITY_POP, 0.12 * biggest)
+    : pop >= Math.max(CITY_POP, CITY_SHARE * biggest)
       ? "city"
-      : pop >= Math.max(TOWN_POP, 0.025 * biggest)
+      : pop >= Math.max(TOWN_POP, TOWN_SHARE * biggest)
         ? "town"
         : "hamlet";
 

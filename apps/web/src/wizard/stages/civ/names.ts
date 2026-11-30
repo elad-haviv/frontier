@@ -5,7 +5,7 @@
  * tree of languages). Deterministic from the seed and the entity's own key.
  */
 import { makeRng } from "../../core/util.ts";
-import { NAME_FLAVOURS, type NameFlavour, word } from "../../features/names.ts";
+import { NAME_FLAVOURS, type NameFlavour, isUnfortunate, word } from "../../features/names.ts";
 import { type StateType } from "./types.ts";
 
 export const flavourOf = (i: number): NameFlavour =>
@@ -51,10 +51,18 @@ export function cultureWord(
   shifts: readonly [string, string][],
   roll = 0,
 ): string {
-  const w = word(makeRng(seed, "civword", key, roll), flavourOf(flavour));
-  let out = w.toLowerCase();
-  for (const [a, b] of shifts) out = out.split(a).join(b);
-  out = out.replace(/(.)\1{2,}/g, "$1$1");
+  let out = "";
+  for (let attempt = 0; attempt < 8; attempt++) {
+    // The first try is the plain word; only a word that came out unfortunate is made again.
+    const rng =
+      attempt === 0
+        ? makeRng(seed, "civword", key, roll)
+        : makeRng(seed, "civword", key, roll, attempt);
+    out = word(rng, flavourOf(flavour)).toLowerCase();
+    for (const [a, b] of shifts) out = out.split(a).join(b);
+    out = out.replace(/(.)\1{2,}/g, "$1$1");
+    if (!isUnfortunate(out)) break;
+  }
   return cap(out);
 }
 
@@ -76,7 +84,7 @@ export function uniqueName(
 export function stateName(base: string, type: StateType, pick: number): string {
   switch (type) {
     case "tribe":
-      return ["The {n} Clans", "The {n} Tribes", "{n} Folk"][pick % 3]!.replace("{n}", base);
+      return ["The {n} Clan", "The {n} Tribe", "The {n} Band"][pick % 3]!.replace("{n}", base);
     case "city-state":
       return ["{n}", "Free City of {n}", "The {n} League"][pick % 3]!.replace("{n}", base);
     case "empire":

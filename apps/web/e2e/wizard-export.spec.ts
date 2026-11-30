@@ -54,14 +54,14 @@ async function build(page: Page): Promise<void> {
   await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
 }
 
-const panel = (page: Page): Locator => page.locator("details.wf");
+const panel = (page: Page): Locator => page.locator(".wf");
 const group = (page: Page, title: string): Locator =>
   panel(page).locator(".wf-group", { has: page.locator("summary", { hasText: title }) });
 
 /** Opens the Places panel (by picking the Landmarks stage) and a group of it; returns the group. */
 async function openGroup(page: Page, title: string): Promise<Locator> {
   await page.getByRole("button", { name: "9 Landmarks" }).click();
-  await expect(panel(page)).toHaveJSProperty("open", true);
+  await expect(panel(page).getByRole("tabpanel")).toBeVisible();
   const g = group(page, title);
   await expect(g).toBeVisible();
   if (!(await g.evaluate((el) => (el as HTMLDetailsElement).open))) {
@@ -89,13 +89,15 @@ test("Landmarks and Civilisations are built stages that make places, grouped by 
 
   await page.getByRole("button", { name: "9 Landmarks" }).click();
   await expect(page.getByText("How many landmarks")).toBeVisible();
-  await expect(panel(page)).toHaveJSProperty("open", true);
+  await expect(panel(page).getByRole("tabpanel")).toBeVisible();
   for (const title of ["Settlements", "Mountain ranges", "River mouths", "Peaks"]) {
     await expect(group(page, title)).toBeVisible();
   }
   await page.getByRole("button", { name: "11 Civilisations" }).click();
   await expect(page.getByText(/One history, run forward/)).toBeVisible();
   await noSidewaysScroll(page);
+  // The card opens on History here; the places are on the Places tab.
+  await page.getByRole("tab", { name: /^Places/ }).click();
 
   // A settlement says why it was sited.
   const settlements = await openGroup(page, "Settlements");

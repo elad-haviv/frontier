@@ -219,9 +219,9 @@ the gallery and export plug into the toolbar and the side panel.
 island cape bay strait desert forest ice-cap`. Settings: `stages.landmarks` (`amount`,
   `nameFlavour`). The pipeline carries feature ids across resolutions too, so a name given on the
   coarse picture is still there on the full one.
-- `stages/civilisations.ts` (stage 11; the simulation is `stages/civ/`) makes rasters (`civilisations.
+- `stages/civilisations.ts` (stage 11; the simulation is `stages/civ/`; it draws homelands from the seed in latitude and longitude, names by people and not by index, and takes its random choices from `keyed(...)` sources, so a coarse run is a rough copy of the full one) makes rasters (`civilisations.
 population capacity habitability state culture religion people road`, and `state culture religion
-population` again at five moments before the present, `.kf1` to `.kf5`, whose years are
+population` again at twelve moments before the present, `.kf1` to `.kf12` (the first about 3% into the history), whose years are
   `keyframeYears(years)`; 0 in an owner raster is nobody, otherwise the `props.index` of the
   feature of that kind) and features: `settlement` (`size` hamlet to capital, `pop`, `growth`,
   `ruin`, `stateName`...), `state`, `people`, `culture`, `religion` (polygons), `holy-site`,
@@ -229,7 +229,7 @@ population` again at five moments before the present, `.kf1` to `.kf5`, whose ye
   a `span`. Cross references between features are the numeric `index`, not the id. Settings:
   `stages.civilisations` (`settlements` the most places standing at once, `peoples`, `years`, `era`,
   `aggressiveness`, `magic`, `trade`). `features/civ.ts` is the pure model of what the screen
-  shows of it (the six moments, what existed at one, the history as a list, the summary, the
+  shows of it (the thirteen moments, what existed at one, the history as a list, the summary, the
   facts of each kind of place) and `render/civ.ts` the colours of the layer (the palette, owner
   colours that differ between neighbours and are stable, the population ramp).
 - `features/` is the pure model of the Places panel (`model.ts`: rows, groups, every edit as a

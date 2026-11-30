@@ -65,7 +65,12 @@ export function BrushToolbar({ ctx }: { ctx: ExtensionContext }) {
           { id: "move", text: "Move", on: !on, onClick: () => setTools({ brushOn: false }) },
           {
             id: "brush",
-            text: reason && ctx.phone ? "Brush (not here)" : "Brush",
+            text:
+              reason && ctx.phone
+                ? ctx.selected === "life" && reason.startsWith("Pick a species")
+                  ? "Brush (pick a species)"
+                  : "Brush (not here)"
+                : "Brush",
             on,
             ariaDisabled: !!reason,
             description: reason ?? undefined,

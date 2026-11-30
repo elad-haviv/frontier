@@ -6,7 +6,14 @@ import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
 import { labelRank } from "./mapPins.ts";
 import { isSpeciesKind } from "../../../wizard/stages/lifeIds.ts";
-import { type SettlementNow, isRouteKind, isTerritoryKind } from "../../../wizard/features/civ.ts";
+import {
+  type SettlementNow,
+  isCivPlace,
+  isHistoryKind,
+  isRouteKind,
+  isTerritoryKind,
+} from "../../../wizard/features/civ.ts";
+import { FULL_N } from "../../../wizard/index.ts";
 import type { Feature, WorldInputs } from "../../../wizard/index.ts";
 import {
   type FeatureRow,
@@ -30,22 +37,51 @@ export interface FeatureData {
 
 const NONE: Feature[] = [];
 
+/**
+ * The world is drawn from the coarse run while the full-size one is on its way. What the coarse run
+ * makes of the peoples and the species (their names, their number) is not what the full-size run
+ * will make, so the screen shows them as a sketch: nothing of them is listed, named or locked.
+ */
+export function isSketch(state: Pick<SessionState, "frame" | "fullPending">): boolean {
+  return state.fullPending && state.frame !== null && state.frame.n < FULL_N;
+}
+
+/** The kinds of places a sketch leaves out: peoples and their history, and the species. */
+export const isSketchKind = (kind: string): boolean =>
+  isCivPlace(kind) || isHistoryKind(kind) || isSpeciesKind(kind);
+
+/** The rows and hidden places of a set of features, under the world's inputs. */
+export function featureDataOf(
+  features: readonly Feature[],
+  inputs: Pick<WorldInputs, "featureMeta" | "userFeatures" | "locks" | "edits">,
+  sketch = false,
+): FeatureData {
+  const shown = sketch ? features.filter((f) => !isSketchKind(f.kind)) : features;
+  const rows = rowsOf(shown, inputs as WorldInputs);
+  return {
+    rows: sketch ? rows.filter((r) => !isSketchKind(r.kind) || r.user) : rows,
+    hidden: hiddenOf(inputs as WorldInputs),
+    featureById: new Map(shown.map((f) => [f.id, f])),
+  };
+}
+
 /** The places of the world: those the stages made and those the author placed. */
 export function useFeatureData(state: SessionState): FeatureData {
   const features = state.frame?.features ?? NONE;
   const { featureMeta, userFeatures, locks, edits } = state.inputs;
-  return useMemo(() => {
-    const inputs = { featureMeta, userFeatures, locks, edits } as WorldInputs;
-    return {
-      rows: rowsOf(features, inputs),
-      hidden: hiddenOf(inputs),
-      featureById: new Map(features.map((f) => [f.id, f])),
-    };
-  }, [features, featureMeta, userFeatures, locks, edits]);
+  const sketch = isSketch(state);
+  return useMemo(
+    () => featureDataOf(features, { featureMeta, userFeatures, locks, edits }, sketch),
+    [features, featureMeta, userFeatures, locks, edits, sketch],
+  );
 }
 
 /** What the Civilisations layer says about the pins: which settlements stood at the moment shown. */
 export interface CivPins {
+  /** Only the settlements (and the picked place) are drawn: the map is a whole-world one. */
+  only?: boolean;
+  /** The sketch of the history is shown: nothing of the peoples is listed, and a pick waits. */
+  sketch?: boolean;
   /** The settlements that existed then, with their size; null when the layer is not shown. */
   settlements: ReadonlyMap<string, SettlementNow> | null;
   /** The map shows religions, so the holy sites are drawn. */
@@ -67,12 +103,16 @@ export function useFeaturePins(
     return resetFeaturesUi;
   }, [session]);
 
-  // A place that is gone (hidden, deleted, or undone) cannot stay picked.
+  // A place that is gone (hidden, deleted, or undone) cannot stay picked. (While a sketch stands in
+  // for the world the places are not listed, and the pick waits.)
+  const sketch = civ?.sketch === true || isSketch(state);
   useEffect(() => {
+    if (sketch) return;
     if (ui.selected && !rows.some((r) => r.id === ui.selected)) setFeaturesUi({ selected: null });
-  }, [rows, ui.selected]);
+  }, [rows, ui.selected, sketch]);
 
   const civSettlements = civ?.settlements ?? null;
+  const only = civ?.only === true;
   const civHoly = civ?.holy ?? false;
   const points = useMemo<PinPoint[]>(() => {
     const marked = new Set<string>(MARKED_KINDS);
@@ -92,6 +132,9 @@ export function useFeaturePins(
         // stood at the moment shown (the author's own always), and the holy sites on religions.
         show =
           r.kind === "settlement" && (r.props["index"] === undefined || civSettlements.has(r.id));
+      } else if (only) {
+        // A whole-world map (plant cover) is read under the pins: only settlements stay.
+        show = r.kind === "settlement";
       } else show = r.geom === "point" ? !marked.has(r.kind) : r.name !== null;
       if (!show) continue;
       const then = r.kind === "settlement" ? civSettlements?.get(r.id) : undefined;
@@ -113,7 +156,7 @@ export function useFeaturePins(
       });
     }
     return out;
-  }, [rows, ui.selected, civSettlements, civHoly]);
+  }, [rows, ui.selected, civSettlements, civHoly, only]);
 
   return useMemo<MapPins>(
     () => ({

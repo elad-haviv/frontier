@@ -3,7 +3,7 @@
  * religions), routes, the outline of a picked territory and the picked event. Plain data in, canvas
  * calls out; the page decides what to draw (see `useCiv.ts`).
  */
-import { type Vec3, flatScale, globeRadius } from "../../../wizard/index.ts";
+import { type PixelBuffer, type Vec3, flatScale, globeRadius } from "../../../wizard/index.ts";
 import { type Camera, type MapMode, project, trace } from "../mapDraw.ts";
 import { type LabelBox, accentColour, chooseLabels } from "../features/mapPins.ts";
 
@@ -24,6 +24,13 @@ export interface CivRoute {
   points: Vec3[];
 }
 
+/** Land where people live but no state rules: per-cell colours (the people's own; black elsewhere). */
+export interface CivHatch {
+  /** The grid size the colours are on. */
+  n: number;
+  colours: Uint8ClampedArray;
+}
+
 export interface CivDraw {
   /** The rings of every owner of the map shown (borders are drawn along them). */
   borders: Vec3[][];
@@ -33,9 +40,72 @@ export interface CivDraw {
   outline: Vec3[][];
   /** The picked event of the history. */
   event: { id: string; position: Vec3; title: string; importance: 1 | 2 | 3 } | null;
+  /** Peopled land without a state, hatched in its people's colour. */
+  hatch: CivHatch | null;
 }
 
-export const NO_CIV: CivDraw = { borders: [], labels: [], routes: [], outline: [], event: null };
+export const NO_CIV: CivDraw = {
+  borders: [],
+  labels: [],
+  routes: [],
+  outline: [],
+  event: null,
+  hatch: null,
+};
+
+/** One round of Chaikin's corner cutting on a closed ring, kept on the unit sphere. */
+function chaikin(ring: Vec3[]): Vec3[] {
+  const out: Vec3[] = [];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    for (const [wa, wb] of [
+      [0.75, 0.25],
+      [0.25, 0.75],
+    ] as const) {
+      const x = a[0] * wa + b[0] * wb;
+      const y = a[1] * wa + b[1] * wb;
+      const z = a[2] * wa + b[2] * wb;
+      const l = Math.hypot(x, y, z) || 1;
+      out.push([x / l, y / l, z / l]);
+    }
+  }
+  return out;
+}
+
+/** A ring with its staircase corners cut (two passes), for borders that follow the land, not the grid. */
+export function smoothRing(ring: Vec3[], passes = 2): Vec3[] {
+  if (ring.length < 4) return ring;
+  let r = ring;
+  for (let k = 0; k < passes; k++) r = chaikin(r);
+  return r;
+}
+
+/**
+ * Hatches peopled land that no state holds: a light tint of the people's colour under 45° stripes
+ * every 6 picture pixels. `mask` is the people's colours painted on the map's grid (black where
+ * there is none); `unit` is the picture's pixels per CSS pixel.
+ */
+export function hatchPeople(target: PixelBuffer, mask: PixelBuffer, unit: number): void {
+  const { width: w, height: h, data } = target;
+  const period = Math.max(4, Math.round(6 * unit));
+  const thick = Math.max(2, Math.round(2 * unit));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      const r = mask.data[o]!;
+      const g = mask.data[o + 1]!;
+      const b = mask.data[o + 2]!;
+      if (r + g + b < 24 || data[o + 3]! === 0) continue;
+      const stripe = (x + y) % period < thick;
+      const k = stripe ? 0.75 : 0.3;
+      data[o] = data[o]! * (1 - k) + r * k;
+      data[o + 1] = data[o + 1]! * (1 - k) + g * k;
+      data[o + 2] = data[o + 2]! * (1 - k) + b * k;
+    }
+  }
+}
 
 const closed = (ring: Vec3[]): Vec3[] => (ring.length > 0 ? [...ring, ring[0]!] : ring);
 
@@ -50,6 +120,7 @@ export function drawCiv(
   camera: Camera,
   civ: CivDraw,
   unit: number,
+  avoid: readonly LabelBox[] = [],
   haloFor: "dark" | "light" = "dark",
 ): LabelBox[] {
   ctx.save();
@@ -105,11 +176,41 @@ export function drawCiv(
     }
   }
 
-  // Names, best first, none over another.
-  ctx.font = `700 ${Math.round(11 * unit)}px system-ui, sans-serif`;
+  // The picked event's title: a dark pill above its marker. It is written first and wins, so the
+  // names of states and places step aside for it.
+  const boxes: LabelBox[] = [];
+  const pill: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    text: string;
+    q: { x: number; y: number };
+  } | null = (() => {
+    if (!civ.event) return null;
+    const q = project(mode, civ.event.position, w, h, camera);
+    if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) return null;
+    ctx.font = `600 ${Math.round(12 * unit)}px system-ui, sans-serif`;
+    const text = civ.event.title.length > 46 ? `${civ.event.title.slice(0, 45)}…` : civ.event.title;
+    const width = ctx.measureText(text).width + 16 * unit;
+    const height = 12 * unit + 8 * unit;
+    return {
+      x: Math.max(2 * unit, Math.min(w - width - 2 * unit, q.x - width / 2)),
+      y: q.y - 22 * unit - height / 2,
+      w: width,
+      h: height,
+      text,
+      q,
+    };
+  })();
+
+  // Names of territories: spaced capitals, best first, none over another.
+  ctx.font = `600 ${Math.round(12 * unit)}px system-ui, sans-serif`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  const boxes: LabelBox[] = [];
+  const spacing = 0.08 * 12 * unit;
+  const withSpacing = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  if ("letterSpacing" in withSpacing) withSpacing.letterSpacing = `${spacing}px`;
   const spots = new Map<string, { x: number; y: number; text: string }>();
   // How many pixels a radian of the sphere is, to tell whether a name fits the land it names.
   const pixelsPerRadian =
@@ -117,11 +218,12 @@ export function drawCiv(
   for (const l of civ.labels) {
     const q = project(mode, l.position, w, h, camera);
     if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) continue;
-    const width = ctx.measureText(l.text).width + 6 * unit;
+    const text = l.text.toUpperCase();
+    const width = ctx.measureText(text).width + 6 * unit;
     // Seen from afar a state is smaller than its name: the name waits for a zoom.
     if (width > 1.7 * Math.sqrt(l.area) * pixelsPerRadian) continue;
     const height = 14 * unit;
-    spots.set(l.id, { x: q.x, y: q.y, text: l.text });
+    spots.set(l.id, { x: q.x, y: q.y, text });
     boxes.push({
       id: l.id,
       x: q.x - width / 2,
@@ -131,42 +233,59 @@ export function drawCiv(
       rank: l.rank,
     });
   }
-  const chosen = chooseLabels(boxes, 1);
+  if (pill)
+    boxes.push({
+      id: "event-title",
+      x: pill.x,
+      y: pill.y,
+      w: pill.w,
+      h: pill.h,
+      rank: -1,
+      must: true,
+    });
+  const chosen = chooseLabels(boxes, 1, avoid);
   for (const id of chosen) {
-    const t = spots.get(id)!;
-    ctx.lineWidth = 3.5 * unit;
-    ctx.strokeStyle = "rgba(14,12,10,0.82)";
+    const t = spots.get(id);
+    if (!t) continue;
+    ctx.lineWidth = 3 * unit;
+    ctx.strokeStyle = "rgb(14 12 10 / 0.6)";
     ctx.strokeText(t.text, t.x, t.y);
-    ctx.fillStyle = "#fbf6ea";
+    ctx.fillStyle = "rgb(251 246 234 / 0.85)";
     ctx.fillText(t.text, t.x, t.y);
   }
+  if ("letterSpacing" in withSpacing) withSpacing.letterSpacing = "0px";
 
-  // The picked event, with its title beside it.
-  if (civ.event) {
-    const q = project(mode, civ.event.position, w, h, camera);
-    if (q && q.x >= 0 && q.y >= 0 && q.x <= w && q.y <= h) {
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 9 * unit, 0, Math.PI * 2);
-      ctx.lineWidth = 4 * unit;
-      ctx.strokeStyle = "#ffffff";
-      ctx.stroke();
-      ctx.lineWidth = 2 * unit;
-      ctx.strokeStyle = EVENT_COLOUR[civ.event.importance];
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 3.4 * unit, 0, Math.PI * 2);
-      ctx.fillStyle = EVENT_COLOUR[civ.event.importance];
-      ctx.fill();
-      // The title goes above the marker, clear of the place's own name beside it.
-      ctx.textAlign = "center";
-      const title =
-        civ.event.title.length > 46 ? `${civ.event.title.slice(0, 45)}…` : civ.event.title;
-      ctx.lineWidth = 3.5 * unit;
-      ctx.strokeStyle = "rgba(14,12,10,0.85)";
-      ctx.strokeText(title, q.x, q.y - 17 * unit);
-      ctx.fillStyle = "#fbf6ea";
-      ctx.fillText(title, q.x, q.y - 17 * unit);
-    }
+  // The picked event: its marker, a leader line and the title in its pill.
+  if (civ.event && pill) {
+    const { q } = pill;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 9 * unit, 0, Math.PI * 2);
+    ctx.lineWidth = 4 * unit;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.lineWidth = 2 * unit;
+    ctx.strokeStyle = EVENT_COLOUR[civ.event.importance];
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 3.4 * unit, 0, Math.PI * 2);
+    ctx.fillStyle = EVENT_COLOUR[civ.event.importance];
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(q.x, q.y - 9 * unit);
+    ctx.lineTo(q.x, pill.y + pill.h);
+    ctx.lineWidth = unit;
+    ctx.strokeStyle = "rgb(251 246 234 / 0.8)";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(pill.x, pill.y, pill.w, pill.h, 4 * unit);
+    ctx.fillStyle = "rgb(17 21 28 / 0.92)";
+    ctx.fill();
+    ctx.lineWidth = unit;
+    ctx.strokeStyle = EVENT_COLOUR[civ.event.importance];
+    ctx.stroke();
+    ctx.font = `600 ${Math.round(12 * unit)}px system-ui, sans-serif`;
+    ctx.fillStyle = "#fbf6ea";
+    ctx.fillText(pill.text, pill.x + pill.w / 2, pill.y + pill.h / 2);
   }
   ctx.restore();
   return boxes.filter((b) => chosen.has(b.id));

@@ -67,6 +67,7 @@ import {
   rangeLayer,
 } from "./lifeIds.ts";
 import { ARCHETYPES, type Archetype, type SeaZone, archetypeByKey } from "./lifeSpecies.ts";
+import { speciesNames } from "./lifeNames.ts";
 
 export * from "./lifeIds.ts";
 export { ARCHETYPES, archetypeByKey };
@@ -736,7 +737,20 @@ export function makeSpecies(
   // The author's own species: wherever their conditions hold.
   for (const c of input.custom) out.push(customSpecies(input, surface, c, R_KM));
   addFoodChain(out, g);
+  nameSpecies(out, input.seed);
   return out;
+}
+
+/** Gives every made species a two-word name in `props.name` (the author's own are theirs to name). */
+function nameSpecies(all: Species[], seed: number): void {
+  const items = all
+    .filter((sp) => sp.feature.props["custom"] !== true)
+    .map((sp) => ({ id: sp.id, form: String(sp.feature.props["form"] ?? sp.role) }));
+  const names = speciesNames(seed, items);
+  for (const sp of all) {
+    const name = names.get(sp.id);
+    if (name) sp.feature.props["name"] = name;
+  }
 }
 
 interface FeatureArgs {

@@ -49,6 +49,7 @@ import {
 import { settlementsSkipped } from "../../wizard/stages/civilisations.ts";
 
 import { staleChain } from "./viewModel.ts";
+import { civCompareLines } from "./civ/compareText.ts";
 
 /** The share of the surface (0..1) that is land: above the sea in the first heights. */
 function landShareOf(grid: Grid, heights: Raster | undefined, seaM: number): number | undefined {
@@ -83,6 +84,11 @@ export interface Compare {
   words: PreviewWords;
   before: Frame;
   after: Frame;
+  /**
+   * The history (or the species) is among what was run: the new world is a coarse sketch of it,
+   * while `before` is the full-size world the person was looking at, when there was one.
+   */
+  sketch?: boolean;
   /** Present when several stages were run together: one comparison, one Confirm or Cancel. */
   batch?: { parts: BatchPart[] };
 }
@@ -107,6 +113,12 @@ export interface SessionState {
   busy: { label: string; fraction: number } | null;
   /** The full resolution being built in the background. */
   refining: { fraction: number } | null;
+  /**
+   * The frame drawn is the coarse one and the full-size one is on its way. What a coarse run
+   * makes of the people and the species (their names, their number) is not what the full-size run
+   * will make, so the screen shows it as a sketch until the full size lands.
+   */
+  fullPending: boolean;
   /** The sea level being dragged, before it is let go. */
   liveSeaM: number | null;
   compare: Compare | null;
@@ -223,6 +235,7 @@ export class WizardSession {
       frame: null,
       busy: null,
       refining: null,
+      fullPending: false,
       liveSeaM: null,
       compare: null,
       compareEnded: null,
@@ -364,7 +377,11 @@ export class WizardSession {
   /** Cancels what the person is waiting for (a coarse run) or, failing that, the background build. */
   cancel(): void {
     if (this.busyJob) this.busyJob.cancel();
-    else this.cancelRefine();
+    else {
+      this.cancelRefine();
+      // Stopped by the person: no full size is coming, so the coarse world is what there is.
+      if (this.state.fullPending) this.set({ fullPending: false });
+    }
   }
 
   private async buildCoarse(
@@ -417,13 +434,20 @@ export class WizardSession {
 
   /** Builds the full resolution of every stage that is up to date, in the background. */
   private startRefine(): void {
-    if (this.o.refine === false || this.disposed) return;
+    if (this.o.refine === false || this.disposed) {
+      if (this.state.fullPending) this.set({ fullPending: false });
+      return;
+    }
     const stages = this.state.stages
       .filter((s) => s.built && s.hasOutputs && s.status !== "stale")
       .map((s) => s.id);
-    if (stages.length === 0) return;
+    if (stages.length === 0) {
+      if (this.state.fullPending) this.set({ fullPending: false });
+      return;
+    }
     this.set({
       refining: { fraction: 0 },
+      fullPending: true,
       notice: "Building the full resolution in the background.",
     });
     const onProgress = (p: { overall: number }) => this.set({ refining: { fraction: p.overall } });
@@ -450,13 +474,19 @@ export class WizardSession {
           ? Object.keys(coarse.rasters).every((k) => isRangeLayer(k) || k in full.rasters)
           : false;
         if (whole && this.state.compare === null) {
-          this.set({ refining: null, frame: full, notice: "Full resolution ready." });
-        } else this.set({ refining: null });
+          this.set({
+            refining: null,
+            fullPending: false,
+            frame: full,
+            notice: "Full resolution ready.",
+          });
+        } else this.set({ refining: null, fullPending: false });
       },
       (e: unknown) => {
         if (this.refineJob === job) this.refineJob = null;
         this.set({
           refining: null,
+          fullPending: false,
           ...(isCancelled(e) ? {} : { notice: `Full resolution failed: ${failureText(e)}` }),
         });
       },
@@ -513,6 +543,7 @@ export class WizardSession {
         }),
     );
     this.busyJob = job;
+    const seen = this.state.frame;
     try {
       const res = await job.done;
       this.busyJob = null;
@@ -539,6 +570,10 @@ export class WizardSession {
       const sea = inputs.planet.seaLevelM;
       const parts: BatchPart[] = res.summaries.map((summary) => {
         const w = describePreview(summary);
+        const civ =
+          summary.stage === "civilisations" && settlementsSkipped(inputs) === null
+            ? civCompareLines(res.before.features, res.after.features)
+            : null;
         const title = titleOf(summary.stage);
         const line = stageLine({
           stage: summary.stage,
@@ -552,8 +587,8 @@ export class WizardSession {
           stage: summary.stage,
           title,
           changed: line.changed,
-          line: line.line,
-          details: w.nothing ? [] : w.lines,
+          line: civ && line.changed ? `${title}: ${civ[0]}` : line.line,
+          details: civ && line.changed ? civ.slice(1) : w.nothing ? [] : w.lines,
         };
       });
       const share = (s: PreviewSummary) =>
@@ -563,6 +598,7 @@ export class WizardSession {
         );
       const main = res.summaries.reduce((a, b) => (share(b) > share(a) ? b : a));
       const changed = parts.filter((p) => p.changed);
+      const sketch = res.summaries.some((x) => x.stage === "civilisations" || x.stage === "life");
       this.set({
         busy: null,
         compare: {
@@ -572,8 +608,9 @@ export class WizardSession {
             lines: (changed.length > 0 ? changed : parts).map((p) => p.line),
             nothing: changed.length === 0,
           },
-          before: res.before,
+          before: sketch ? fullOr(seen, res.before) : res.before,
           after: res.after,
+          ...(sketch ? { sketch } : {}),
           batch: { parts },
         },
         notice:
@@ -615,13 +652,22 @@ export class WizardSession {
       this.set({ busy: { label: `Previewing ${title}`, fraction: p.overall } }),
     );
     this.busyJob = job;
+    const seen = this.state.frame;
     try {
       const pv = await job.done;
       this.busyJob = null;
-      const words = this.wordsFor(stage, pv.summary, pv.after);
+      const words = this.wordsFor(stage, pv.summary, pv.before, pv.after);
+      const sketch = stage === "civilisations" || stage === "life";
       this.set({
         busy: null,
-        compare: { stage, summary: pv.summary, words, before: pv.before, after: pv.after },
+        compare: {
+          stage,
+          summary: pv.summary,
+          words,
+          before: sketch ? fullOr(seen, pv.before) : pv.before,
+          after: pv.after,
+          ...(sketch ? { sketch } : {}),
+        },
         notice: words.nothing
           ? "Nothing changed."
           : "Compare before and after, then confirm or cancel.",
@@ -638,7 +684,12 @@ export class WizardSession {
   }
 
   /** What a single stage's before/after says: erosion in metres, civilisations in terms of life. */
-  private wordsFor(stage: StageId, summary: PreviewSummary, after: Frame): PreviewWords {
+  private wordsFor(
+    stage: StageId,
+    summary: PreviewSummary,
+    before: Frame,
+    after: Frame,
+  ): PreviewWords {
     const inputs = this.state.inputs;
     if (stage === "erosion") {
       const e = erosionSummary(makeGrid(after.n), (l) => after.rasters[l], inputs.planet.seaLevelM);
@@ -646,6 +697,10 @@ export class WizardSession {
     }
     if (stage === "civilisations" && settlementsSkipped(inputs) !== null) {
       return { lines: ["No life, so no settlements."], nothing: false };
+    }
+    if (stage === "civilisations") {
+      const lines = civCompareLines(before.features, after.features);
+      if (lines) return { lines, nothing: false };
     }
     return describePreview(summary);
   }
@@ -708,10 +763,12 @@ export class WizardSession {
     this.cancelRefine();
     const snap = await this.o.engine.setInputs(next);
     let frame = this.state.frame;
+    let pending = this.state.fullPending;
     // Edits and locks are applied by the pipeline at once, so the data may have changed. The coarse
     // world is drawn now; the full one is built again once the changes have stopped coming.
     if (snap.version !== this.dataVersion && this.state.built) {
       frame = await this.o.engine.frame(PREVIEW_N);
+      pending = this.o.refine !== false;
       this.scheduleCatchUp();
     }
     this.dataVersion = snap.version;
@@ -721,6 +778,7 @@ export class WizardSession {
       stages: snap.stages,
       ran: snap.ran,
       frame,
+      fullPending: pending,
       compare: null,
       canUndo: this.history.canUndo,
       canRedo: this.history.canRedo,
@@ -960,6 +1018,11 @@ export class WizardSession {
       this.set({ save: { state: "failed", message: `Not saved: ${failureText(e)}` } });
     }
   }
+}
+
+/** The full-size world the person was looking at, when there is one; else the coarse one. */
+function fullOr(seen: Frame | null, coarse: Frame): Frame {
+  return seen && seen.n === FULL_N ? seen : coarse;
 }
 
 function stageName(rows: StageRow[], id: StageId, fallback: string): string {
