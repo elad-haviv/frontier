@@ -395,6 +395,8 @@ test("your own noise stack can be edited: layers added and removed", async ({ pa
   const project = await ownProject(page, "Wizard stack", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
+  await build(page);
+  await page.getByRole("button", { name: "1 Land and sea" }).click();
   await page.getByText("My own stack", { exact: true }).click();
   await page.getByText("Advanced", { exact: true }).click();
   const layers = page.locator(".ww-layer");
