@@ -94,13 +94,13 @@ test("Landmarks and Civilisations are built stages that make places, grouped by 
     await expect(group(page, title)).toBeVisible();
   }
   await page.getByRole("button", { name: "11 Civilisations" }).click();
-  await expect(page.getByText("Settlement sites only for now")).toBeVisible();
+  await expect(page.getByText(/One history, run forward/)).toBeVisible();
   await noSidewaysScroll(page);
 
   // A settlement says why it was sited.
   const settlements = await openGroup(page, "Settlements");
   await settlements.locator(".wf-row").first().click();
-  await expect(panel(page).locator(".wf-detail")).toContainText(/sited for:/);
+  await expect(panel(page).locator(".wf-detail")).toContainText(/Sited for/);
 });
 
 test("a name given to a place stays when water is run again and everything after it is re-run", async ({
@@ -184,8 +184,9 @@ test("Make an entry puts a skeleton entry among the unsaved changes and links th
   await open(page, project, id);
   await build(page);
 
-  const settlements = await openGroup(page, "Settlements");
-  await settlements.locator(".wf-row").first().click();
+  // A peak has no name until it is given one (the places of the Civilisations stage have theirs).
+  const peaks = await openGroup(page, "Peaks");
+  await peaks.locator(".wf-row").first().click();
   const detail = panel(page).locator(".wf-detail");
   // No name yet: an entry cannot be made.
   await expect(detail.getByRole("button", { name: "Make an entry" })).toBeDisabled();
@@ -203,7 +204,7 @@ test("Make an entry puts a skeleton entry among the unsaved changes and links th
     .poll(async () => (await unsaved(page, project)).find((d) => d.path === path)?.text ?? "")
     .toContain(`# ${name}`);
   const text = (await unsaved(page, project)).find((d) => d.path === path)!.text;
-  expect(text).toContain("tags: [settlement]");
+  expect(text).toContain("tags: [peak]");
   expect(text).toContain("## From the world");
   expect(text).toMatch(/- Where: \d+° [NS], \d+° [EW]/);
 
@@ -216,7 +217,7 @@ test("Make an entry puts a skeleton entry among the unsaved changes and links th
     timeout: 60_000,
   });
   await page.getByRole("button", { name: "9 Landmarks" }).click();
-  const again = await openGroup(page, "Settlements");
+  const again = await openGroup(page, "Peaks");
   await again.getByRole("button", { name: new RegExp(name) }).click();
   await expect(panel(page).getByRole("link", { name: "Open entry" })).toBeVisible();
   await panel(page).getByRole("link", { name: "Open entry" }).click();

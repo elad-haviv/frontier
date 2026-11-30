@@ -9,13 +9,16 @@
   z-index: 2;
   max-width: calc(100% - var(--sea-room, 3.8rem) - 0.5rem);
 }
-.ww-civ-seg {
+.ww-civ-pick .ww-civ-seg {
   background: var(--map-panel);
   border-color: rgb(255 255 255 / 0.18);
 }
-.ww-civ-seg button {
+.ww-civ-pick .ww-civ-seg button {
   color: var(--map-ink);
   border-right-color: rgb(255 255 255 / 0.18);
+}
+.ww-civ-pick .ww-civ-seg button[aria-pressed="true"] {
+  color: var(--paper-raised);
 }
 .ww-civ-select {
   display: none;
@@ -32,7 +35,7 @@
   font-size: 0.85rem;
 }
 @container ww (max-width: 39.99rem) {
-  .ww-civ-seg {
+  .ww-civ-pick .ww-civ-seg {
     display: none;
   }
   .ww-civ-select {
@@ -55,7 +58,21 @@
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
 }
 
-/* The History list. */
+/* The History list: a panel like Places, under the controls (its own class: Places is `.wf`). */
+.ww-history {
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.ww-history > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
 .ww-history .wf-body {
   gap: 0.4rem;
 }
@@ -164,4 +181,9 @@
   .ww-event-detail {
     margin-left: 0.5rem;
   }
+}
+
+/* A picked place shows its facts under its row: the list scrolls only while nothing is picked. */
+.wf-group ul:has(.wf-detail) {
+  max-height: none;
 }

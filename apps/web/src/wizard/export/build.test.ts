@@ -387,9 +387,9 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
   }, 90000);
 
   it("traces each state as zones that never overlap, with the states' names as labels", () => {
-    expect(civ.counts.states).toBeGreaterThan(2);
+    expect(civ.counts.states ?? 0).toBeGreaterThan(2);
     const zones = civ.map.features.filter((f) => f.kind === "zone");
-    expect(zones).toHaveLength(civ.counts.states);
+    expect(zones).toHaveLength(civ.counts.states ?? 0);
     const names = new Set(civRows.filter((r) => r.kind === "state").map((r) => r.name));
     for (const z of zones) {
       expect(names.has(z.label)).toBe(true);
@@ -415,7 +415,7 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
     expect(civ.counts.routes).toBeGreaterThan(5);
     const layer = civ.map.layers.find((l) => l.name === "Roads and sea lanes")!;
     const paths = civ.map.features.filter((f) => f.kind === "path" && f.layer === layer.id);
-    expect(paths.length).toBeGreaterThanOrEqual(civ.counts.routes!);
+    expect(paths.length).toBeGreaterThanOrEqual(civ.counts.routes ?? 0);
     const used = new Set(paths.map((f) => (f.kind === "path" ? f.style : "")));
     expect(used.has("stsealn1") || used.has("stmroad1") || used.has("strroad1")).toBe(true);
     // Nothing leaps across the seam.
@@ -465,7 +465,7 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
     expect(civ.counts.holySites).toBeGreaterThan(0);
     const layer = civ.map.layers.find((l) => l.name === "Holy sites")!;
     const there = civ.map.features.filter((f) => f.layer === layer.id);
-    expect(there).toHaveLength(civ.counts.holySites!);
+    expect(there).toHaveLength(civ.counts.holySites ?? 0);
     expect(there.some((f) => f.kind === "marker" && f.icon?.name === "Temple")).toBe(true);
     const landmarks = civ.map.layers.find((l) => l.name === "Landmarks");
     if (landmarks) {

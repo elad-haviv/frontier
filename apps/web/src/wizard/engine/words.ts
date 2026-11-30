@@ -44,6 +44,19 @@ export function layerWords(layer: string): string {
     if (parts[1] === "crops") return "Farming potential";
     if (parts[1] === "pasture") return "Grazing potential";
   }
+  if (parts[0] === "civilisations") {
+    const what = {
+      state: "States",
+      culture: "Cultures",
+      religion: "Religions",
+      population: "Population",
+      people: "Peoples",
+      capacity: "What the land can feed",
+      habitability: "Habitability",
+      road: "Roads",
+    }[parts[1] ?? ""];
+    if (what) return what;
+  }
   if (parts[0] === "resources" && parts[1] && parts[1] in RESOURCE_NAMES) {
     return RESOURCE_NAMES[parts[1] as ResourceId];
   }
@@ -306,7 +319,14 @@ export function stageLine(i: StageLineInput): StageLine {
     places("deposit", "deposits");
   } else if (i.stage === "life") {
     places("species", "species");
-  } else if (i.stage === "landmarks" || i.stage === "civilisations") {
+  } else if (i.stage === "civilisations") {
+    // Its features are mostly the history (hundreds of events, new ones every run), so the line
+    // says what the maps did: where the borders moved and how the people changed.
+    const states = share((l) => l === "civilisations.state");
+    const people = share((l) => l === "civilisations.population");
+    if (states >= NOTICEABLE) facts.push(`borders changed ${ofSurface(states)}`);
+    if (people >= NOTICEABLE) facts.push(`population changed ${ofSurface(people)}`);
+  } else if (i.stage === "landmarks") {
     places("one", "ones");
     // "25 new ones" reads badly: say "25 new".
     for (let k = 0; k < facts.length; k++) facts[k] = facts[k]!.replace(/ ones?$/, "");

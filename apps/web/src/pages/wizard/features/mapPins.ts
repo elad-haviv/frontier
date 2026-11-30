@@ -69,9 +69,14 @@ export interface LabelBox {
  * Which names to write: in rank order (the picked one first), each only if its box does not
  * overlap one already chosen. Small names (towns, springs) wait for a zoom.
  */
-export function chooseLabels(boxes: readonly LabelBox[], zoom: number): Set<string> {
+export function chooseLabels(
+  boxes: readonly LabelBox[],
+  zoom: number,
+  avoid: readonly LabelBox[] = [],
+): Set<string> {
   const order = [...boxes].sort((a, b) => Number(!!b.must) - Number(!!a.must) || a.rank - b.rank);
-  const taken: LabelBox[] = [];
+  // Names already written (a state's, on the Civilisations layer) are not written over.
+  const taken: LabelBox[] = [...avoid];
   const out = new Set<string>();
   for (const b of order) {
     if (b.small && !b.must && zoom < SMALL_NAMES_ZOOM) continue;
@@ -216,6 +221,7 @@ export function drawPins(
   pins: Pick<MapPins, "points" | "selected">,
   unit: number,
   drag: { id: string; position: Vec3 } | null,
+  avoid: readonly LabelBox[] = [],
 ): Marker[] {
   const out: Marker[] = [];
   ctx.save();
@@ -277,7 +283,7 @@ export function drawPins(
     }
   }
   const zoom = (mode === "globe" ? camera.globe.zoom : camera.flat.zoom) ?? 1;
-  for (const id of chooseLabels(boxes, zoom)) {
+  for (const id of chooseLabels(boxes, zoom, avoid)) {
     const t = spots.get(id)!;
     ctx.lineWidth = 3 * unit;
     ctx.strokeStyle = "rgba(10,14,20,0.85)";

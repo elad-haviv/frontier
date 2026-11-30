@@ -6,12 +6,7 @@ import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
 import { labelRank } from "./mapPins.ts";
 import { isSpeciesKind } from "../../../wizard/stages/lifeIds.ts";
-import {
-  type SettlementNow,
-  isCivPlace,
-  isRouteKind,
-  isTerritoryKind,
-} from "../../../wizard/features/civ.ts";
+import { type SettlementNow, isRouteKind, isTerritoryKind } from "../../../wizard/features/civ.ts";
 import type { Feature, WorldInputs } from "../../../wizard/index.ts";
 import {
   type FeatureRow,
@@ -92,9 +87,12 @@ export function useFeaturePins(
       else if (isSpeciesKind(r.kind)) show = false;
       else if (isTerritoryKind(r.kind) || isRouteKind(r.kind)) show = false;
       else if (r.kind === "holy-site") show = civHoly;
-      else if (r.kind === "settlement" && r.props["index"] !== undefined && civSettlements)
-        show = civSettlements.has(r.id);
-      else show = r.geom === "point" ? !marked.has(r.kind) : r.name !== null;
+      else if (civSettlements) {
+        // On the Civilisations layer the pins are the places of people: the settlements that
+        // stood at the moment shown (the author's own always), and the holy sites on religions.
+        show =
+          r.kind === "settlement" && (r.props["index"] === undefined || civSettlements.has(r.id));
+      } else show = r.geom === "point" ? !marked.has(r.kind) : r.name !== null;
       if (!show) continue;
       const then = r.kind === "settlement" ? civSettlements?.get(r.id) : undefined;
       const props = then ? { ...r.props, size: then.size, ruin: then.ruin } : r.props;

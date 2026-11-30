@@ -3,7 +3,7 @@
  * religions), routes, the outline of a picked territory and the picked event. Plain data in, canvas
  * calls out; the page decides what to draw (see `useCiv.ts`).
  */
-import type { Vec3 } from "../../../wizard/index.ts";
+import { type Vec3, flatScale, globeRadius } from "../../../wizard/index.ts";
 import { type Camera, type MapMode, project, trace } from "../mapDraw.ts";
 import { type LabelBox, accentColour, chooseLabels } from "../features/mapPins.ts";
 
@@ -13,6 +13,8 @@ export interface CivLabel {
   position: Vec3;
   /** 0 is written first; names that would overlap a better one are left out. */
   rank: number;
+  /** The territory's area on the unit sphere: a name wider than the land it is for is left out. */
+  area: number;
 }
 
 export interface CivRoute {
@@ -49,7 +51,7 @@ export function drawCiv(
   civ: CivDraw,
   unit: number,
   haloFor: "dark" | "light" = "dark",
-): void {
+): LabelBox[] {
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -109,10 +111,15 @@ export function drawCiv(
   ctx.textAlign = "center";
   const boxes: LabelBox[] = [];
   const spots = new Map<string, { x: number; y: number; text: string }>();
+  // How many pixels a radian of the sphere is, to tell whether a name fits the land it names.
+  const pixelsPerRadian =
+    mode === "globe" ? globeRadius(w, h, camera.globe) : flatScale(w, h, camera.flat);
   for (const l of civ.labels) {
     const q = project(mode, l.position, w, h, camera);
     if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) continue;
     const width = ctx.measureText(l.text).width + 6 * unit;
+    // Seen from afar a state is smaller than its name: the name waits for a zoom.
+    if (width > 1.7 * Math.sqrt(l.area) * pixelsPerRadian) continue;
     const height = 14 * unit;
     spots.set(l.id, { x: q.x, y: q.y, text: l.text });
     boxes.push({
@@ -124,7 +131,8 @@ export function drawCiv(
       rank: l.rank,
     });
   }
-  for (const id of chooseLabels(boxes, 1)) {
+  const chosen = chooseLabels(boxes, 1);
+  for (const id of chosen) {
     const t = spots.get(id)!;
     ctx.lineWidth = 3.5 * unit;
     ctx.strokeStyle = "rgba(14,12,10,0.82)";
@@ -149,15 +157,17 @@ export function drawCiv(
       ctx.arc(q.x, q.y, 3.4 * unit, 0, Math.PI * 2);
       ctx.fillStyle = EVENT_COLOUR[civ.event.importance];
       ctx.fill();
-      ctx.textAlign = "left";
+      // The title goes above the marker, clear of the place's own name beside it.
+      ctx.textAlign = "center";
       const title =
         civ.event.title.length > 46 ? `${civ.event.title.slice(0, 45)}…` : civ.event.title;
       ctx.lineWidth = 3.5 * unit;
       ctx.strokeStyle = "rgba(14,12,10,0.85)";
-      ctx.strokeText(title, q.x + 13 * unit, q.y);
+      ctx.strokeText(title, q.x, q.y - 17 * unit);
       ctx.fillStyle = "#fbf6ea";
-      ctx.fillText(title, q.x + 13 * unit, q.y);
+      ctx.fillText(title, q.x, q.y - 17 * unit);
     }
   }
   ctx.restore();
+  return boxes.filter((b) => chosen.has(b.id));
 }

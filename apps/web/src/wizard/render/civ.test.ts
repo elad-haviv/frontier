@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { type Grid, Pipeline, defaultInputs, makeGrid } from "../core/index.ts";
+import { type Grid, type Raster, Pipeline, defaultInputs, makeGrid } from "../core/index.ts";
 import { registerWizardStages } from "../stages/index.ts";
 import {
   CIV_MAPS,
@@ -25,7 +25,10 @@ beforeAll(async () => {
 }, 90000);
 
 const get = (layer: string) => p.raster(layer)!;
-const rastersOf = () => ({ ...p.outputs("civilisations")!.rasters, "height.v0": get("height.v0") });
+const rastersOf = (): Record<string, Raster> => ({
+  ...p.outputs("civilisations")!.rasters,
+  "height.v0": get("height.v0"),
+});
 
 describe("which raster shows a map at a moment", () => {
   it("names the keyframes kf1 to kf5 and the present with no suffix", () => {

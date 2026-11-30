@@ -18,7 +18,7 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 
 - **Stages**: 1 Land and sea, 3 Heights, 4 Climate (monthly temperature, rainfall, wind, snow and
   ice), 5 Water (rivers, lakes), 6 Erosion, 7 Biomes (Whittaker or Köppen), 8 Resources,
-  9 Landmarks, 10 Life, 11 Civilisations (settlement sites only): ten built. Stage 2 Tectonic
+  9 Landmarks, 10 Life, 11 Civilisations: ten built. Stage 2 Tectonic
   plates is listed as coming later.
 - **Seasons and ice (stage 4)**: twelve months. The hemispheres are opposite; tilt and an eccentric
   orbit (perihelion in early January) set the swing; rain belts and winds follow the sun; monsoons
@@ -82,6 +82,52 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   override layer kept through every re-run. The Life layer shows the vegetation, the three maps for
   people, or one species' range, with a chooser, a legend and Shift+2. Picking a species in Places
   shows its range.
+- **Civilisations (stage 11)**: one simulation that runs forward in time from the first settlement
+  to now (`stages/civ/`, entered through `stages/civilisations.ts`): peoples grow and spread by what
+  the land can feed (the Life maps when Life has run, else soil, fresh water and climate), found
+  settlements that grow from hamlet to town to city, raise states whose territory spreads by cost
+  distance, and fight, conquer and fall; cultures split in a tree, religions spread and split, roads,
+  sea lanes and gates join the places that trade, and every founding, war, battle, fall, plague,
+  voyage and split is a dated event. It makes rasters (`civilisations.population`, `.capacity`,
+  `.habitability`, `.state`, `.culture`, `.religion`, `.people`, `.road`, and the state, culture,
+  religion and population maps again at five moments before the present, `.kf1` to `.kf5`) and the
+  features `settlement`, `state`, `people`, `culture`, `religion`, `holy-site`, `road`, `sea-lane`,
+  `portal`, `event`, `battle` and `campaign`, each with the span it existed in. The screen:
+  - **The Civilisations layer** (Shift+3, in the Life and use group) with four maps: States (a
+    political map: borders, the names of states, capitals, towns and hamlets by size), Population
+    (a ramp in people per km²), Cultures and Religions (with the holy sites). Owners are coloured
+    from a palette of fourteen by the hash of the feature's id, moved to the nearest colour no
+    neighbour has, over all six moments together, so a state keeps its colour through the history
+    and on every run, and two that touch never share one. The key lists the owners standing at the
+    moment shown, by name. **Routes** are an overlay of their own (roads by class, sea lanes dashed
+    blue, gates dotted violet), drawn on any layer.
+  - **The time control**: the five moments before the present and the present, with play, and
+    the bracket keys. It switches the four maps to that moment and shows only the settlements (at
+    the size they had then, from their growth), states and routes that existed then; at the present
+    a ruin is kept and drawn as a ruin. A state's name is written only where the state is big
+    enough on the screen to carry it.
+  - **History**: the events in date order (year, title), filtered to all, notable and major, or
+    major only; picking one turns the map to it, moves the time control to the nearest moment,
+    marks it on the map and says what happened. Events, battles and voyages are history, not
+    places: they are not in Places and are never map markers. This is the first, simple form of the
+    spec's timeline: no eras, no versions, no "split here", and no calendar of its own for each
+    culture.
+  - **Controls**: Peoples, Settlements (the most places standing at once; a ruin gives its room back),
+    Years of history and how far technology gets (the era), with Aggressiveness, Magic and Trade
+    under Advanced, each with a sentence saying what it does, and a summary of what the run made
+    (states, peoples, cultures, religions, settlements and cities, people, wars, events).
+  - **Places**: sections for States, Peoples and cultures, Religions (with the holy sites),
+    Settlements and Routes. Each place has the stage's name (a state's, a culture's, a road's) until
+    the author gives it one, and can be named, noted, locked, hidden and linked to an entry as any
+    place can. Picking a state, culture, religion or people shows its map and its territory, and
+    outlines it; picking a settlement shows its size, people, founding, state, culture, religion,
+    goods and why it was sited, and a line of its growth.
+  - **Make maps…**: the states as zones (one style, so one colour, per state colour, traced from the
+    state raster so neighbours share their border exactly) labelled with their names, roads and sea
+    lanes in use now as paths in styles of their own (main road, road, track, sea lane, gate route),
+    settlements as markers (with an icon of the project's marker sets by size where a set has one
+    named like the place: castle, village, ruins), and holy sites as markers on a layer of their
+    own. Skeleton entries for states, cultures, religions and settlements carry the facts above.
 - **Pipeline panel** with the five statuses (empty, generated, edited by hand, out of date, locked),
   Run, Run what's out of date, Run everything, and a lock per stage. Running a stage whose upstream is out of date offers the chain ("Run Climate → Erosion (3)") as one before/after, with "Run Erosion only" as the second choice. Picking a stage shows the layer it made.
 - **Three ways per stage**: generate (presets, Random, an Advanced noise stack), draw (brushes for
@@ -89,9 +135,10 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   areas), and upload (a land mask or height map, with an audit of what it implies).
 - **Before and after** with Confirm or Cancel whenever results that already exist are made again.
 - **Map**: globe or flat; layers Satellite, Land and sea, Heights, Temperature, Rainfall, Wind, Water,
-  Biomes, Ice (per month), Erosion (rock removed and silt laid down) and Resources (with a chooser
-  for which one) with legends; month control (the satellite picture and the Ice layer follow it);
-  a sea-level handle; overlays for rivers, wind arrows, grid and places. The layers are in three groups (Ground, Air and water, Life and use), or one "Layer: …" list where the map is narrow; keys 1 to 9 and 0, and Shift+1 for Resources.
+  Biomes, Ice (per month), Erosion (rock removed and silt laid down), Resources (with a chooser
+  for which one), Life and Civilisations (with a chooser for the map and a time control) with
+  legends; month control (the satellite picture and the Ice layer follow it); a sea-level handle;
+  overlays for rivers, wind arrows, grid, places and routes. The layers are in three groups (Ground, Air and water, Life and use), or one "Layer: …" list where the map is narrow; keys 1 to 9 and 0, Shift+1 for Resources, Shift+2 for Life and Shift+3 for Civilisations.
 - **Layout**: three columns from 70rem wide (a 1440 laptop with the library closed); at a middle width (a laptop with the library
   open) the pipeline stays on the left and the stage's controls sit under the map in a panel that
   folds away; the toolbar is at most two rows (the layers scroll sideways in one row when the map
@@ -116,9 +163,9 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 - **Places**: every feature can be named (by hand or by the name generator), noted, locked, hidden,
   and linked to an entry (none, a skeleton entry, or an AI draft). Authors can add their own.
 - **Make maps…**: a globe map with the satellite picture, terrain (the eroded heights when erosion
-  has run), biome zones (ice caps are the ice biome), rivers, lakes and markers linked to entries
-  (resource deposits on a layer of their own), arriving as unsaved changes; plus PNG and GeoJSON
-  files.
+  has run), biome zones (ice caps are the ice biome), rivers, lakes, the states, roads and sea
+  lanes and markers linked to entries (resource deposits and holy sites on layers of their own),
+  arriving as unsaved changes; plus PNG and GeoJSON files.
 - One undo history per world; a coarse preview in about a second and full resolution in the
   background.
 
@@ -128,7 +175,20 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
   the celestial clock and sky view, a third star, orbital inclination, atmosphere and magnetic
   field on the card, and one world record per planet (one record holds one surface for now).
-- Stage 2 Tectonic plates, and the rest of 11 (cultures, borders, routes, history). Of stage 10
+- Stage 2 Tectonic plates. Of stage 11 Civilisations (the six sub-stages are views of the one
+  simulation): races as the author defines them with needs profiles (peoples are made by the
+  simulation, all of one race, human), editing by hand (painting a culture or a border, moving or
+  splitting states, drawing roads, adding an event at a point in time: only the author's own
+  settlements, and the world's invasion, plague, famine and meteor events, are taken in), a
+  fantasy-aware choice of homelands, the calendar of each culture from the celestial clock, the
+  tree views (cultures, religions, the gods' family tree, the rule tree, dynasties) in the Trees
+  tool, key people (prophets, founders, saints) as points, non-state actors (factions, orders),
+  provinces and vassals as their own layer, bridges and passes as points, the trade layer with
+  the goods on each route as its own layer (the goods are in the route's facts), the cultural
+  and religious areas as polygons in Make maps (the screen draws them, the map file has states
+  only), and the time control between the six moments (it jumps; it does not slide through
+  every year). Ruins are kept and drawn as ruins, but the simulation leaves one only when a state
+  is conquered and a small place destroyed, which is rare. Of stage 10
   Life: migration routes (paths between summer and winter ranges), the homelands of the sapient
   races (with their preferences) and races as species at all, evolution trees (and the tree tool
   they would be kept in), arrivals from outside as events with a place and time (a species can say it came
@@ -142,12 +202,25 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   and hurricanes, fantasy precipitation, glacial erosion (U-shaped valleys, fjords), wind erosion
   (sand seas, dunes), erosion snapshots over time, fantasy resources and anomalies as sources,
   caves from rock types, and a "glacial maximum" picture for land bridges.
-- The timeline with its three eras, events, the world-wide version selector and "split here".
+- The timeline with its three eras, the world-wide version selector and "split here". What is
+  built of it is the History list and the time control of the Civilisations layer.
 - Anomalies, the story-constraint layer, travel times.
 - Advanced import and audit (fixing what the audit finds), SVG export.
 
 ## Differences from the spec
 
+- Stage 11's six sub-stages (settlement, cultures and peoples, religions, states and borders, roads
+  and trade, history) are one stage with one simulation and one set of controls, as the spec's
+  second version says; they are views of it (the maps of the layer, the sections of Places, the
+  History list), not steps in a row.
+- A preview (32 cells to a side) and a full build (96) run the same simulation on a different
+  grid and give different histories (different capitals, a different count of states). The screen
+  never mixes them: the full result replaces the preview's rasters and features in one step, so
+  the key, the names, the list of states and the history always come from one run. Anything picked
+  while the preview was showing is put down when the full result takes its place, since it may not
+  exist in the new history.
+- The wheel zoom of the map drew the world as it was at the first render (nothing, for a world
+  opened and then built); it asks the latest drawing now.
 - Frontier's own look (paper and ink) and English, not the spec's dark-blue Hebrew mockups.
 - A tidally locked world is now an explicit flag written by the solar system (estimate or set by
   hand); worlds saved before it still fall back to the old sign, a day of 50000 hours or more.

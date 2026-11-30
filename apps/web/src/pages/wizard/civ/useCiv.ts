@@ -108,7 +108,9 @@ export function useCiv(input: {
       .sort((a, b) => b.area - a.area)
       .flatMap((p, rank) => {
         const text = names.get(`${kind}:${p.owner}`);
-        return text ? [{ id: `${kind}-${p.owner}`, text, position: p.position, rank }] : [];
+        return text
+          ? [{ id: `${kind}-${p.owner}`, text, position: p.position, rank, area: p.area }]
+          : [];
       })
       .slice(0, 40);
   }, [active, grid, raster, kind, names]);

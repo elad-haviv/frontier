@@ -475,17 +475,20 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
           })),
         };
       }
-      // With no names to list (the map is not drawn yet) the key says what a colour is.
       const named = (civ.entries ?? []).map((e) => ({ colour: e.colour, label: e.label }));
-      const one = civ.map === "states" ? "A state" : civ.map === "cultures" ? "A culture" : "A faith";
-      return {
-        title,
-        kind: "categories",
-        stops: [
-          ...(named.length > 0 ? named : [{ colour: rgbCss(OWNER_PALETTE[0]!), label: one }]),
-          { colour: "#70726f", label: "Land no one holds" },
-        ],
-      };
+      const noun = civ.map === "states" ? "state" : civ.map === "cultures" ? "culture" : "faith";
+      // With nothing to list the key says what a colour is, or (when the map was drawn and is
+      // empty at that moment) that there is none yet.
+      const stops =
+        named.length > 0
+          ? [...named, { colour: "#70726f", label: "Land no one holds" }]
+          : civ.entries
+            ? [{ colour: "#70726f", label: `No ${noun} yet: all land is unheld` }]
+            : [
+                { colour: rgbCss(OWNER_PALETTE[0]!), label: `Each ${noun}, in its own colour` },
+                { colour: "#70726f", label: "Land no one holds" },
+              ];
+      return { title, kind: "categories", stops };
     }
     case "satellite":
       return {

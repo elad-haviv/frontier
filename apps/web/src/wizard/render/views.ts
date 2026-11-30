@@ -768,7 +768,9 @@ function civView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
         }
       } else {
         // Without chosen colours (a comparison) an owner takes the palette's colour by its number.
-        const col = civ.colours ? civ.colours.get(v) : OWNER_PALETTE[(v - 1) % OWNER_PALETTE.length];
+        const col = civ.colours
+          ? civ.colours.get(v)
+          : OWNER_PALETTE[(v - 1) % OWNER_PALETTE.length];
         if (col) {
           o[0] = col[0];
           o[1] = col[1];

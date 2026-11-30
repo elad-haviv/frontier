@@ -5,7 +5,7 @@
  * the spec's timeline: no eras, no versions, no "split here".
  */
 import { History } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { ExtensionContext } from "../extensions.ts";
 import {
   type HistoryItem,
@@ -21,9 +21,9 @@ import { Seg } from "../Seg.tsx";
 import { civUi, setCivUi, useCivUi } from "./store.ts";
 
 const FILTERS = [
-  { id: 1, text: "All" },
-  { id: 2, text: "Notable and major" },
-  { id: 3, text: "Major only" },
+  { id: 1, text: "All", title: "Every event, the small ones too" },
+  { id: 2, text: "Notable", title: "Notable and major events" },
+  { id: 3, text: "Major", title: "Only the major events" },
 ] as const;
 
 export function HistoryPanel({ ctx }: { ctx: ExtensionContext }) {
@@ -39,6 +39,11 @@ export function HistoryPanel({ ctx }: { ctx: ExtensionContext }) {
     () => all.filter((e) => e.importance >= ui.importance),
     [all, ui.importance],
   );
+  // The picked event's words come into view inside the list.
+  useEffect(() => {
+    if (ui.event)
+      document.querySelector(".ww-event-detail")?.scrollIntoView?.({ block: "nearest" });
+  }, [ui.event]);
   if (all.length === 0) return null;
   const picked = all.find((e) => e.id === ui.event) ?? null;
 
@@ -50,7 +55,7 @@ export function HistoryPanel({ ctx }: { ctx: ExtensionContext }) {
   };
 
   return (
-    <details className="wf ww-history" open={selected === "civilisations" ? true : undefined}>
+    <details className="ww-history" open={selected === "civilisations" ? true : undefined}>
       <summary>
         <History size={14} aria-hidden="true" /> History{" "}
         <span className="wf-count">{events.length}</span>
@@ -65,6 +70,7 @@ export function HistoryPanel({ ctx }: { ctx: ExtensionContext }) {
           items={FILTERS.map((f) => ({
             id: String(f.id),
             text: f.text,
+            title: f.title,
             on: ui.importance === f.id,
             onClick: () => setCivUi({ importance: f.id }),
           }))}

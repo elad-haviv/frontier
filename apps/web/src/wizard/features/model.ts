@@ -22,7 +22,7 @@ import { CIV_KINDS } from "../stages/civ/features.ts";
 import { LANDMARK_KINDS } from "../stages/landmarks.ts";
 import { SPECIES_KINDS, SPECIES_KIND_WORDS, isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
-import { civDescribe, isHistoryKind } from "./civ.ts";
+import { civDescribe, hasCivFacts, isHistoryKind } from "./civ.ts";
 import { makeName } from "./names.ts";
 
 /** How each kind of place reads, for the groups and the one-line label. */
@@ -98,7 +98,7 @@ export function detailLine(kind: string, props: Record<string, unknown>): string
   }
   if (isSpeciesKind(kind)) return `${describe(kind, props)}${why ? ` · ${why}` : ""}`;
   // The stage's own places list their facts, the reasons among them, under the heading.
-  if (typeof props["index"] === "number" && civDescribe(kind, props)) return describe(kind, props);
+  if (hasCivFacts(kind, props) && civDescribe(kind, props)) return describe(kind, props);
   return `${describe(kind, props)}${why ? ` · sited for: ${why}` : ""}`;
 }
 
@@ -167,7 +167,7 @@ export function speciesName(
 /** A short line of what a feature is: its kind and the numbers that matter. */
 export function describe(kind: string, props: Record<string, unknown>): string {
   if (isSpeciesKind(kind)) return speciesLine(kind, props);
-  const civ = typeof props["index"] === "number" ? civDescribe(kind, props) : null;
+  const civ = hasCivFacts(kind, props) ? civDescribe(kind, props) : null;
   if (civ) return civ;
   const deposit = depositWords(kind, props);
   if (deposit) return `${kindWords(kind).singular}, ${deposit}`;

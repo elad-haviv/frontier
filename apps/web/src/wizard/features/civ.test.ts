@@ -117,6 +117,54 @@ describe("what existed at each moment", () => {
   });
 });
 
+describe("a ruin", () => {
+  const place = (
+    id: string,
+    span: [number, number | null],
+    props: Record<string, unknown>,
+  ): Feature => ({
+    id,
+    kind: "settlement",
+    stage: "civilisations",
+    geom: "point",
+    position: [0, 0, 1],
+    span,
+    props: { index: 1, growth: [null, 500, 900, null, null, null], size: "hamlet", ...props },
+  });
+  const stops = timeStops([], YEARS);
+
+  it("is a place that stood and was destroyed: there while it stood, a ruin at the present, never before it was founded", () => {
+    // Founded before the second moment, destroyed before the fourth.
+    const ruin = place("r", [stops[1]!.year - 10, stops[3]!.year - 10], {
+      ruin: true,
+      pop: 0,
+      peak: 900,
+    });
+    const features = [ruin];
+    expect(settlementsAt(features, stops[0]!).has("r")).toBe(false);
+    expect(settlementsAt(features, stops[1]!).get("r")).toMatchObject({ ruin: false, pop: 500 });
+    expect(settlementsAt(features, stops[2]!).get("r")).toMatchObject({ ruin: false, pop: 900 });
+    // Gone by the fourth moment, but still there at the present, as a ruin with no people.
+    expect(settlementsAt(features, stops[3]!).has("r")).toBe(false);
+    expect(settlementsAt(features, stops[PRESENT_STEP]!).get("r")).toMatchObject({
+      ruin: true,
+      pop: null,
+    });
+    expect(civDescribe("settlement", ruin.props)).toMatch(/^Ruin of a hamlet, once 900 people$/);
+  });
+
+  it("says so in its facts", () => {
+    const row = {
+      kind: "settlement",
+      name: "Old Keep",
+      props: { index: 1, size: "city", ruin: true, pop: 0, peak: 12000, founded: -1800 },
+    };
+    const lines = civFactLines(row, [row]);
+    expect(lines).toContain("Population: none (it once held 12,000)");
+    expect(lines.some((l) => l.startsWith("Size: City"))).toBe(true);
+  });
+});
+
 describe("the history", () => {
   it("lists the events in date order with the importance filter", () => {
     const all = historyOf(features, 1);
@@ -173,7 +221,7 @@ describe("the summary of a run", () => {
 describe("where a name is written", () => {
   it("is on the land the owner holds, nearest the middle of it", () => {
     const grid = makeGrid(32);
-    const raster = p.raster("civilisations.state");
+    const raster = p.raster("civilisations.state")!;
     const points = labelPoints(grid, raster);
     expect(points.length).toBeGreaterThan(2);
     for (const pt of points) {

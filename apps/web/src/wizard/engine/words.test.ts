@@ -284,6 +284,23 @@ describe("one line per stage for a run of several", () => {
       }).line,
     ).toBe("Civilisations: no life, so no settlements.");
   });
+  it("says what a new history did to the maps, not how many events it has", () => {
+    const line = stageLine({
+      stage: "civilisations",
+      title: "Civilisations",
+      summary: summary({
+        stage: "civilisations",
+        featuresAdded: 200,
+        featuresRemoved: 190,
+        layers: [layer("civilisations.state", 0.2), layer("civilisations.population", 0.3)],
+      }),
+    });
+    expect(line.changed).toBe(true);
+    expect(line.line).toBe(
+      "Civilisations: borders changed over 20% of the surface, population changed over 30% of the surface.",
+    );
+    expect(line.line).not.toMatch(/new|gone/);
+  });
 });
 
 describe("saying why, for the star and the orbit", () => {

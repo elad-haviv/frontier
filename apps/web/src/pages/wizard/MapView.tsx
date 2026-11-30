@@ -235,7 +235,7 @@ export function MapView(props: MapViewProps) {
         },
         scale,
       );
-      if (!compare) drawCiv(ctx, mode, w, h, cam, civ, scale);
+      const civBoxes = compare ? [] : drawCiv(ctx, mode, w, h, cam, civ, scale);
       const placed =
         pins && !compare
           ? drawPins(
@@ -252,6 +252,7 @@ export function MapView(props: MapViewProps) {
               },
               scale,
               dragPin.current,
+              civBoxes,
             )
           : [];
       markers.current = [...overlay, ...placed].map((m) => ({
@@ -379,12 +380,16 @@ export function MapView(props: MapViewProps) {
     kick();
   };
 
+  // The wheel listener is put on once (it must not be passive), so it asks the latest `zoomBy`:
+  // the first render's would draw the world as it was then, with nothing on it.
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      zoomBy(Math.exp(-e.deltaY * 0.0015));
+      zoomRef.current(Math.exp(-e.deltaY * 0.0015));
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);

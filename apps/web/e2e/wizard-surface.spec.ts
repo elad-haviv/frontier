@@ -390,7 +390,7 @@ test("picking a stage shows the layer it made, and a layer chosen by hand stays 
     ["Resources", "Resources"],
     ["Landmarks", "Satellite"],
     ["Life", "Life"],
-    ["Civilisations", "Satellite"],
+    ["Civilisations", "Civilisations"],
   ];
   for (const [title, layer] of wanted) {
     await pickStage(page, info, title);

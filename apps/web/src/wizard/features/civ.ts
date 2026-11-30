@@ -559,9 +559,17 @@ export const civFactLines = (
   all: readonly Pick<FeatureRow, "kind" | "name" | "props">[],
 ): string[] => civFactPairs(row, all).map(([k, v]) => `${k}: ${v}`);
 
-/** A feature that has the stage's numbering (so the facts of a civilisation place apply to it). */
+/**
+ * Whether a feature is one the civilisations stage made (so its facts apply): a state, people,
+ * culture, religion or settlement it numbered, or a route or holy site (which it does not number).
+ * A settlement the author placed has no facts of the stage's.
+ */
+export const hasCivFacts = (kind: string, props: Record<string, unknown>): boolean =>
+  isCivPlace(kind) &&
+  (typeof props["index"] === "number" || isRouteKind(kind) || kind === "holy-site");
+
 export const isCivRow = (row: Pick<FeatureRow, "kind" | "props">): boolean =>
-  isCivPlace(row.kind) && typeof row.props["index"] === "number";
+  hasCivFacts(row.kind, row.props);
 
 // ---- The growth line --------------------------------------------------------------------------------------------
 
