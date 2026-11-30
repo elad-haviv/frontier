@@ -1415,6 +1415,14 @@
   }
 }
 
+/* Eleven layers: closer together where the map is narrow (not on a phone, which needs room to touch). */
+@container wwc (min-width: 38.1rem) and (max-width: 62rem) {
+  .ww-layers button {
+    padding: 0.3rem 0.45rem;
+    font-size: 0.82rem;
+  }
+}
+
 /* A middle width (a laptop with the library open): the pipeline stays on the left, and the stage's
    controls move under the map, in a panel that can be folded away. */
 .ww-right-fold {

@@ -19,7 +19,7 @@
  * the poles in `annualTemp` stands in for the albedo; an ice age is an explicit setting), ocean
  * currents, storms, fantasy precipitation.
  */
-import { type Grid, type Raster, makeGrid, resample } from "../core/grid.ts";
+import { type Grid, type Raster, cellAt, makeGrid, resample } from "../core/grid.ts";
 import { listStages, type StageContext, type StageDef } from "../core/pipeline.ts";
 import { clamp, latLonToVec } from "../core/util.ts";
 import { type PlanetCard, monthLayerId } from "../core/worldState.ts";
@@ -236,7 +236,14 @@ export function blurred(
   onto?: Grid,
 ): Float32Array {
   const coarse = onto ?? makeGrid(Math.min(grid.n, 32));
-  let f: Float32Array = grid.n === coarse.n ? field.slice() : resample(grid, coarse, field);
+  const start: Float32Array = grid.n === coarse.n ? field.slice() : resample(grid, coarse, field);
+  const f = smoothed(coarse, start, radius);
+  return onto || grid.n === coarse.n ? f : resample(coarse, grid, f);
+}
+
+/** `field` (on `coarse`) smoothed over about `radius` radians by repeated 9-cell averages. */
+function smoothed(coarse: Grid, field: Float32Array, radius: number): Float32Array {
+  let f = field;
   // Each pass of a 9-cell average spreads about 0.82 cell; enough passes for the wanted radius.
   const passes = Math.max(1, Math.round(Math.pow(radius / coarse.cellWidth, 2) / 0.67));
   let g: Float32Array = new Float32Array(coarse.count);
@@ -255,7 +262,7 @@ export function blurred(
     }
     [f, g] = [g, f];
   }
-  return onto || grid.n === coarse.n ? f : resample(coarse, grid, f);
+  return f;
 }
 
 /** How land-like the surroundings are, 0 (open ocean) to 1 (deep inland), blurred over a few hundred km. */
@@ -278,6 +285,13 @@ function monsoonWinds(
   const same = coarse.n === grid.n;
   const geo = geometry(coarse);
   const n = coarse.count;
+  // Which coarse cell holds each full-size cell: the coarse averages and the winds put back use it.
+  const home = new Int32Array(grid.count);
+  const share = new Float64Array(n);
+  for (let i = 0; i < grid.count; i++) {
+    home[i] = same ? i : cellAt(coarse, grid.x[i]!, grid.y[i]!, grid.z[i]!);
+    share[home[i]!] = share[home[i]!]! + grid.area[i]!;
+  }
   const BINS = 90;
   // Temperatures at sea level, smoothed, with the zonal mean taken away: what is left is where it
   // is warmer or cooler than other places at the same latitude (land against sea).
@@ -285,9 +299,14 @@ function monsoonWinds(
   const bin = (i: number) =>
     Math.min(BINS - 1, Math.floor(((coarse.lat[i]! / DEG + 90) / 180) * BINS));
   for (const t of temps) {
-    const flat = new Float32Array(grid.count);
-    for (let i = 0; i < grid.count; i++) flat[i] = t[i]! + (rise[i]! / 1000) * LAPSE_C_PER_KM;
-    const smooth = blurred(grid, flat, MONSOON_RADIUS, coarse);
+    // Sea-level temperatures averaged onto the coarse grid, then smoothed.
+    const flat = new Float32Array(n);
+    for (let i = 0; i < grid.count; i++) {
+      const c = home[i]!;
+      flat[c] =
+        flat[c]! + ((t[i]! + (rise[i]! / 1000) * LAPSE_C_PER_KM) * grid.area[i]!) / share[c]!;
+    }
+    const smooth = smoothed(coarse, flat, MONSOON_RADIUS);
     const sum = new Float64Array(BINS);
     const w = new Float64Array(BINS);
     for (let i = 0; i < n; i++) {
@@ -339,8 +358,34 @@ function monsoonWinds(
       u[i] = ((gE * MONSOON_GAIN) / mag) * cap * band;
       v[i] = ((gN * MONSOON_GAIN) / mag) * cap * band;
     }
-    return same ? { u, v } : { u: resample(coarse, grid, u), v: resample(coarse, grid, v) };
+    if (same) return { u, v };
+    // Back onto the full grid, then one smoothing pass over the neighbours, so no steps show.
+    const fu = new Float32Array(grid.count);
+    const fv = new Float32Array(grid.count);
+    for (let i = 0; i < grid.count; i++) {
+      fu[i] = u[home[i]!]!;
+      fv[i] = v[home[i]!]!;
+    }
+    return { u: soften(grid, fu), v: soften(grid, fv) };
   });
+}
+
+/** One pass of a 9-cell average over a full-size field. */
+function soften(grid: Grid, f: Float32Array): Float32Array {
+  const out = new Float32Array(grid.count);
+  for (let i = 0; i < grid.count; i++) {
+    let s = f[i]!;
+    let c = 1;
+    for (let k = 0; k < 8; k++) {
+      const j = grid.nbr8[i * 8 + k]!;
+      if (j !== i) {
+        s += f[j]!;
+        c++;
+      }
+    }
+    out[i] = s / c;
+  }
+  return out;
 }
 
 /** 0 below `lo`, 1 above `hi`, smooth between. */
