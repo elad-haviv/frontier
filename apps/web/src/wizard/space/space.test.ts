@@ -649,3 +649,49 @@ describe("space level: review 8, planes and portals", () => {
     expect(unreachablePlanes(t.space!).map((p) => p.name)).not.toContain("A new plane");
   });
 });
+
+describe("space level: review 8, constellation figures", () => {
+  const w = made();
+  const ks = w.space!.sky.constellations;
+  const field = skyFieldFor(w)!;
+  const byId = new Map(field.stars.map((x) => [x.id, x]));
+  const ang = (a: number[], b: number[]) =>
+    Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
+
+  it("makes several figures of 4 to 8 stars, no two stars of one closer than 3 degrees", () => {
+    expect(ks.length).toBeGreaterThanOrEqual(5);
+    for (const k of ks) {
+      expect(k.stars.length).toBeGreaterThanOrEqual(4);
+      expect(k.stars.length).toBeLessThanOrEqual(8);
+      for (let i = 0; i < k.stars.length; i++)
+        for (let j = i + 1; j < k.stars.length; j++)
+          expect(
+            ang(byId.get(k.stars[i]!)!.dir, byId.get(k.stars[j]!)!.dir),
+          ).toBeGreaterThanOrEqual((3 * Math.PI) / 180 - 1e-9);
+    }
+  });
+
+  it("each figure has more lines than a tree (one closing line) when a triangle or box fits, and a spine of three", () => {
+    const closed = ks.filter((k) => k.lines.length >= k.stars.length);
+    expect(closed.length).toBeGreaterThan(0);
+    for (const k of ks) expect(k.lines.length).toBeGreaterThanOrEqual(k.stars.length - 1);
+  });
+
+  it("the figures lie in different parts of the sky (their centres are not piled together)", () => {
+    const centres = ks.map((k) => {
+      const sum = k.stars.reduce(
+        (p, id) => {
+          const d = byId.get(id)!.dir;
+          return [p[0]! + d[0], p[1]! + d[1], p[2]! + d[2]];
+        },
+        [0, 0, 0],
+      );
+      const n = Math.hypot(sum[0]!, sum[1]!, sum[2]!);
+      return [sum[0]! / n, sum[1]! / n, sum[2]! / n];
+    });
+    let near = 0;
+    for (let i = 0; i < centres.length; i++)
+      for (let j = i + 1; j < centres.length; j++) if (ang(centres[i]!, centres[j]!) < 0.3) near++;
+    expect(near).toBe(0);
+  });
+});

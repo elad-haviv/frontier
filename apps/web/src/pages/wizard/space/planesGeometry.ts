@@ -63,11 +63,11 @@ export interface Box {
 const near = (p: Pt, b: Box, d: number): boolean =>
   p[0] > b.x - d && p[0] < b.x + b.w + d && p[1] > b.y - d && p[1] < b.y + b.h + d;
 
-/** The dot of a portal: the middle of its curve, slid to 0.35 or 0.65 when that is within 5 units of a name. */
+/** The dot of a portal: the middle of its curve, slid to 0.35 or 0.65 when that is within 7 units of a name. */
 export function portalDot(a: Pt, b: Pt, c: Curve, labels: readonly Box[]): Pt {
   for (const t of [0.5, 0.35, 0.65]) {
     const p = curvePoint(a, b, c, t);
-    if (!labels.some((l) => near(p, l, 5))) return p;
+    if (!labels.some((l) => near(p, l, 7))) return p;
   }
   return curvePoint(a, b, c, 0.5);
 }

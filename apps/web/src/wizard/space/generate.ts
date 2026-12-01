@@ -37,6 +37,7 @@ import {
   planeSchema,
   portalSchema,
 } from "./schema.ts";
+import { angleBetween, drawFigure, pickFigureStars } from "./figures.ts";
 import { brightest, skyFieldOf } from "./sky.ts";
 import { ensurePrime } from "./link.ts";
 
@@ -286,9 +287,6 @@ const MYTH = [
   "In the oldest songs of {c}, {n} is a warning: when it rises with the dawn, the sea turns.",
 ];
 
-const angleBetween = (a: Vec3, b: Vec3): number =>
-  Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
-
 export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
   const rng = makeRng(ctx.seed, "space-sky", space.roll);
   const keep = space.sky.constellations.filter((c) => c.by === "hand" || c.locked);
@@ -299,45 +297,44 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
   const names = [...CONSTELLATION_NAMES].sort(() => rng.next() - 0.5);
   const usedNames = new Set(keep.map((c) => c.name));
   const made: Constellation[] = [];
-  for (const seedStar of seeds) {
-    if (made.length >= 8) break;
-    if (taken.has(seedStar.id)) continue;
-    const group = pool
-      .filter((s) => !taken.has(s.id) && angleBetween(s.dir, seedStar.dir) < 0.3)
-      .sort((a, b) => angleBetween(a.dir, seedStar.dir) - angleBetween(b.dir, seedStar.dir))
-      .slice(0, 4 + rng.int(3));
-    if (group.length < 3) continue;
-    // Join the stars with the shortest lines that connect them all.
-    const inTree = [group[0]!];
-    const lines: [string, string][] = [];
-    const rest = group.slice(1);
-    while (rest.length) {
-      let best = { i: 0, from: inTree[0]!, d: Infinity };
-      rest.forEach((s, i) => {
-        for (const t of inTree) {
-          const d = angleBetween(s.dir, t.dir);
-          if (d < best.d) best = { i, from: t, d };
-        }
-      });
-      const [s] = rest.splice(best.i, 1);
-      if (!s) break;
-      lines.push([best.from.id, s.id]);
-      inTree.push(s);
+  const centres: Vec3[] = [];
+  const kept = keep.flatMap((c) =>
+    c.stars.map((id) => field.stars.find((s) => s.id === id)?.dir).filter((d): d is Vec3 => !!d),
+  );
+  centres.push(...kept);
+  // First the figures that lie far from one another, so they spread over the whole sky; then, if
+  // fewer than eight were found, any that still fit.
+  for (const minSep of [0.8, 0.45, 0.2]) {
+    for (const seedStar of seeds) {
+      if (made.length >= 8) break;
+      if (taken.has(seedStar.id)) continue;
+      if (centres.some((c) => angleBetween(c, seedStar.dir) < minSep)) continue;
+      const cap = (15 + rng.next() * 25) * (Math.PI / 180);
+      const want = 5 + rng.int(4);
+      const group = pickFigureStars(
+        seedStar,
+        pool.filter((s) => !taken.has(s.id)),
+        cap,
+        want,
+      );
+      const lines = drawFigure(group);
+      if (!lines) continue;
+      const name = names.find((n) => !usedNames.has(n)) ?? `Figure ${made.length + 1}`;
+      usedNames.add(name);
+      for (const s of group) taken.add(s.id);
+      centres.push(seedStar.dir);
+      made.push(
+        constellationSchema.parse({
+          id: nextId([...keep, ...made], "k"),
+          cultureId: "home",
+          name,
+          myth: rng.pick(MYTH).replace("{c}", "The people of this world").replace(/\{n\}/g, name),
+          stars: group.map((s) => s.id),
+          lines,
+          by: "seed",
+        }),
+      );
     }
-    const name = names.find((n) => !usedNames.has(n)) ?? `Figure ${made.length + 1}`;
-    usedNames.add(name);
-    for (const s of group) taken.add(s.id);
-    made.push(
-      constellationSchema.parse({
-        id: nextId([...keep, ...made], "k"),
-        cultureId: "home",
-        name,
-        myth: rng.pick(MYTH).replace("{c}", "The people of this world").replace(/\{n\}/g, name),
-        stars: group.map((s) => s.id),
-        lines,
-        by: "seed",
-      }),
-    );
   }
   space.sky.constellations = [...keep, ...made];
 }

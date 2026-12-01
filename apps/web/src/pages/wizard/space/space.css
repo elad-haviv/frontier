@@ -207,12 +207,25 @@
 }
 .sp-cline {
   stroke: #ffd98a;
-  stroke-width: 0.7;
-  opacity: 0.7;
+  stroke-width: 1;
+  opacity: 0.85;
+}
+.sp-cline.is-faded {
+  opacity: 0.45;
 }
 .sp-cline.is-selected {
-  stroke-width: 1.2;
+  stroke: #fff1c4;
+  stroke-width: 1.6;
   opacity: 1;
+}
+.sp-cline-halo {
+  stroke: rgb(255 217 138 / 0.15);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.sp-label-chart.is-selected {
+  fill: #fff1c4;
+  font-weight: 700;
 }
 .sp-pick {
   fill: transparent;
@@ -783,4 +796,8 @@
   display: grid;
   gap: 0.35rem;
   justify-items: start;
+}
+
+.sp-key-right .ws-link {
+  color: #ffd98a;
 }

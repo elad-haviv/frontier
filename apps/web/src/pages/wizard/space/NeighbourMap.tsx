@@ -240,9 +240,9 @@ export function NeighbourMap({
         )}
         {home && sel && (
           <text
-            x={((home.x + sel.x) / 2) * k}
+            x={((home.x + sel.x) / 2) * k + 1.5}
             y={screenY((home.y + sel.y) / 2) * k - 0.8}
-            textAnchor="middle"
+            textAnchor="start"
             className="sp-label sp-label-dist"
           >
             {lyWords(sel.distLy)}
@@ -251,7 +251,7 @@ export function NeighbourMap({
         {sel && (
           <text
             x={sel.x * k}
-            y={screenY(sel.y) * k - radiusOfStar(sel) - 2.6}
+            y={screenY(sel.y) * k + radiusOfStar(sel) + 2.4 + (style ? 1.2 : 0.8)}
             textAnchor="middle"
             className="sp-label"
           >

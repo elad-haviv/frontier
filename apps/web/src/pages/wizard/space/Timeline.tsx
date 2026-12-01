@@ -38,7 +38,7 @@ export function Timeline({
   const { style, fs: measured } = useLabelSize(ref, TL_W, Infinity, 12);
   const fs = measured || 6;
   // Everything that holds words is laid out from the font size, so the words never overlap on a phone.
-  const gap = fs * 1.35;
+  const gap = fs + 9;
   const rowY = (r: number) => AXIS - 10 - r * gap;
   const top = Math.min(0, rowY(ROWS - 1) - fs - 3 - fs * 1.4);
   const tickY = AXIS + 14 + fs * 1.4 + fs;
