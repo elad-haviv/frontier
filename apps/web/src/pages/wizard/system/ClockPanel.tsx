@@ -1,159 +1,67 @@
 /**
  * Stage 7 for the world being built: its cycles in plain words (day, year, seasons, the month of
- * each moon, the eclipse year), the surface map's twelve months against the sun's height, the
- * events to come (eclipses, moons meeting, comets, seasons) with a map of where an eclipse can be
- * seen, and the calendar of one year with the phase of a moon on every day. Nothing here is typed
- * in: it is all worked out from the orbits, so changing a moon or a planet changes it.
+ * each moon, the eclipse year) and the surface map's twelve months against the sun's height. The
+ * events to come and the calendar of one year are under the sky picture (ClockLists). Nothing
+ * here is typed in: it is all worked out from the orbits, so changing a moon or a planet changes it.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import {
   type Clock,
-  type EventKind,
-  type SkyEvent,
   type SystemInputs,
-  dateOf,
-  dayWords,
-  daySummary,
-  eclipseZones,
-  eventsBetween,
+  eclipseSeasonWords,
   hasSeasons,
   monthRows,
   moonLabel,
+  seasonLengths,
   seasonsOf,
   sunDiameterDeg,
   sunAt,
-  yearCalendar,
+  yearLengthWords,
 } from "../../../wizard/system/index.ts";
 import { Advanced } from "../Fields.tsx";
 import { Fact } from "./Parts.tsx";
-import { MoonDisc } from "./SkyView.tsx";
-import { type SkyState, watchEvent } from "./SkyBlock.tsx";
+import { type SkyState } from "./SkyBlock.tsx";
 
 const num = (v: number, digits = 1) =>
   v >= 1000 ? Math.round(v).toLocaleString("en-US") : v >= 100 ? v.toFixed(0) : v.toFixed(digits);
-
-const KIND_FILTERS: { id: string; text: string; kinds: EventKind[] | null }[] = [
-  { id: "all", text: "Everything", kinds: null },
-  { id: "eclipses", text: "Eclipses", kinds: ["solar-eclipse", "lunar-eclipse"] },
-  {
-    id: "moons",
-    text: "Moons meeting",
-    kinds: ["occultation", "conjunction", "all-full", "all-new"],
-  },
-  { id: "comets", text: "Comets", kinds: ["comet"] },
-  { id: "seasons", text: "Seasons", kinds: ["season", "perihelion"] },
-];
-
-/** The coarse map of where an eclipse can be seen (a canvas: dark = not seen, bright = seen). */
-function ZoneMap({
-  clock,
-  system,
-  event,
-}: {
-  clock: Clock;
-  system: SystemInputs;
-  event: SkyEvent;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const grid = useMemo(() => eclipseZones(clock, system, event), [clock, system, event]);
-  useEffect(() => {
-    const cv = ref.current;
-    const ctx = cv?.getContext("2d");
-    if (!cv || !ctx) return;
-    const cell = 8;
-    cv.width = grid.cols * cell;
-    cv.height = grid.rows * cell;
-    ctx.fillStyle = "#1c2430";
-    ctx.fillRect(0, 0, cv.width, cv.height);
-    for (let r = 0; r < grid.rows; r++) {
-      for (let k = 0; k < grid.cols; k++) {
-        const v = grid.data[r * grid.cols + k]!;
-        if (v <= 0.005) continue;
-        ctx.fillStyle = `rgba(255, ${Math.round(210 - 120 * v)}, ${Math.round(90 - 60 * v)}, ${0.25 + 0.75 * Math.min(1, v)})`;
-        ctx.fillRect(k * cell, r * cell, cell, cell);
-      }
-    }
-    ctx.strokeStyle = "rgba(255,255,255,0.25)";
-    ctx.beginPath();
-    ctx.moveTo(0, cv.height / 2);
-    ctx.lineTo(cv.width, cv.height / 2);
-    ctx.moveTo(cv.width / 2, 0);
-    ctx.lineTo(cv.width / 2, cv.height);
-    ctx.stroke();
-  }, [grid]);
-  const seen = grid.data.reduce((n, v) => n + (v > 0.005 ? 1 : 0), 0);
-  return (
-    <figure className="ws-zone" data-testid="eclipse-zones">
-      <canvas
-        ref={ref}
-        role="img"
-        aria-label={`Where the eclipse can be seen: about ${Math.round((seen / grid.data.length) * 100)} percent of the planet`}
-      />
-      <figcaption>
-        Bright: where it can be seen at some time during the event (the whole planet, latitude up
-        the page, longitude across). About {Math.round((seen / grid.data.length) * 100)}% of the
-        planet sees something.
-      </figcaption>
-    </figure>
-  );
-}
 
 export function ClockPanel({
   system,
   clock,
   st,
   hostLabel,
+  onAddMoons,
 }: {
   system: SystemInputs;
   clock: Clock;
   st: SkyState;
   hostLabel: string;
+  /** Goes to the Moons stage with this world picked. */
+  onAddMoons?: () => void;
 }) {
-  const [filter, setFilter] = useState("all");
-  const [span, setSpan] = useState(5);
-  const [zoneFor, setZoneFor] = useState<string | null>(null);
-  const [moonId, setMoonId] = useState("");
-  const date = dateOf(clock, st.hours);
-  const year = date.year;
-  const startHours = (year - 1) * clock.yearHours;
-  const def = KIND_FILTERS.find((f) => f.id === filter)!;
-  const events = useMemo(
-    () =>
-      eventsBetween(
-        clock,
-        system,
-        startHours,
-        startHours + span * clock.yearHours,
-        def.kinds ? new Set(def.kinds) : undefined,
-      ),
-    [clock, system, startHours, span, def.kinds],
-  );
-  const calendar = useMemo(() => yearCalendar(clock, system, year), [clock, system, year]);
-  const today = useMemo(
-    () => daySummary(clock, system, year, date.day, st.lat),
-    [clock, system, year, date.day, st.lat],
-  );
   const months = useMemo(() => monthRows(clock, st.lat), [clock, st.lat]);
   const seasons = useMemo(() => seasonsOf(clock), [clock]);
-  const shown = events.slice(0, 60);
-  const calMoon = clock.moons.find((m) => m.moon.id === moonId) ?? clock.moons[0] ?? null;
-  const zoneEvent = zoneFor ? events.find((e) => e.id === zoneFor) : undefined;
+  const lengths = useMemo(() => seasonLengths(clock, seasons), [clock, seasons]);
   const sun = sunAt(clock, 0);
   const sunWide = sunDiameterDeg(clock.sources.primary.radiusSolar * 695700, sun.distAU);
-  const calIndex = calMoon ? clock.moons.indexOf(calMoon) : -1;
-  const newDays: number[] = [];
-  const fullDays: number[] = [];
-  calendar.forEach((d, i) => {
-    const m = d.moons[calIndex];
-    const prev = calendar[i - 1]?.moons[calIndex];
-    if (!m || !prev) return;
-    if (m.cycle < prev.cycle) newDays.push(d.day);
-    if (prev.cycle < 0.5 && m.cycle >= 0.5) fullDays.push(d.day);
-  });
+  const first = clock.moons[0];
+  const eclipse = first ? eclipseSeasonWords(clock, first, system) : null;
 
   return (
     <div className="ws-panel" data-panel="clock">
       <h3>The clock of {hostLabel}</h3>
+      {clock.moons.length === 0 && (
+        <p className="ws-note" data-testid="clock-no-moons">
+          No moons: there are no months, phases or eclipses.{" "}
+          {onAddMoons ? (
+            <button type="button" className="ws-link" onClick={onAddMoons}>
+              Add moons
+            </button>
+          ) : (
+            "Add moons in stage 5."
+          )}
+        </p>
+      )}
       <p className="ws-hint">
         Worked out from the orbits, never typed in: change a moon or a planet and everything here
         follows. Time starts at midnight at longitude 0 on day 1; the year starts where the surface
@@ -169,7 +77,7 @@ export function ClockPanel({
               : `${num(clock.dayHours, 2)} hours from sunrise to sunrise (${num(clock.rotationHours, 2)} hours for one turn)`}
         </Fact>
         <Fact k="Year">
-          {num(clock.yearDays, 2)} days = {num(clock.yearHours / 24, 1)} Earth days
+          {yearLengthWords(clock)} ({num(clock.yearHours / 24, 1)} Earth days)
           {clock.eccentricity > 0.02
             ? `; the orbit is oval, so distance changes by ${Math.round(clock.eccentricity * 200)}%`
             : ""}
@@ -189,20 +97,14 @@ export function ClockPanel({
             {mc.facts.locked ? "; shows one face" : ""}
           </Fact>
         ))}
-        {clock.moons.length > 0 && (
-          <Fact k="Eclipse seasons">
-            The sun passes a crossing point of the moon's path every{" "}
-            {num(clock.moons[0]!.eclipseYearHours / clock.dayHours / 2, 0)} days; eclipses can only
-            happen then
+        {eclipse && (
+          <Fact k={eclipse.head}>
+            <span data-testid="eclipse-words" data-flat={eclipse.flat ? "true" : "false"}>
+              {eclipse.text}
+            </span>
           </Fact>
         )}
       </dl>
-      {clock.moons.length === 0 && (
-        <p className="ws-hint">
-          {hostLabel} has no moons yet: the calendar has only the day and the year. Add moons in
-          stage 5 to see months and eclipses.
-        </p>
-      )}
 
       <h4>Seasons</h4>
       {hasSeasons(clock) ? (
@@ -215,11 +117,11 @@ export function ClockPanel({
             </tr>
           </thead>
           <tbody>
-            {seasons.map((s) => (
+            {seasons.map((s, i) => (
               <tr key={s.id}>
                 <th scope="row">{s.name}</th>
                 <td>{s.day}</td>
-                <td>{num(s.lengthDays, 0)} days</td>
+                <td>{lengths[i]} days</td>
               </tr>
             ))}
           </tbody>
@@ -257,150 +159,6 @@ export function ClockPanel({
           </tbody>
         </table>
       </Advanced>
-
-      <h4>What happens</h4>
-      <div className="ws-nums">
-        <label className="ws-speed">
-          <span>Show</span>
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            aria-label="Kind of event"
-          >
-            {KIND_FILTERS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.text}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ws-speed">
-          <span>For</span>
-          <select
-            value={span}
-            onChange={(e) => setSpan(Number(e.target.value))}
-            aria-label="How many years"
-          >
-            {[1, 5, 20].map((n) => (
-              <option key={n} value={n}>
-                {n} {n === 1 ? "year" : "years"} from year {year}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {shown.length === 0 ? (
-        <p className="ws-hint" data-testid="no-events">
-          Nothing of that kind in this time. Try a longer span.
-        </p>
-      ) : (
-        <ol className="ws-events" aria-label="Events" data-testid="events">
-          {shown.map((e) => (
-            <li key={e.id} data-kind={e.kind}>
-              <div className="ws-event-head">
-                <span className="ws-event-date">{dayWords(dateOf(clock, e.hours))}</span>
-                <b>{e.title}</b>
-              </div>
-              <p className="ws-hint">{e.detail}</p>
-              <div className="ws-event-actions">
-                <button
-                  type="button"
-                  className="ww-ghost"
-                  onClick={() => {
-                    st.setHours(e.hours);
-                    st.setPlaying(false);
-                    st.setNote(`${e.title}, ${dayWords(dateOf(clock, e.hours))}.`);
-                    watchEvent(st, e);
-                  }}
-                >
-                  Show in the sky
-                </button>
-                {(e.kind === "solar-eclipse" || e.kind === "lunar-eclipse") && (
-                  <button
-                    type="button"
-                    className="ww-ghost"
-                    aria-expanded={zoneFor === e.id}
-                    onClick={() => setZoneFor(zoneFor === e.id ? null : e.id)}
-                  >
-                    Where it is seen
-                  </button>
-                )}
-              </div>
-              {zoneEvent && zoneEvent.id === e.id && (
-                <ZoneMap clock={clock} system={system} event={e} />
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-      {events.length > shown.length && (
-        <p className="ws-hint">
-          {events.length - shown.length} more; choose a kind of event or a shorter span to see them.
-        </p>
-      )}
-
-      <h4>Calendar of year {year}</h4>
-      {calMoon ? (
-        <>
-          {clock.moons.length > 1 && (
-            <label className="ws-speed">
-              <span>Moon</span>
-              <select
-                value={calMoon.moon.id}
-                onChange={(e) => setMoonId(e.target.value)}
-                aria-label="Moon shown in the calendar"
-              >
-                {clock.moons.map((m) => (
-                  <option key={m.moon.id} value={m.moon.id}>
-                    {moonLabel(system, m.moon, hostLabel)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <p className="ws-hint" data-testid="moon-days">
-            New moons fall on days {newDays.slice(0, 40).join(", ") || "none"}; full moons on days{" "}
-            {fullDays.slice(0, 40).join(", ") || "none"}.
-          </p>
-        </>
-      ) : null}
-      <p className="ws-note" data-testid="day-summary">
-        <b>{dayWords(date)}</b> ({today.season.toLowerCase()}
-        {today.moons.length > 0
-          ? `): ${today.moons.map((m) => `${m.label} ${m.phase.toLowerCase()} (${Math.round(m.illuminated * 100)}% lit)`).join("; ")}`
-          : ")"}
-        {today.events.length > 0 ? `. ${today.events.map((e) => e.title).join("; ")}.` : "."}
-      </p>
-      <p className="ws-hint">
-        Each day shows the moon&rsquo;s phase at midday; a dot marks an event from the list above
-        (hover a day for its name).
-      </p>
-      <ol className="ws-cal" aria-label={`Days of year ${year}`} data-testid="calendar">
-        {calendar.map((d) => {
-          const m = calIndex >= 0 ? d.moons[calIndex] : undefined;
-          return (
-            <li
-              key={d.day}
-              data-day={d.day}
-              className={d.events.length > 0 ? "has-event" : undefined}
-              title={`Day ${d.day}${m ? `: ${m.phase.toLowerCase()}` : ""}${d.events.length ? `. ${d.events.map((e) => e.title).join("; ")}` : ""}`}
-            >
-              <span className="ws-cal-n">{d.day}</span>
-              {m && (
-                <svg viewBox="-6 -6 12 12" width="12" height="12" aria-hidden="true">
-                  <MoonDisc
-                    r={5}
-                    illuminated={m.illuminated}
-                    limbDeg={m.cycle < 0.5 ? 90 : 270}
-                    color={calMoon?.moon.color ?? "#e6e0cf"}
-                  />
-                </svg>
-              )}
-              {d.events.length > 0 && <i className="ws-cal-dot" aria-hidden="true" />}
-            </li>
-          );
-        })}
-      </ol>
 
       <p className="ws-hint ws-later" data-testid="clock-later">
         Coming later: constellations and the star map behind the sky, culture calendars with their

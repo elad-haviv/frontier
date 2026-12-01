@@ -8,3 +8,4 @@ export * from "./actions.ts";
 export * from "./moons.ts";
 export * from "./smallBodies.ts";
 export * from "./clock.ts";
+export * from "./skyWords.ts";

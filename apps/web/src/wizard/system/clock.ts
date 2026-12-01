@@ -47,7 +47,7 @@ import {
   wrap180,
   wrap360,
 } from "./kepler.ts";
-import { hostFacts, deriveMoon, moonLabel } from "./moons.ts";
+import { hostFacts, deriveMoon, eclipseRegime, moonLabel } from "./moons.ts";
 import { type MoonFacts } from "./moons.ts";
 import type { MoonBody, PlanetBody, SystemInputs } from "./schema.ts";
 import type { SystemSources } from "./derive.ts";
@@ -840,6 +840,15 @@ export interface SkyPlanet extends SkyPoint {
   color: string;
 }
 
+/** A strip of a ring between two radii: samples all the way round, including the part below the horizon. */
+export interface SkyRingBand {
+  /** Where the strip lies across the ring's width, 0 (inner edge) to 1 (outer edge). */
+  from: number;
+  to: number;
+  inner: SkyPoint[];
+  outer: SkyPoint[];
+}
+
 export interface SkyRing {
   id: string;
   color: string;
@@ -848,6 +857,13 @@ export interface SkyRing {
   inner: (SkyPoint | null)[];
   outer: (SkyPoint | null)[];
   gaps: number;
+  material: "ice" | "rock" | "dust";
+  /** How thick the ring is, 0 to 1. */
+  density: number;
+  /** The ring cut into strips that leave its gaps out, for drawing. Each strip has samples all the way round. */
+  bands: SkyRingBand[];
+  /** For each of the 96 pieces round the ring: it lies in the planet's shadow (the sun does not reach it). */
+  shadow: boolean[];
 }
 
 export interface SkyView {
@@ -872,6 +888,8 @@ export interface SkyView {
   solarTime: number;
   /** The share of the main sun hidden by a moon. */
   sunHidden: number;
+  /** Where the sky is seen from. */
+  latDeg: number;
 }
 
 /** How much of a disc of radius `rs` another of radius `rm` covers when their centres are `d` apart (area share of the first). */
@@ -1136,30 +1154,66 @@ export function skyAt(
 
   // The rings: the band of the equator plane seen from here.
   const rings: SkyRing[] = [];
+  const RING_PIECES = 96;
+  const ringPoint = (radii: number, i: number): Vec3 => {
+    const ps = (i / RING_PIECES) * TAU;
+    return [
+      radii * c.radiusKm * (Math.cos(ps) * c.e1[0] + Math.sin(ps) * c.e2[0]),
+      radii * c.radiusKm * (Math.cos(ps) * c.e1[1] + Math.sin(ps) * c.e2[1]),
+      radii * c.radiusKm * (Math.cos(ps) * c.e1[2] + Math.sin(ps) * c.e2[2]),
+    ];
+  };
+  const seen = (radii: number): SkyPoint[] => {
+    const out: SkyPoint[] = [];
+    for (let i = 0; i <= RING_PIECES; i++) {
+      out.push(horizon(o, sub(ringPoint(radii, i), scale(o.u, c.radiusKm))));
+    }
+    return out;
+  };
   for (const r of opts.light ? [] : system.rings.filter((x) => x.hostId === c.hostId)) {
-    const edge = (radii: number): (SkyPoint | null)[] => {
-      const out: (SkyPoint | null)[] = [];
-      for (let i = 0; i <= 96; i++) {
-        const ps = (i / 96) * TAU;
-        const P: Vec3 = [
-          radii * c.radiusKm * (Math.cos(ps) * c.e1[0] + Math.sin(ps) * c.e2[0]),
-          radii * c.radiusKm * (Math.cos(ps) * c.e1[1] + Math.sin(ps) * c.e2[1]),
-          radii * c.radiusKm * (Math.cos(ps) * c.e1[2] + Math.sin(ps) * c.e2[2]),
-        ];
-        const hp = horizon(o, sub(P, scale(o.u, c.radiusKm)));
-        out.push(hp.alt >= 0 ? hp : null);
+    const span = r.outerRadii - r.innerRadii;
+    // The strips between the gaps (evenly spaced), each cut in two so the edges can shade.
+    const cuts: [number, number][] = [];
+    const lanes = Math.max(0, Math.round(r.gaps));
+    const gapW = Math.min(0.04, 0.5 / (lanes + 1));
+    for (let k = 0; k <= lanes; k++) {
+      const a = k === 0 ? 0 : (k / (lanes + 1)) * 1 + gapW / 2;
+      const b = k === lanes ? 1 : ((k + 1) / (lanes + 1)) * 1 - gapW / 2;
+      if (b <= a) continue;
+      cuts.push([a, (a + b) / 2], [(a + b) / 2, b]);
+    }
+    const cache = new Map<number, SkyPoint[]>();
+    const at = (f: number): SkyPoint[] => {
+      const key = Math.round(f * 1e5);
+      let v = cache.get(key);
+      if (!v) {
+        v = seen(r.innerRadii + span * f);
+        cache.set(key, v);
       }
-      return out;
+      return v;
     };
+    const full = (f: number): (SkyPoint | null)[] => at(f).map((p) => (p.alt >= 0 ? p : null));
+    const shadow: boolean[] = [];
+    const midRadius = (r.innerRadii + r.outerRadii) / 2;
+    for (let i = 0; i < RING_PIECES; i++) {
+      const p = ringPoint(midRadius, i + 0.5);
+      const along = dot(p, sun.dir);
+      const off = norm(sub(p, scale(sun.dir, along)));
+      shadow.push(along < 0 && off < c.radiusKm);
+    }
     rings.push({
       id: r.id,
       color:
         r.color ??
-        (r.material === "ice" ? "#e8e2d0" : r.material === "rock" ? "#a89880" : "#9a8a78"),
+        (r.material === "ice" ? "#e9e5dc" : r.material === "rock" ? "#c2ae94" : "#9a8c7a"),
       opacity: 0.15 + 0.6 * r.density,
-      inner: edge(r.innerRadii),
-      outer: edge(r.outerRadii),
+      inner: full(0),
+      outer: full(1),
       gaps: r.gaps,
+      material: r.material,
+      density: r.density,
+      bands: cuts.map(([a, b]) => ({ from: a, to: b, inner: at(a), outer: at(b) })),
+      shadow,
     });
   }
 
@@ -1191,6 +1245,7 @@ export function skyAt(
     daylight,
     solarTime: sunHour,
     sunHidden,
+    latDeg,
   };
 }
 
@@ -1222,6 +1277,38 @@ export function eclipseAt(
   return m && m.alt > 0 ? m.shadowed : 0;
 }
 
+/** The moment within an eclipse event when it looks best from a place (and how much shows then). */
+export function bestSight(
+  c: Clock,
+  system: SystemInputs,
+  e: SkyEvent,
+  latDeg: number,
+  lonDeg: number,
+): { hours: number; coverage: number } {
+  const span = c.dayHours * 0.6;
+  let best = 0;
+  let bestT = e.hours;
+  for (let k = -24; k <= 24; k++) {
+    const t = e.hours + (k / 24) * span;
+    const v = eclipseAt(c, system, e, latDeg, lonDeg, t);
+    if (v > best) {
+      best = v;
+      bestT = t;
+    }
+  }
+  // A closer look around the best moment.
+  const stepH = (2 * span) / 48;
+  for (let k = -8; k <= 8; k++) {
+    const t = bestT + (k / 8) * stepH;
+    const v = eclipseAt(c, system, e, latDeg, lonDeg, t);
+    if (v > best) {
+      best = v;
+      bestT = t;
+    }
+  }
+  return { hours: bestT, coverage: best };
+}
+
 /** The first eclipse (after `fromHours`, or before it going back) that shows from a place. */
 export function nextEclipseFrom(
   c: Clock,
@@ -1237,27 +1324,7 @@ export function nextEclipseFrom(
   for (let n = 0; n < 60; n++) {
     const e = nextEvent(c, system, cursor, direction, kinds, maxYears);
     if (!e) return null;
-    const span = c.dayHours * 0.6;
-    let best = 0;
-    let bestT = e.hours;
-    for (let k = -24; k <= 24; k++) {
-      const t = e.hours + (k / 24) * span;
-      const v = eclipseAt(c, system, e, latDeg, lonDeg, t);
-      if (v > best) {
-        best = v;
-        bestT = t;
-      }
-    }
-    // A closer look around the best moment.
-    const stepH = (2 * span) / 48;
-    for (let k = -8; k <= 8; k++) {
-      const t = bestT + (k / 8) * stepH;
-      const v = eclipseAt(c, system, e, latDeg, lonDeg, t);
-      if (v > best) {
-        best = v;
-        bestT = t;
-      }
-    }
+    const { hours: bestT, coverage: best } = bestSight(c, system, e, latDeg, lonDeg);
     // The moment it looks best may fall before the moment of the event: do not hand back the one we stand on.
     const ahead = direction === 1 ? bestT > fromHours + 1e-6 : bestT < fromHours - 1e-6;
     if (best > 0.01 && ahead) return { event: e, hours: bestT, coverage: best };
@@ -1308,13 +1375,15 @@ export interface CalendarDay {
   /** One entry per moon: where it is in its cycle at the middle of the day. */
   moons: { id: string; cycle: number; phase: string; illuminated: number }[];
   events: SkyEvent[];
+  /** Set on the last day when the year ends part-way through it: its length in hours (of the 24-part day). */
+  shortHours?: number;
 }
 
 /** One year of days with the phase of each moon and the events that fall on each day. */
 export function yearCalendar(c: Clock, system: SystemInputs, year: number): CalendarDay[] {
   const start = (year - 1) * c.yearHours;
   const end = start + c.yearHours;
-  const n = Math.max(1, Math.ceil(c.yearDays - 1e-9));
+  const n = yearDayCount(c);
   const events = eventsBetween(c, system, start, end);
   const days: CalendarDay[] = [];
   for (let d = 0; d < n; d++) {
@@ -1331,7 +1400,43 @@ export function yearCalendar(c: Clock, system: SystemInputs, year: number): Cale
       events: events.filter((e) => e.hours >= t0 && e.hours < t0 + c.dayHours),
     });
   }
+  const { hours: rest, exact } = yearLength(c);
+  const last = days[days.length - 1];
+  if (last && !exact) last.shortHours = rest;
   return days;
+}
+
+/** How many numbered days a year has: the whole days, plus a short last one when the year ends part-way through a day. */
+export function yearDayCount(c: Clock): number {
+  const y = yearLength(c);
+  return Math.max(1, y.days + (y.exact ? 0 : 1));
+}
+
+/** The year as whole days and the hours left over (hours of the world's 24-part day, rounded). */
+export function yearLength(c: Clock): { days: number; hours: number; exact: boolean } {
+  let days = Math.floor(c.yearDays + 1e-9);
+  let hours = Math.round((c.yearDays - days) * 24);
+  if (hours >= 24) {
+    days += 1;
+    hours = 0;
+  }
+  return { days, hours, exact: hours === 0 };
+}
+
+/** "575 days and 1 hour", or "exactly 575 days". */
+export function yearLengthWords(c: Clock): string {
+  const y = yearLength(c);
+  const d = `${y.days.toLocaleString("en-US")} ${y.days === 1 ? "day" : "days"}`;
+  return y.exact ? `exactly ${d}` : `${d} and ${y.hours} ${y.hours === 1 ? "hour" : "hours"}`;
+}
+
+/** Whole-day lengths of the four seasons that add up to the (rounded) year: each is a rounded end minus a rounded start. */
+export function seasonLengths(c: Clock, seasons: SeasonPoint[] = seasonsOf(c)): number[] {
+  if (seasons.length === 0) return [];
+  const total = Math.round(c.yearDays);
+  const first = seasons[0]!.f;
+  const marks = seasons.map((s) => Math.round(((s.f - first + 1) % 1) * c.yearDays));
+  return marks.map((m, i) => (i + 1 < marks.length ? marks[i + 1]! : total) - m);
 }
 
 export interface DaySummary {
@@ -1428,6 +1533,71 @@ export function monthRows(c: Clock, latDeg: number): MonthRow[] {
     });
   }
   return rows;
+}
+
+export interface CalendarMonth extends MonthRow {
+  /** "spring", "summer", "autumn", "winter", or "none" for a world with no seasons. */
+  seasonId: "spring" | "summer" | "autumn" | "winter" | "none";
+  days: CalendarDay[];
+}
+
+/** The calendar's days grouped by the surface map's twelve months (the last month takes any short last day). */
+export function calendarMonths(c: Clock, days: CalendarDay[], latDeg = 45): CalendarMonth[] {
+  const rows = monthRows(c, latDeg);
+  return rows.map((r, i) => {
+    const end = i === rows.length - 1 ? Math.max(r.endDay, days.length) : r.endDay;
+    const id = r.season.split(" ")[1]?.toLowerCase();
+    const seasonId =
+      id === "spring" || id === "summer" || id === "autumn" || id === "winter" ? id : "none";
+    return {
+      ...r,
+      endDay: end,
+      seasonId,
+      days: days.filter((d) => d.day >= r.startDay && d.day <= end),
+    };
+  });
+}
+
+/** The days an equinox or a solstice falls on, by day number. */
+export function seasonDayTags(c: Clock): Map<number, string> {
+  const tags = new Map<number, string>();
+  if (!hasSeasons(c)) return tags;
+  for (const s of seasonsOf(c)) {
+    tags.set(s.day, s.id === "spring" || s.id === "autumn" ? "Equinox" : "Solstice");
+  }
+  return tags;
+}
+
+/** What the eclipse fact says for one moon: every month, or only in seasons. */
+export function eclipseSeasonWords(
+  c: Clock,
+  mc: MoonCycle,
+  system: SystemInputs,
+): { flat: boolean; head: string; text: string; windowDays: number; tiltDeg: number } {
+  const reg = eclipseRegime(system, mc.moon, c.sources);
+  const tilt = reg?.tiltDeg ?? mc.moon.inclinationDeg;
+  if (!reg || reg.flat) {
+    return {
+      flat: true,
+      head: "Eclipses",
+      text: `${mc.label}'s path lies almost flat with the planet's, so nearly every new moon hides the sun somewhere and nearly every full moon is darkened.`,
+      windowDays: 0,
+      tiltDeg: tilt,
+    };
+  }
+  const windowDeg = 2 * ((Math.asin(Math.min(1, reg.limitDeg / reg.tiltDeg)) * 180) / Math.PI);
+  const windowDays = Math.max(
+    1,
+    Math.round((windowDeg / 360) * (mc.eclipseYearHours / c.dayHours)),
+  );
+  const every = Math.round(mc.eclipseYearHours / c.dayHours / 2);
+  return {
+    flat: false,
+    head: "Eclipse seasons",
+    text: `about every ${every.toLocaleString("en-US")} days the sun lines up with the moon's path; eclipses happen only near those times (a window of about ${windowDays} ${windowDays === 1 ? "day" : "days"}).`,
+    windowDays,
+    tiltDeg: tilt,
+  };
 }
 
 /** The planet's moons as plain sentences about their cycles. */

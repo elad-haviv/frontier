@@ -116,7 +116,8 @@ test("Generate system makes moons, belts and comets; the Moons stage lists them 
   await pickStage(page, 5);
   await expect(page.getByTestId("moon-diagram")).toBeVisible();
   await expect(page.getByTestId("tides")).toContainText(/Tides are|No moons/);
-  await expect(page.getByText("Roche limit").first()).toBeVisible();
+  await expect(page.getByText("Solid moons break up inside here").first()).toBeVisible();
+  await expect(page.getByText("Rings stay rings inside here").first()).toBeVisible();
   await noSidewaysScroll(page);
   // Another planet has its own list (a giant has many moons).
   const picker = page.getByRole("combobox", { name: "Planet whose moons are shown" });
@@ -144,7 +145,7 @@ test("editing a moon shows a physical warning in plain words, and undo takes it 
   await expect(warning).toBeVisible();
   await expect(warning).toContainText(/Roche limit|hit the planet/);
   await expect(page.getByTestId("moon-diagram").locator(".ws-warn-mark")).toBeVisible();
-  await expect(moonItems(page).first()).toContainText("warning");
+  await expect(moonItems(page).first()).toContainText(/Would hit the planet|break-up line/);
   // And the other way: far out, past where the star's pull wins.
   await dist.fill("1000");
   await expect(page.locator(".ws-warning[data-code]").first()).toContainText(
@@ -264,16 +265,26 @@ test("the clock agrees with the planet card, and the calendar has a day for ever
   const cycles = page.getByLabel("Cycles");
   await expect(cycles).toContainText("Earth days");
   const earthDays = Number(
-    /= ([\d.,]+) Earth days/.exec((await cycles.textContent()) ?? "")?.[1]?.replace(",", ""),
+    /\(([\d.,]+) Earth days\)/.exec((await cycles.textContent()) ?? "")?.[1]?.replace(",", ""),
   );
   expect(Math.round(earthDays)).toBe(cardYear);
   await expect(cycles).toContainText(/Month of/);
-  const cal = page.getByTestId("calendar").getByRole("listitem");
-  const n = await cal.count();
+  // The calendar is its own tab, grouped by the twelve months; every day is a button.
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(page.getByTestId("calendar")).toBeVisible();
+  const n = await page.getByTestId("calendar").locator("[data-day]").count();
   expect(n).toBeGreaterThanOrEqual(cardYear - 2);
   expect(n).toBeLessThanOrEqual(cardYear + 1);
-  await expect(page.getByTestId("moon-days")).toContainText("New moons fall on days");
+  await expect(page.getByTestId("calendar").locator("section[data-month]")).toHaveCount(12);
+  await expect(page.getByTestId("moon-days")).toContainText(/Full moons: \d+ this year/);
   await expect(page.getByTestId("day-summary")).toContainText("Year 1, day 1");
+  // Choosing a day sets the sky to its noon and says what the day holds.
+  await page
+    .getByRole("button", { name: /^Day 7[:\s]/ })
+    .first()
+    .click();
+  await expect(page.getByTestId("sky-date")).toContainText("day 7, 12:00");
+  await expect(page.getByTestId("sky-note")).toContainText("Year 1, day 7");
   // The twelve months of the surface map, and the seasons.
   await page.getByText("The surface map's twelve months").click();
   await expect(
@@ -355,7 +366,7 @@ test("jumping to the next eclipse lands on it, and a solar eclipse can be watche
   const first = await page.getByTestId("sky-date").textContent();
   await page.getByTestId("next-event").click();
   await expect(page.getByTestId("sky-date")).not.toHaveText(first ?? "");
-  await page.getByRole("button", { name: "Previous" }).click();
+  await page.getByRole("button", { name: /Earlier/ }).click();
   await expect(page.getByTestId("sky-date")).toHaveText(first ?? "");
   await noSidewaysScroll(page);
 });
@@ -375,4 +386,68 @@ test("the time can play and be paused, and a place can be chosen", async ({ page
   await page.getByRole("combobox", { name: "Place" }).selectOption("equator");
   await expect(page.getByRole("spinbutton", { name: "Latitude" })).toHaveValue("0");
   await noSidewaysScroll(page);
+});
+
+test("the calendar days are keyboard buttons, and the sky page puts the time control before the list", async ({
+  page,
+}, info) => {
+  await setup(page, "Solar keys", info);
+  await addMoonToWorld(page);
+  await pickStage(page, 7);
+  // The view tabs stay on one line, whatever the width.
+  const tabs = page.locator(".ws-viewtabs button");
+  const first = (await tabs.first().boundingBox())!;
+  const last = (await tabs.last().boundingBox())!;
+  expect(Math.abs(first.y - last.y)).toBeLessThan(4);
+  // The picture, then the time control, then the list of what is in the sky.
+  const before = (a: string, b: string) =>
+    page.evaluate(
+      ([x, z]) =>
+        !!(
+          document.querySelector(x!)!.compareDocumentPosition(document.querySelector(z!)!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      [a, b],
+    );
+  expect(await before("[data-testid=sky-view]", ".ws-time-block")).toBe(true);
+  expect(await before(".ws-time-block", "[data-testid=sky-list]")).toBe(true);
+  // Nothing steps back from year 1, day 1.
+  await expect(page.getByRole("button", { name: "−1 year", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  const day1 = page.getByRole("button", { name: /^Day 1[:\s]/ }).first();
+  await day1.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("[data-day-btn='2']")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[data-day-btn='10']")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("sky-date")).toContainText("day 10, 12:00");
+});
+
+test("a ring is a thin line from the equator and an arch elsewhere", async ({ page }, info) => {
+  await setup(page, "Solar ring", info);
+  await pickStage(page, 5);
+  await page.getByRole("button", { name: "Add a ring" }).click();
+  await expect(page.getByTestId("ring-edit")).toBeVisible();
+  await pickStage(page, 7);
+  await page.getByRole("combobox", { name: "Place" }).selectOption("equator");
+  await expect(page.getByTestId("sky-rings")).toContainText("edge-on");
+  await expect(page.locator("[data-sky=ring][data-edge-on=true]")).toBeAttached();
+  await page.getByRole("combobox", { name: "Place" }).selectOption("mid-n");
+  await expect(page.getByTestId("sky-rings")).toContainText("arch across the southern sky");
+  await expect(page.locator("[data-sky=ring][data-edge-on=true]")).toHaveCount(0);
+});
+
+test("a gas giant gets no tide alert", async ({ page }, info) => {
+  await setup(page, "Solar giant", info);
+  await page.getByRole("button", { name: /Generate system/ }).click();
+  await pickStage(page, 5);
+  const picker = page.getByRole("combobox", { name: "Planet whose moons are shown" });
+  const labels = await picker.locator("option").allTextContents();
+  const i = labels.findIndex((t) => /gas giant/.test(t));
+  expect(i).toBeGreaterThanOrEqual(0);
+  await picker.selectOption({ index: i });
+  await expect(page.getByTestId("tides")).toHaveCount(0);
+  await expect(page.locator(".ws-tides.is-alert")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 3 })).toContainText(/planet|\bof\b/);
 });

@@ -10,13 +10,18 @@ import {
   deriveRing,
   deriveTides,
   distanceForPeriod,
+  eclipseRegime,
   editSystem,
   generateMoonsInto,
   generateSystem,
   hostTideRangeM,
   moonLabel,
   patchMoon,
+  periodText,
   removeMoon,
+  ringMassWords,
+  rocheLimits,
+  tonnesWords,
   systemSchema,
   systemStageRows,
   toggleStageLock,
@@ -337,5 +342,145 @@ describe("saved worlds", () => {
     const back = parseInputs(raw);
     expect(back.system!.moons.length).toBe(1);
     expect(back.planet.tideRangeM).toBeGreaterThan(0);
+  });
+});
+
+const giantBody = (): PlanetBody =>
+  earthBody({ id: "g", name: "", type: "gas-giant", massEarth: 95, semiMajorAU: 9 });
+
+describe("the two Roche limits the moons diagram draws (fifth review)", () => {
+  it("a ring's limit (loose material) lies farther out than a solid moon's, for the same planet", () => {
+    const s = sys([earthBody()], [theMoon()]);
+    const l = rocheLimits(s, "world", "")!;
+    expect(l.ringKm).toBeGreaterThan(l.solidKm * 1.5);
+    expect(l.solidFor).toBe("a rock moon");
+    expect(l.ringFor).toBe("ice");
+    // Earth: a rock moon breaks up inside about 1.26 * (5.51/3.3)^(1/3) = 1.5 radii; ice rubble inside 2.44 * (5.51/0.9)^(1/3) = 4.4.
+    expect(l.solidKm / 6371).toBeGreaterThan(1.4);
+    expect(l.solidKm / 6371).toBeLessThan(1.6);
+    expect(l.ringRadii).toBeGreaterThan(4);
+    expect(l.ringRadii).toBeLessThan(4.6);
+  });
+
+  it("selecting a ring takes the ring's own material; selecting a moon takes that moon's density", () => {
+    const s = sys([earthBody()], [theMoon({ type: "icy", radiusKm: 400, massLunar: null })]);
+    const ring = addRing(s, "world")!;
+    s.rings[0]!.material = "rock";
+    const rockRing = rocheLimits(s, "world", ring)!;
+    const iceDefault = rocheLimits(s, "world", "")!;
+    expect(rockRing.ringFor).toBe("this ring");
+    expect(rockRing.ringRadii).toBeLessThan(iceDefault.ringRadii);
+    const moonLimit = rocheLimits(s, "world", "m1")!;
+    expect(moonLimit.solidFor).toBe("this moon");
+    expect(moonLimit.solidKm).toBeGreaterThan(iceDefault.solidKm);
+    expect(rocheLimits(s, "nowhere", "")).toBeNull();
+  });
+
+  it("a ring's panel limit is the same number the diagram's outer circle uses", () => {
+    const s = sys([giantBody()]);
+    const id = addRing(s, "g")!;
+    const f = deriveRing(
+      s,
+      s.rings.find((r) => r.id === id)!,
+    )!;
+    expect(rocheLimits(s, "g", id)!.ringRadii).toBeCloseTo(f.rocheRadii, 9);
+  });
+});
+
+describe("eclipses by the tilt of the moon's path (fifth review)", () => {
+  it("a flat path eclipses at nearly every new and full moon, a tilted one only in seasons", () => {
+    const s = sys(
+      [earthBody()],
+      [theMoon({ inclinationDeg: 0.8 }), theMoon({ id: "m2", inclinationDeg: 5.1 })],
+    );
+    const flat = eclipseRegime(s, s.moons[0]!)!;
+    const tilted = eclipseRegime(s, s.moons[1]!)!;
+    expect(flat.flat).toBe(true);
+    expect(tilted.flat).toBe(false);
+    // The limit for our Moon is about one and a half degrees.
+    expect(tilted.limitDeg).toBeGreaterThan(1.2);
+    expect(tilted.limitDeg).toBeLessThan(1.8);
+  });
+
+  it("a backwards orbit counts its tilt from the other side", () => {
+    const s = sys([earthBody()], [theMoon({ inclinationDeg: 179.2 })]);
+    const r = eclipseRegime(s, s.moons[0]!)!;
+    expect(r.tiltDeg).toBeCloseTo(0.8, 6);
+    expect(r.flat).toBe(true);
+  });
+});
+
+describe("tides are only a warning on a world with a sea (fifth review)", () => {
+  it("a gas giant has no tide box: it is marked gaseous and never an alert", () => {
+    const s = sys([giantBody()], []);
+    for (let i = 0; i < 4; i++) addMoon(s, 3, "g", { semiMajorKm: 200000 + i * 100000 });
+    const t = deriveTides(s, "g")!;
+    expect(t.gaseous).toBe(true);
+    expect(t.alert).toBe(false);
+    expect(t.springM).toBeGreaterThan(0.5);
+  });
+
+  it("with more than one moon the words say highest and lowest tides, with one they say new and full moon", () => {
+    const one = sys([earthBody()], [theMoon()]);
+    expect(deriveTides(one, "world")!.words).toContain("new and full moon");
+    const two = sys([earthBody()], [theMoon(), theMoon({ id: "m2", semiMajorKm: 600000 })]);
+    const w = deriveTides(two, "world")!.words;
+    expect(w).toContain("highest tides");
+    expect(w).toContain("lowest");
+    expect(w).not.toContain("new and full moon");
+  });
+
+  it("the alert shows only above 3 m on the world being built", () => {
+    const s = sys([earthBody()], [theMoon({ semiMajorKm: 60000, massLunar: 40, radiusKm: 4000 })]);
+    const t = deriveTides(s, "world")!;
+    expect(t.springM).toBeGreaterThan(3);
+    expect(t.alert).toBe(true);
+    const calm = sys([earthBody()], [theMoon()]);
+    expect(deriveTides(calm, "world")!.alert).toBe(false);
+    // The same moon round another rocky planet is not "the world": no alert.
+    const other = sys(
+      [earthBody({ id: "x" }), earthBody({ id: "world", semiMajorAU: 2 })],
+      [theMoon({ hostId: "x", semiMajorKm: 60000, massLunar: 40, radiusKm: 4000 })],
+    );
+    other.hostId = "world";
+    expect(deriveTides(other, "x")!.alert).toBe(false);
+  });
+});
+
+describe("numbers in words (fifth review)", () => {
+  it("a short period is hours and minutes, a long one days", () => {
+    expect(periodText(1.5 / 24)).toBe("1 h 30 min");
+    expect(periodText(3 / 24)).toBe("3 h");
+    expect(periodText(40 / 1440)).toBe("40 min");
+    expect(periodText(1.99)).toMatch(/h/);
+    expect(periodText(27.32)).toBe("27.3 days");
+    expect(periodText(2.5)).toBe("2.50 days");
+    expect(periodText(400)).toBe("400 days");
+  });
+
+  it("a ring's mass is compared with Saturn's rings and never printed with an exponent", () => {
+    const w = ringMassWords(180);
+    expect(w).toContain("Saturn's rings");
+    expect(w).toContain("180 trillion tonnes");
+    expect(w).toContain("0.01 of");
+    expect(w).not.toMatch(/e\+|×\s*10/);
+    expect(ringMassWords(15000)).toContain("1.0 times");
+    expect(ringMassWords(1e6)).toMatch(/^about \d+ times/);
+    expect(ringMassWords(0.001)).toContain("much less than a thousandth");
+  });
+
+  it("tonnes use thousand, million, billion and trillion", () => {
+    expect(tonnesWords(5)).toBe("5 tonnes");
+    expect(tonnesWords(2500)).toBe("2.5 thousand tonnes");
+    expect(tonnesWords(3e9)).toBe("3 billion tonnes");
+    expect(tonnesWords(1.8e14)).toBe("180 trillion tonnes");
+  });
+
+  it("every warning has a few words of its own for a list", () => {
+    const s = sys([earthBody()], [theMoon({ semiMajorKm: 7000 })]);
+    const f = deriveMoon(s, s.moons[0]!)!;
+    expect(f.warnings.length).toBeGreaterThan(0);
+    for (const w of f.warnings) expect(w.short.length).toBeGreaterThan(3);
+    expect(f.warnings[0]!.short).toBe("Would hit the planet");
   });
 });

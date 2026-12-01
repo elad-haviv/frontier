@@ -22,6 +22,7 @@ import {
   deriveRing,
   deriveTides,
   distanceForPeriod,
+  eclipseRegime,
   generateMoonsInto,
   hostFacts,
   kmWords,
@@ -29,10 +30,12 @@ import {
   moonLabel,
   patchMoon,
   patchRing,
+  periodText,
   removeMoon,
   removeRing,
   ringColor,
   ringLabel,
+  ringMassWords,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
 import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
@@ -46,6 +49,7 @@ export function MoonsPanel({
   sources,
   hostId,
   planetLabel,
+  planetName = planetLabel,
   selId,
   onSelect,
   planetChoices,
@@ -59,6 +63,8 @@ export function MoonsPanel({
   /** The planet whose moons are shown. */
   hostId: string;
   planetLabel: string;
+  /** What the planet is called in headings and sentences ("planet g" while it has only a letter). */
+  planetName?: string;
   /** The selected moon or ring (a moon's or ring's id), or "". */
   selId: string;
   onSelect: (id: string) => void;
@@ -85,7 +91,7 @@ export function MoonsPanel({
 
   const moonFacts = moon ? deriveMoon(system, moon, sources) : null;
   const ringFacts = ring ? deriveRing(system, ring, sources) : null;
-  const bad = (m: MoonBody) => (deriveMoon(system, m, sources)?.warnings.length ?? 0) > 0;
+  const eclipse = moon ? eclipseRegime(system, moon, sources) : null;
   const [dLo, dHi] = myth ? [R * 1.0, host.hillKm * 3] : [R * 1.05, host.hillKm];
 
   return (
@@ -105,18 +111,29 @@ export function MoonsPanel({
         </select>
       </label>
       <h3>
-        Moons and rings of {planetLabel}
+        Moons and rings of {planetName}
         {isHostWorld && <span className="ws-tag">this world</span>}
       </h3>
-      {tides && (
-        <div className="ws-tides" data-testid="tides">
+      {tides && tides.gaseous && moons.length > 0 && (
+        <dl className="ws-facts" aria-label="Tides" data-testid="tidal-stretch">
+          <Fact k="Tidal stretch">
+            its moons pull the planet&rsquo;s cloud tops about{" "}
+            {tides.springM >= 10 ? Math.round(tides.springM) : tides.springM.toFixed(1)} m out of
+            round (no sea to feel it)
+          </Fact>
+        </dl>
+      )}
+      {tides && !tides.gaseous && (
+        <div
+          className={`ws-tides${tides.alert ? " is-alert" : " ws-note"}`}
+          data-testid="tides"
+          data-alert={tides.alert ? "true" : undefined}
+        >
           <p>{tides.words}</p>
           <p className="ws-hint">
-            {host.planet.type === "gas-giant" || host.planet.type === "ice-giant"
-              ? ""
-              : tides.stabilisesTilt
-                ? "A big moon holds the planet's tilt steady over millions of years."
-                : "No big moon: the tilt can wander over millions of years (Mars does)."}
+            {tides.stabilisesTilt
+              ? "A big moon holds the planet's tilt steady over millions of years."
+              : "No big moon: the tilt can wander over millions of years (Mars does)."}
             {isHostWorld
               ? " This world's tides go to the surface: strong tides wear its coasts more when erosion runs."
               : ""}
@@ -174,10 +191,14 @@ export function MoonsPanel({
 
       {moons.length === 0 && rings.length === 0 && (
         <p className="ws-hint" data-testid="no-moons">
-          {planetLabel} has no moons or rings
-          {system.made.moons
-            ? ". That is a result too: many planets have none."
-            : " yet. Make some, or add one by hand."}
+          {system.made.moons ? (
+            <>{planetName} has no moons or rings. That is a result too: many planets have none.</>
+          ) : (
+            <>
+              <b>No moons yet.</b> A world like this usually gets one to three; a giant gets many.
+              Make moons picks them from the seed; you can then change or remove any.
+            </>
+          )}
         </p>
       )}
       {(moons.length > 0 || rings.length > 0) && (
@@ -188,6 +209,7 @@ export function MoonsPanel({
         >
           {moons.map((m) => {
             const f = deriveMoon(system, m, sources);
+            const warn = f?.warnings[0];
             return (
               <li key={m.id}>
                 <button
@@ -202,9 +224,16 @@ export function MoonsPanel({
                   <span className="ws-body-sub">
                     {MOON_TYPE_NAMES[m.type]}, {Math.round(m.radiusKm).toLocaleString("en-US")} km
                     wide
-                    {f ? `, every ${days(f.periodDays)} days` : ""}
+                    {f ? `, every ${periodText(f.periodDays)}` : ""}
                     {m.locked ? " · locked" : ""}
-                    {bad(m) ? " · warning" : ""}
+                    {warn ? (
+                      <>
+                        {" · "}
+                        <span className="ws-warn-text">&#9888; {warn.short}</span>
+                      </>
+                    ) : (
+                      ""
+                    )}
                   </span>
                 </button>
               </li>
@@ -301,7 +330,9 @@ export function MoonsPanel({
                 />
                 <NumberField
                   label="Period"
-                  unit="days"
+                  unit={
+                    moonFacts.periodDays < 2 ? `days = ${periodText(moonFacts.periodDays)}` : "days"
+                  }
                   value={Number(moonFacts.periodDays.toPrecision(5))}
                   min={0.01}
                   max={100000}
@@ -388,7 +419,7 @@ export function MoonsPanel({
           )}
           <dl className="ws-facts" aria-label="What follows from this moon">
             <Fact k="Period">
-              {days(moonFacts.periodDays)} days round the planet
+              {periodText(moonFacts.periodDays)} round the planet
               {moonFacts.retrograde ? " (backwards)" : ""}
             </Fact>
             <Fact k="Mass">
@@ -410,6 +441,15 @@ export function MoonsPanel({
                 : `${moonFacts.heatingWm2.toFixed(moonFacts.heatingWm2 < 0.1 ? 3 : 2)} W/m²`}{" "}
               (Io: about 2)
             </Fact>
+            {eclipse && (
+              <Fact k="Eclipses">
+                Tilted {eclipse.tiltDeg.toFixed(1)}° to the planet&rsquo;s orbit:{" "}
+                {eclipse.flat
+                  ? "eclipses almost every month"
+                  : "eclipses only in short seasons, a few times a year"}{" "}
+                (our Moon: 5.1°, a few a year)
+              </Fact>
+            )}
             <Fact k="Tide it raises">
               {moonFacts.tideM.toFixed(2)} m on the planet (our Moon: 0.37 m)
             </Fact>
@@ -465,7 +505,7 @@ export function MoonsPanel({
             scale="log"
             format={(v) => `${v} planet radii`}
             onChange={(v) => setRing(ring.id, "Ring outer edge", { outerRadii: v }, "ring.out")}
-            hint={`Material of this kind holds together out to ${ringFacts.rocheRadii.toFixed(1)} planet radii (the Roche limit). Saturn's rings reach 2.3.`}
+            hint={`Ring material of this kind stays a ring out to ${ringFacts.rocheRadii.toFixed(1)} planet radii; past that it clumps into moons. Saturn's rings reach 2.3.`}
           />
           <Slider
             label="Thickness"
@@ -512,7 +552,7 @@ export function MoonsPanel({
             <Fact k="Width">
               {kmWords(ringFacts.innerKm)} to {kmWords(ringFacts.outerKm)} from the centre
             </Fact>
-            <Fact k="Mass">about {ringFacts.massE15kg.toExponential(1)} × 10¹⁵ kg</Fact>
+            <Fact k="Mass">{ringMassWords(ringFacts.massE15kg)}</Fact>
           </dl>
           <div className="ws-actions">
             <label className="ww-check">

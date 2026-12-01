@@ -27,6 +27,7 @@ import {
   M_MOON_KG,
   M_SUN_KG,
   R_EARTH_KM,
+  R_SUN_KM,
   periodSeconds,
 } from "./kepler.ts";
 import {
@@ -112,6 +113,8 @@ export interface MoonWarning {
     | "no-heat"
     | "ring-overlap";
   text: string;
+  /** A few words for a list ("Would hit the planet"). */
+  short: string;
 }
 
 export interface MoonFacts {
@@ -218,33 +221,39 @@ export function deriveMoon(
   if (periKm < host.radiusKm + moon.radiusKm) {
     warnings.push({
       code: "inside-planet",
+      short: "Would hit the planet",
       text: "It would hit the planet: its closest point is below the planet's surface.",
     });
   } else if (periKm < rocheSolidKm) {
     warnings.push({
       code: "roche",
+      short: "Inside the break-up line",
       text: `Too close: inside the Roche limit (about ${fmtKm(rocheSolidKm)}) the planet's pull tears a moon apart. It would become a ring.`,
     });
   } else if (periKm < rocheLooseKm) {
     warnings.push({
       code: "roche-loose",
+      short: "Near the break-up line",
       text: `Close to the Roche limit (about ${fmtKm(rocheLooseKm)} for a loose pile of rubble): only a solid body survives here.`,
     });
   }
   if (apoKm > host.hillKm) {
     warnings.push({
       code: "hill",
+      short: "Too far: drifts away",
       text: `Too far: beyond the planet's Hill sphere (${fmtKm(host.hillKm)}) the star's pull wins and the moon is lost.`,
     });
   } else if (apoKm > stableLimitKm) {
     warnings.push({
       code: "hill-edge",
+      short: "Probably unstable",
       text: `Probably unstable: orbits ${retrograde ? "going backwards" : "going the planet's way"} last only inside about ${fmtKm(stableLimitKm)} (${retrograde ? "0.7" : "half"} of the Hill sphere).`,
     });
   }
   if (massKg > host.massKg * 0.1) {
     warnings.push({
       code: "heavy",
+      short: "A double planet",
       text: "More than a tenth of the planet's mass: this is a double planet, and both circle a point between them.",
     });
   }
@@ -259,6 +268,7 @@ export function deriveMoon(
     if (gap < 3.5 * mutual && o.id > moon.id) {
       warnings.push({
         code: "crowded",
+        short: "Crowds another moon",
         text: `Very close to another moon (${o.name || o.id}): their orbits are likely unstable.`,
       });
     }
@@ -266,6 +276,7 @@ export function deriveMoon(
   if (moon.type === "volcanic" && heatingWm2 < 0.05) {
     warnings.push({
       code: "no-heat",
+      short: "Nothing heats it",
       text: `Nothing heats it: tides from the planet give only ${heatingWm2.toFixed(3)} W/m² (Io gets about 2). A volcanic moon needs a more eccentric orbit or a bigger planet.`,
     });
   }
@@ -273,6 +284,7 @@ export function deriveMoon(
     if (a > r.innerRadii * host.radiusKm && a < r.outerRadii * host.radiusKm) {
       warnings.push({
         code: "ring-overlap",
+        short: "Sits inside a ring",
         text: `It sits inside a ring (${r.name || r.id}); it would clear a gap there.`,
       });
     }
@@ -348,6 +360,129 @@ export function ringLabel(system: SystemInputs, ring: RingBand, hostLabel: strin
   return own.length > 1 ? `${hostLabel} ring ${own.indexOf(ring) + 1}` : `${hostLabel} rings`;
 }
 
+// ---- The two Roche limits, as the diagram draws them ----------------------------------------------------------------
+
+export interface RocheLimits {
+  /** Inside this a solid moon is torn apart (km), and what it is worked out for. */
+  solidKm: number;
+  solidFor: string;
+  /** Out to this ring material stays a ring; past it, it clumps into moons (km and planet radii). */
+  ringKm: number;
+  ringRadii: number;
+  ringFor: string;
+}
+
+/**
+ * Both limits for one planet: the solid-moon limit of the selected moon (a rock moon of density 3.3
+ * when a ring or nothing is selected) and the ring limit of the selected ring (ice of density 0.9
+ * when nothing, or a moon, is selected). The two are different numbers, and the diagram draws both.
+ */
+export function rocheLimits(
+  system: SystemInputs,
+  hostId: string,
+  selectedId = "",
+  sources: SystemSources = deriveSources(system),
+): RocheLimits | null {
+  const host = hostFacts(system, hostId, sources);
+  if (!host) return null;
+  const moon = system.moons.find((m) => m.id === selectedId && m.hostId === hostId);
+  const ring = system.rings.find((r) => r.id === selectedId && r.hostId === hostId);
+  const moonFacts = moon ? deriveMoon(system, moon, sources) : null;
+  const ringFacts = ring ? deriveRing(system, ring, sources) : null;
+  const solidKm =
+    moonFacts?.rocheSolidKm ?? 1.26 * host.radiusKm * Math.cbrt(host.densityGcc / 3.3);
+  const ringRadii = ringFacts?.rocheRadii ?? 2.44 * Math.cbrt(host.densityGcc / 0.9);
+  return {
+    solidKm,
+    solidFor: moonFacts ? "this moon" : "a rock moon",
+    ringKm: ringRadii * host.radiusKm,
+    ringRadii,
+    ringFor: ringFacts ? "this ring" : "ice",
+  };
+}
+
+// ---- Will its orbit make eclipses ------------------------------------------------------------------------------------
+
+export interface EclipseRegime {
+  /** The tilt of the moon's path against the planet's orbit, 0 to 90 degrees (backwards orbits count the same). */
+  tiltDeg: number;
+  /** The tilt up to which every new moon (and full moon) makes an eclipse somewhere, degrees. */
+  limitDeg: number;
+  /** The path is flatter than the limit: nearly every new and full moon is an eclipse. */
+  flat: boolean;
+}
+
+/** The moon's tilt against the size of the eclipse limit (the sun's and moon's radii plus the moon's parallax). */
+export function eclipseRegime(
+  system: SystemInputs,
+  moon: MoonBody,
+  sources: SystemSources = deriveSources(system),
+): EclipseRegime | null {
+  const host = hostFacts(system, moon.hostId, sources);
+  if (!host) return null;
+  const sunKm = host.planet.semiMajorAU * AU_KM;
+  const ang = (r: number, d: number) => Math.asin(Math.min(1, r / d));
+  const sunR = ang(sources.primary.radiusSolar * R_SUN_KM, sunKm);
+  const moonR = ang(moon.radiusKm, moon.semiMajorKm);
+  const parallax = ang(host.radiusKm, moon.semiMajorKm) - ang(host.radiusKm, sunKm);
+  const limitDeg = ((sunR + moonR + parallax) * 180) / Math.PI;
+  const tiltDeg = moon.inclinationDeg > 90 ? 180 - moon.inclinationDeg : moon.inclinationDeg;
+  return { tiltDeg, limitDeg, flat: tiltDeg < limitDeg };
+}
+
+// ---- Words for numbers --------------------------------------------------------------------------------------------------
+
+/** A period: hours and minutes under two days ("1 h 30 min"), else days. */
+export function periodText(days: number): string {
+  if (days < 2) {
+    const total = Math.max(1, Math.round(days * 1440));
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+  }
+  return `${days >= 100 ? days.toFixed(0) : days >= 10 ? days.toFixed(1) : days.toFixed(2)} days`;
+}
+
+const BIG = [
+  [1e18, "quintillion"],
+  [1e15, "quadrillion"],
+  [1e12, "trillion"],
+  [1e9, "billion"],
+  [1e6, "million"],
+  [1e3, "thousand"],
+] as const;
+
+/** A count of tonnes in words ("180 trillion tonnes"). Never uses an exponent. */
+export function tonnesWords(tonnes: number): string {
+  for (const [v, name] of BIG) {
+    if (tonnes >= v) {
+      const x = tonnes / v;
+      return `${x >= 100 ? Math.round(x) : Number(x.toPrecision(2))} ${name} tonnes`;
+    }
+  }
+  return `${Math.round(tonnes)} tonnes`;
+}
+
+/** Saturn's rings weigh about 1.5e19 kg. */
+const SATURN_RINGS_E15KG = 15000;
+
+/** A ring's mass against Saturn's rings, with the plain count of tonnes. */
+export function ringMassWords(massE15kg: number): string {
+  const ratio = massE15kg / SATURN_RINGS_E15KG;
+  const tonnes = tonnesWords(massE15kg * 1e12);
+  const share =
+    ratio >= 10
+      ? `${Math.round(ratio)} times`
+      : ratio >= 0.95
+        ? `${ratio.toFixed(1)} times`
+        : ratio >= 0.095
+          ? `${ratio.toFixed(2)} of`
+          : ratio >= 0.00095
+            ? `${Number(ratio.toPrecision(1))} of`
+            : "much less than a thousandth of";
+  return `about ${share} Saturn's rings (${tonnes})`;
+}
+
 // ---- Rings ---------------------------------------------------------------------------------------------------------
 
 export interface RingFacts {
@@ -404,6 +539,10 @@ export interface TideFacts {
   /** The biggest moon against the star (quarter moons: neap tides). */
   neapM: number;
   strength: "almost none" | "weak" | "moderate" | "strong" | "extreme";
+  /** A gas or ice giant: no sea and no coast, so no tide to speak of (the pull only stretches its cloud tops). */
+  gaseous: boolean;
+  /** The tide is strong enough on this world itself to be a warning (above 3 m, and it is the world being built). */
+  alert: boolean;
   /** A big moon holds the axis steady: without one, the tilt wanders over millions of years. */
   stabilisesTilt: boolean;
   /** Plain sentence. */
@@ -447,16 +586,21 @@ export function deriveTides(
   const neapM = Math.abs(biggest - starM) + (sum - biggest - starM);
   const strength = tideWords(springM);
   const stabilisesTilt = moons.some((x) => x.m / host.massKg > 0.002);
+  const gaseous = host.planet.type === "gas-giant" || host.planet.type === "ice-giant";
   const words =
     moons.length === 0
       ? `No moons: only the star raises tides, ${strength === "almost none" ? "and they are almost none" : `${strength}`} (${springM.toFixed(2)} m).`
-      : `Tides are ${strength}: ${springM.toFixed(2)} m at new and full moon, ${neapM.toFixed(2)} m at the quarters (Earth: about ${EARTH_SPRING_TIDE_M} m).`;
+      : moons.length > 1
+        ? `Tides are ${strength}: ${springM.toFixed(2)} m at the highest tides, ${neapM.toFixed(2)} m at the lowest (Earth: about ${EARTH_SPRING_TIDE_M} m).`
+        : `Tides are ${strength}: ${springM.toFixed(2)} m at new and full moon, ${neapM.toFixed(2)} m at the quarters (Earth: about ${EARTH_SPRING_TIDE_M} m).`;
   return {
     moons: moons.map(({ id, rangeM }) => ({ id, rangeM })),
     starM,
     springM,
     neapM,
     strength,
+    gaseous,
+    alert: !gaseous && hostId === system.hostId && springM > 3,
     stabilisesTilt,
     words,
   };
