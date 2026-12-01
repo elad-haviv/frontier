@@ -1,5 +1,12 @@
 /** Small pieces the stages of the space level share: the change type, the entry box, "Coming later" and a plain list. */
-import { type ReactNode, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { entryUrl } from "../../../api.ts";
 import { useDeviceKeys } from "../../../aiKeys.ts";
 import { ActionButton } from "../../../components/ui/ActionButton.tsx";
@@ -306,4 +313,97 @@ export function svgPoint(
   if (!m) return [0, 0];
   const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
   return [p.x, p.y];
+}
+
+/** A small compass for a map drawn from above: an arrow with "N" above it, pointing up. `x` and `y` are its middle. */
+export function Compass({ x, y }: { x: number; y: number }) {
+  return (
+    <g className="sp-compass" aria-hidden="true" data-testid="compass">
+      <text x={x} y={y - 2.6} textAnchor="middle" className="sp-label sp-label-compass">
+        N
+      </text>
+      <path
+        d={`M${x} ${y - 1.6}V${y + 5}M${x - 1.2} ${y - 0.2}L${x} ${y - 1.8}L${x + 1.2} ${y - 0.2}`}
+      />
+    </g>
+  );
+}
+
+/**
+ * Keyboard use of a picture: one item of the map is tabbable at a time (the last one focused, or
+ * the first), the arrow keys move the focus to the nearest item in that direction. Items carry
+ * `data-nav="id"`. Spread `props` on the map's `<svg>` and give each item `tabIndex={tab(id, first)}`.
+ */
+export function useMapNav() {
+  const [active, setActive] = useState("");
+  const tab = (id: string, first: boolean): 0 | -1 => ((active ? active === id : first) ? 0 : -1);
+  const props = {
+    onFocus: (e: React.FocusEvent<SVGElement>) => {
+      const n = (e.target as Element).closest("[data-nav]");
+      if (n) setActive(n.getAttribute("data-nav") ?? "");
+    },
+    onKeyDown: (e: KeyboardEvent<SVGElement>) => {
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+      const dir: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const d = dir[e.key];
+      const cur = (e.target as Element).closest("[data-nav]");
+      if (!d || !cur) return;
+      const c = cur.getBoundingClientRect();
+      const cx = c.left + c.width / 2;
+      const cy = c.top + c.height / 2;
+      let best: { el: Element; score: number } | null = null;
+      for (const el of Array.from(e.currentTarget.querySelectorAll("[data-nav]"))) {
+        if (el === cur) continue;
+        const r = el.getBoundingClientRect();
+        const dx = r.left + r.width / 2 - cx;
+        const dy = r.top + r.height / 2 - cy;
+        const along = dx * d[0] + dy * d[1];
+        if (along <= 0) continue;
+        const score = along + 2 * Math.abs(dx * d[1] - dy * d[0]);
+        if (!best || score < best.score) best = { el, score };
+      }
+      if (best) {
+        e.preventDefault();
+        (best.el as SVGElement).focus();
+      }
+    },
+  };
+  return { tab, props };
+}
+
+/** The ring drawn round the focused item of a map (an outline is not drawn on SVG parts). */
+export function FocusRing({ x, y, r }: { x: number; y: number; r: number }) {
+  return <circle cx={x} cy={y} r={r} className="sp-focusring" aria-hidden="true" />;
+}
+
+/**
+ * Label size in CSS pixels, not picture units: a map shown small (a phone) would otherwise print
+ * its words at 5 px. Returns a style that sets `--sp-fs`, the font size of every label in the map's units.
+ */
+export function useLabelSize(
+  ref: RefObject<SVGSVGElement | null>,
+  vbWidth: number,
+  vbHeight: number,
+  px = 13,
+): { style: CSSProperties | undefined; fs: number } {
+  const [fs, setFs] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const scale = Math.min(el.clientWidth / vbWidth, el.clientHeight / vbHeight);
+      if (scale > 0) setFs(Math.round((Math.max(12, Math.min(16, px)) / scale) * 100) / 100);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, vbWidth, vbHeight, px]);
+  return { style: fs ? ({ "--sp-fs": `${fs}px` } as CSSProperties) : undefined, fs };
 }

@@ -14,6 +14,7 @@ import {
   addConstellation,
   addNeighbour,
   addPlane,
+  countOf,
   addPortal,
   defaultSpace,
   defineSystem,
@@ -509,5 +510,58 @@ describe("space level: review 8, the sky chart's longitudes", () => {
     expect(all.length).toBeGreaterThan(10);
     const span = Math.max(...all) - Math.min(...all);
     expect(span).toBeGreaterThan(0.4);
+  });
+});
+
+describe("space level: review 8, travel sentences", () => {
+  const w = made();
+  const s = w.space!;
+  const stars = neighbourhoodOf(s, makeContextOf(w));
+  const [h, n] = [stars[0]!, stars[1]!];
+  const name = (id: string) => (id === h.id ? "Home" : id === n.id ? "Nadaae" : id);
+  const jumpSpace = (lanes: typeof s.routes.lanes) => ({
+    ...s,
+    routes: { ...s.routes, mode: "jump" as const, jumpLy: 8, jumpDays: 4, lanes },
+  });
+
+  it("a jump trip says the ship's time, then that a message can ride the ship while a signal takes years", () => {
+    const t = travelBetween(jumpSpace([]), h, n, name);
+    expect(t.words).toMatch(
+      /^By ship: 4 days \(one jump; jumps reach up to 8 light-years\)\. No lane joins these two stars yet\.$/,
+    );
+    expect(t.delayWords).toMatch(
+      /^A radio or light signal takes .+\. A message carried by ship takes 4 days\.$/,
+    );
+    expect(t.delayWords).not.toContain("nothing outruns light");
+  });
+
+  it("a trip along lanes lists the stars of the path", () => {
+    const lanes = [
+      {
+        id: "l1",
+        name: "",
+        a: h.id,
+        b: n.id,
+        kind: "lane" as const,
+        by: "hand" as const,
+        locked: false,
+      },
+    ];
+    const t = travelBetween(jumpSpace(lanes), h, n, name);
+    expect(t.words).toBe("By ship: 4 days, along 1 lane (Home \u2192 Nadaae).");
+    expect(t.path).toEqual([h.id, n.id]);
+  });
+
+  it("a slow ship says a signal is faster than any ship", () => {
+    const t = travelBetween(s, h, n, name);
+    expect(t.words).toContain("By ship:");
+    expect(t.delayWords).toMatch(/faster than any ship \(which takes /);
+  });
+
+  it("counts take their plural: 1 portal, 4 portals, 0 belts", () => {
+    expect(countOf(1, "portal")).toBe("1 portal");
+    expect(countOf(4, "portal")).toBe("4 portals");
+    expect(countOf(0, "belt")).toBe("0 belts");
+    expect(countOf(1, "moon")).toBe("1 moon");
   });
 });

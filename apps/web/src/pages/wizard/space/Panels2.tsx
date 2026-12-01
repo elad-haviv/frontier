@@ -245,7 +245,7 @@ export function StarsPanel({
                   value={star.x}
                   min={-200}
                   max={200}
-                  unit="ly"
+                  unit="light-years"
                   onCommit={(v) =>
                     change("Star place", (s) => patchNeighbour(s, star.id, { x: v }))
                   }
@@ -255,7 +255,7 @@ export function StarsPanel({
                   value={star.y}
                   min={-200}
                   max={200}
-                  unit="ly"
+                  unit="light-years"
                   onCommit={(v) =>
                     change("Star place", (s) => patchNeighbour(s, star.id, { y: v }))
                   }
@@ -412,6 +412,7 @@ export function SkyPanel({
         rows={rows}
         change={change}
         what="a sky from home's place in the galaxy, and a first set of constellations"
+        emptied={space.sky.constellations.length === 0}
       />
       <p className="ws-hint" data-testid="sky-sentence">
         {field.stars.length} stars can be seen from home. Where home lies in the galaxy sets how
@@ -654,10 +655,10 @@ export function RoutesPanel({
   const r = space.routes;
   const a = stars.find((s) => s.id === from);
   const b = stars.find((s) => s.id === to);
-  const trip = a && b ? travelBetween(space, a, b) : null;
+  const names = new Map(stars.map((s) => [s.id, s.home ? "Home" : s.name]));
+  const trip = a && b ? travelBetween(space, a, b, (id) => names.get(id) ?? id) : null;
   const warns = trip ? travelWarnings(space, trip) : [];
   const places = stars.filter((s) => s.home || s.defined || s.added || s.edited);
-  const names = new Map(stars.map((s) => [s.id, s.home ? "Home" : s.name]));
   const hasLane =
     a && b
       ? space.routes.lanes.some(
@@ -714,7 +715,7 @@ export function RoutesPanel({
             />
           )}
           <NumberField
-            label="Days one jump (or one gate) takes"
+            label={r.mode === "jump" ? "Days for one jump" : "Days to pass one gate"}
             value={r.jumpDays}
             min={0.01}
             max={3650}
@@ -765,19 +766,10 @@ export function RoutesPanel({
         {trip ? (
           <div className="sp-trip" data-testid="trip" aria-live="polite">
             <p>
-              <b>{lyWords(trip.distLy)}</b> apart. {trip.words}
+              <b>{lyWords(trip.distLy)} apart.</b>
             </p>
+            <p>{trip.words}</p>
             <p>{trip.delayWords}</p>
-            {trip.path.length > 2 && (
-              <p className="ws-hint">
-                By way of{" "}
-                {trip.path
-                  .slice(1, -1)
-                  .map((id) => names.get(id) ?? id)
-                  .join(", ")}
-                .
-              </p>
-            )}
             {warns.map((w) => (
               <p key={w} className="sp-warn">
                 {w}

@@ -93,59 +93,91 @@ export function lanePath(
   return null;
 }
 
-/** The time between two stars by the way the world travels, with the delay of a message. */
+/** "1 lane", "3 lanes". */
+export const countOf = (n: number, one: string, many = `${one}s`): string =>
+  `${nf(n, 0)} ${n === 1 ? one : many}`;
+
+/**
+ * The time between two stars by the way the world travels, in plain sentences: how far, the trip,
+ * and what a message takes (a signal at the speed of light, and a message carried by the ship, which
+ * can be quicker). `nameOf` names the stars of a path.
+ */
 export function travelBetween(
   space: SpaceInputs,
   a: Pick<NeighbourStar, "id" | "x" | "y" | "z">,
   b: Pick<NeighbourStar, "id" | "x" | "y" | "z">,
+  nameOf: (id: string) => string = (id) => id,
 ): Travel {
   const r = space.routes;
   const distLy = dist3(a, b);
-  const delayYears = distLy;
-  const delayWords = `A message takes ${durationWords(delayYears)} (nothing outruns light).`;
-  const base = { distLy, delayYears, delayWords, path: [a.id, b.id] };
+  const signal = `A radio or light signal takes ${durationWords(distLy)}`;
+  /** The message sentence: a signal is limited by light, a message that rides the ship is not. */
+  const messages = (shipYears: number | null, carrier: string): string => {
+    if (shipYears === null) return `${signal}.`;
+    if (shipYears > distLy * 1.0001)
+      return `${signal}, faster than any ship (which takes ${durationWords(shipYears)}).`;
+    return `${signal}. A message carried by ${carrier} takes ${durationWords(shipYears)}.`;
+  };
+  const base = { distLy, path: [a.id, b.id], delayYears: distLy };
+  const named = (path: string[]): string => path.map(nameOf).join(" \u2192 ");
   switch (r.mode) {
     case "sublight": {
       const years = distLy / r.speedC;
       return {
         ...base,
         years,
-        words: `${durationWords(years)} at ${nf(r.speedC * 100, r.speedC < 0.1 ? 1 : 0)}% of the speed of light.`,
+        words: `By ship: ${durationWords(years)} at ${nf(r.speedC * 100, r.speedC < 0.1 ? 1 : 0)}% of the speed of light.`,
+        delayWords: messages(years, "ship"),
       };
     }
-    case "magic":
+    case "magic": {
+      const years = r.ritualDays / 365.25;
       return {
         ...base,
-        years: r.ritualDays / 365.25,
-        words: `${nf(r.ritualDays, 1)} days: a ritual takes you, whatever the distance.`,
+        years,
+        words: `By ritual: ${nf(r.ritualDays, 1)} days, whatever the distance.`,
+        delayWords: messages(years, "ritual"),
       };
+    }
     case "jump": {
       const path = lanePath(space, a.id, b.id);
       if (path && space.routes.lanes.length > 0) {
         const jumps = path.length - 1;
+        const years = (jumps * r.jumpDays) / 365.25;
         return {
           ...base,
           path,
-          years: (jumps * r.jumpDays) / 365.25,
-          words: `${jumps} jump${jumps === 1 ? "" : "s"} along the lanes, ${durationWords((jumps * r.jumpDays) / 365.25)}.`,
+          years,
+          words: `By ship: ${durationWords(years)}, along ${countOf(jumps, "lane")} (${named(path)}).`,
+          delayWords: messages(years, "ship"),
         };
       }
       const jumps = Math.max(1, Math.ceil(distLy / r.jumpLy));
+      const years = (jumps * r.jumpDays) / 365.25;
       return {
         ...base,
-        years: (jumps * r.jumpDays) / 365.25,
-        words: `${jumps} jump${jumps === 1 ? "" : "s"} of up to ${lyWords(r.jumpLy)} (no lane joins them yet), ${durationWords((jumps * r.jumpDays) / 365.25)}.`,
+        years,
+        words: `By ship: ${durationWords(years)} (${jumps === 1 ? "one jump" : countOf(jumps, "jump")}; jumps reach up to ${lyWords(r.jumpLy)}). No lane joins these two stars yet.`,
+        delayWords: messages(years, "ship"),
       };
     }
     case "gates": {
       const path = lanePath(space, a.id, b.id, "gate");
-      if (!path) return { ...base, years: null, words: "No chain of gates joins these two stars." };
+      if (!path)
+        return {
+          ...base,
+          years: null,
+          words: "No chain of gates joins these two stars.",
+          delayWords: messages(null, "ship"),
+        };
       const hops = path.length - 1;
+      const years = (hops * r.jumpDays) / 365.25;
       return {
         ...base,
         path,
-        years: (hops * r.jumpDays) / 365.25,
-        words: `${hops} gate${hops === 1 ? "" : "s"}, ${durationWords((hops * r.jumpDays) / 365.25)}.`,
+        years,
+        words: `By ship: ${durationWords(years)}, through ${countOf(hops, "gate")} (${named(path)}).`,
+        delayWords: messages(years, "ship"),
       };
     }
   }

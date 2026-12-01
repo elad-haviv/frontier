@@ -15,8 +15,12 @@ import {
   type SpaceStageId,
   SPACE_STAGES,
   PRIME_PLANE,
+  addEvent,
   addNeighbour,
   contextOf,
+  countOf,
+  eventFacts,
+  makeStage,
   editSpace,
   galaxyFacts,
   makeContextOf,
@@ -77,13 +81,44 @@ const STAGES_OF_VIEW: Record<View, SpaceStageId[]> = {
   planes: ["planes"],
   time: ["events"],
 };
-const VIEWS: { id: View; text: string; title: string }[] = [
-  { id: "universe", text: "Universe", title: "The universe card: its age, laws and forces" },
-  { id: "galaxy", text: "Galaxy", title: "The galaxy from above, with home marked" },
-  { id: "near", text: "Neighbourhood", title: "The stars around home" },
-  { id: "sky", text: "Sky chart", title: "The whole sky from home, and its constellations" },
-  { id: "planes", text: "Planes", title: "The planes and the portals between them" },
-  { id: "time", text: "Timeline", title: "Cosmic events on one line of time" },
+const VIEWS: { id: View; text: string; title: string; picture: string }[] = [
+  {
+    id: "universe",
+    text: "Universe",
+    title: "Universe (stage 1): its age, laws and forces",
+    picture: "on the universe card",
+  },
+  {
+    id: "galaxy",
+    text: "Galaxy",
+    title:
+      "Galaxy (stages 2 and 4): the galaxy from above, with home marked and its special objects",
+    picture: "on the galaxy map",
+  },
+  {
+    id: "near",
+    text: "Neighbourhood",
+    title: "Neighbourhood (stages 3 and 6): the stars around home and the routes between them",
+    picture: "on the neighbourhood map",
+  },
+  {
+    id: "sky",
+    text: "Sky chart",
+    title: "Sky chart (stage 5): the whole sky from home, and its constellations",
+    picture: "on the sky chart",
+  },
+  {
+    id: "planes",
+    text: "Planes",
+    title: "Planes (stage 7): the planes and the portals between them",
+    picture: "on the planes diagram",
+  },
+  {
+    id: "time",
+    text: "Timeline",
+    title: "Timeline (stage 8): cosmic events on one line of time",
+    picture: "on the timeline",
+  },
 ];
 
 export function SpaceScreen({
@@ -159,6 +194,10 @@ export function SpaceScreen({
     tripFrom && tripTo && stage === "routes"
       ? { a: tripFrom, b: tripTo, path: pathOf(space, stars, tripFrom, tripTo) }
       : null;
+  const seen = useMemo(
+    () => Object.fromEntries(space.events.map((e) => [e.id, eventFacts(e, stars).seenYearsAgo])),
+    [space.events, stars],
+  );
   const cultureConstellations = space.sky.constellations.filter((c) => c.cultureId === cultureId);
   const galaxy = useMemo(() => galaxyFacts(space.galaxy, inputs.seed), [space.galaxy, inputs.seed]);
 
@@ -274,8 +313,9 @@ export function SpaceScreen({
                 onClick={makeAll}
                 data-testid="make-space"
               >
-                <Icon icon={Dices} size="sm" /> Make space
+                <Icon icon={Dices} size="sm" /> Make all of space
               </button>
+              <span className="sp-tool-note">Locked stages and your own changes stay.</span>
               <div className="ww-undo">
                 <button
                   type="button"
@@ -308,9 +348,12 @@ export function SpaceScreen({
         {!inputs.space && (
           <p className="ws-stale sp-skeleton" role="status" data-testid="space-skeleton">
             <span className="ws-stale-text">
-              Space is a skeleton made for you: a galaxy like ours with home in the middle of its
-              habitable band. Nothing here changes the sky or any other level until you make a
-              stage.
+              <b>Space is optional.</b> It is the sky above your world: the galaxy it sits in, the
+              stars nearby, the constellations its people see, and other planes reached by portals.
+              Until you make something here, your world uses a plain starry sky. The picture below
+              is a skeleton made for you (a galaxy like ours with home in the middle of its
+              habitable band). <b>Make all of space</b> makes all eight stages at once; you can also
+              make one stage at a time with its own button.
             </span>
           </p>
         )}
@@ -331,14 +374,26 @@ export function SpaceScreen({
               className="ww-seg ws-viewtabs sp-viewtabs"
               items={VIEWS.map((v) => ({
                 id: v.id,
-                text: v.text,
+                text: (
+                  <>
+                    {v.text}
+                    <small className="sp-tab-stages" aria-hidden="true">
+                      {STAGES_OF_VIEW[v.id]
+                        .map((id) => SPACE_STAGES.findIndex((x) => x.id === id) + 1)
+                        .join(" · ")}
+                    </small>
+                  </>
+                ),
                 on: view === v.id,
                 onClick: () => showView(v.id),
                 title: v.title,
               }))}
             />
+            <p className="sp-showing" data-testid="showing">
+              Showing: {heading.number} {heading.title}, {VIEWS.find((v) => v.id === view)?.picture}
+            </p>
             {view === "universe" && (
-              <div className="ws-view sp-universe" data-testid="universe-card">
+              <div className="ws-view sp-universe sp-view-auto" data-testid="universe-card">
                 <h2>{inputs.mythMode ? "A mythological cosmos" : "A physical universe"}</h2>
                 <dl className="sp-card-facts">
                   <div>
@@ -365,16 +420,19 @@ export function SpaceScreen({
                   <div>
                     <dt>Planes</dt>
                     <dd>
-                      {space.planes.length} ({space.portals.length} portals)
+                      {countOf(space.planes.length, "plane")},{" "}
+                      {space.portals.length
+                        ? `joined by ${countOf(space.portals.length, "portal")}`
+                        : "no portals"}
                     </dd>
                   </div>
                 </dl>
                 {inputs.mythMode && space.universe.creation && (
                   <blockquote className="sp-story">{space.universe.creation}</blockquote>
                 )}
-                <p className="ws-hint">
-                  This card is the input of every level below: the star's age is limited by the
-                  universe's, and Myth mode here is the same switch everywhere.
+                <p className="sp-card-note">
+                  Everything below follows this card: no star can be older than the universe, and
+                  Mythological here turns on Myth mode for the whole world.
                 </p>
               </div>
             )}
@@ -509,7 +567,7 @@ export function SpaceScreen({
             )}
             {view === "planes" && (
               <>
-                <div className="ws-view">
+                <div className="ws-view sp-view-auto">
                   <PlanesDiagram
                     planes={space.planes}
                     portals={space.portals}
@@ -554,11 +612,35 @@ export function SpaceScreen({
             )}
             {view === "time" && (
               <>
-                <div className="ws-view">
+                <div className="ws-view sp-view-auto">
                   <Timeline
                     events={space.events}
                     selected={selEvent}
                     universeGyr={universeAgeGyr(space)}
+                    seen={seen}
+                    onMake={() =>
+                      change(
+                        "Make: cosmic events",
+                        (s, d) =>
+                          void makeStage(
+                            s,
+                            "events",
+                            makeContextOf({ ...d, space: s }),
+                            rows.find((r) => r.id === "events")?.status !== "empty",
+                          ),
+                      )
+                    }
+                    onAdd={() =>
+                      change("Add an event", (s) => {
+                        const id = addEvent(s, {
+                          name: "A new event",
+                          kind: "supernova",
+                          ly: 120,
+                          yearsAgo: 100000,
+                        });
+                        queueMicrotask(() => setSelEvent(id));
+                      })
+                    }
                     onSelect={(id) => {
                       setSelEvent(id);
                       setStage("events");
@@ -566,8 +648,9 @@ export function SpaceScreen({
                   />
                 </div>
                 <p className="ws-hint">
-                  Each step to the left is ten times farther back. The solar system's own clock,
-                  with its eclipses and calendar, is on the System screen.
+                  Each step to the left is ten times further back, so a billion years and a thousand
+                  years both fit. The solar system's own clock, with its eclipses and calendar, is
+                  on the System screen.
                 </p>
               </>
             )}

@@ -101,7 +101,10 @@ export function SkyChart({
         if (!used.length) return null;
         // Average the places relative to the first star, so a figure across the chart's edge keeps its label together.
         const x0 = x(used[0]!.l);
-        const lx = x0 + used.reduce((p, s) => p + wrapPi(s.l - used[0]!.l), 0) / used.length / Math.PI * (W / 2);
+        const lx =
+          x0 +
+          (used.reduce((p, s) => p + wrapPi(s.l - used[0]!.l), 0) / used.length / Math.PI) *
+            (W / 2);
         const ly = Math.min(...used.map((s) => y(s.b))) - 4;
         return (
           <text key={c.id} x={lx} y={ly} textAnchor="middle" className="sp-label sp-label-chart">

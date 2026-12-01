@@ -6,7 +6,8 @@
  */
 import { useRef } from "react";
 import { type Lane, type NeighbourStar } from "../../../wizard/space/index.ts";
-import { svgPoint } from "./Parts.tsx";
+import { Compass, svgPoint } from "./Parts.tsx";
+import { modelY, screenY } from "./mapMath.ts";
 
 const HALF = 46;
 
@@ -75,7 +76,7 @@ export function NeighbourMap({
         if (!placing || !svg.current) return;
         const [x, y] = svgPoint(svg.current, e);
         if (Math.hypot(x, y) > HALF) return;
-        onPlace(Math.round((x / k) * 10) / 10, Math.round((y / k) * 10) / 10);
+        onPlace(Math.round((x / k) * 10) / 10, Math.round((modelY(y) / k) * 10) / 10);
       }}
       onPointerMove={(e) => {
         const d = drag.current;
@@ -83,7 +84,7 @@ export function NeighbourMap({
         if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
         d.moved = true;
         const [x, y] = svgPoint(svg.current, e);
-        onMove(d.id, Math.round((x / k) * 10) / 10, Math.round((y / k) * 10) / 10);
+        onMove(d.id, Math.round((x / k) * 10) / 10, Math.round((modelY(y) / k) * 10) / 10);
       }}
       onPointerUp={() => {
         const d = drag.current;
@@ -108,9 +109,9 @@ export function NeighbourMap({
           <line
             key={l.id}
             x1={a.x * k}
-            y1={a.y * k}
+            y1={screenY(a.y) * k}
             x2={b.x * k}
-            y2={b.y * k}
+            y2={screenY(b.y) * k}
             className={`sp-lane${l.kind === "gate" ? " is-gate" : ""}`}
             data-lane={l.id}
           />
@@ -122,7 +123,7 @@ export function NeighbourMap({
           points={trip.path
             .map((id) => byId.get(id))
             .filter((s): s is NeighbourStar => !!s)
-            .map((s) => `${s.x * k},${s.y * k}`)
+            .map((s) => `${s.x * k},${screenY(s.y) * k}`)
             .join(" ")}
         />
       )}
@@ -130,7 +131,7 @@ export function NeighbourMap({
         const on = matchesFilter(s, filter);
         const sel = s.id === selected;
         const x = s.x * k;
-        const y = s.y * k;
+        const y = screenY(s.y) * k;
         const r = radiusOfStar(s);
         return (
           <g
@@ -187,6 +188,7 @@ export function NeighbourMap({
           </g>
         );
       })}
+      <Compass x={49} y={-47} />
     </svg>
   );
 }

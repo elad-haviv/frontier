@@ -58,15 +58,19 @@ export function StageActions({
   rows,
   change,
   what,
+  emptied = false,
 }: {
   stage: SpaceStageRow["id"];
   rows: readonly SpaceStageRow[];
   change: SpaceChange;
   /** What "make" does here, in a few words. */
   what: string;
+  /** True when every item of a made stage was deleted: the button then reads as for a stage not made. */
+  emptied?: boolean;
 }) {
   const row = rows.find((r) => r.id === stage)!;
   const made = row.status !== "empty";
+  const again = made && !emptied;
   const later = rows.filter((r) => rows.indexOf(r) > rows.indexOf(row) && r.status === "stale");
   return (
     <div className="sp-actions" data-testid={`actions-${stage}`}>
@@ -98,7 +102,7 @@ export function StageActions({
             )
           }
         >
-          {made ? "Make again" : "Make from the seed"}
+          {again ? "Make again" : "Make it for me"}
         </button>
         {later.length > 0 && (
           <button
@@ -112,7 +116,7 @@ export function StageActions({
               )
             }
           >
-            Run again what follows ({later.length})
+            Update the {later.length} {later.length === 1 ? "stage" : "stages"} this changed
           </button>
         )}
       </div>
@@ -506,6 +510,7 @@ export function ObjectsPanel({
         rows={rows}
         change={change}
         what="nebulae, clusters, black holes, pulsars, remnants and dark clouds"
+        emptied={space.objects.length === 0}
       />
       {space.objects.length === 0 ? (
         <p className="ws-hint sp-empty" data-testid="empty-objects">
@@ -579,7 +584,7 @@ export function ObjectsPanel({
               value={o.x}
               min={-1e6}
               max={1e6}
-              unit="ly"
+              unit="light-years"
               digits={6}
               onCommit={(v) =>
                 change("Object place", (s) => patchObject(s, o.id, { x: Math.round(v) }))
@@ -590,7 +595,7 @@ export function ObjectsPanel({
               value={o.y}
               min={-1e6}
               max={1e6}
-              unit="ly"
+              unit="light-years"
               digits={6}
               onCommit={(v) =>
                 change("Object place", (s) => patchObject(s, o.id, { y: Math.round(v) }))
@@ -602,7 +607,7 @@ export function ObjectsPanel({
             value={o.size}
             min={0.01}
             max={100000}
-            unit="ly"
+            unit="light-years"
             onCommit={(v) => change("Object size", (s) => patchObject(s, o.id, { size: v }))}
           />
           {(o.kind === "fantasy" || space.universe.forces.length > 0) && (
@@ -703,6 +708,7 @@ export function EventsPanel({
         rows={rows}
         change={change}
         what="a few events: a supernova, a cloud, a burst of radiation"
+        emptied={space.events.length === 0}
       />
       <p className="ws-hint">
         The universe is {universeAgeGyr(space).toFixed(1)} billion years old. Events are on one line
@@ -803,7 +809,7 @@ export function EventsPanel({
               value={e.ly}
               min={0}
               max={1e7}
-              unit="ly"
+              unit="light-years"
               onCommit={(v) => change("Event distance", (s) => patchEvent(s, e.id, { ly: v }))}
             />
           )}
@@ -876,8 +882,8 @@ export function EventsPanel({
       <ComingLater id="events">
         stars that are born, age and die by themselves on a slider through millions of years, the
         state of the galaxy at a chosen time, a new star appearing in the sky view of a near world,
-        and an event passing down to the world's own timeline, religions and air as "not up to
-        date".
+        and an event passing down to the world's own timeline, marking religions and the air as "Out
+        of date".
       </ComingLater>
     </div>
   );

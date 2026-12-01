@@ -21,7 +21,7 @@
   aspect-ratio: 2 / 1;
 }
 .sp-map.sp-timeline {
-  aspect-ratio: 4 / 1;
+  aspect-ratio: 360 / 112;
 }
 .sp-map.is-placing {
   cursor: crosshair;
@@ -43,9 +43,15 @@
     height: auto;
     max-height: 100%;
   }
+  /* The universe card, the timeline and the planes are as tall as they need, not as the square map. */
+  .sp .ws-view.sp-view-auto {
+    flex: 0 0 auto;
+    display: block;
+    min-height: 0;
+  }
 }
 .sp-label {
-  font-size: 2.6px;
+  font-size: var(--sp-fs, 2.6px);
   fill: rgb(233 230 223 / 0.88);
   paint-order: stroke;
   stroke: #11151c;
@@ -53,9 +59,18 @@
   pointer-events: none;
   font-family: var(--sans);
 }
-.sp-chart .sp-label,
-.sp-timeline .sp-label {
-  font-size: 5px;
+.sp-label-small {
+  font-size: calc(var(--sp-fs, 2.6px) * 0.85);
+}
+.sp-label-tick {
+  fill: rgb(233 230 223 / 0.75);
+}
+.sp-label-history {
+  fill: #f5b544;
+}
+.sp-label-empty {
+  font-size: calc(var(--sp-fs, 2.6px) * 1.2);
+  fill: rgb(233 230 223 / 0.8);
 }
 .sp-label-home {
   fill: #f5b544;
@@ -71,7 +86,7 @@
   fill: #ffd98a;
 }
 .sp-label-plane {
-  font-size: 2.2px;
+  font-size: calc(var(--sp-fs, 2.6px) * 0.85);
 }
 .sp-label-flow {
   font-size: 2.6px;
@@ -522,4 +537,117 @@
 .sp .ws-keys {
   position: static;
   border-radius: 8px;
+}
+
+.sp-compass path {
+  fill: none;
+  stroke: rgb(233 230 223 / 0.6);
+  stroke-width: 0.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sp-label-compass {
+  fill: rgb(233 230 223 / 0.6);
+  font-size: 2.6px;
+}
+
+.sp-focusring {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 0.6;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-nav]:focus {
+  outline: none;
+}
+[data-nav]:focus-visible .sp-focusring {
+  opacity: 1;
+}
+
+.sp-seen-line {
+  stroke: rgb(233 230 223 / 0.55);
+  stroke-width: 0.6;
+  stroke-dasharray: 0.6 1;
+  stroke-linecap: round;
+}
+.sp-seen-dot {
+  fill: #11151c;
+  stroke: rgb(233 230 223 / 0.85);
+  stroke-width: 0.6;
+}
+.sp-key-event,
+.sp-key-seen {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 0.25rem;
+}
+.sp-key-event {
+  background: #ffb454;
+}
+.sp-key-seen {
+  border: 2px solid rgb(233 230 223 / 0.85);
+  background: #11151c;
+}
+.sp-timeline-empty {
+  padding: 0.5rem 0.75rem 0.75rem;
+  justify-content: center;
+}
+.sp-timeline-box {
+  display: block;
+}
+@media (max-width: 48rem) {
+  .sp-tick-minor {
+    display: none;
+  }
+}
+
+/* A number field: the label on its own row, then the box with its unit beside it (never wrapped). */
+.sp .ws-num label {
+  flex: 1 1 100%;
+}
+.sp .ws-num input {
+  width: 6rem;
+}
+.sp .ws-num .ws-unit {
+  white-space: nowrap;
+}
+
+.sp .ws-stale-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.sp-showing {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.sp-tab-stages {
+  display: block;
+  font-size: 0.7rem;
+  opacity: 0.7;
+  line-height: 1;
+}
+.sp-tool-note {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  align-self: center;
+}
+@media (max-width: 48rem) {
+  .sp-tool-note {
+    display: none;
+  }
+}
+.sp-universe .sp-card-facts {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.8rem 1.4rem;
+}
+.sp-card-note {
+  margin: 1rem 0 0;
+  font-size: 0.85rem;
+  color: rgb(233 230 223 / 0.75);
 }

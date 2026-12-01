@@ -124,7 +124,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await expect(chip(page, "Stars and the neighbourhood")).toHaveText("Out of date");
     await expect(chip(page, "The sky and constellations")).toHaveText("Out of date");
     await stagePick(page, "The galaxy").click();
-    await page.getByRole("button", { name: /Run again what follows/ }).click();
+    await page.getByRole("button", { name: /Update the \d stages? this changed/ }).click();
     await expect(chip(page, "Stars and the neighbourhood")).toHaveText("Generated");
     await expect(chip(page, "The sky and constellations")).toHaveText("Generated");
   });
@@ -198,7 +198,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   await test.step("travel times between two stars", async () => {
     await stagePick(page, "Routes and travel").click();
     await page.getByTestId("trip-to").selectOption({ index: 2 });
-    await expect(page.getByTestId("trip")).toContainText("A message takes");
+    await expect(page.getByTestId("trip")).toContainText("A radio or light signal takes");
     await expect(page.getByTestId("trip")).toContainText("speed of light");
   });
 

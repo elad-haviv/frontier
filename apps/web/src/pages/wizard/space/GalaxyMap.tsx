@@ -15,7 +15,8 @@ import {
   homePosition,
   radiusOf,
 } from "../../../wizard/space/index.ts";
-import { svgPoint } from "./Parts.tsx";
+import { Compass, svgPoint } from "./Parts.tsx";
+import { homeAngleDeg, screenY } from "./mapMath.ts";
 
 const HALF = 50;
 const KIND_COLOUR: Record<SpaceObject["kind"], string> = {
@@ -74,11 +75,11 @@ export function GalaxyMap({
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   const path = (pts: readonly [number, number][]) =>
-    pts.map(([x, y]) => `M${(x * k).toFixed(2)} ${(y * k).toFixed(2)}h0.01`).join("");
+    pts.map(([x, y]) => `M${(x * k).toFixed(2)} ${(screenY(y) * k).toFixed(2)}h0.01`).join("");
   const line = (pts: readonly [number, number][]) =>
-    `M${pts.map(([x, y]) => `${(x * k).toFixed(2)} ${(y * k).toFixed(2)}`).join("L")}`;
+    `M${pts.map(([x, y]) => `${(x * k).toFixed(2)} ${(screenY(y) * k).toFixed(2)}`).join("L")}`;
   const hx = home.x * k;
-  const hy = home.y * k;
+  const hy = screenY(home.y) * k;
   const coreR = galaxy.coreSize * HALF;
 
   const onDown = (e: React.PointerEvent) => {
@@ -94,7 +95,7 @@ export function GalaxyMap({
     if (!editable) return;
     const [px, py] = svgPoint(svg.current, e);
     const r = Math.min(0.98, Math.max(0.02, Math.hypot(px, py) / HALF));
-    const a = ((Math.atan2(py, px) * 180) / Math.PI + 360) % 360;
+    const a = homeAngleDeg(px, py);
     onMoveHome(Math.round(r * 100) / 100, Math.round(a));
   };
   const onUp = () => {
@@ -202,7 +203,7 @@ export function GalaxyMap({
       {showObjects &&
         objects.map((o) => {
           const x = o.x * k;
-          const y = o.y * k;
+          const y = screenY(o.y) * k;
           const r = Math.max(1.1, Math.min(4, o.size * k * 0.5));
           const sel = o.id === selectedObject;
           const colour = o.color ?? KIND_COLOUR[o.kind];
@@ -289,6 +290,7 @@ export function GalaxyMap({
           You are here
         </text>
       </g>
+      <Compass x={49} y={-47} />
       <text x="-53" y="53" className="sp-label sp-label-scale">
         {Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across
       </text>
