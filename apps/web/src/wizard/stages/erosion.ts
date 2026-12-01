@@ -27,6 +27,7 @@
 import { type Grid } from "../core/grid.ts";
 import { type StageContext, type StageDef, listStages } from "../core/pipeline.ts";
 import { clamp } from "../core/util.ts";
+import { plateLayer } from "./plates.ts";
 
 const EARTH_RADIUS_M = 6.371e6;
 /** One unit of `water.flow` (mm x km2 a year) in cubic metres a second. */
@@ -81,7 +82,16 @@ export interface ErodeInput {
   sweeps: number;
   /** The tide range at the planet's coasts, metres (spring tide, open sea). Absent: no tidal wear. */
   tideRangeM?: number;
+  /**
+   * Million years since the mountain building that raised each place (0 where none), from the
+   * tectonics stage when it has run. Old ranges crumble more and at gentler slopes, so they end
+   * lower and rounder than young ones. Absent: every range wears alike.
+   */
+  orogenyAgeMyr?: ArrayLike<number> | null;
 }
+
+/** How worn a range is: 0 for young (under a few tens of millions of years) up to 1 for ancient (300+). */
+export const wornness = (ageMyr: number): number => clamp((ageMyr - 20) / 280, 0, 1);
 
 export interface ErodeResult {
   height: Float32Array;
@@ -224,18 +234,24 @@ export function erode(input: ErodeInput): ErodeResult {
     }
     // Slopes that are too steep crumble toward their lower neighbours.
     if (input.slopes > 0) {
-      const rate = Math.min(THERMAL_RATE * input.slopes, 0.1);
-      const cap = THERMAL_CAP_M * input.slopes;
+      const baseRate = Math.min(THERMAL_RATE * input.slopes, 0.1);
+      const baseCap = THERMAL_CAP_M * input.slopes;
+      const ages = input.orogenyAgeMyr ?? null;
       delta.fill(0);
       for (let i = 0; i < n; i++) {
+        // An old range (from the tectonics stage) sheds more, from gentler slopes: lower and rounder.
+        const worn = ages ? wornness(ages[i]!) : 0;
+        const cap = baseCap * (1 + 3 * worn);
+        const rate = Math.min(baseRate * (1 + 2 * worn), 0.2);
+        const critical = CRITICAL_SLOPE * (1 - 0.5 * worn);
         if (!land[i] || shed[i]! >= cap) continue;
         for (let k = 0; k < 8; k++) {
           const j = g.nbr8[i * 8 + k]!;
           if (j === i || !land[j]) continue;
           const d = nd[i * 8 + k]!;
           const s = (hn[i]! - hn[j]!) / d;
-          if (s <= CRITICAL_SLOPE) continue;
-          const m = rate * (s - CRITICAL_SLOPE) * d;
+          if (s <= critical) continue;
+          const m = rate * (s - critical) * d;
           delta[i] = delta[i]! - m;
           delta[j] = delta[j]! + (m * g.area[i]!) / g.area[j]!;
         }
@@ -297,6 +313,8 @@ export const erosionStage: StageDef = {
   mvp: stub?.mvp ?? false,
   built: true,
   deps: ["height", "water"],
+  // The age of the ranges, when tectonics has been run.
+  optionalDeps: ["plates"],
   inputsOf: (i) => ({
     settings: i.stages.erosion,
     seaLevelM: i.planet.seaLevelM,
@@ -319,6 +337,7 @@ export const erosionStage: StageDef = {
       deposition: s.deposition,
       slopes: s.slopes,
       sweeps: sweepsFor(ctx.n, s.years),
+      orogenyAgeMyr: plateLayer(ctx, "plates.orogenyAge"),
       ...(ctx.inputs.planet.tideRangeM !== undefined
         ? { tideRangeM: ctx.inputs.planet.tideRangeM }
         : {}),

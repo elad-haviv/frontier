@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 import { useDialogs } from "../../../components/Dialogs.tsx";
 import { useShortcut } from "../../../keys.ts";
-import { BIOME_NAMES, BIOME_RGB, type StageId, rgbHex } from "../../../wizard/index.ts";
+import { BIOME_NAMES, BIOME_RGB, type StageId, plateRgb, rgbHex } from "../../../wizard/index.ts";
+import { platesOfFrame } from "../tectonics/model.ts";
 import { speciesName } from "../../../wizard/features/model.ts";
 import { speciesOfLayer } from "../../../wizard/stages/lifeIds.ts";
 import type { SessionState } from "../session.ts";
@@ -93,6 +94,7 @@ export function BrushToolbar({ ctx }: { ctx: ExtensionContext }) {
           stage={ctx.selected as StageId}
           sheet={false}
           target={targetOf(ctx.state, tools.lifeLayer, ctx.selected)}
+          plates={ctx.selected === "plates" ? platesOfFrame(ctx.state.frame) : []}
         />
       )}
     </>
@@ -110,6 +112,7 @@ export function BrushSheet({ ctx }: { ctx: ExtensionContext }) {
       stage={ctx.selected as StageId}
       sheet
       target={targetOf(ctx.state, tools.lifeLayer, ctx.selected)}
+      plates={ctx.selected === "plates" ? platesOfFrame(ctx.state.frame) : []}
     />
   );
 }
@@ -125,12 +128,15 @@ function BrushBar({
   stage,
   sheet,
   target,
+  plates = [],
 }: {
   mode: ToolMode;
   stage: StageId;
   sheet: boolean;
   /** What is painted on, where that is a choice (a species). */
   target?: string | null;
+  /** The plates, for "Draw a plate". */
+  plates?: readonly { index: number; name: string }[];
 }) {
   const tools = useTools();
   const brush = STAGE_BRUSHES[stage]!;
@@ -215,6 +221,27 @@ function BrushBar({
             {BIOME_NAMES.map((n, i) => (
               <option key={n} value={i}>
                 {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {needs.plate && (
+        <label className="ww-mini">
+          <span>Plate</span>
+          <i
+            className="ww-swatch"
+            style={{ background: rgbHex(plateRgb(tools.plate, true)) }}
+            aria-hidden="true"
+          />
+          <select
+            aria-label="Plate to draw"
+            value={tools.plate}
+            onChange={(e) => setTools({ plate: Number(e.target.value) })}
+          >
+            {plates.map((p) => (
+              <option key={p.index} value={p.index}>
+                {p.name}
               </option>
             ))}
           </select>

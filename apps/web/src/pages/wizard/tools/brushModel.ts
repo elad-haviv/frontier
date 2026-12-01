@@ -16,7 +16,17 @@ import type { StageRow } from "../../../wizard/engine/index.ts";
 import { RANGE_PAINT_OFF, RANGE_PAINT_ON } from "../../../wizard/stages/lifeIds.ts";
 
 export type ToolMode =
-  "land" | "sea" | "raise" | "lower" | "smooth" | "set" | "paint" | "lock" | "include" | "exclude";
+  | "land"
+  | "sea"
+  | "raise"
+  | "lower"
+  | "smooth"
+  | "set"
+  | "paint"
+  | "plate"
+  | "lock"
+  | "include"
+  | "exclude";
 
 export const MODE_LABELS: Record<ToolMode, string> = {
   land: "Paint land",
@@ -26,6 +36,7 @@ export const MODE_LABELS: Record<ToolMode, string> = {
   smooth: "Smooth",
   set: "Set height",
   paint: "Paint biome",
+  plate: "Draw a plate",
   lock: "Lock area",
   include: "Add to its range",
   exclude: "Take from its range",
@@ -50,6 +61,8 @@ export const STAGE_BRUSHES: Partial<Record<StageId, StageBrush>> = {
     noun: "heights",
   },
   biomes: { stage: "biomes", layer: "biomes.class", modes: ["paint", "lock"], noun: "biomes" },
+  // Draws where plates meet: paint a plate's area, and the boundary is where it ends.
+  plates: { stage: "plates", layer: "plates.start", modes: ["plate"], noun: "plate boundaries" },
   // The layer is the range of the species picked on the Life layer (`brushFor` fills it in).
   life: { stage: "life", layer: "", modes: ["include", "exclude"], noun: "a species' range" },
 };
@@ -117,6 +130,8 @@ export interface BrushSettings {
   biome: number;
   /** For "Set height", metres. */
   heightM: number;
+  /** The plate (its number from 0) that "Draw a plate" paints. */
+  plate: number;
 }
 
 export const SIZE_MIN_KM = 150;
@@ -129,6 +144,7 @@ export const DEFAULT_BRUSH: BrushSettings = {
   edge: "soft",
   biome: 7,
   heightM: 800,
+  plate: 0,
 };
 
 /** Metres a full-strength stamp of Raise or Lower moves the heights. */
@@ -151,12 +167,14 @@ export function uses(mode: ToolMode): {
   strength: boolean;
   height: boolean;
   biome: boolean;
+  plate: boolean;
   edge: boolean;
 } {
   return {
     strength: mode === "raise" || mode === "lower" || mode === "smooth" || mode === "set",
     height: mode === "set",
     biome: mode === "paint",
+    plate: mode === "plate",
     edge: mode !== "lock",
   };
 }
@@ -214,6 +232,8 @@ export function stampOp(args: {
       return { ...base, mode: "set", strength: settings.strength, value: settings.heightM };
     case "paint":
       return { ...base, mode: "paint", strength: 1, value: settings.biome };
+    case "plate":
+      return { ...base, mode: "paint", strength: 1, value: settings.plate };
     case "include":
       return { ...base, mode: "paint", strength: 1, value: RANGE_PAINT_ON };
     case "exclude":

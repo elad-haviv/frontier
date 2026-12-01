@@ -51,7 +51,7 @@ describe("resources: the contract", () => {
     expect(resourcesStage.built).toBe(true);
     expect(resourcesStage.number).toBe(8);
     expect(resourcesStage.deps).toEqual(["height", "climate", "water", "biomes"]);
-    expect(resourcesStage.optionalDeps).toEqual(["erosion"]);
+    expect(resourcesStage.optionalDeps).toEqual(["erosion", "plates"]);
     const base = defaultInputs(1);
     const hash = (i: typeof base) => JSON.stringify(resourcesStage.inputsOf(i));
     const changed = (patch: (d: typeof base) => void) =>

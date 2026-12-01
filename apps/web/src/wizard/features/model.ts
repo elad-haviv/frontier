@@ -238,7 +238,8 @@ export function rowsOf(features: readonly Feature[], inputs: WorldInputs): Featu
     };
   };
   const out: FeatureRow[] = features
-    .filter((f) => !isHistoryKind(f.kind))
+    // The plates' own geometry (boundaries, arrows, records) is drawn by the Plates layer, not listed as places.
+    .filter((f) => !isHistoryKind(f.kind) && f.stage !== "plates")
     .map((f) =>
       row(f.id, f.kind, f.geom, f.stage as StageId, featureAnchor(f), f.props, false, f.span),
     );

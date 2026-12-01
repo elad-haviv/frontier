@@ -833,6 +833,13 @@ keys.register(
     scope: "world",
     label: "Show the Civilisations layer",
   },
+  // The fourteenth layer: Shift and 4 (the key reads "$" on most keyboards).
+  {
+    id: "world.layer14",
+    keys: ["Shift-4", "$"],
+    scope: "world",
+    label: "Show the Plates layer",
+  },
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },

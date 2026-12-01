@@ -75,13 +75,13 @@ Uint8. Brush edits on Uint8 layers only change cells where `strength * weight >=
 
 ## Stages and the pipeline (`pipeline.ts`)
 
-All 11 spec stages are registered (ten are built; only plates is an unbuilt stub) (`built: false`; their `run` throws
+All 11 spec stages are registered (all built; tectonic plates is optional, off until `stages.plates.enabled`: see
+`StageDef.skipWhen`) (a stage that is not built has `built: false`; its `run` throws
 `NotBuiltError`), with `id`, `number`, `title`, `deps`, `mvp`. Default dependencies:
 crust; plates<-crust; height<-crust; climate<-height; water<-height,climate;
 erosion<-height,climate,water; biomes<-height,climate,water; resources<-height,biomes;
 landmarks<-height,water,biomes; life<-height,climate,water,biomes (and erosion when it has run); civilisations<-biomes,water,resources,landmarks (and erosion, life when they have run).
-(`plates` is not a dependency of `height` until plates is built; whoever builds it changes
-height's `deps` and `inputsOf`.) Sea level is in the `inputsOf` of climate, water and biomes, so
+(`plates` is an optional dependency of height, erosion, resources and landmarks: they read it only when it has run and is on.) Sea level is in the `inputsOf` of climate, water and biomes, so
 moving it marks the coast-dependent stages stale.
 
 ### How to implement a stage

@@ -46,6 +46,7 @@ import { blurred } from "./climate.ts";
 import { fertilityOf } from "./civilisations.ts";
 import { heightsOf, neighbourDistances } from "./erosion.ts";
 import { pickSpaced } from "./landmarks.ts";
+import { plateLayer } from "./plates.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId, resourceLayer } from "./resourceIds.ts";
 
 export { RESOURCE_IDS, RESOURCE_NAMES, resourceLayer, type ResourceId };
@@ -132,6 +133,19 @@ export interface ResourceInput {
   mythMode: boolean;
   abundance: ResourceAbundance;
   seed: number;
+  /**
+   * From the tectonics stage, when it has run (each 0..1 except the age in million years): metals
+   * follow the plate boundaries and the old mountains, coal and oil lie in the ancient basins.
+   */
+  tectonic?:
+    | {
+        activity: ArrayLike<number>;
+        uplift: ArrayLike<number>;
+        orogenyAge: ArrayLike<number>;
+        basin: ArrayLike<number>;
+      }
+    | null
+    | undefined;
 }
 
 const BIOME_TIMBER: Record<number, number> = {
@@ -218,6 +232,7 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
   const biome = input.biome;
   const rain = input.precip;
 
+  const tec = input.tectonic ?? null;
   const metalPatch = patches(g, input.seed, 11, 3);
   make("metals", (i) => {
     if (!isLand(i)) return 0;
@@ -225,7 +240,12 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
       smoothstep((alt[i]! - 300) / 1400) * (1 - 0.5 * smoothstep((alt[i]! - 4500) / 2500));
     const steep = smoothstep((slope[i]! - 0.001) / 0.005);
     const opened = input.removed ? smoothstep((input.removed[i]! - 20) / 180) : 0;
-    const base = 0.55 * high + 0.35 * steep + 0.25 * opened;
+    let base = 0.55 * high + 0.35 * steep + 0.25 * opened;
+    if (tec) {
+      // Ore forms along plate boundaries, and is left in the roots of old mountains.
+      const old = tec.orogenyAge[i]! >= 120 ? smoothstep(tec.uplift[i]! / 0.1) : 0;
+      base += 0.3 * tec.activity[i]! + 0.35 * old;
+    }
     return clamp(base, 0, 1) * metalPatch[i]! * (biome[i] === ICE ? 0.4 : 1);
   });
 
@@ -234,8 +254,16 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
     if (!isLand(i) || alt[i]! > 800) return 0;
     const wet = smoothstep((rain[i]! - 450) / 1000);
     const lowland = 1 - smoothstep((alt[i]! - 200) / 600);
+    // Coal lies in the ancient basins the plates left (foreland basins, rifts and sags).
+    const sunk = tec ? Math.max(basin[i]!, tec.basin[i]!) : basin[i]!;
+    const boost = tec ? 1 + 0.7 * tec.basin[i]! : 1;
     return (
-      (0.55 + 0.45 * basin[i]!) * (0.3 + 0.7 * wet) * lowland * (0.15 + 0.85 * coalPatch[i]!) * 1.1
+      (0.55 + 0.45 * sunk) *
+      (0.3 + 0.7 * wet) *
+      lowland *
+      (0.15 + 0.85 * coalPatch[i]!) *
+      1.1 *
+      boost
     );
   });
 
@@ -248,7 +276,9 @@ export function resourceMaps(input: ResourceInput): Partial<Record<ResourceId, U
     }
     if (alt[i]! > 700) return 0;
     const silt = input.deposited ? smoothstep(input.deposited[i]! / 40) : 0;
-    return (0.7 * basin[i]! + 0.3 * silt) * oilPatch[i]! * 0.85;
+    const sunk = tec ? Math.max(basin[i]!, tec.basin[i]!) : basin[i]!;
+    const boost = tec ? 1 + 0.6 * tec.basin[i]! : 1;
+    return (0.7 * sunk + 0.3 * silt) * oilPatch[i]! * 0.85 * boost;
   });
 
   const saltPatch = patches(g, input.seed, 41, 2.5);
@@ -382,6 +412,14 @@ export function findDeposits(
 
 const stub = listStages().find((d) => d.id === "resources");
 
+function tectonicInput(ctx: StageContext): ResourceInput["tectonic"] {
+  const activity = plateLayer(ctx, "plates.activity");
+  const uplift = plateLayer(ctx, "plates.uplift");
+  const orogenyAge = plateLayer(ctx, "plates.orogenyAge");
+  const basin = plateLayer(ctx, "plates.basin");
+  return activity && uplift && orogenyAge && basin ? { activity, uplift, orogenyAge, basin } : null;
+}
+
 export const resourcesStage: StageDef = {
   id: "resources",
   number: stub?.number ?? 8,
@@ -389,7 +427,7 @@ export const resourcesStage: StageDef = {
   mvp: stub?.mvp ?? false,
   built: true,
   deps: ["height", "climate", "water", "biomes"],
-  optionalDeps: ["erosion"],
+  optionalDeps: ["erosion", "plates"],
   inputsOf: (i) => ({
     abundance: i.stages.resources.abundance,
     biosphere: i.planet.biosphere,
@@ -418,6 +456,7 @@ export const resourcesStage: StageDef = {
       mythMode: ctx.inputs.mythMode,
       abundance: ctx.inputs.stages.resources.abundance,
       seed: ctx.inputs.seed,
+      tectonic: tectonicInput(ctx),
     });
     ctx.throwIfCancelled();
     ctx.progress(0.7, "Naming the notable deposits");

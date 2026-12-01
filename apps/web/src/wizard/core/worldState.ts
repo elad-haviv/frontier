@@ -217,6 +217,52 @@ export const erosionSettingsSchema = z.object({
 });
 export type ErosionSettings = z.infer<typeof erosionSettingsSchema>;
 
+// ---- Tectonic plates (stage 2, optional) -------------------------------------------------------------
+
+/** Forward: the crust is where the history starts and the plates move it. Inferred: the crust is today and the plates are fitted to it. */
+export const PLATE_MODES = ["forward", "inferred"] as const;
+export type PlateMode = (typeof PLATE_MODES)[number];
+
+/**
+ * What the author changed on one plate. Without it a plate is whatever the roll made. A plate's
+ * motion is a turn about an Euler pole (a point on the sphere) at a rate in degrees per million
+ * years. `locked` keeps the plate (its place, pole and rate) when the plates are rolled again.
+ */
+export const plateOverrideSchema = z.object({
+  poleLat: z.number().min(-90).max(90).optional().catch(undefined),
+  poleLon: z.number().min(-180).max(180).optional().catch(undefined),
+  rateDegMyr: z.number().min(-3).max(3).optional().catch(undefined),
+  /** Where the plate's heart is (kept for a locked plate, so a new roll does not move it). */
+  centreLat: z.number().min(-90).max(90).optional().catch(undefined),
+  centreLon: z.number().min(-180).max(180).optional().catch(undefined),
+  locked: z.boolean().optional().catch(undefined),
+});
+export type PlateOverride = z.infer<typeof plateOverrideSchema>;
+
+export const platesSettingsSchema = z.object({
+  /** Tectonics is optional: a world that never turns it on is built without plates. */
+  enabled: bool(false),
+  mode: z.enum(PLATE_MODES).catch("inferred"),
+  /** How many plates the roll makes. */
+  count: z.number().int().min(3).max(24).catch(10),
+  /** "Roll again" for the plates alone (named so it is not mistaken for the land's own roll). */
+  reroll: z.number().int().catch(0),
+  /** Forward mode: how many million years the plates move the crust. */
+  spanMyr: num(200, 50, 600),
+  /** How many hotspots (plumes under the plates that make island chains). */
+  hotspots: z.number().int().min(0).max(10).catch(4),
+  /** Per plate (by its number as text): what the author set by hand. */
+  overrides: z.record(plateOverrideSchema).catch({}),
+});
+export type PlatesSettings = z.infer<typeof platesSettingsSchema>;
+
+/** The plate settings of a world: what is stored, or the defaults for a world that never used tectonics. */
+export function platesOf(inputs: {
+  stages: { plates?: PlatesSettings | undefined };
+}): PlatesSettings {
+  return inputs.stages.plates ?? platesSettingsSchema.parse({});
+}
+
 /** How plentiful natural resources are: few and far between, as the world makes them, or many. */
 export const RESOURCE_ABUNDANCE = ["scarce", "normal", "rich"] as const;
 export type ResourceAbundance = (typeof RESOURCE_ABUNDANCE)[number];
@@ -513,6 +559,11 @@ const stagesSchema = z.object({
   climate: section(climateSettingsSchema),
   water: section(waterSettingsSchema),
   erosion: section(erosionSettingsSchema),
+  /** Absent in a world that never used tectonics (and in every world saved before it existed). */
+  plates: z.preprocess(
+    (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : undefined),
+    platesSettingsSchema.optional(),
+  ),
   biomes: section(biomeSettingsSchema),
   resources: section(resourceSettingsSchema),
   landmarks: section(landmarkSettingsSchema),

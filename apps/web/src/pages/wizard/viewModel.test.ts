@@ -53,10 +53,16 @@ describe("what the ice holds back", () => {
 
 describe("the layers in groups", () => {
   const choices: LayerChoice[] = VIEW_IDS.map((id) => ({ id, title: id, disabled: null }));
-  it("puts all twelve in three groups: ground, air and water, life and use", () => {
+  it("puts all fourteen in three groups: ground, air and water, life and use", () => {
     const g = groupLayers(choices);
     expect(g.map((x) => x.title)).toEqual(["Ground", "Air and water", "Life and use"]);
-    expect(g[0]!.items.map((c) => c.id)).toEqual(["satellite", "crust", "height", "erosion"]);
+    expect(g[0]!.items.map((c) => c.id)).toEqual([
+      "satellite",
+      "crust",
+      "plates",
+      "height",
+      "erosion",
+    ]);
     expect(g[1]!.items.map((c) => c.id)).toEqual([
       "temperature",
       "precipitation",

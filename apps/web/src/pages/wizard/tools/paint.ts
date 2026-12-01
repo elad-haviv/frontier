@@ -135,7 +135,8 @@ export function useMapPaint(
         if (st.discs.length > 0 && L.now.availability.ok) {
           const stage = L.now.availability.brush.stage;
           void session.lockAreas(stage, st.discs, "Lock an area").then(() => setPending([]));
-        } else void session.catchUp();
+        } else if (L.selected === "plates") void session.remake("plates");
+        else void session.catchUp();
       },
     };
     // `radius` changes the ring, nothing else the handlers need.
@@ -146,6 +147,11 @@ export function useMapPaint(
   useEffect(() => {
     if (wantView) setView("crust");
   }, [wantView, setView]);
+  // Plates are drawn on the Plates layer.
+  const wantPlates = now.active && selected === "plates";
+  useEffect(() => {
+    if (wantPlates) setView("plates");
+  }, [wantPlates, setView]);
   // A species' range is painted on the Life layer, which shows that range.
   const wantLife = now.active && selected === "life";
   useEffect(() => {

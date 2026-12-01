@@ -42,6 +42,7 @@ import {
   crustRgb,
   erosionRgb,
   heightRgb,
+  plateRgb,
   iceThicknessRgb,
   oceanRgb,
   precipRgb,
@@ -71,6 +72,8 @@ export interface ViewOptions {
   life?: string;
   /** The food-chain place of a species range, which sets its colour. */
   lifeRole?: SpeciesKind;
+  /** The Plates view: which snapshot of the timeline (0 is the start); the present when left out. */
+  step?: number;
   /** What the Civilisations view shows: the map, the moment, and the colours of its owners. */
   civ?: CivViewOptions;
 }
@@ -179,6 +182,12 @@ export const VIEWS: readonly ViewDef[] = [
       "civilisations.*.kf1",
     ],
     needs: ["civilisations.state", "civilisations.population"],
+  },
+  {
+    id: "plates",
+    title: "Plates",
+    uses: ["plates.id", "plates.crust", "plates.snap.plate.MM", "plates.snap.crust.MM"],
+    needs: ["plates.id"],
   },
 ];
 
@@ -889,6 +898,25 @@ function waterView(world: RenderWorld): Uint8ClampedArray {
   return out;
 }
 
+/** The plates and their crust at a step of the timeline (the present when `step` is left out). */
+function platesView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
+  const { grid } = world;
+  const snap = opts.step === undefined ? undefined : mm0(opts.step);
+  const plate = (snap && world.raster(`plates.snap.plate.${snap}`)) || world.raster("plates.id");
+  const crust =
+    (snap && world.raster(`plates.snap.crust.${snap}`)) ||
+    world.raster("plates.crust") ||
+    world.raster("crust.mask");
+  if (!plate) return fillGrey(grid);
+  const out = new Uint8ClampedArray(grid.count * 4);
+  for (let i = 0; i < grid.count; i++) {
+    plateRgb(plate[i]!, crust ? crust[i]! > 0 : true, rgb);
+    put(out, i, rgb[0], rgb[1], rgb[2]);
+  }
+  return out;
+}
+const mm0 = (k: number): string => String(Math.max(0, Math.round(k))).padStart(2, "0");
+
 function biomeView(world: RenderWorld): Uint8ClampedArray {
   const { grid } = world;
   const biome = world.raster("biomes.class");
@@ -942,5 +970,7 @@ export function colourCells(
       return lifeView(world, opts);
     case "civ":
       return civView(world, opts);
+    case "plates":
+      return platesView(world, opts);
   }
 }

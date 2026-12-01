@@ -15,6 +15,7 @@ import {
   type Feature,
   type Grid,
   type Raster,
+  type StageContext,
   type StageDef,
   type StageOutputs,
   type Vec3,
@@ -27,6 +28,7 @@ import {
   smoothstep,
 } from "../core/index.ts";
 import { areaQuantileWhere } from "./crust.ts";
+import { plateLayer } from "./plates.ts";
 
 // ---- Helpers other code will want ----------------------------------------------------------------------
 
@@ -215,11 +217,35 @@ function softCap(v: number, cap: number): number {
   return knee + (cap - knee) * Math.tanh((v - knee) / (cap - knee));
 }
 
+/** What the tectonic plates give the heights, when that stage has been run (each 0..1, same grid). */
+interface Tectonic {
+  uplift: Raster;
+  trench: Raster;
+  ridge: Raster;
+  activity: Raster;
+  basin: Raster;
+  hot: Raster;
+}
+
+function tectonicOf(ctx: StageContext): Tectonic | null {
+  const uplift = plateLayer(ctx, "plates.uplift");
+  const trench = plateLayer(ctx, "plates.trench");
+  const ridge = plateLayer(ctx, "plates.ridge");
+  const activity = plateLayer(ctx, "plates.activity");
+  const basin = plateLayer(ctx, "plates.basin");
+  const hot = plateLayer(ctx, "plates.hot");
+  return uplift && trench && ridge && activity && basin && hot
+    ? { uplift, trench, ridge, activity, basin, hot }
+    : null;
+}
+
 export const heightStage: StageDef = {
   id: "height",
   number: 3,
   title: "Heights",
   deps: ["crust"],
+  // The plates, when tectonics has been run: ranges at collisions, trenches, shelves, island chains.
+  optionalDeps: ["plates"],
   built: true,
   mvp: true,
   // The sea level is deliberately absent: heights are relative to the datum, the coast is derived.
@@ -233,7 +259,9 @@ export const heightStage: StageDef = {
     const n = grid.count;
     const s = inputs.stages.height;
     const seed = inputs.seed + s.seedOffset;
-    const mask = ctx.raster("crust.mask") as Uint8Array;
+    const tect = tectonicOf(ctx);
+    // With tectonics the crust the heights stand on is the present's: where the plates left it.
+    const mask = (tect ? plateLayer(ctx, "plates.crust") : ctx.raster("crust.mask")) as Uint8Array;
     const cap = maxMountainM(inputs.planet, inputs.mythMode);
     // What mountains are built to (the gravity limit even in myth mode: myth only lifts the cap).
     const relief = FULL_RELIEF * maxMountainM(inputs.planet, false);
@@ -272,7 +300,9 @@ export const heightStage: StageDef = {
     let shapeMax = 1e-6;
     for (let i = 0; i < n; i++) {
       const w = smoothstep((belt[i]! - beltLo) / Math.max(1e-6, beltHi - beltLo));
-      const v = w * (0.04 + Math.pow(ridge[i]!, 5));
+      const v = tect
+        ? Math.min(1.2, tect.uplift[i]! * (0.5 + 0.9 * Math.pow(ridge[i]!, 2)))
+        : w * (0.04 + Math.pow(ridge[i]!, 5));
       shape[i] = v;
       if (v > shapeMax) shapeMax = v;
     }
@@ -291,33 +321,54 @@ export const heightStage: StageDef = {
         // Low basins inside the land: these are what a rising sea fills first.
         base *=
           1 - 0.75 * smoothstep((basin[i]! - basinLo) / Math.max(1e-6, basinHi - basinLo)) * inland;
-        const taper = 0.3 + 0.7 * inland; // shores stay low
-        const mountain = softCap((shape[i]! / shapeMax) * taper * relief * s.mountainScale, cap);
+        const taper = tect ? 0.55 + 0.45 * inland : 0.3 + 0.7 * inland; // shores stay low
+        // Tectonic ranges are already 0..1 of full relief: they are not stretched to the strongest spot.
+        const shaped = tect ? shape[i]! : shape[i]! / shapeMax;
+        if (tect) {
+          base -= 260 * tect.basin[i]! * inland;
+          base += 500 * tect.hot[i]!;
+        }
+        const mountain = softCap(shaped * taper * relief * s.mountainScale, cap);
         // Rougher the higher it is: the detail grows with the ground it sits on.
         const amp = rough * (25 + 0.18 * mountain + 0.05 * base) * (0.4 + 0.6 * inland);
         h[i] = Math.max(LAND_FLOOR_M, softCap(base + mountain + grain * amp, cap));
       } else {
         const out = -e;
-        // Shelf, then slope down to the abyssal plain.
-        let v = -(15 + 115 * smoothstep(out / 0.03));
-        v += (ABYSS_M + 130) * smoothstep((out - 0.02) / 0.045);
+        // Shelf, then slope down to the abyssal plain. Where the plates meet at a coast the shelf is
+        // narrow and steep; on a quiet margin it is wide.
+        const act = tect ? tect.activity[i]! : 0.5;
+        const shelfW = tect ? 0.03 + 0.03 * (1 - act) : 0.03;
+        const slopeAt = tect ? 0.02 + 0.03 * (1 - act) : 0.02;
+        const slopeW = tect ? 0.045 - 0.015 * act : 0.045;
+        let v = -(15 + 115 * smoothstep(out / shelfW));
+        v += (ABYSS_M + 130) * smoothstep((out - slopeAt) / slopeW);
         const deep = smoothstep((out - 0.065) / 0.04);
         v += grain * 250 * rough * deep;
         // Mid-ocean ridges rise out of the abyss; trenches cut near the margins.
-        if (seam[i]! >= seamHi) {
+        if (tect) {
+          v += 1800 * deep * Math.pow(tect.ridge[i]!, 0.8);
+          v -= 3600 * tect.trench[i]! * smoothstep((out - 0.01) / 0.02);
+          // Seamounts along a hotspot's chain, and islands where it still stands high.
+          const hot = tect.hot[i]!;
+          v += 2800 * smoothstep(hot / 0.5) * smoothstep((out - 0.03) / 0.03);
+        } else if (seam[i]! >= seamHi) {
           const x = (seam[i]! - seamHi) / Math.max(1e-6, 1 - seamHi);
           v += 1700 * deep * smoothstep(x * 2.5);
         }
-        if (trench[i]! >= trenchHi) {
+        if (!tect && trench[i]! >= trenchHi) {
           const trenchW = smoothstep((out - 0.03) / 0.03) * (1 - smoothstep((out - 0.1) / 0.08));
           v -= 2200 * trenchW * ((trench[i]! - trenchHi) / Math.max(1e-6, 1 - trenchHi));
         }
         // Islands: ridged noise breaking the surface, sparingly, away from the margin.
-        const far = smoothstep((out - 0.07) / 0.03);
-        const cone = smoothstep((isle[i]! - (isleHi - 0.07)) / 0.07) * far;
+        const far = smoothstep((out - (tect ? 0.04 : 0.07)) / 0.03);
+        const cone = tect
+          ? smoothstep((tect.hot[i]! - 0.4) / 0.2) * far
+          : smoothstep((isle[i]! - (isleHi - 0.07)) / 0.07) * far;
         if (cone > 0) {
-          const u = clamp((isle[i]! - isleHi) / Math.max(1e-6, 1 - isleHi), 0, 1);
-          v += (-v + 30 + 500 * u * u) * cone;
+          const u = tect
+            ? clamp((tect.hot[i]! - 0.4) / 0.6, 0, 1)
+            : clamp((isle[i]! - isleHi) / Math.max(1e-6, 1 - isleHi), 0, 1);
+          v += (-v + 30 + (tect ? 900 : 500) * u * u) * cone;
         }
         // Open sea stays under the datum; only a full island cone may break it.
         h[i] = cone >= 0.999 ? v : Math.min(OCEAN_CEIL_M, v);

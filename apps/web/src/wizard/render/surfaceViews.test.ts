@@ -31,7 +31,7 @@ const same = (a: Uint8ClampedArray, b: Uint8ClampedArray): boolean => {
 
 describe("the ice, erosion and resources views", () => {
   it("are in the layer list, after biomes, and need their stage's layers", async () => {
-    expect(VIEW_IDS.slice(-5)).toEqual(["ice", "erosion", "resources", "life", "civ"]);
+    expect(VIEW_IDS.slice(-6)).toEqual(["ice", "erosion", "resources", "life", "civ", "plates"]);
     const empty = worldOf(makeGrid(8), {}, 0);
     for (const id of ["ice", "erosion", "resources"] as const) {
       expect(

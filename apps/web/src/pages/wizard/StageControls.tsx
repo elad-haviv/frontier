@@ -32,6 +32,7 @@ import {
 } from "./features/StageSettings.tsx";
 import { LIFE_ABOUT, LifeControls } from "./LifeControls.tsx";
 import { openImport } from "./tools/toolsStore.ts";
+import { PLATES_ABOUT, PlatesControls } from "./tectonics/Controls.tsx";
 import {
   MASK_CHOICES,
   MASK_LABELS,
@@ -76,6 +77,7 @@ const BLEND_NAMES: Record<string, string> = {
 export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
   crust:
     "Where the planet has continental crust and where it has oceanic crust. This is crust, not the coastline: the coast is where the heights meet sea level.",
+  plates: PLATES_ABOUT,
   height: "Heights in metres, built from the crust, the planet's gravity and noise.",
   climate:
     "Twelve months of temperature, rain, wind, snow and ice, from the planet card and the heights. The seasons follow the tilt and the orbit, with monsoons between land and sea.",
@@ -529,6 +531,7 @@ export function BiomeControls({ inputs, edit }: ControlsProps) {
 
 export const CONTROLS: Partial<Record<StageId, (p: ControlsProps) => React.JSX.Element>> = {
   crust: CrustControls,
+  plates: PlatesControls,
   height: HeightControls,
   climate: ClimateControls,
   water: WaterControls,

@@ -642,6 +642,16 @@ export class WizardSession {
     return this.queue(() => this.previewStage(stage, row.title));
   }
 
+  /**
+   * Makes a stage again at once, with no comparison to confirm: for a quick stage whose settings
+   * the person is drawing by hand (the plates), so the map follows the brush.
+   */
+  remake(stage: StageId): Promise<boolean> {
+    const row = this.state.stages.find((s) => s.id === stage);
+    if (!row || !row.built || row.locked) return Promise.resolve(false);
+    return this.queue(() => this.buildCoarse({ scope: "stage", stage }, `Making ${row.title}`));
+  }
+
   private async previewStage(stage: StageId, title: string): Promise<boolean> {
     this.cancelRefine();
     this.set({

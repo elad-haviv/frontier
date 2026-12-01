@@ -47,6 +47,8 @@ const TEN = [
   "Life",
   "Civilisations",
 ];
+/** The dots on a phone: every built stage, the optional tectonic plates among them. */
+const DOTS = [...TEN.slice(0, 1), "Tectonic plates", ...TEN.slice(1)];
 const stage = (page: Page, title: string): Locator =>
   page.locator(".ww-stage", { hasText: title }).first();
 const chip = (page: Page, title: string): Locator => stage(page, title).locator(".ww-chip");
@@ -54,7 +56,7 @@ const legend = (page: Page): Locator => page.locator(".ww-legend summary");
 
 async function pickStage(page: Page, info: { project: { name: string } }, title: string) {
   if (info.project.name === "phone") {
-    await page.locator(".ww-dots .ww-stage-pick").nth(TEN.indexOf(title)).click();
+    await page.locator(".ww-dots .ww-stage-pick").nth(DOTS.indexOf(title)).click();
   } else await stage(page, title).click();
 }
 

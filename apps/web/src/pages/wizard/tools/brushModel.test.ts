@@ -81,7 +81,13 @@ describe("modes", () => {
     expect(opposite("smooth")).toBe("smooth");
   });
   it("shows only the controls a mode uses", () => {
-    expect(uses("set")).toEqual({ strength: true, height: true, biome: false, edge: true });
+    expect(uses("set")).toEqual({
+      strength: true,
+      height: true,
+      biome: false,
+      plate: false,
+      edge: true,
+    });
     expect(uses("paint").biome).toBe(true);
     expect(uses("lock").edge).toBe(false);
   });

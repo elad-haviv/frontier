@@ -20,6 +20,17 @@ const LAYER_WORDS: Record<string, string> = {
   "biomes.class": "Biomes",
   "biomes.koppen": "Biomes",
   "climate.ice.thickness": "Ice sheets",
+  "plates.id": "Plate map",
+  "plates.crust": "Land and sea",
+  "plates.boundary": "Plate boundaries",
+  "plates.uplift": "Mountain building",
+  "plates.trench": "Trenches",
+  "plates.ridge": "Spreading ridges",
+  "plates.basin": "Ancient basins",
+  "plates.hot": "Hotspot chains",
+  "plates.speed": "Plate motion",
+  "plates.vE": "Plate motion",
+  "plates.vN": "Plate motion",
   "erosion.height": "Heights",
   "erosion.removed": "Rock removed",
   "erosion.deposited": "Silt laid down",
@@ -37,6 +48,7 @@ export function layerWords(layer: string): string {
     if (parts[1] === "snow") return "Snow cover";
     if (parts[1] === "seaice") return "Sea ice";
   }
+  if (parts[0] === "plates" && parts[1] === "snap") return "The timeline";
   if (parts[0] === "life") {
     if (parts[1] === "range") return "Species ranges";
     if (parts[1] === "vegetation") return "Plant and algae cover";
@@ -90,7 +102,14 @@ const ofSurface = (share: number): string =>
   `${percent(share) === "under 1%" ? "on " : "over "}${percent(share)} of the surface`;
 
 /** Layers that are working values, not something the person sees: left out of the sentences. */
-const INTERNAL = new Set(["crust.field", "water.to", "water.level"]);
+const INTERNAL = new Set([
+  "crust.field",
+  "water.to",
+  "water.level",
+  "plates.start",
+  "plates.activity",
+  "plates.orogenyAge",
+]);
 
 /** A signed number with its sign: "+1.0", "−0.4". */
 const signed = (v: number, digits: number): string =>

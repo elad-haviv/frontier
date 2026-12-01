@@ -16,8 +16,9 @@
  * (fresh water in a desert, or the end of a river that dies there). In myth mode `wonder` marks
  * the world's superlatives: its highest summit, its deepest canyon, its greatest falls.
  *
- * Not derived (they need the tectonic plates, which are not built): volcanoes, mountain passes
- * between plates' ranges; and caves, which need rock types.
+ * From the tectonic plates, when that optional stage has been run: `volcano` (on the arc of a
+ * subduction zone, or on a hotspot's island chain). Not derived: mountain passes between plates'
+ * ranges, and caves, which need rock types.
  *
  * "How many" is one setting, few / normal / many; it scales how many of each kind are kept.
  */
@@ -28,6 +29,7 @@ import { type Vec3, clamp, normalise } from "../core/util.ts";
 import { type Feature, type LandmarkAmount } from "../core/worldState.ts";
 import { FOREST, ICE, JUNGLE, ROCK, SAND, SCRUB, TAIGA } from "./biomes.ts";
 import { heightsOf } from "./erosion.ts";
+import { plateFeatures, plateLayer } from "./plates.ts";
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -49,6 +51,7 @@ export const LANDMARK_KINDS: Record<string, { singular: string; plural: string }
   badlands: { singular: "Badlands", plural: "Badlands" },
   floodplain: { singular: "Floodplain", plural: "Floodplains" },
   oasis: { singular: "Oasis", plural: "Oases" },
+  volcano: { singular: "Volcano", plural: "Volcanoes" },
   wonder: { singular: "Natural wonder", plural: "Natural wonders" },
 };
 
@@ -70,6 +73,7 @@ export const LANDMARK_COUNTS: Record<string, readonly [number, number, number]> 
   badlands: [1, 2, 3],
   floodplain: [1, 2, 3],
   oasis: [1, 2, 4],
+  volcano: [2, 4, 8],
   wonder: [1, 2, 4],
 };
 
@@ -184,6 +188,18 @@ export interface Terrain {
   deposited?: Float32Array | null;
   /** Myth mode adds the natural wonders. */
   mythMode?: boolean;
+  /** From the tectonics stage, when it has run: what makes volcanoes. */
+  tectonic?:
+    | {
+        /** Where plumes stand: how strongly each cell is touched by a hotspot's chain (0..1). */
+        hot: Float32Array | Uint8Array;
+        /** How much each cell was raised by the plates (0..1). */
+        uplift: Float32Array | Uint8Array;
+        /** Points along the subduction zones (the records), unit vectors. */
+        arcs: readonly Vec3[];
+      }
+    | null
+    | undefined;
 }
 
 const isLand = (t: Terrain, i: number): boolean => t.height[i]! > t.sea;
@@ -206,6 +222,42 @@ function ranges(t: Terrain): Candidate[] {
       score: (h[peak]! - sea) * Math.sqrt(cells.length),
       props: { heightM: Math.round(h[peak]! - sea), areaKm2: Math.round(areaKm2) },
     });
+  }
+  return out;
+}
+
+/**
+ * Volcanoes: the high ground on the arc behind a subduction zone, and the islands and highlands a
+ * hotspot's plume has built. Read from the plates' records, so a world without tectonics has none.
+ */
+function volcanoes(t: Terrain): Candidate[] {
+  const tec = t.tectonic;
+  if (!tec) return [];
+  const { grid: g, height: h, sea } = t;
+  const near = Math.cos(0.11);
+  const out: Candidate[] = [];
+  for (let i = 0; i < g.count; i++) {
+    if (!isLand(t, i)) continue;
+    const up = h[i]! - sea;
+    if (tec.hot[i]! >= 0.5) {
+      out.push({
+        cell: i,
+        score: 4000 + tec.hot[i]! * 3000 + up,
+        props: { heightM: Math.round(up), origin: "hotspot" },
+      });
+      continue;
+    }
+    if (tec.uplift[i]! < 0.25 || up < 600) continue;
+    const x = g.x[i]!;
+    const y = g.y[i]!;
+    const z = g.z[i]!;
+    if (tec.arcs.some((a) => a[0] * x + a[1] * y + a[2] * z >= near)) {
+      out.push({
+        cell: i,
+        score: up,
+        props: { heightM: Math.round(up), origin: "subduction zone" },
+      });
+    }
   }
   return out;
 }
@@ -605,6 +657,7 @@ export function findLandmarks(t: Terrain, seed: number, amount: LandmarkAmount):
   take("badlands", badlands(t), 0.25);
   take("floodplain", floodplains(t), 0.2);
   take("oasis", oases(t), 0.15);
+  take("volcano", volcanoes(t), 0.15);
   if (t.mythMode) {
     // Natural wonders: the world's superlatives, picked from what was found above.
     const best = (kind: string, what: string): Candidate | null => {
@@ -641,6 +694,21 @@ export function findLandmarks(t: Terrain, seed: number, amount: LandmarkAmount):
   return features;
 }
 
+function tectonicTerrain(ctx: StageContext): Terrain["tectonic"] {
+  const hot = plateLayer(ctx, "plates.hot");
+  const uplift = plateLayer(ctx, "plates.uplift");
+  if (!hot || !uplift) return null;
+  const arcs: Vec3[] = [];
+  for (const f of plateFeatures(ctx)) {
+    if (f.kind === "boundary" && f.geom === "path" && f.props["type"] === "subduction") {
+      f.points.forEach((p, k) => {
+        if (k % 2 === 0) arcs.push(p);
+      });
+    }
+  }
+  return { hot, uplift, arcs };
+}
+
 function optional(ctx: StageContext, layer: string): Float32Array | Uint8Array | null {
   try {
     return ctx.raster(layer) as Float32Array | Uint8Array;
@@ -657,7 +725,7 @@ export const landmarksStage: StageDef = {
   number: 9,
   title: "Landmarks",
   deps: ["height", "climate", "water", "biomes"],
-  optionalDeps: ["erosion"],
+  optionalDeps: ["erosion", "plates"],
   built: true,
   mvp: true,
   inputsOf: (i) => ({
@@ -677,6 +745,7 @@ export const landmarksStage: StageDef = {
       removed: ctx.has("erosion") ? (ctx.raster("erosion.removed") as Float32Array) : null,
       deposited: ctx.has("erosion") ? (ctx.raster("erosion.deposited") as Float32Array) : null,
       mythMode: ctx.inputs.mythMode,
+      tectonic: tectonicTerrain(ctx),
       sea: ctx.inputs.planet.seaLevelM,
       radiusKm: EARTH_RADIUS_KM * ctx.inputs.planet.radiusEarth,
       biome: optional(ctx, "biomes.class") as Uint8Array | null,

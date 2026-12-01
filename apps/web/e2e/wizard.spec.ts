@@ -123,7 +123,7 @@ test("the worlds list creates, renames and deletes, and Home lists the worlds", 
   await expect(page.getByText("No worlds yet.")).toBeVisible();
 });
 
-test("a fresh world offers to build, lists all 11 stages, and the later four cannot run", async ({
+test("a fresh world offers to build and lists all 11 stages, all of which can run", async ({
   page,
 }, info) => {
   const project = await ownProject(page, "Wizard fresh", info.project.name);
@@ -157,9 +157,10 @@ test("a fresh world offers to build, lists all 11 stages, and the later four can
   ]) {
     await expect(chip(page, t)).toHaveText("Empty");
   }
+  // Tectonic plates is built too, but optional: building the world leaves it empty.
   for (const t of ["Tectonic plates"]) {
-    await expect(chip(page, t)).toHaveText("Coming later");
-    await expect(stage(page, t).getByRole("button")).toHaveCount(0);
+    await expect(chip(page, t)).toHaveText("Empty");
+    await expect(stage(page, t).getByRole("button").first()).toBeVisible();
   }
   await expect(page.getByRole("button", { name: /Build from seed/ })).toBeVisible();
   // Layers that need stages not run yet say so.

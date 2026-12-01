@@ -1,0 +1,307 @@
+import { createHash } from "node:crypto";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { noSidewaysScroll, proj } from "./helpers.ts";
+import { compareButton, currentLayer, layerControl, pickLayer, runBar } from "./wizardHelpers.ts";
+
+/**
+ * The World Wizard's tectonic plates (stage 2, optional): off until turned on, a world that skips
+ * it builds as before, the Plates layer with its key and its "inferred" label, forward mode with
+ * the time slider, a plate's direction and speed, locking a plate, heights and landmarks reading
+ * the plates, and going back to a world without them. Every test works in a project of its own.
+ */
+
+async function ownProject(page: Page, name: string, run: string): Promise<string> {
+  const slug = `${name}-${run}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const res = await page.request.post("/api/projects", {
+    data: { name: `${name} ${run}`, slug, start: "empty" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  return slug;
+}
+
+async function makeWorld(page: Page, project: string, name = "Plates world"): Promise<string> {
+  const res = await page.request.post(`/api/p/${project}/worlds`, {
+    data: { name, inputs: { seed: 48213 } },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  return ((await res.json()) as { world: { id: string } }).world.id;
+}
+
+const TEN = [
+  "Land and sea",
+  "Heights",
+  "Climate",
+  "Water",
+  "Erosion",
+  "Biomes",
+  "Resources",
+  "Landmarks",
+  "Life",
+  "Civilisations",
+];
+const DOTS = [TEN[0]!, "Tectonic plates", ...TEN.slice(1)];
+const stage = (page: Page, title: string): Locator =>
+  page.locator(".ww-stage", { hasText: title }).first();
+const chip = (page: Page, title: string): Locator => stage(page, title).locator(".ww-chip");
+
+async function open(page: Page, project: string, id: string): Promise<void> {
+  await page.goto(proj(`/world/${id}`, project));
+  await expect(page.getByLabel("World name")).toBeVisible();
+}
+
+async function pickStage(page: Page, info: { project: { name: string } }, title: string) {
+  if (info.project.name === "phone") {
+    await page.locator(".ww-dots .ww-stage-pick").nth(DOTS.indexOf(title)).click();
+  } else await stage(page, title).locator(".ww-stage-pick").click();
+}
+
+/** Builds the world and waits for the ten stages that are not optional to read Generated. */
+async function build(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /Build from seed/ }).click();
+  for (const t of TEN) await expect(chip(page, t)).toHaveText("Generated", { timeout: 60_000 });
+}
+
+async function canvasBytes(page: Page): Promise<string> {
+  const url = await page
+    .locator(".ww-canvas")
+    .evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  return createHash("md5").update(url).digest("hex");
+}
+
+/** Keeps what a comparison shows, when one is open. */
+async function keep(page: Page): Promise<void> {
+  const confirm = compareButton(page, "Confirm");
+  await confirm.waitFor({ timeout: 20_000 }).catch(() => {});
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+}
+
+test("Tectonics is optional: building the world leaves it empty and unused, and says what is coming later", async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  const project = await ownProject(page, "Tectonics off", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
+  await build(page);
+  // Run everything built the ten and passed the optional stage by.
+  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
+  // The Plates layer has nothing to show yet and says what to run.
+  const plates = await layerControl(page, "Plates");
+  await expect(plates).toHaveAttribute("aria-disabled", "true");
+  await expect(plates).toHaveAttribute("title", /Run Tectonic plates/);
+  await page.keyboard.press("Escape");
+  await pickStage(page, info, "Tectonic plates");
+  await expect(page.getByRole("heading", { name: "2. Tectonic plates" })).toBeVisible();
+  await expect(page.getByText("Not used in this world")).toBeVisible();
+  const later = page.getByRole("region", { name: "Coming later" });
+  await expect(later).toContainText("splitting in two");
+  await expect(later).toContainText("alternative histories");
+  await expect(page.getByRole("button", { name: "Use tectonics" })).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test("Use tectonics: the Plates layer, its key and its inferred label; heights say why they are out of date", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const project = await ownProject(page, "Tectonics on", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await pickStage(page, info, "Tectonic plates");
+  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  // The map now shows the plates, with its key and the label that says they are inferred.
+  await expect.poll(() => currentLayer(page)).toBe("Plates");
+  await expect(page.getByTestId("plates-tag")).toContainText("Inferred");
+  const key = page.locator(".ww-legend");
+  await expect(key.locator("summary")).toContainText("Tectonic plates");
+  if (!(await key.evaluate((el) => (el as HTMLDetailsElement).open)))
+    await key.locator("summary").click();
+  for (const word of [
+    "Subduction zone",
+    "Collision",
+    "Rift or spreading ridge",
+    "Sliding",
+    "Hotspot",
+  ]) {
+    await expect(key).toContainText(word);
+  }
+  // What the plates made, in words.
+  await expect(page.getByRole("region", { name: "What the plates made" })).toContainText(
+    /\d+ plates meet/,
+  );
+  // There is no timeline in inferred mode: no time slider.
+  await expect(page.getByTestId("tectonics-time")).toHaveCount(0);
+  // The stages that read the plates are out of date, with the reason in plain words.
+  await expect(chip(page, "Heights")).toHaveText("Out of date");
+  await pickStage(page, info, "Heights");
+  await expect(page.locator(".ww-stale-note")).toContainText("Tectonic plates changed");
+  await noSidewaysScroll(page);
+});
+
+test("Forward mode: the time slider moves the continents, from the start to the frozen present", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const project = await ownProject(page, "Tectonics forward", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await pickStage(page, info, "Tectonic plates");
+  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  await page.getByText("Move my land").click();
+  // The mode is a setting: the stage is out of date until it is run again.
+  await expect(chip(page, "Tectonic plates")).toHaveText("Out of date");
+  await (await runBar(page, /Run Tectonic plates/)).click();
+  await keep(page);
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  const time = page.getByRole("slider", { name: "Time" });
+  await expect(time).toBeVisible();
+  await expect(page.getByTestId("plates-tag")).toHaveText("Present");
+  // Keyboard: the slider takes the arrow keys, Home goes to the start.
+  await time.focus();
+  await page.keyboard.press("Home");
+  await expect(time).toHaveValue("0");
+  await expect(page.getByTestId("plates-tag")).toContainText(/Start, \d+ Myr ago/);
+  const start = await canvasBytes(page);
+  await time.fill("5");
+  await expect(page.getByTestId("plates-tag")).toContainText(/\d+ Myr ago/);
+  const middle = await canvasBytes(page);
+  await time.fill("10");
+  await expect(page.getByTestId("plates-tag")).toHaveText("Present");
+  const present = await canvasBytes(page);
+  // The continents moved: three different pictures.
+  expect(new Set([start, middle, present]).size).toBe(3);
+  // The present is frozen: the last step is the end of the slider.
+  await expect(time).toHaveAttribute("max", "10");
+  await noSidewaysScroll(page);
+});
+
+test("A plate's direction and speed can be set and kept; a new roll leaves a kept plate alone", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const project = await ownProject(page, "Tectonics plate", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await pickStage(page, info, "Tectonic plates");
+  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  // The plates: a count, and each one's compass direction and speed.
+  const count = page.getByRole("slider", { name: "Plates", exact: true });
+  await expect(count).toHaveValue("10");
+  const first = page.locator(".ww-plate").first();
+  await first.locator("summary").click();
+  const direction = first.getByRole("slider", { name: /direction/ });
+  const speed = first.getByRole("slider", { name: /speed/ });
+  await direction.fill("90");
+  await speed.fill("7");
+  await expect(chip(page, "Tectonic plates")).toHaveText("Out of date");
+  await (await runBar(page, /Run Tectonic plates/)).click();
+  await keep(page);
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  const row = page.locator(".ww-plate").first();
+  await expect(row.locator(".ww-plate-sum")).toContainText("7.0 cm a year, E");
+  // Keep it, roll again: the plate stays as it was.
+  const folded = !(await row.locator("details").evaluate((el) => (el as HTMLDetailsElement).open));
+  if (folded) await row.locator("summary").click();
+  await row.getByRole("button", { name: /Keep when rolling/ }).click();
+  await expect(row.locator(".ww-plate-sum")).toContainText("kept");
+  await page.getByRole("button", { name: "Roll the plates again" }).click();
+  await (await runBar(page, /Run Tectonic plates/)).click();
+  await keep(page);
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(page.locator(".ww-plate").first().locator(".ww-plate-sum")).toContainText(
+    "7.0 cm a year, E",
+  );
+  // Fewer plates: the stage is out of date, and the number is read back.
+  await count.fill("6");
+  await expect(chip(page, "Tectonic plates")).toHaveText("Out of date");
+  await pickStage(page, info, "Heights");
+  await expect(page.locator(".ww-stale-note")).toBeVisible();
+});
+
+test("Heights and landmarks read the plates, and Stop using tectonics gives the old world back", async ({
+  page,
+}, info) => {
+  test.setTimeout(240_000);
+  const project = await ownProject(page, "Tectonics down", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
+  await pickLayer(page, "Height");
+  // Looked at with the same stage picked each time, so the map is the same size each time.
+  await pickStage(page, info, "Heights");
+  const before = await canvasBytes(page);
+  await pickStage(page, info, "Tectonic plates");
+  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  await (await runBar(page, /Run what.s out of date/)).click();
+  await keep(page);
+  for (const t of TEN) await expect(chip(page, t)).toHaveText("Generated", { timeout: 90_000 });
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
+  await pickLayer(page, "Height");
+  await pickStage(page, info, "Heights");
+  expect(await canvasBytes(page)).not.toBe(before);
+  // Landmarks now include volcanoes (from the arcs and the hotspot chains).
+  await pickStage(page, info, "Landmarks");
+  await expect(page.getByText(/Volcano/).first()).toBeAttached({ timeout: 10_000 });
+  // Turn it off again: the same settings give the same heights as before.
+  await pickStage(page, info, "Tectonic plates");
+  const advanced = page.getByText("Advanced", { exact: true });
+  await advanced.click();
+  await page.getByRole("button", { name: "Stop using tectonics" }).click();
+  await (await runBar(page, /Run what.s out of date/)).click();
+  await keep(page);
+  for (const t of TEN) await expect(chip(page, t)).toHaveText("Generated", { timeout: 90_000 });
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 90_000 });
+  await pickLayer(page, "Height");
+  await pickStage(page, info, "Heights");
+  expect(await canvasBytes(page)).toBe(before);
+});
+
+test("The brush draws a plate by hand, and the plates are made again when the stroke ends", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const project = await ownProject(page, "Tectonics brush", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await build(page);
+  await pickStage(page, info, "Tectonic plates");
+  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
+  const brush = page
+    .getByRole("group", { name: "Pointer tool" })
+    .getByRole("button", { name: /^Brush/ });
+  await brush.click();
+  await expect(brush).toHaveAttribute("aria-pressed", "true");
+  // The brush has one mode here, and a plate to paint.
+  await expect(
+    page.getByRole("group", { name: "Brush mode" }).getByRole("button", { name: "Draw a plate" }),
+  ).toBeVisible();
+  await page.getByLabel("Plate to draw").selectOption("3");
+  await page.getByLabel("Brush size").fill("900");
+  const map = (await page.locator(".ww-canvas").boundingBox())!;
+  const y = map.y + map.height * 0.5;
+  const x0 = map.x + map.width * 0.34;
+  const x1 = map.x + map.width * 0.62;
+  await page.mouse.move(x0, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x0 + ((x1 - x0) * i) / 10, y, { steps: 2 });
+  await page.mouse.up();
+  // The stroke is one hand edit, the plates are made again at once, and what reads them is out of date.
+  await expect(page.getByRole("region", { name: "By hand on Tectonic plates" })).toContainText(
+    "1 brush stroke",
+  );
+  await expect(chip(page, "Tectonic plates")).toHaveText(/Edited by hand|Generated/, {
+    timeout: 30_000,
+  });
+  await expect(chip(page, "Heights")).toHaveText("Out of date");
+  await expect.poll(() => currentLayer(page)).toBe("Plates");
+});

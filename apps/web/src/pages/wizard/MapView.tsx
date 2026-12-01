@@ -50,6 +50,8 @@ import type { ResourceId } from "../../wizard/stages/resourceIds.ts";
 import type { CivViewOptions } from "../../wizard/render/civ.ts";
 import { type CivDraw, NO_CIV, drawCiv, hatchPeople } from "./civ/draw.ts";
 import { type MonthValue, monthOf } from "./viewModel.ts";
+import { drawTectonics } from "./tectonics/draw.ts";
+import type { TectonicsDraw } from "./tectonics/model.ts";
 import {
   type LabelBox,
   type MapPins,
@@ -127,6 +129,10 @@ export interface MapViewProps {
   travel?: TravelDraw | undefined;
   /** While on, a click on the map (not a drag) sets a point instead of picking a place. */
   pick?: MapPick | undefined;
+  /** The plates' boundaries, arrows and hotspots, drawn over the map when given. */
+  tectonics?: TectonicsDraw | undefined;
+  /** The Plates layer's step of the timeline (the present when left out). */
+  tectonicStep?: number | undefined;
   children?: ReactNode;
 }
 
@@ -171,6 +177,8 @@ export function MapView(props: MapViewProps) {
     pins,
     travel,
     pick,
+    tectonics,
+    tectonicStep,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -200,8 +208,9 @@ export function MapView(props: MapViewProps) {
       ...(lifeLayer ? { life: lifeLayer } : {}),
       ...(lifeRole ? { lifeRole } : {}),
       ...(civView ? { civ: civView } : {}),
+      ...(tectonicStep !== undefined ? { step: tectonicStep } : {}),
     }),
-    [monthArg, resource, lifeLayer, lifeRole, civView],
+    [monthArg, resource, lifeLayer, lifeRole, civView, tectonicStep],
   );
   // Colours per cell: recomputed only when the data, the layer, the month or the sea level change.
   const main = useMemo(() => {
@@ -302,6 +311,7 @@ export function MapView(props: MapViewProps) {
         },
         scale,
       );
+      if (tectonics && !compare) drawTectonics(ctx, mode, w, h, cam, tectonics, scale);
       // What lies over the map (the key, the pickers) is not written under.
       const occupied = occupiedBoxes(box.current, scale);
       let civBoxes: LabelBox[] = [];
@@ -389,6 +399,7 @@ export function MapView(props: MapViewProps) {
     civ,
     civPair,
     travel,
+    tectonics,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would

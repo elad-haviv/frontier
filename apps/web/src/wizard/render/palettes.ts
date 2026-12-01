@@ -168,6 +168,37 @@ export function crustRgb(continental: boolean, field: number, out: Rgb = [0, 0, 
   return out;
 }
 
+// ---- Tectonic plates --------------------------------------------------------------------------------
+
+/** A plate's colour: its own hue, light over continental crust and dark over oceanic crust. */
+export function plateRgb(index: number, continental: boolean, out: Rgb = [0, 0, 0]): Rgb {
+  const hue = ((index * 137.508) % 360) / 360;
+  const sat = continental ? 0.55 : 0.42;
+  const light = continental ? 0.7 : 0.26;
+  const q = light < 0.5 ? light * (1 + sat) : light + sat - light * sat;
+  const p = 2 * light - q;
+  const at = (t0: number): number => {
+    const t = (t0 + 1) % 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  out[0] = 255 * at(hue + 1 / 3);
+  out[1] = 255 * at(hue);
+  out[2] = 255 * at(hue - 1 / 3);
+  return out;
+}
+
+/** The colour of each kind of plate boundary, and of a hotspot, on the map and in the key. */
+export const BOUNDARY_RGB = {
+  subduction: [224, 82, 58],
+  collision: [176, 75, 209],
+  rift: [242, 194, 48],
+  transform: [51, 182, 201],
+} as const satisfies Record<string, Rgb>;
+export const HOTSPOT_RGB: Readonly<Rgb> = [255, 138, 0];
+
 // ---- Biomes -----------------------------------------------------------------------------------------
 
 /** The names of the biome kinds, in raster-index order. */
@@ -286,6 +317,7 @@ export const VIEW_IDS = [
   "resources",
   "life",
   "civ",
+  "plates",
 ] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 
@@ -387,6 +419,20 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
         stops: [
           { colour: rgbHex(crustRgb(true, 0.5)), label: "Continental crust" },
           { colour: rgbHex(crustRgb(false, 0)), label: "Oceanic crust" },
+        ],
+      };
+    case "plates":
+      return {
+        title: "Tectonic plates",
+        kind: "categories",
+        stops: [
+          { colour: rgbHex(plateRgb(0, true)), label: "Continental crust (light)" },
+          { colour: rgbHex(plateRgb(0, false)), label: "Oceanic crust (dark)" },
+          { colour: rgbHex(BOUNDARY_RGB.subduction), label: "Subduction zone" },
+          { colour: rgbHex(BOUNDARY_RGB.collision), label: "Collision" },
+          { colour: rgbHex(BOUNDARY_RGB.rift), label: "Rift or spreading ridge" },
+          { colour: rgbHex(BOUNDARY_RGB.transform), label: "Sliding (transform)" },
+          { colour: rgbHex(HOTSPOT_RGB), label: "Hotspot" },
         ],
       };
     case "biomes":

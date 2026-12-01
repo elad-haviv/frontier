@@ -23,6 +23,7 @@ import type { Frame, StageRow } from "../../wizard/engine/index.ts";
 /** The layer that shows a stage's own result, for the before/after comparison. */
 export const STAGE_VIEW: Partial<Record<StageId, ViewId>> = {
   crust: "crust",
+  plates: "plates",
   height: "height",
   climate: "temperature",
   water: "water",
@@ -97,7 +98,9 @@ export const STATUS_HELP: Record<StageStatus, string> = {
 };
 
 /** A few words under a stage's title where the title alone promises too much. */
-export const STAGE_SUB: Partial<Record<StageId, string>> = {};
+export const STAGE_SUB: Partial<Record<StageId, string>> = {
+  plates: "Optional: leave it out and the world is built without plates.",
+};
 
 export interface LayerChoice {
   id: ViewId;
@@ -108,7 +111,7 @@ export interface LayerChoice {
 
 /** The layers in three groups, as the switcher draws them (the keys follow the order of VIEWS). */
 export const LAYER_GROUPS: readonly { title: string; ids: readonly ViewId[] }[] = [
-  { title: "Ground", ids: ["satellite", "crust", "height", "erosion"] },
+  { title: "Ground", ids: ["satellite", "crust", "plates", "height", "erosion"] },
   { title: "Air and water", ids: ["temperature", "precipitation", "wind", "water", "ice"] },
   { title: "Life and use", ids: ["biomes", "resources", "life", "civ"] },
 ];
@@ -251,7 +254,12 @@ export function staleChain(stages: readonly StageRow[], selected: StageId): Stag
   };
   walk(selected);
   return stages.filter(
-    (s) => above.has(s.id) && s.built && !s.locked && (s.status === "stale" || !s.hasOutputs),
+    (s) =>
+      above.has(s.id) &&
+      s.built &&
+      !s.locked &&
+      !(s.off && !s.hasOutputs) &&
+      (s.status === "stale" || !s.hasOutputs),
   );
 }
 

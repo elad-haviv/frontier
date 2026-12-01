@@ -1980,3 +1980,74 @@
     box-shadow: 0 0 0 3px var(--accent);
   }
 }
+
+/* ---- Tectonic plates ------------------------------------------------------------------------ */
+.ww-tag-plates {
+  left: 0.5rem;
+  top: 0.5rem;
+  font-weight: 600;
+}
+.ww-tect-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--ink-faint);
+}
+.ww-tect-now {
+  min-width: 6.5rem;
+  text-align: right;
+}
+.ww-later-box {
+  margin: 0.8rem 0 0.4rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  color: var(--ink-soft, inherit);
+}
+.ww-later-box h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.82rem;
+}
+.ww-later-box ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+}
+.ww-plates-list h4 {
+  margin: 0.6rem 0 0.3rem;
+  font-size: 0.82rem;
+}
+.ww-plates-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ww-plate + .ww-plate {
+  border-top: 1px solid var(--rule);
+}
+.ww-plate summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  min-height: 2.75rem;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.ww-plate-name {
+  font-weight: 600;
+}
+.ww-plate-sum {
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+  text-align: right;
+}
+.ww-plate-body {
+  padding: 0 0.6rem 0.6rem;
+}

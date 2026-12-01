@@ -39,6 +39,10 @@ export interface StageRow {
   hasOutputs: boolean;
   /** Why a stale stage is stale, in a few words. Null when it is not stale or the cause is unclear. */
   reason: string | null;
+  /** The stage may be left out (tectonic plates). */
+  optional?: boolean;
+  /** An optional stage that is switched off: runs of everything pass it by. */
+  off?: boolean;
 }
 
 /** What the engine knows about the world: the panel's rows and a signature of the data behind them. */

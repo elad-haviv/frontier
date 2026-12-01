@@ -132,6 +132,12 @@ export interface StageDef {
   /** True for the stages in the MVP. */
   mvp: boolean;
   /**
+   * For a stage the author may leave out (tectonic plates): true while it is switched off. Runs of
+   * "everything" or "from here" pass it by; running it by name still builds it. A stage that is
+   * off leaves the stages that read it as they are without it.
+   */
+  skipWhen?(inputs: WorldInputs): boolean;
+  /**
    * The slice of the inputs this stage reads: its own settings and any planet values or events
    * it uses. It is hashed, so list everything that should make the stage stale and nothing else.
    * (The world seed, the stage's edits and its dependencies are added automatically.)
@@ -457,6 +463,11 @@ export class Pipeline {
     return d;
   }
 
+  /** True while an optional stage is switched off (see `StageDef.skipWhen`). */
+  isOff(id: StageId): boolean {
+    return this.def(id).skipWhen?.(this.current) ?? false;
+  }
+
   /** Everything that depends on a stage, directly or not, in run order. */
   dependents(id: StageId): StageId[] {
     const set = new Set<StageId>([id]);
@@ -635,7 +646,7 @@ export class Pipeline {
 
   /** Builds a stage and everything downstream of it, in order ("re-run what is downstream"). */
   async runFrom(id: StageId, opts: RunOptions = {}): Promise<BatchReport> {
-    return this.batch([id, ...this.dependents(id)], opts);
+    return this.batch([id, ...this.dependents(id)], opts, id);
   }
 
   /** Builds every built stage, in order. Stages not built yet are skipped, not errors. */
@@ -643,7 +654,11 @@ export class Pipeline {
     return this.batch(this.order, opts);
   }
 
-  private async batch(ids: readonly StageId[], opts: RunOptions): Promise<BatchReport> {
+  private async batch(
+    ids: readonly StageId[],
+    opts: RunOptions,
+    named?: StageId,
+  ): Promise<BatchReport> {
     const report: BatchReport = { ran: [], skipped: [] };
     const n = opts.n ?? this.resolution;
     const total = ids.length;
@@ -654,6 +669,7 @@ export class Pipeline {
         report.skipped.push({ stage: id, reason: "not-built" });
         continue;
       }
+      if (id !== named && this.isOff(id)) continue;
       try {
         const p = await this.compute(id, n, opts, { index: k, total });
         if (!p) {

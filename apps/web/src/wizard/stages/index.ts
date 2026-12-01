@@ -12,6 +12,7 @@ import { civilisationsStage } from "./civilisations.ts";
 import { heightStage } from "./height.ts";
 import { landmarksStage } from "./landmarks.ts";
 import { lifeStage } from "./life.ts";
+import { platesStage } from "./plates.ts";
 import { resourcesStage } from "./resources.ts";
 import { waterStage } from "./water.ts";
 
@@ -24,14 +25,16 @@ export {
   heightStage,
   landmarksStage,
   lifeStage,
+  platesStage,
   resourcesStage,
   waterStage,
 };
 
-/** Registers crust, heights, climate, water, erosion, biomes, resources, landmarks, life and civilisations (settlement sites). Safe to call more than once (registering replaces the earlier entry, and it also puts the stages back after a test reset the registry). */
+/** Registers crust, tectonic plates (optional), heights, climate, water, erosion, biomes, resources, landmarks, life and civilisations (settlement sites). Safe to call more than once (registering replaces the earlier entry, and it also puts the stages back after a test reset the registry). */
 export function registerWizardStages(): void {
   for (const def of [
     crustStage,
+    platesStage,
     heightStage,
     climateStage,
     waterStage,

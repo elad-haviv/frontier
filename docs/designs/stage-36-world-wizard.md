@@ -18,8 +18,8 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 
 - **Stages**: 1 Land and sea, 3 Heights, 4 Climate (monthly temperature, rainfall, wind, snow and
   ice), 5 Water (rivers, lakes), 6 Erosion, 7 Biomes (Whittaker or Köppen), 8 Resources,
-  9 Landmarks, 10 Life, 11 Civilisations: ten built. Stage 2 Tectonic
-  plates is listed as coming later.
+  9 Landmarks, 10 Life, 11 Civilisations: all eleven are built; stage 2 Tectonic plates is optional
+  and off until the author turns it on (see "Tectonics").
 - **Seasons and ice (stage 4)**: twelve months. The hemispheres are opposite; tilt and an eccentric
   orbit (perihelion in early January) set the swing; rain belts and winds follow the sun; monsoons
   reverse the wind between land and sea through the year; a tidally locked world has no seasons.
@@ -401,6 +401,113 @@ the star map behind the sky, culture calendars and holidays, planets meeting in 
 transits, the sky colour from an atmosphere, and the path of an eclipse drawn on the globe (the
 coarse visibility map is built).
 
+## Tectonics
+
+Stage 2, tectonic plates, optional, between the crust and the heights. The spec is open on a lot
+here; these are the choices made. The code is `wizard/stages/plates.ts` and `wizard/stages/tectonics/`
+(`motion`, `generate`, `history`, `classify`, `present`, `hotspots`, `spread`); the screen is
+`pages/wizard/tectonics/`.
+
+**Optional, and off.** `stages.plates` is absent from every world saved before the stage existed
+and from any world that never used it (`platesOf(inputs)` gives the defaults). `enabled` is the
+switch. While it is off, "Run everything", "Run what's out of date" and the first build pass the
+stage by (`StageDef.skipWhen`; running it by name still builds it), the stages that read it
+(heights, erosion, landmarks, resources) see no plates, and the surface is exactly the one the
+world had before (a test loads a record from before and compares every raster). Turning it on is an
+undoable edit with a "Use tectonics" button; "Stop using tectonics" (under Advanced) turns it off
+again, the stage then makes nothing and what follows goes back to being built without plates.
+The reader stages declare the plates as an optional dependency, the way they declare erosion, so
+turning tectonics on, changing it or off marks them out of date with the reason "Tectonic plates
+changed" (or what changed in the settings: the number of plates, the mode, a plate's motion).
+
+**Plates on the sphere.** A plate is a rigid cap that turns about an Euler pole (a unit vector) at a
+rate in degrees per million years; speeds are shown in cm a year (1 degree a Myr, 90 degrees from
+the pole, is 11 cm a year). The roll (seed, plate count, a `reroll` number) makes weighted Voronoi
+cells bent by two noise fields; poles and rates are drawn ten times and the draw with the most
+plausible mix (some boundaries closing, some opening, some sliding) is kept. By hand: the number
+of plates, a roll again, each plate's compass direction and speed at its heart (stored as the
+pole and rate, so the pole's distance from the plate's heart is kept), "Keep when rolling" (a kept
+plate keeps its heart, pole and rate through a new roll; every other plate is rolled again and
+unkept hand changes are dropped by the roll), and drawing: the brush has a "Draw a plate" mode
+that paints a plate's number on `plates.start`, the plate map at the start (forward) or today
+(inferred); the stage reads those strokes when it runs, so a stroke makes the stage out of date and
+the stage is made again at once when the stroke ends (the only stage that is: it takes a fraction
+of a second at the preview size).
+
+**Forward.** The crust is the start. At any time t a cell of the world holds what, at the start,
+lay where each plate would have to have come from to be there; this is a closed form of the
+start, so there is no step-by-step drift, and scrubbing the timeline is exact. Where two plates
+cover a cell the plates are closing: continental crust stays on top of ocean crust, and of two
+of a kind the plate with the lower rank does (the ocean plate with the higher rank dives). Where
+none covers it they are opening: new ocean crust, given to the plate it grew from. A one-cell gap
+between continental cells is the grid's rounding and is closed with continental crust. The span
+is a setting (50 to 600 million years, 200 by default), the timeline has ten steps and eleven
+snapshots (`plates.snap.{plate,crust,edge}.NN`), the last is the frozen present. The heights
+are built from the present crust (`plates.crust`), so forward mode moves the land. The crust
+stage's own layer is still the start. Continental crust that two plates push together is lost to
+the overlap, so the land share usually falls a little in forward mode.
+
+**Inferred (the default).** The crust is today's and is never moved. Each big continent gets one
+to three plate hearts inside it and its cells may only belong to those plates, so a boundary never
+cuts a continent that has a plate of its own in two; a continent too small for a plate of its own
+goes whole to the plate that held most of it; the remaining plates fill the oceans. Motions are
+made up and chosen as above; the map says "Inferred: fitted to your land, nothing moved" and there
+is no time slider. Ages of the ranges in inferred mode are made up from the place (young at the
+active boundaries, old in the belts inside the continents).
+
+**Boundaries** are classified per stretch (two neighbouring cells of different plates) from the
+relative velocity of the plates there: apart is a rift (a spreading ridge in the ocean), together is
+a collision (two continents) or a subduction zone (an ocean plate dives; of two oceans the plate
+of the higher rank), and mostly along is a transform ("sliding"). A stretch takes the kind most of
+the stretches near it between the same two plates have, so a line is not cut into dashes. Lines are
+chained from the stretches' midpoints (`plates.boundary` has the raster, the `boundary` features
+have the lines).
+
+**Hotspots.** Plumes fixed in the mantle (0 to 10, mostly under the ocean, never on a boundary).
+The chain a hotspot leaves is the small circle about the pole of the plate that lay over it,
+youngest at the plume, older along the way the plate went; in forward mode the plate over the plume
+at each moment is used, in inferred mode the plate that is over it today. Standing falls with age
+and a chain is followed for 90 million years; a young volcano breaks the surface as an island, an
+old one is a seamount.
+
+**Records are features of the plates stage, not events.** The spec says a subduction zone, a
+hotspot, an ancient basin are records in the event log, but `inputs.events` is the append-only
+record of what the author or a world event put in, and these are made again on every run, so they
+are output features: `plate`, `boundary`, `hotspot`, `hotspot-track`, `subduction-zone` and
+`rift-zone` (the longest zones, with their length and rate), `orogen` (a range, with the age in
+millions of years of the mountain building that raised it), `ancient-basin` (a foreland basin
+beside a young range, a rift basin, or a sag far inland, with an age). They are drawn by the
+Plates layer and listed in the stage's panel, and left out of the Places list.
+
+**What the later stages do** (only when the plates have been run):
+- Heights: ranges at collisions and arcs (`plates.uplift`, scaled by age so old ranges are low),
+  old belts inside the continents, trenches at subduction zones, spreading ridges at rifts,
+  narrow steep shelves where plates meet at a coast and wide ones elsewhere, foreland and rift
+  basins low, and island chains and seamounts along the hotspots' chains.
+- Erosion: the age of a range (`plates.orogenyAge`) makes it crumble more and at gentler slopes, so
+  an old range ends lower and rounder; a young one wears exactly as without plates.
+- Landmarks: a `volcano` kind, on the arc behind a subduction zone and on a hotspot's chain.
+- Resources: metals along plate boundaries and in the roots of old mountains, coal and oil in the
+  ancient basins.
+
+**The screen.** A Plates layer (the fourteenth, Shift+4; in the Ground group) colours each plate
+with its own hue, light over continental crust and dark over ocean crust, draws the boundaries in
+four colours, an arrow per plate and the hotspots with their chains, and has a key. In forward
+mode a time slider (Play, Home and End and the arrow keys work, as does the Season key pair) goes
+from the start to the present; the tag at the top left names the moment. The lines and arrows also
+draw over other layers while the stage is picked. On a phone the stage is a dot between Land and
+sea and Heights, the panel sits under the map, and the plate list is a column of folding rows.
+
+**Coming later** (shown as a box on the stage's panel and kept in the report): a plate splitting in
+two during the history and plates fusing after a collision (plates keep their shape and number;
+continents still split along a plate boundary and merge at a collision); stopping the history at a
+moment and changing a plate's direction or speed from there on (motions are for the whole run);
+comparing alternative histories (that is the world's version selector and "split here", which
+is not built); and evolution trees from continents that split.
+
+**Compatibility.** The new stored fields are optional; a world saved before this opens as before
+and builds the same surface. Layer ids: `plates.*`. Reasons: see `engine/reasons.ts`.
+
 ## Not built yet (the spec's later steps)
 
 - The levels above and below the surface: space and site (the region level is built, see below). The
@@ -408,7 +515,8 @@ coarse visibility map is built).
   orbital inclination of planets, atmosphere and magnetic field on the card, and one world record
   per planet (one record holds one surface for now). What the full solar system still lacks is
   listed in its own section.
-- Stage 2 Tectonic plates. Of stage 11 Civilisations (the six sub-stages are views of the one
+- Of stage 2 Tectonic plates: see "Tectonics" below for what is built and what is listed as coming
+  later. Of stage 11 Civilisations (the six sub-stages are views of the one
   simulation): races as the author defines them with needs profiles (peoples are made by the
   simulation, all of one race, human), editing by hand (painting a culture or a border, moving or
   splitting states, drawing roads, adding an event at a point in time: only the author's own
@@ -428,8 +536,9 @@ coarse visibility map is built).
   from elsewhere or was made, with a note, but no event is written and no landmark made),
   "near an anomaly" as a condition (there are no anomalies yet), and species ranges as polygons in
   Make maps (they are layers on the screen and have entries, not map markers).
-  Without plates: volcanoes, mountain passes and ranges by age are not derived, and metals follow
-  the ranges and the crust rather than plate boundaries.
+  Without tectonics turned on (it is optional): volcanoes and ranges by age are not derived, and
+  metals follow the ranges and the crust rather than plate boundaries. Mountain passes between
+  plates' ranges are not derived in either case.
 - Of the surface stages: the ice-albedo and sea-level feedback loops (an ice age is an explicit
   setting instead; the cold extra over the poles stands in for the albedo), ocean currents, storms
   and hurricanes, fantasy precipitation, glacial erosion (U-shaped valleys, fjords), wind erosion

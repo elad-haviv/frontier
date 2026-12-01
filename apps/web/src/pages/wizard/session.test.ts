@@ -342,7 +342,8 @@ describe("reopening a world", () => {
     const { s, api } = await open();
     await s.runAll();
     const { second, saved } = await reopen(s, api);
-    for (const r of second.state.stages.filter((r) => r.built)) expect(r.status).toBe("generated");
+    for (const r of second.state.stages.filter((r) => r.built && !r.off))
+      expect(r.status).toBe("generated");
     expect((saved.inputs as { wizard: { ran?: unknown } }).wizard.ran).toBeUndefined();
   });
 

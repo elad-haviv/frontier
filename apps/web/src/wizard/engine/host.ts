@@ -398,6 +398,8 @@ export class EngineHost {
         locked: detail.locked,
         hasOutputs: detail.hasOutputs,
         reason,
+        optional: p.def(s.id).skipWhen !== undefined,
+        off: p.isOff(s.id),
       };
     });
     return {
@@ -456,6 +458,9 @@ export class EngineHost {
     else if (req.scope === "stages") list = [...(req.stages ?? [])];
     else if (!req.stage) throw new Error(`a run of scope "${req.scope}" needs a stage`);
     else list = req.scope === "stage" ? [req.stage] : [req.stage, ...p.dependents(req.stage)];
+    // An optional stage that is switched off is passed by, unless it is the one asked for.
+    if (req.scope === "all" || req.scope === "from")
+      list = list.filter((id) => id === req.stage || !p.isOff(id));
 
     const report: RunReport = { ran: [], skipped: [] };
     // Stages that come later are reported, not counted: the bar should reach the end.
@@ -501,14 +506,15 @@ export class EngineHost {
     const p = this.pipeline;
     const n = req.n;
     this.revertBatch();
-    const list =
+    const list = (
       req.scope === "all"
         ? p.stages(n).map((s) => s.id)
         : req.scope === "stages"
           ? [...(req.stages ?? [])]
           : req.stage
             ? [req.stage, ...p.dependents(req.stage)]
-            : [];
+            : []
+    ).filter((id) => req.scope === "stages" || id === req.stage || !p.isOff(id));
     const was = new Map(list.map((id) => [id, p.outputs(id, n)]));
     const before = this.frame(n);
     const restoreResults = p.checkpoint(n);

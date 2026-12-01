@@ -38,11 +38,18 @@ describe("the engine client on the main thread", () => {
     expect(engine.mode).toBe("inline");
   });
 
-  it("lists all eleven stages, and only ten of them can run", async () => {
+  it("lists all eleven stages, all of which can run; tectonic plates is the optional one, and off", async () => {
     engine = createEngine();
     const s = await engine.setInputs(world());
     expect(s.stages.map((r) => r.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    expect(s.stages.filter((r) => r.built).map((r) => r.id)).toEqual(BUILT);
+    expect(s.stages.filter((r) => r.built).map((r) => r.id)).toEqual(
+      [...BUILT, "plates"].sort(
+        (a, b) => s.stages.findIndex((r) => r.id === a) - s.stages.findIndex((r) => r.id === b),
+      ),
+    );
+    expect(s.stages.filter((r) => r.optional).map((r) => [r.id, r.off])).toEqual([
+      ["plates", true],
+    ]);
     expect(s.stages.every((r) => r.status === "empty")).toBe(true);
   });
 

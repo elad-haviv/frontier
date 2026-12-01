@@ -73,6 +73,8 @@ import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
 import { useWords } from "../../components/Shell.tsx";
 import { fitMap, flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
+import { TectonicsBar } from "./tectonics/TimeBar.tsx";
+import { snapshotCount, stepWords, tectonicsDraw } from "./tectonics/model.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
 import {
   MakeMaps,
@@ -278,6 +280,9 @@ function Wizard({ session }: { session: WizardSession }) {
   const [resource, setResource] = useState<ResourceId>("metals");
   const [month, setMonth] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // The Plates layer's time slider: a step of the timeline (null: the present) and whether it plays.
+  const [tectStep, setTectStep] = useState<number | null>(null);
+  const [tectPlaying, setTectPlaying] = useState(false);
   // At a middle width the stage's controls sit under the map and can be folded away.
   const [foldRight, setFoldRight] = useState(false);
   const [mode, setMode] = useState<MapMode>("globe");
@@ -568,6 +573,37 @@ function Wizard({ session }: { session: WizardSession }) {
       setToast(`Its range is small: ${share.toFixed(1)}% of the ${sea ? "sea" : "land"}.`);
     else setToast(null);
   };
+  // The Plates layer: the timeline's steps, the one shown, and what to draw over the map.
+  const tectSteps = snapshotCount(shown);
+  const tectLast = Math.max(0, tectSteps - 1);
+  const tectAt = Math.min(tectStep ?? tectLast, tectLast);
+  const tectShown = view === "plates" || selected === "plates";
+  const tectDraw = useMemo(
+    () => (tectShown ? tectonicsDraw(shown, tectSteps > 1 ? tectAt : null) : undefined),
+    [tectShown, shown, tectSteps, tectAt],
+  );
+  const tectTime = view === "plates" && tectSteps > 1;
+  useEffect(() => {
+    if (!tectPlaying) return;
+    const t = window.setInterval(() => {
+      setTectStep((k) => {
+        const at = Math.min(k ?? tectLast, tectLast);
+        if (at >= tectLast) {
+          setTectPlaying(false);
+          return at;
+        }
+        return at + 1;
+      });
+    }, 700);
+    return () => window.clearInterval(t);
+  }, [tectPlaying, tectLast]);
+  // The first time the plates are made with their stage picked, the map shows them.
+  const hasPlates = !!shown?.rasters["plates.id"];
+  const hadPlates = useRef(hasPlates);
+  useEffect(() => {
+    if (hasPlates && !hadPlates.current && selected === "plates") setView("plates");
+    hadPlates.current = hasPlates;
+  }, [hasPlates]);
   const choices = layerChoices(world, stages);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
@@ -584,11 +620,27 @@ function Wizard({ session }: { session: WizardSession }) {
       event: null,
       playing: false,
     });
+  const stepTect = (by: 1 | -1) => {
+    setTectPlaying(false);
+    setTectStep(Math.max(0, Math.min(tectLast, tectAt + by)));
+  };
   useShortcut("world.prevMonth", () =>
-    civView ? stepTime(-1) : monthsReady ? setMonth((m) => stepMonth(m, -1)) : false,
+    civView
+      ? stepTime(-1)
+      : tectTime
+        ? stepTect(-1)
+        : monthsReady
+          ? setMonth((m) => stepMonth(m, -1))
+          : false,
   );
   useShortcut("world.nextMonth", () =>
-    civView ? stepTime(1) : monthsReady ? setMonth((m) => stepMonth(m, 1)) : false,
+    civView
+      ? stepTime(1)
+      : tectTime
+        ? stepTect(1)
+        : monthsReady
+          ? setMonth((m) => stepMonth(m, 1))
+          : false,
   );
   useShortcut("world.run", () => {
     if (level === "system" || !selectedRow?.built || working) return false;
@@ -1270,7 +1322,18 @@ function Wizard({ session }: { session: WizardSession }) {
               pins={travelPins}
               travel={travelDraw}
               pick={mapPick}
+              tectonics={tectDraw}
+              tectonicStep={tectTime ? tectAt : undefined}
             >
+              {!compare && frame && view === "plates" && frame.rasters["plates.id"] && (
+                <span className="ww-tag ww-tag-plates" data-testid="plates-tag" data-occupies>
+                  {tectSteps > 1
+                    ? tectAt >= tectLast
+                      ? "Present"
+                      : stepWords(tectAt, tectSteps, inputs.stages.plates?.spanMyr ?? 200)
+                    : "Inferred: fitted to your land, nothing moved"}
+                </span>
+              )}
               {!compare && frame && (
                 <Legend
                   view={view}
@@ -1422,7 +1485,22 @@ function Wizard({ session }: { session: WizardSession }) {
             {phone && civView && timeBar}
             {phone && pipeline}
 
-            {civView ? (
+            {tectTime ? (
+              <TectonicsBar
+                step={tectAt}
+                steps={tectSteps}
+                spanMyr={inputs.stages.plates?.spanMyr ?? 200}
+                onChange={(k) => {
+                  setTectPlaying(false);
+                  setTectStep(k);
+                }}
+                playing={tectPlaying}
+                onPlay={() => {
+                  if (!tectPlaying && tectAt >= tectLast) setTectStep(0);
+                  setTectPlaying((p) => !p);
+                }}
+              />
+            ) : view === "plates" ? null : civView ? (
               !phone && timeBar
             ) : (
               <MonthBar

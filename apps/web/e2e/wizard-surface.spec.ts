@@ -84,7 +84,8 @@ test("Erosion and Resources build with the rest, and their layers and legends sh
   // Before the world is built the two stages are in the pipeline, empty and runnable.
   await expect(chip(page, "Erosion")).toHaveText("Empty");
   await expect(chip(page, "Resources")).toHaveText("Empty");
-  await expect(stage(page, "Tectonic plates")).toContainText("Coming later");
+  // Tectonic plates is built but optional: listed as empty, and passed by when the world is built.
+  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
   await expect(chip(page, "Life")).toHaveText("Empty");
   await build(page);
 
@@ -262,10 +263,13 @@ const TEN = [
   "Civilisations",
 ];
 
+/** The dots on a phone: every built stage, the optional tectonic plates among them. */
+const DOTS = [...TEN.slice(0, 1), "Tectonic plates", ...TEN.slice(1)];
+
 /** Picks a stage by its title: its row in the pipeline, or (on a phone) its dot. */
 async function pickStage(page: Page, info: { project: { name: string } }, title: string) {
   if (info.project.name === "phone") {
-    await page.locator(".ww-dots .ww-stage-pick").nth(TEN.indexOf(title)).click();
+    await page.locator(".ww-dots .ww-stage-pick").nth(DOTS.indexOf(title)).click();
   } else await stage(page, title).click();
 }
 
@@ -294,7 +298,7 @@ test("on a phone every built stage's dot can be reached, and stage 11 can be pic
   const row = (await dots.boundingBox())!;
   expect(row.x + row.width).toBeLessThanOrEqual(viewport + 1);
   await noSidewaysScroll(page);
-  for (const [k, name] of TEN.entries()) {
+  for (const [k, name] of DOTS.entries()) {
     const dot = page.locator(".ww-dots .ww-stage-pick").nth(k);
     await expect(dot).toHaveAccessibleName(new RegExp(name));
     await dot.click();
@@ -307,9 +311,9 @@ test("on a phone every built stage's dot can be reached, and stage 11 can be pic
   }
   // The last of them is stage 11, Civilisations.
   await expect(page.locator(".ww-picked")).toContainText("11. Civilisations");
-  // "+1 later" is on the legend line, not in the row of dots.
-  await expect(page.locator(".ww-dots-foot .ww-later-count")).toHaveText("+1 later");
-  await expect(dots.getByText("+1 later")).toHaveCount(0);
+  // Every stage is built now (tectonic plates is optional but built), so nothing is "later".
+  await expect(page.locator(".ww-dots-foot .ww-later-count")).toHaveCount(0);
+  await expect(dots.getByText(/later/)).toHaveCount(0);
 });
 
 test("1440 by 900 with the library closed gives three columns", async ({ page }, info) => {
