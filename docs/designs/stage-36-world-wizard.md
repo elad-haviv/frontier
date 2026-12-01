@@ -529,9 +529,76 @@ is not built); and evolution trees from continents that split.
 **Compatibility.** The new stored fields are optional; a world saved before this opens as before
 and builds the same surface. Layer ids: `plates.*`. Reasons: see `engine/reasons.ts`.
 
+## Site level
+
+The site is a settlement opened as its own map (spec section 07, mock-up 6): a town plan, its
+buildings, and its states over time. Code: `apps/web/src/wizard/site/` (the engine) and
+`apps/web/src/pages/wizard/site/` (the screen). It is opened from a settlement's card on the region
+map ("Open as a site") or from the Places list of the surface; the breadcrumb is Space > System >
+world > Surface > region > site (`?level=site&site=<id>`).
+
+**Stored, never made twice.** `inputs.sites` (optional, `[]` in every world saved before) holds only
+the author's choices: the place's stable id, the region it was opened in, the growth pattern, walls,
+width, a people override, a founding year, keyframes the author added, history keyframes they moved
+or hid, locked stages and objects, and edits (move, delete, add, years, district kind). The map is
+rebuilt from the surface, the world seed, the region and the site every time (0.3 to 0.7 s in a test
+world of 37 places; the region it needs is kept while only the site changes). A test loads a record
+from before and checks the sites come out empty and nothing else changes.
+
+**Choices where the spec was open.**
+- One site kind: a settlement (village, town, city, capital). The spec's other kinds (fort, monastery,
+  temple, ruin, cave, forest, grove, camp, ship) and the standalone "environment" form are Coming later.
+- The map is sized from the people the place had at its largest (6 per building, 2,600 buildings at
+  most; above that a block stands for several, drawn bigger): a hamlet is about 400 m across, a
+  great city 5 km. The author can set the width and the people.
+- Growth patterns are the spec's own three, plus "By place": organic, planned grid, fortified round a
+  citadel. "By place" takes the culture's technology (grid needs iron or better, flat land and a
+  planner), the attacks the place has known (two make it fortified) and the lie of the land.
+- The region knows ground to a cell (2 km on a province). The site uses its heights as the base and
+  adds finer relief and a bending shore from the world seed. When the surface says a place is a
+  port, or sited on a river, and the region's cells put the water just off the map, the site brings
+  the sea or the river in from the nearest region cell on that side, so a port has its harbour and
+  a river town its river. The roads of the region come in at the edge of the map and become the
+  main streets, found by the cheapest way over the ground; a bridge stands where one crosses a
+  river, and a gate where one meets the wall. With no road the site makes tracks of its own.
+- Mines: a deposit of the surface (ore, coal, stone, salt) within 40 km, or metal or coal among the
+  place's goods, puts a mine on a hillside, a smelter and a road to it.
+- Districts begin at 1,500 people; a hamlet or village says it is too small. Walls come from the
+  threat (an attack in its history, a city with iron-age tools, a capital, a fortified pattern) or by
+  the author's choice; the wall has gates at the roads, towers, and in a fortified town an inner wall.
+- Time: the map is made once for the town at its largest; every object has a rank (when in the
+  growth it comes) and the town's size at a year (0 to 1 of its largest, from the place's own
+  population record, passing through every keyframe that sets a size) says which objects stand.
+  An object stands from the year the size reaches its rank and stops when it falls below, so
+  the picture of a keyframe's year is exact by construction. Decay: abandoned, then ruined, then
+  overgrown, by rolls from the seed. This is the spec's version 2 reading (differences as
+  actions) without a simulation to fill in between.
+- Events from the world's history that touched the place become keyframes (founding, growth into a
+  city, plague and famine, attacks, giving up); a wall keyframe is made from the threat. The author
+  can add keyframes (growth, wall, fire, siege, plague, abandoned, resettled, snapshot), set a size
+  at one, move and delete any, and hide or bring back the history's. Fire, siege and plague act on
+  the objects that stand that year (burnt, damaged, empty) and are mended after a few years.
+- The time bar is its own: "Site time", steps of a year, keyframe marks and a population shape on
+  it, play with a speed of 1, 2 or 4, previous and next keyframe (the `[` and `]` keys), Escape stops
+  a play. A site opens at today; the shared time marker of the spec is not built.
+- Export: the region does not export, so the site has its own on the Time stage: a PNG of the plan
+  and a GeoJSON file of the objects, in any year, with each object's years and state.
+- Edits: rename (by stable id), lock an object or a stage, roll a stage again, move, add and delete
+  a building, set the years an object stands, paint a district as another kind, undo and redo.
+
+**Coming later** (boxes on the screen): drawing streets, walls and district edges by hand; shaping
+the ground by brush; vegetation as layers and seasons; underground levels; floor plans and dungeon
+mode; points of interest of mystery, residents; other kinds of site; the standalone site form;
+suggesting a big change as an event of the world's timeline; alternative histories (the world's
+version selector); rotating and resizing a building and saving templates.
+
+Ids are made from the world seed, the place and the position, so a locked or renamed object is the
+same one after the dice are thrown again.
+
+
 ## Not built yet (the spec's later steps)
 
-- The levels above and below the surface: space and site (the region level is built, see below). The
+- The level above the surface: space (the region and site levels are built, see below). The
   breadcrumb shows space as not built. In the solar system: the formation disc, a third star,
   orbital inclination of planets, atmosphere and magnetic field on the card, and one world record
   per planet (one record holds one surface for now). What the full solar system still lacks is

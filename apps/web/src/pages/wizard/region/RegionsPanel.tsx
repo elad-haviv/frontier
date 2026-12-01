@@ -209,8 +209,9 @@ export function RegionsPanel({
         </ul>
       )}
       <p className="ww-hint st-later">
-        <b>Coming later:</b> the level below a region (a map of one town, fortress or ruin), the
-        timeline in a region, and sending a region&rsquo;s changes up to the surface as proposals.
+        <b>Coming later:</b> a map of a fort, monastery or ruin (a settlement opens as a site now),
+        the timeline in a region, and sending a region&rsquo;s changes up to the surface as
+        proposals.
       </p>
     </section>
   );

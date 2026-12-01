@@ -25,6 +25,8 @@ export interface ExtensionContext {
   phone: boolean;
   /** Changes the map's layer. */
   setView: (view: ViewId) => void;
+  /** Opens a place as a site (the level below a region). Absent where the screen cannot. */
+  openSite?: (placeId: string) => void;
 }
 
 export interface WizardExtension {

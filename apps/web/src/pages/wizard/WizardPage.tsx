@@ -95,6 +95,7 @@ import { WizardSession, hasManualWork } from "./session.ts";
 import { useLayout } from "./useLayout.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
 import { RegionScreen } from "./region/RegionScreen.tsx";
+import { SiteScreen } from "./site/SiteScreen.tsx";
 import { RegionsPanel } from "./region/RegionsPanel.tsx";
 import { resetRegionUi, setRegionUi, useRegionUi } from "./region/store.ts";
 import {
@@ -117,8 +118,10 @@ import {
   regionById,
   describeArea,
   regionOutline,
+  regionContains,
   removeRegionIn,
 } from "../../wizard/region/index.ts";
+import { addSiteIn, siteById, siteFor } from "../../wizard/site/index.ts";
 import {
   type Constraint,
   snapToShore,
@@ -273,11 +276,41 @@ function Wizard({ session }: { session: WizardSession }) {
   // The level: the surface (the default) or the solar system above it (`?level=system`).
   const [params, setParams] = useSearchParams();
   const levelParam = params.get("level");
-  const level = levelParam === "system" ? "system" : levelParam === "region" ? "region" : "surface";
+  const level =
+    levelParam === "system"
+      ? "system"
+      : levelParam === "region"
+        ? "region"
+        : levelParam === "site"
+          ? "site"
+          : "surface";
   const regionId = params.get("region") ?? "";
+  const siteId = params.get("site") ?? "";
   const setLevel = (l: "surface" | "system") =>
     setParams(l === "system" ? { level: "system" } : {});
   const openRegion = (id: string) => setParams({ level: "region", region: id });
+  const openSite = (id: string) => setParams({ level: "site", site: id });
+  // Opens (making it, the first time) the site of a place: from the Places list or a region's map.
+  // A region that holds the place is the one it is opened in; with none the site is made from an area
+  // worked out for it, and the author can keep that as a region from the site's screen.
+  const openSiteOf = (placeId: string, regionHint: string | null = null) => {
+    const radius = 6371 * state.inputs.planet.radiusEarth;
+    const place = state.frame?.features.find((f) => f.id === placeId && f.geom === "point");
+    const held =
+      regionHint ??
+      (place && place.geom === "point"
+        ? (state.inputs.regions.find((r) => regionContains(r, radius, place.position))?.id ?? null)
+        : null);
+    const had = siteFor(state.inputs, placeId, held);
+    if (had) return openSite(had.id);
+    const meta = state.inputs.featureMeta[placeId]?.name?.trim();
+    const name =
+      meta || (place && typeof place.props["name"] === "string" ? place.props["name"] : "Site");
+    let id = "";
+    void session
+      .edit("Open as a site", (d) => void (id = addSiteIn(d, placeId, held, name).id))
+      .then(() => id && openSite(id));
+  };
   // The tools across the stages (travel times, story constraints, regions) take the place of a
   // stage's controls while one is open.
   const [tool, setTool] = useState<"travel" | "story" | "regions" | null>(null);
@@ -862,6 +895,25 @@ function Wizard({ session }: { session: WizardSession }) {
         regionId={regionId}
         onSurface={() => setParams({})}
         onSystem={() => setLevel("system")}
+        onOpenSite={(placeId) => openSiteOf(placeId, regionId)}
+        onOpenCard={() => {
+          pick("planet");
+          setParams({});
+        }}
+      />
+    );
+  }
+
+  if (level === "site" && siteById(inputs, siteId)) {
+    return (
+      <SiteScreen
+        key={siteId}
+        session={session}
+        state={state}
+        siteId={siteId}
+        onSurface={() => setParams({})}
+        onRegion={openRegion}
+        onSystem={() => setLevel("system")}
         onOpenCard={() => {
           pick("planet");
           setParams({});
@@ -895,6 +947,7 @@ function Wizard({ session }: { session: WizardSession }) {
     selected: tool ? ("planet" as const) : selected,
     setView,
     phone,
+    openSite: (placeId: string) => openSiteOf(placeId),
   };
   const extensions = wizardExtensions();
   const maps = makeMapsState(state);

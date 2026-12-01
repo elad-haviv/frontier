@@ -1,0 +1,276 @@
+/* The site level: the map, the time bar with its keyframes, and the cards. */
+.si-map .ww-canvas {
+  width: 100%;
+  cursor: grab;
+}
+.si-map.is-placing .ww-canvas {
+  cursor: crosshair;
+}
+.si-tag {
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  margin: 0;
+  max-width: calc(100% - 7rem);
+  background: var(--map-panel);
+  color: var(--map-ink);
+  padding: 0.2rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.si-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0;
+  padding: 0.3rem 0.5rem;
+  border-left: 3px solid #b7791f;
+  background: var(--paper-raised);
+  font-size: 0.82rem;
+}
+.si-banner span {
+  flex: 1 1 14rem;
+}
+.si-empty {
+  margin: 0.4rem 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  font-size: 0.88rem;
+  color: var(--ink-soft, var(--ink));
+}
+.si-intake {
+  margin: 0.4rem 0 0.7rem;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.86rem;
+}
+.si-intake div {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.5rem;
+}
+.si-intake dt {
+  color: var(--ink-faint);
+}
+.si-intake dd {
+  margin: 0;
+}
+.si-field {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.4rem 0;
+  font-size: 0.86rem;
+}
+.si-field input,
+.si-field select,
+.si-field textarea,
+.si-add-row select,
+.si-period input {
+  font: inherit;
+  min-height: 2.4rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  box-sizing: border-box;
+  width: 100%;
+}
+.si-add-row {
+  align-items: center;
+}
+.si-add-row select {
+  width: auto;
+}
+.si-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: end;
+  margin: 0.4rem 0;
+}
+.si-period label {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+  flex: 1 1 6rem;
+}
+.si-life ol {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.84rem;
+}
+.si-list,
+.si-kf-list {
+  list-style: none;
+  margin: 0.3rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.1rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+.si-list button,
+.si-kf-list button {
+  width: 100%;
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  min-height: 2.4rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+.si-list button i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+  flex: none;
+  align-self: center;
+  border: 1px solid rgb(0 0 0 / 0.25);
+}
+.si-list button small,
+.si-kf-list button small {
+  margin-left: auto;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.si-kf-list .si-kf-year {
+  min-width: 5.2rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.si-list button:hover,
+.si-list button.is-selected,
+.si-kf-list button:hover,
+.si-kf-list button.is-selected {
+  background: var(--paper-raised);
+  border-color: var(--rule);
+}
+.si-kf h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+}
+.si-extent {
+  margin: 0.4rem 0;
+  font-size: 0.86rem;
+}
+.si-export {
+  margin: 1rem 0 0.4rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.si-export h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* The bar: keyframe marks above the track, the population as a shape behind it. */
+.si-time {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+.si-track {
+  position: relative;
+  order: 5;
+  flex: 1 1 100%;
+  min-width: 10rem;
+}
+.si-marks {
+  position: relative;
+  height: 1.7rem;
+  margin: 0 0.45rem;
+}
+.si-mark {
+  position: absolute;
+  top: 0;
+  width: 1.7rem;
+  height: 1.7rem;
+  margin-left: -0.85rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.si-mark i {
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--mark, #555);
+  border: 2px solid var(--paper);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 0 0 1px var(--mark, #555);
+}
+.si-mark.is-selected i,
+.si-mark:focus-visible i {
+  width: 0.95rem;
+  height: 0.95rem;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.si-spark {
+  position: absolute;
+  left: 0.45rem;
+  right: 0.45rem;
+  top: 1.7rem;
+  height: 1.4rem;
+  pointer-events: none;
+  opacity: 0.35;
+}
+.si-spark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.si-spark path {
+  fill: var(--accent, #3b6ea8);
+}
+.si-track input[type="range"] {
+  position: relative;
+  width: 100%;
+  margin-top: 0.2rem;
+}
+.si-now {
+  min-width: 8.5rem;
+}
+.si-speed {
+  display: flex;
+  gap: 0.1rem;
+}
+.si-speed button {
+  min-height: 2rem;
+  padding: 0.1rem 0.4rem;
+}
+.si-add span {
+  white-space: nowrap;
+}
+.si-jump {
+  flex: none;
+}
+@container ww (max-width: 39.99rem) {
+  .si-now {
+    display: none;
+  }
+  .si-add span {
+    display: none;
+  }
+  .si-speed button,
+  .si-jump,
+  .si-add {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .si-intake div {
+    grid-template-columns: 6rem 1fr;
+  }
+}

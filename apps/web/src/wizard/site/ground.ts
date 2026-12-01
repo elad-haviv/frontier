@@ -1,0 +1,589 @@
+/**
+ * Stage 1 of the site: the ground and the water. The region knows the heights, the sea, the lakes,
+ * the rivers and the roads to about a cell (2 km on a province); the site is a few hundred metres
+ * to a few kilometres across, so the region's ground is the base and the rest is detail, made from
+ * the world seed and the place: finer relief, a coast that bends, a river that wanders, and the
+ * roads of the region as the ways in.
+ *
+ * Where the region says there is water or a river beside the place but its coarse cells put it a
+ * little beyond the edge of the map, the site brings it in (a coast on the side the sea lies, a river
+ * in line with the river cells nearby): a harbour town gets its harbour and a river town its river.
+ */
+import type { Feature } from "../core/worldState.ts";
+import { type Vec3, cross, dot, normalise } from "../core/util.ts";
+import {
+  ALPINE,
+  FOREST,
+  GRASSLAND,
+  ICE,
+  JUNGLE,
+  OCEAN,
+  SAVANNA,
+  SCRUB,
+  TAIGA,
+  WETLAND,
+} from "../stages/biomes.ts";
+import { type RegionBuild, USE_FIELD, USE_FOREST, USE_MEADOW } from "../region/generate.ts";
+import { dist, fnoise, pathLength, perp, toPath, toSegment, unit } from "./geom.ts";
+import type { P } from "./schema.ts";
+
+export const GROUND_N = 128;
+
+export interface SiteFrame {
+  centre: Vec3;
+  east: Vec3;
+  north: Vec3;
+  /** The planet's radius in metres. */
+  radiusM: number;
+}
+
+export function frameAt(centre: Vec3, radiusKm: number): SiteFrame {
+  const c = normalise(centre);
+  const pole = Math.abs(c[1]) > 0.9999;
+  const east = normalise(cross(pole ? [0, 0, 1] : [0, 1, 0], c));
+  const north = cross(c, east);
+  return { centre: c, east, north, radiusM: radiusKm * 1000 };
+}
+
+/** Metres east and north of the site's middle for a point of the sphere. */
+export function toLocal(f: SiteFrame, v: Vec3): P {
+  const d = dot(v, f.centre);
+  return [(f.radiusM * dot(v, f.east)) / d, (f.radiusM * dot(v, f.north)) / d];
+}
+
+/** The point of the sphere at a place on the map. */
+export function fromLocal(f: SiteFrame, p: P): Vec3 {
+  const u = p[0] / f.radiusM;
+  const w = p[1] / f.radiusM;
+  return normalise([
+    f.centre[0] + u * f.east[0] + w * f.north[0],
+    f.centre[1] + u * f.east[1] + w * f.north[1],
+    f.centre[2] + u * f.east[2] + w * f.north[2],
+  ]);
+}
+
+export interface SiteRoad {
+  id: string;
+  cls: 1 | 2 | 3;
+  /** The whole road in metres from the middle of the map (it runs off the map). */
+  points: P[];
+}
+
+export interface SiteEntry {
+  roadId: string;
+  cls: 1 | 2 | 3;
+  /** Where the road crosses the edge of the map. */
+  at: P;
+  /** Which way it runs into the map (a unit vector). */
+  dir: P;
+  /** The road's own line inside the map, from the edge in. */
+  inside: P[];
+}
+
+export interface SiteRiver {
+  points: P[];
+  width: number;
+  cls: number;
+  /** The way the water runs (a unit vector). */
+  flow: P;
+}
+
+export interface SiteGround {
+  frame: SiteFrame;
+  widthM: number;
+  half: number;
+  n: number;
+  /** Metres to a cell. */
+  cell: number;
+  /** Height above the sea in metres (negative under water). */
+  rel: Float32Array;
+  /** 0 land, 1 sea or lake, 2 river. */
+  water: Uint8Array;
+  /** The steepest slope round a cell, metres per metre. */
+  slope: Float32Array;
+  /** How far each cell is from the river's line, in metres (large where there is none). */
+  riverDist: Float32Array;
+  /** The sea or lake on one side: which way it lies, as a unit vector, or null. */
+  coast: { dir: P; synthetic: boolean } | null;
+  river: SiteRiver | null;
+  roads: SiteRoad[];
+  entries: SiteEntry[];
+  /** What the region says about the place. */
+  biome: number;
+  tempC: number;
+  rainMm: number;
+  /** The share of the map that is under water. */
+  waterShare: number;
+  /** How wooded the ground is, 0 to 1 (from the region's forests and biome). */
+  wood: Float32Array;
+  /** How well the ground grows crops, 0 to 1. */
+  arable: Float32Array;
+}
+
+export const cellOf = (g: SiteGround, p: P): number => {
+  const i = Math.floor(((p[0] + g.half) / g.widthM) * g.n);
+  const j = Math.floor(((p[1] + g.half) / g.widthM) * g.n);
+  return i < 0 || j < 0 || i >= g.n || j >= g.n ? -1 : j * g.n + i;
+};
+export const cellCentre = (g: SiteGround, i: number): P => [
+  -g.half + ((i % g.n) + 0.5) * g.cell,
+  -g.half + (Math.floor(i / g.n) + 0.5) * g.cell,
+];
+/** Whether a point is on dry land inside the map. */
+export const isLand = (g: SiteGround, p: P): boolean => {
+  const c = cellOf(g, p);
+  return c >= 0 && g.water[c] === 0;
+};
+/** The height above the sea at a point, bilinear (the nearest edge cell off the map). */
+export function relAt(g: SiteGround, p: P): number {
+  const fx = Math.max(0, Math.min(g.n - 1.001, (p[0] + g.half) / g.cell - 0.5));
+  const fy = Math.max(0, Math.min(g.n - 1.001, (p[1] + g.half) / g.cell - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const a = g.rel[y0 * g.n + x0]!;
+  const b = g.rel[y0 * g.n + x0 + 1]!;
+  const c = g.rel[(y0 + 1) * g.n + x0]!;
+  const d = g.rel[(y0 + 1) * g.n + x0 + 1]!;
+  return a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty;
+}
+export const slopeAt = (g: SiteGround, p: P): number => {
+  const c = cellOf(g, p);
+  return c < 0 ? 0 : g.slope[c]!;
+};
+
+export interface GroundArgs {
+  b: RegionBuild;
+  centre: Vec3;
+  widthM: number;
+  seed: number;
+  /** The place is by water (a port, a shore, a river mouth): the map must show it. */
+  wantWater: boolean;
+  /** The place is by a river. */
+  wantRiver: boolean;
+}
+
+const roadClass = (f: Feature): 1 | 2 | 3 =>
+  f.props["class"] === "main" ? 3 : f.props["class"] === "secondary" ? 2 : 1;
+
+export function buildGround(a: GroundArgs): SiteGround {
+  const { b, widthM, seed } = a;
+  const n = GROUND_N;
+  const half = widthM / 2;
+  const cell = widthM / n;
+  const frame = frameAt(a.centre, b.radiusKm);
+  const rg = b.grid;
+  const side = rg.side;
+  const sea = b.seaLevelM;
+
+  // Where a point of the map falls on the region's grid, in cells.
+  const regionXY = (p: P): { fx: number; fy: number } => {
+    const v = fromLocal(frame, p);
+    const d = dot(v, rg.centre);
+    const t = dot(v, rg.east) / d / rg.reach;
+    const u = dot(v, rg.north) / d / rg.reach;
+    return { fx: ((t + 1) / 2) * side - 0.5, fy: ((u + 1) / 2) * side - 0.5 };
+  };
+  const bil = (arr: ArrayLike<number>, fx: number, fy: number): number => {
+    const x = Math.max(0, Math.min(side - 1.001, fx));
+    const y = Math.max(0, Math.min(side - 1.001, fy));
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const tx = x - x0;
+    const ty = y - y0;
+    return (
+      arr[y0 * side + x0]! * (1 - tx) * (1 - ty) +
+      arr[y0 * side + x0 + 1]! * tx * (1 - ty) +
+      arr[(y0 + 1) * side + x0]! * (1 - tx) * ty +
+      arr[(y0 + 1) * side + x0 + 1]! * tx * ty
+    );
+  };
+
+  const here = regionXY([0, 0]);
+  const hc =
+    Math.max(0, Math.min(side - 1, Math.round(here.fy))) * side +
+    Math.max(0, Math.min(side - 1, Math.round(here.fx)));
+  const baseRel = b.height[hc]! - sea;
+
+  // The ground: the region's heights, smooth, with finer relief on top.
+  const rel = new Float32Array(n * n);
+  const lakeMask = new Float32Array(n * n);
+  const amp = Math.min(30, 2 + 0.012 * Math.max(0, baseRel) + widthM * 0.003);
+  const wave = Math.max(220, widthM * 0.4);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+      const { fx, fy } = regionXY(p);
+      const k = j * n + i;
+      const base = bil(b.height, fx, fy) - sea;
+      let h = base;
+      const detail = fnoise(p[0] / wave, p[1] / wave, seed ^ 0x51e, 4) * amp;
+      // The shore bends: relief of its own at the waterline, so a coast is not the straight line the region's coarse cells give.
+      const shoreAmp = Math.min(26, 6 + widthM * 0.003);
+      const bend =
+        fnoise(
+          p[0] / Math.max(60, widthM * 0.07),
+          p[1] / Math.max(60, widthM * 0.07),
+          seed ^ 0x5ea,
+          4,
+        ) * shoreAmp;
+      h += bend * Math.exp(-((base / (shoreAmp * 2)) ** 2));
+      // Inland the detail is full; near the sea it fades so a flat shore stays a shore, not a swamp of puddles.
+      h += detail * Math.min(1, Math.max(0, Math.abs(base) / 20));
+      // Ground the region holds above the sea stays above it (a river valley is not the sea).
+      if (base > 3 && h < 0.4) h = 0.4;
+      rel[k] = h;
+      lakeMask[k] = bil(b.lake, fx, fy);
+    }
+  }
+
+  const water = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (rel[k]! <= 0 || lakeMask[k]! > 0.5) water[k] = 1;
+
+  // Roads, in metres from the middle, and where they cross the edge of the map.
+  const roads: SiteRoad[] = [];
+  for (const f of b.features) {
+    if (f.kind !== "road" || f.geom !== "path" || f.points.length < 2) continue;
+    const pts = f.points.map((v) => toLocal(frame, v as Vec3));
+    if (!pts.some((p) => Math.abs(p[0]) < half * 3 && Math.abs(p[1]) < half * 3)) continue;
+    roads.push({ id: f.id, cls: roadClass(f), points: pts });
+  }
+  const entries = entriesOf(roads, half);
+
+  // A coast the region puts beside the place but the coarse cells keep off the map.
+  let coast: SiteGround["coast"] = null;
+  let water0 = 0;
+  for (let k = 0; k < n * n; k++) water0 += water[k]!;
+  if (water0 > 0.015 * n * n) {
+    // The share of water on each side tells which way it lies.
+    let sx = 0;
+    let sy = 0;
+    for (let k = 0; k < n * n; k++)
+      if (water[k]) {
+        const c = cellCentre({ half, cell, n } as SiteGround, k);
+        sx += c[0];
+        sy += c[1];
+      }
+    coast = { dir: unit([sx, sy]), synthetic: false };
+  } else if (a.wantWater) {
+    // The nearest sea or lake cell of the region, within a few cells.
+    let best: P | null = null;
+    let bd = Infinity;
+    const r0 = Math.round(here.fy);
+    const c0 = Math.round(here.fx);
+    const R0 = Math.min(Math.floor(side / 2), 48);
+    for (let dy = -R0; dy <= R0; dy++)
+      for (let dx = -R0; dx <= R0; dx++) {
+        const x = c0 + dx;
+        const y = r0 + dy;
+        if (x < 0 || y < 0 || x >= side || y >= side) continue;
+        const k = y * side + x;
+        if (b.height[k]! > sea && !b.lake[k] && b.biome[k] !== OCEAN) continue;
+        const v: Vec3 = [rg.x[k]!, rg.y[k]!, rg.z[k]!];
+        const p = toLocal(frame, v);
+        const d = Math.hypot(p[0], p[1]);
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+    if (best) {
+      const dir = unit(best);
+      coast = { dir, synthetic: true };
+      const reach = half * 0.5;
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+          const along = p[0] * dir[0] + p[1] * dir[1];
+          const bend = fnoise(p[0] / (widthM * 0.22) + 3, p[1] / (widthM * 0.22), seed ^ 0xc0a5, 3);
+          const shore =
+            reach + bend * half * 0.18 + (perp(dir)[0] * p[0] + perp(dir)[1] * p[1]) * -0.05;
+          const k = j * n + i;
+          if (along > shore) {
+            water[k] = 1;
+            rel[k] = Math.min(rel[k]!, -2 - (along - shore) * 0.04);
+          } else if (along > shore - half * 0.25) {
+            // The ground runs down to the water.
+            const t = (along - (shore - half * 0.25)) / (half * 0.25);
+            rel[k] = Math.min(rel[k]!, 1.2 + (1 - t) * Math.max(0, rel[k]! - 1.2));
+          }
+        }
+    }
+  }
+
+  // Puddles of water that touch nothing are land again: only the sea, lakes and the edge count.
+  dropPuddles(water, rel, n, 0.004);
+
+  // The river: the region's river cells near the place, as one wandering line through the map.
+  let river: SiteRiver | null = null;
+  const riverDist = new Float32Array(n * n).fill(1e6);
+  const rcells: { p: P; w: number }[] = [];
+  const cellM = b.grid.cellKm * 1000;
+  const reachCells = a.wantRiver ? 14 : 3;
+  for (let dy = -reachCells; dy <= reachCells; dy++)
+    for (let dx = -reachCells; dx <= reachCells; dx++) {
+      const x = Math.round(here.fx) + dx;
+      const y = Math.round(here.fy) + dy;
+      if (x < 0 || y < 0 || x >= side || y >= side) continue;
+      const k = y * side + x;
+      const cls = b.river[k]!;
+      if (cls <= 0 || b.lake[k] || b.height[k]! <= sea) continue;
+      const p = toLocal(frame, [rg.x[k]!, rg.y[k]!, rg.z[k]!]);
+      const d = Math.hypot(p[0], p[1]);
+      if (d > (reachCells + 0.4) * cellM) continue;
+      rcells.push({ p, w: (1 + cls) / (1 + (d / cellM) ** 2) });
+    }
+  rcells.sort((x, y) => y.w - x.w);
+  rcells.length = Math.min(rcells.length, 10);
+  const wet = a.wantRiver || rcells.length > 0;
+  if (rcells.length > 0 && wet) {
+    let tw = 0;
+    let mx = 0;
+    let my = 0;
+    let top = 0;
+    for (const c of rcells) {
+      tw += c.w;
+      mx += c.p[0] * c.w;
+      my += c.p[1] * c.w;
+    }
+    mx /= tw;
+    my /= tw;
+    let sxx = 0;
+    let sxy = 0;
+    let syy = 0;
+    for (const c of rcells) {
+      const dx = c.p[0] - mx;
+      const dy = c.p[1] - my;
+      sxx += c.w * dx * dx;
+      sxy += c.w * dx * dy;
+      syy += c.w * dy * dy;
+    }
+    let axis: P;
+    if (rcells.length >= 3 && sxx + syy > cellM * cellM * 0.5) {
+      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+      axis = [Math.cos(ang), Math.sin(ang)];
+    } else axis = unit(perp(unit([mx, my]))); // one cell: the river runs past the place
+    for (const c of rcells) {
+      const q = regionXY(c.p);
+      top = Math.max(top, b.river[Math.round(q.fy) * side + Math.round(q.fx)]!);
+    }
+    // Which side of the middle the line passes, and how far: inside the map, not through the middle.
+    const nrm = perp(axis);
+    let off = mx * nrm[0] + my * nrm[1];
+    const minOff = half * 0.12;
+    const maxOff = half * 0.5;
+    const sgn = off === 0 ? (seed & 1 ? 1 : -1) : Math.sign(off);
+    off = sgn * Math.max(minOff, Math.min(maxOff, Math.abs(off)));
+    // The way it runs: downhill along the axis, by the region's own heights.
+    const ends: P[] = [
+      [axis[0] * half, axis[1] * half],
+      [-axis[0] * half, -axis[1] * half],
+    ];
+    const hh = ends.map((e) => {
+      const q = regionXY([e[0] + nrm[0] * off, e[1] + nrm[1] * off]);
+      return bil(b.height, q.fx, q.fy);
+    });
+    const flow: P = hh[0]! <= hh[1]! ? axis : [-axis[0], -axis[1]];
+    const wRiver = [4, 7, 14, 30, 55][Math.min(4, top)] ?? 14;
+    const pts: P[] = [];
+    const wave2 = Math.max(160, widthM * 0.3);
+    const span = half * 1.7;
+    for (let s = -span; s <= span; s += Math.max(12, cell * 0.8)) {
+      const m = fnoise(s / wave2, 7.5, seed ^ 0x7a1e, 3) * half * (0.12 + 0.02 * top);
+      pts.push([axis[0] * s + nrm[0] * (off + m), axis[1] * s + nrm[1] * (off + m)]);
+    }
+    // The river ends at the sea: only the part on land is kept.
+    const dry = pts.filter((q) => {
+      const c = cellOf({ half, widthM, n } as SiteGround, q);
+      return c >= 0 && water[c] !== 1;
+    });
+    river = { points: dry.length >= 2 ? dry : pts, width: wRiver, cls: top, flow };
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const k = j * n + i;
+        const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+        const d = toPath(p, pts);
+        riverDist[k] = d;
+        const edge =
+          wRiver / 2 + fnoise(p[0] / 40, p[1] / 40, seed ^ 0x9e, 2) * Math.min(3, wRiver * 0.15);
+        if (d < Math.max(edge, cell * 0.45) && !water[k]) {
+          water[k] = 2;
+        }
+      }
+  }
+
+  // The slope: the steepest drop to a neighbour, over its distance.
+  const slope = new Float32Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      let m = 0;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const x = i + dx;
+        const y = j + dy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        m = Math.max(m, Math.abs(rel[k]! - rel[y * n + x]!) / cell);
+      }
+      slope[k] = m;
+    }
+  let wsum = 0;
+  for (let k = 0; k < n * n; k++) wsum += water[k] ? 1 : 0;
+
+  const wood = new Float32Array(n * n);
+  const arable = new Float32Array(n * n);
+  const forestish = new Float32Array(rg.count);
+  const farmish = new Float32Array(rg.count);
+  for (let k = 0; k < rg.count; k++) {
+    const bi = b.biome[k]!;
+    const u = b.landuse[k]!;
+    forestish[k] =
+      u === USE_FOREST
+        ? 1
+        : bi === FOREST || bi === TAIGA || bi === JUNGLE
+          ? 0.7
+          : bi === SCRUB || bi === WETLAND
+            ? 0.25
+            : 0.08;
+    farmish[k] =
+      u === USE_FIELD || u === USE_MEADOW
+        ? 1
+        : bi === GRASSLAND || bi === SAVANNA
+          ? 0.85
+          : bi === FOREST
+            ? 0.55
+            : bi === ICE || bi === ALPINE || bi === TAIGA
+              ? 0.12
+              : 0.4;
+  }
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+      const q = regionXY(p);
+      const clump =
+        0.5 + 0.5 * fnoise(p[0] / (widthM * 0.12) + 9, p[1] / (widthM * 0.12), seed ^ 0xf0, 3);
+      wood[k] = Math.max(0, Math.min(1, bil(forestish, q.fx, q.fy) * (0.35 + clump * 0.9)));
+      arable[k] = Math.max(0, Math.min(1, bil(farmish, q.fx, q.fy) * (1 - slope[k]! * 3.5)));
+    }
+
+  return {
+    wood,
+    arable,
+    frame,
+    widthM,
+    half,
+    n,
+    cell,
+    rel,
+    water,
+    slope,
+    riverDist,
+    coast,
+    river,
+    roads,
+    entries,
+    biome: b.biome[hc]!,
+    tempC: b.tempMean[hc]!,
+    rainMm: b.precip[hc]!,
+    waterShare: wsum / (n * n),
+  };
+}
+
+/** Water that is not the sea, a lake or the edge of the map, and is tiny, is a puddle: land again. */
+function dropPuddles(water: Uint8Array, rel: Float32Array, n: number, share: number): void {
+  const seen = new Uint8Array(n * n);
+  const stack: number[] = [];
+  for (let s = 0; s < n * n; s++) {
+    if (!water[s] || seen[s]) continue;
+    const comp: number[] = [];
+    let edge = false;
+    stack.push(s);
+    seen[s] = 1;
+    while (stack.length) {
+      const k = stack.pop()!;
+      comp.push(k);
+      const i = k % n;
+      const j = Math.floor(k / n);
+      if (i === 0 || j === 0 || i === n - 1 || j === n - 1) edge = true;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const x = i + dx;
+        const y = j + dy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const q = y * n + x;
+        if (water[q] && !seen[q]) {
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+    if (!edge && comp.length < share * n * n) {
+      for (const k of comp) {
+        water[k] = 0;
+        rel[k] = Math.max(rel[k]!, 0.4);
+      }
+    }
+  }
+}
+
+/** The places where the roads cross the edge of the square map, coming in. */
+export function entriesOf(roads: readonly SiteRoad[], half: number): SiteEntry[] {
+  const inside = (p: P): boolean => Math.abs(p[0]) <= half && Math.abs(p[1]) <= half;
+  const out: SiteEntry[] = [];
+  for (const r of roads) {
+    const pts = r.points;
+    for (let s = 0; s + 1 < pts.length; s++) {
+      const a = pts[s]!;
+      const c = pts[s + 1]!;
+      if (inside(a) === inside(c)) continue;
+      const [o, i] = inside(a) ? [c, a] : [a, c];
+      // Where the segment from the outside point to the inside one meets the square.
+      let t = 1;
+      for (const [axis, lim] of [
+        [0, half],
+        [0, -half],
+        [1, half],
+        [1, -half],
+      ] as const) {
+        const d = i[axis] - o[axis];
+        if (Math.abs(d) < 1e-9) continue;
+        const tt = (lim - o[axis]) / d;
+        if (tt >= 0 && tt <= 1) {
+          const q: P = [o[0] + (i[0] - o[0]) * tt, o[1] + (i[1] - o[1]) * tt];
+          if (inside([q[0] * 0.9999, q[1] * 0.9999])) t = Math.min(t, tt);
+        }
+      }
+      const at: P = [o[0] + (i[0] - o[0]) * t, o[1] + (i[1] - o[1]) * t];
+      const dir = unit([i[0] - o[0], i[1] - o[1]]);
+      // The road's own line inside, from the edge to where it ends or leaves again.
+      const insidePts: P[] = [at];
+      const ia = inside(a);
+      let q = ia ? s : s + 1;
+      const step = ia ? -1 : 1;
+      while (q >= 0 && q < pts.length && inside(pts[q]!)) {
+        insidePts.push(pts[q]!);
+        q += step;
+      }
+      out.push({ roadId: r.id, cls: r.cls, at, dir, inside: insidePts });
+    }
+  }
+  // Ways that come in side by side are one way in: the better road keeps the place.
+  out.sort((x, y) => y.cls - x.cls);
+  const kept: SiteEntry[] = [];
+  for (const e of out) if (!kept.some((k) => dist(k.at, e.at) < half * 0.32)) kept.push(e);
+  return kept.slice(0, 6);
+}
+
+/** Where a road line runs, for drawing the way in beyond the first street. */
+export const roadLength = (r: SiteRoad): number => pathLength(r.points);
+export { toSegment };

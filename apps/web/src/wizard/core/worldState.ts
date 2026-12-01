@@ -19,6 +19,7 @@ import { type Vec3, hashText } from "./util.ts";
 import { defaultSystemFor, normaliseSystem } from "../system/link.ts";
 import { systemSchema } from "../system/schema.ts";
 import { regionsSchema } from "../region/schema.ts";
+import { sitesSchema } from "../site/schema.ts";
 import { constraintSchema } from "../travel/schema.ts";
 
 // ---- Stages -----------------------------------------------------------------------------------------
@@ -596,6 +597,8 @@ export const worldInputsSchema = z.object({
   story: lenientArray(constraintSchema),
   /** The regions the author opened on the surface: where, how big, and what they did there. */
   regions: regionsSchema,
+  /** The sites the author opened from places on the map: each a town, village or hamlet with its years. */
+  sites: sitesSchema,
 });
 export type WorldInputs = z.infer<typeof worldInputsSchema>;
 

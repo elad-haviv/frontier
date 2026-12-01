@@ -410,6 +410,17 @@ function FeatureDetail({
         >
           <Icon icon={Trash2} size="sm" /> {row.user ? "Delete" : "Hide"}
         </button>
+        {row.kind === "settlement" && ctx.openSite && (
+          <button
+            type="button"
+            className="ww-ghost"
+            data-testid="places-open-site"
+            title="Open this place as its own map: the town, its buildings and its years"
+            onClick={() => ctx.openSite?.(row.id)}
+          >
+            Open as a site
+          </button>
+        )}
       </div>
       {row.geom === "point" && !row.locked && row.kind !== "holy-site" && (
         <p className="ww-hint">Drag it on the map to move it.</p>

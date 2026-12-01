@@ -138,6 +138,7 @@ export function RegionScreen({
   onSurface,
   onSystem,
   onOpenCard,
+  onOpenSite,
 }: {
   session: WizardSession;
   state: SessionState;
@@ -145,6 +146,8 @@ export function RegionScreen({
   onSurface: () => void;
   onSystem: () => void;
   onOpenCard: () => void;
+  /** Opens a settlement of the region as a site (the level below). */
+  onOpenSite: (placeId: string) => void;
 }) {
   const { inputs, frame } = state;
   const spec = regionById(inputs, regionId)!;
@@ -809,6 +812,17 @@ export function RegionScreen({
         >
           Delete
         </button>
+        {sel.kind === "settlement" && sel.props["ruin"] !== true && (
+          <button
+            type="button"
+            className="ww-ghost"
+            data-testid="open-site"
+            title="Open this place as its own map: the town, its buildings and its years"
+            onClick={() => onOpenSite(sel.id)}
+          >
+            Open as a site
+          </button>
+        )}
         <button
           type="button"
           className="ww-ghost"
