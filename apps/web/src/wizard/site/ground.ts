@@ -409,7 +409,9 @@ export function buildGround(a: GroundArgs): SiteGround {
           best = p;
         }
       }
-    if (best && bd <= half + 1.5 * cellM0) {
+    // A sea cell's centre is half a cell from its near edge, so 'just off the map' is 1.5 cells beyond it,
+    // measured from the centre: two cells in all.
+    if (best && bd <= half + 2 * cellM0) {
       const dir = unit(best);
       coast = { dir, synthetic: true };
       // The sea takes at most a quarter of the map: the shore is pushed out until it does.

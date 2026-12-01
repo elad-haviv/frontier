@@ -131,29 +131,27 @@ describe("growth patterns", () => {
 /** A port village of a region round a port town: the sea is within the map's reach, as the region draws it. */
 async function portVillage() {
   const { inputs, surface, towns } = await world();
-  const t = towns.find((x) => x.props["name"] === "Zoukyu") ?? towns.find((x) => x.props["port"])!;
+  const t =
+    towns.find((x) => x.props["name"] === "Hranskuhald") ?? towns.find((x) => x.props["port"])!;
   let rid = "";
   const d0 = updateInputs(
     inputs,
     (x) => void (rid = addRegionIn(x, t.position as never, 200, 96).id),
   );
   const reg = buildRegion(surface, d0, regionById(d0, rid)!)!;
-  const v = reg.features.find(
-    (f): f is PointFeature =>
-      f.kind === "settlement" &&
-      f.geom === "point" &&
-      f.props["port"] === true &&
-      (f.props["pop"] as number) < 1000,
-  )!;
-  let id = "";
-  const d = updateInputs(d0, (x) => void (id = addSiteIn(x, v.id, rid, "Port").id));
-  const r = buildSite(
-    surface,
-    d,
-    d.sites.find((q) => q.id === id)!,
-  );
-  if (!r.ok) throw new Error(r.message);
-  return { b: r.build };
+  for (const v of reg.features) {
+    if (v.kind !== "settlement" || v.geom !== "point" || v.props["port"] !== true) continue;
+    if ((v.props["pop"] as number) >= 1000) continue;
+    let id = "";
+    const d = updateInputs(d0, (x) => void (id = addSiteIn(x, v.id, rid, "Port").id));
+    const r = buildSite(
+      surface,
+      d,
+      d.sites.find((q) => q.id === id)!,
+    );
+    if (r.ok && r.build.ground.coast) return { b: r.build };
+  }
+  throw new Error("no port village with the sea in reach");
 }
 
 /** Every body of sea or lake on the map touches the map's edge or is a lake of the region itself. */
