@@ -35,7 +35,12 @@ const overlaps = (a: Rect, b: Rect): boolean =>
  * right; a name that fits nowhere is left out (the selected one is always placed). Pure.
  */
 export function placeNames(
-  figures: readonly { id: string; name: string; pts: readonly [number, number][]; first: boolean }[],
+  figures: readonly {
+    id: string;
+    name: string;
+    pts: readonly [number, number][];
+    first: boolean;
+  }[],
   fs: number,
   width = W,
 ): Map<string, { x: number; y: number }> {
