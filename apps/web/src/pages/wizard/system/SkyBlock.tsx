@@ -1,0 +1,510 @@
+/**
+ * The sky view with its controls: where you stand (latitude and longitude), which way you face or
+ * what you look at close up, and the time control (years, days, hours, steps, play, and a jump to
+ * the next or previous event). The state lives in the system screen so the clock's panel and the
+ * moons diagram follow the same moment.
+ */
+import { Pause, Play } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Icon } from "../../../components/ui/Icon.tsx";
+import {
+  type Clock,
+  type EventKind,
+  type SkyEvent,
+  type SystemInputs,
+  dateOf,
+  dateWords,
+  hoursOf,
+  nextEclipseFrom,
+  nextEvent,
+  skyAt,
+} from "../../../wizard/system/index.ts";
+import { Seg } from "../Seg.tsx";
+import { NumberField } from "./Parts.tsx";
+import { type Face, MoonDisc, SkyCloseUp, SkyPanorama } from "./SkyView.tsx";
+
+export interface SkyState {
+  hours: number;
+  setHours: (h: number | ((h: number) => number)) => void;
+  lat: number;
+  setLat: (v: number) => void;
+  lon: number;
+  setLon: (v: number) => void;
+  face: Face;
+  setFace: (v: Face) => void;
+  mode: "sky" | "close";
+  setMode: (v: "sky" | "close") => void;
+  target: string;
+  setTarget: (v: string) => void;
+  playing: boolean;
+  setPlaying: (v: boolean | ((p: boolean) => boolean)) => void;
+  speed: SpeedId;
+  setSpeed: (v: SpeedId) => void;
+  note: string;
+  setNote: (v: string) => void;
+}
+
+export function useSkyState(): SkyState {
+  const [hours, setHours] = useState(0);
+  const [lat, setLat] = useState(45);
+  const [lon, setLon] = useState(0);
+  const [face, setFace] = useState<Face>("south");
+  const [mode, setMode] = useState<"sky" | "close">("sky");
+  const [target, setTarget] = useState("star");
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<SpeedId>("hour");
+  const [note, setNote] = useState("");
+  return {
+    hours,
+    setHours,
+    lat,
+    setLat,
+    lon,
+    setLon,
+    face,
+    setFace,
+    mode,
+    setMode,
+    target,
+    setTarget,
+    playing,
+    setPlaying,
+    speed,
+    setSpeed,
+    note,
+    setNote,
+  };
+}
+
+export const SPEEDS = [
+  { id: "hour", text: "1 hour a second" },
+  { id: "day", text: "1 day a second" },
+  { id: "month", text: "1 month a second" },
+  { id: "year", text: "1 year a second" },
+] as const;
+export type SpeedId = (typeof SPEEDS)[number]["id"];
+
+const PLACES = [
+  { id: "mid-n", text: "Middle latitudes, north (45°)", lat: 45 },
+  { id: "equator", text: "Equator", lat: 0 },
+  { id: "mid-s", text: "Middle latitudes, south (45°)", lat: -45 },
+  { id: "arctic", text: "Far north (70°)", lat: 70 },
+  { id: "pole", text: "North pole", lat: 90 },
+] as const;
+
+/** An eclipse is best watched close up: the sun for a solar one, the moon for a lunar one. */
+export function watchEvent(st: SkyState, e: SkyEvent): void {
+  if (e.kind === "solar-eclipse") {
+    st.setMode("close");
+    st.setTarget("star");
+  } else if (e.kind === "lunar-eclipse" && e.moonId) {
+    st.setMode("close");
+    st.setTarget(e.moonId);
+  }
+}
+
+export const JUMP_KINDS: { id: string; text: string; kinds: EventKind[] | "here" | null }[] = [
+  { id: "any", text: "Any event", kinds: null },
+  { id: "here", text: "An eclipse seen from here", kinds: "here" },
+  { id: "solar", text: "Solar eclipse", kinds: ["solar-eclipse"] },
+  { id: "lunar", text: "Lunar eclipse", kinds: ["lunar-eclipse"] },
+  {
+    id: "moons",
+    text: "Moons meet or line up",
+    kinds: ["occultation", "conjunction", "all-full", "all-new"],
+  },
+  { id: "comet", text: "Comet's return", kinds: ["comet"] },
+  { id: "season", text: "Solstice or equinox", kinds: ["season"] },
+];
+
+/** Moving the time on while it plays, a second at a time (not when the system asks for less motion). */
+export function useClockPlay(c: Clock | null, st: SkyState, reduced: boolean): void {
+  const { playing, speed, setHours } = st;
+  useEffect(() => {
+    if (!playing || reduced || !c) return;
+    const per =
+      speed === "hour"
+        ? c.dayHours / 24
+        : speed === "day"
+          ? c.dayHours
+          : speed === "month"
+            ? (c.moons[0]?.synodicHours ?? c.yearHours / 12)
+            : c.yearHours;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      setHours((h) => h + dt * per);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, reduced, speed, c, setHours]);
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function TimeControl({
+  clock,
+  system,
+  st,
+  reduced,
+}: {
+  clock: Clock;
+  system: SystemInputs;
+  st: SkyState;
+  reduced: boolean;
+}) {
+  const date = dateOf(clock, st.hours);
+  const [kind, setKind] = useState("any");
+  const month = clock.moons[0]?.synodicHours ?? clock.yearHours / 12;
+  const step = (h: number) => st.setHours((x) => Math.max(0, x + h));
+  const setDate = (year: number, day: number, hour: number, minute: number) =>
+    st.setHours(Math.max(0, hoursOf(clock, year, day, hour, minute)));
+  const jump = (dir: 1 | -1) => {
+    const def = JUMP_KINDS.find((k) => k.id === kind)!;
+    let found: { title: string; hours: number; extra?: string; event: SkyEvent } | null = null;
+    if (def.kinds === "here") {
+      const e = nextEclipseFrom(clock, system, st.lat, st.lon, st.hours, dir, 200);
+      if (e)
+        found = {
+          title: e.event.title,
+          hours: e.hours,
+          extra: `${Math.round(e.coverage * 100)}% seen from here`,
+          event: e.event,
+        };
+    } else {
+      const e: SkyEvent | null = nextEvent(
+        clock,
+        system,
+        st.hours,
+        dir,
+        def.kinds ? new Set(def.kinds) : undefined,
+      );
+      if (e) found = { title: e.title, hours: e.hours, event: e };
+    }
+    if (!found) {
+      st.setNote(`No ${dir === 1 ? "next" : "earlier"} event of that kind was found.`);
+      return;
+    }
+    st.setHours(found.hours);
+    st.setPlaying(false);
+    watchEvent(st, found.event);
+    st.setNote(
+      `${found.title}, ${dateWords(dateOf(clock, found.hours))}${found.extra ? `. ${found.extra}.` : "."}`,
+    );
+  };
+  const dayMax = Math.max(1, Math.ceil(clock.yearDays - 1e-9));
+  const frac24 = date.hour + date.minute / 60;
+  return (
+    <div className="ws-time-block" role="group" aria-label="Time">
+      <p className="ws-date" data-testid="sky-date" aria-live="off">
+        <b>{dateWords(date)}</b>
+        <span className="ws-muted">
+          {" "}
+          · a day is {clock.dayHours >= 100
+            ? clock.dayHours.toFixed(0)
+            : clock.dayHours.toFixed(2)}{" "}
+          hours long
+        </span>
+      </p>
+      <div className="ws-nums">
+        <NumberField
+          label="Year"
+          value={date.year}
+          min={1}
+          max={100000}
+          digits={6}
+          onCommit={(v) => setDate(Math.round(v), date.day, date.hour, date.minute)}
+        />
+        <NumberField
+          label="Day"
+          value={date.day}
+          min={1}
+          max={dayMax}
+          digits={6}
+          onCommit={(v) => setDate(date.year, Math.round(v), date.hour, date.minute)}
+        />
+      </div>
+      <label className="ws-time">
+        <span>
+          Day of the year{" "}
+          <output>
+            {date.day} of {dayMax}
+          </output>
+        </span>
+        <input
+          type="range"
+          min={1}
+          max={dayMax}
+          step={1}
+          value={clamp(date.day, 1, dayMax)}
+          aria-label="Day of the year"
+          onChange={(e) => setDate(date.year, Number(e.target.value), date.hour, date.minute)}
+        />
+      </label>
+      <label className="ws-time">
+        <span>
+          Time of day{" "}
+          <output>
+            {String(date.hour).padStart(2, "0")}:{String(date.minute).padStart(2, "0")}
+          </output>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={23.75}
+          step={0.25}
+          value={Math.floor(frac24 * 4) / 4}
+          aria-label="Time of day"
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setDate(date.year, date.day, Math.floor(v), Math.round((v % 1) * 60));
+          }}
+        />
+      </label>
+      <div className="ws-steps" role="group" aria-label="Step the time">
+        {(
+          [
+            ["−1 year", -clock.yearHours],
+            ["−1 month", -month],
+            ["−1 day", -clock.dayHours],
+            ["−1 hour", -clock.dayHours / 24],
+            ["+1 hour", clock.dayHours / 24],
+            ["+1 day", clock.dayHours],
+            ["+1 month", month],
+            ["+1 year", clock.yearHours],
+          ] as const
+        ).map(([label, h]) => (
+          <button key={label} type="button" className="ww-ghost" onClick={() => step(h)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="ws-strip" role="group" aria-label="Play">
+        <button
+          type="button"
+          className="ww-icon ws-play"
+          aria-label={st.playing ? "Pause time" : "Play time"}
+          aria-pressed={st.playing}
+          disabled={reduced}
+          title={
+            reduced
+              ? "Motion is off because your system asks for less. Use the sliders."
+              : undefined
+          }
+          onClick={() => st.setPlaying((p) => !p)}
+        >
+          <Icon icon={st.playing ? Pause : Play} size="sm" />
+        </button>
+        <label className="ws-speed">
+          <span>Speed</span>
+          <select value={st.speed} onChange={(e) => st.setSpeed(e.target.value as SpeedId)}>
+            {SPEEDS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.text}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="ws-jump" role="group" aria-label="Jump to an event">
+        <label className="ws-speed">
+          <span>Jump to</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            {JUMP_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="ww-ghost" onClick={() => jump(-1)}>
+          Previous
+        </button>
+        <button type="button" className="ww-ghost" data-testid="next-event" onClick={() => jump(1)}>
+          Next
+        </button>
+      </div>
+      <p className="ws-hint" role="status" data-testid="sky-note">
+        {st.note}
+      </p>
+    </div>
+  );
+}
+
+const f1 = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1));
+
+export function SkyBlock({
+  clock,
+  system,
+  st,
+  reduced,
+  hostLabel,
+}: {
+  clock: Clock;
+  system: SystemInputs;
+  st: SkyState;
+  reduced: boolean;
+  hostLabel: string;
+}) {
+  const sky = useMemo(
+    () => skyAt(clock, system, st.lat, st.lon, st.hours),
+    [clock, system, st.lat, st.lon, st.hours],
+  );
+  const targets = [
+    ...sky.suns.map((s) => ({ id: s.id, text: s.label })),
+    ...sky.moons.map((m) => ({ id: m.id, text: m.label })),
+  ];
+  const target = targets.some((t) => t.id === st.target) ? st.target : "star";
+  const phaseNote =
+    sky.sunHidden > 0.01
+      ? ` An eclipse: ${Math.round(sky.sunHidden * 100)}% of the sun is covered.`
+      : "";
+  return (
+    <div className="ws-sky-block">
+      <div className="ws-sky-tools">
+        <Seg
+          label="Sky picture"
+          items={[
+            {
+              id: "sky",
+              text: "Whole sky",
+              on: st.mode === "sky",
+              onClick: () => st.setMode("sky"),
+            },
+            {
+              id: "close",
+              text: "Close-up",
+              on: st.mode === "close",
+              onClick: () => st.setMode("close"),
+              title: "The sun and moons at their true size",
+            },
+          ]}
+        />
+        {st.mode === "sky" ? (
+          <Seg
+            label="Facing"
+            items={(["north", "east", "south", "west"] as const).map((f) => ({
+              id: f,
+              text: f[0]!.toUpperCase() + f.slice(1),
+              on: st.face === f,
+              onClick: () => st.setFace(f),
+            }))}
+          />
+        ) : (
+          <label className="ws-speed">
+            <span>Look at</span>
+            <select value={target} onChange={(e) => st.setTarget(e.target.value)}>
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.text}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="ws-sky-sticky">
+        <div className="ws-sky-frame">
+          {st.mode === "sky" ? (
+            <SkyPanorama sky={sky} face={st.face} />
+          ) : (
+            <SkyCloseUp sky={sky} targetId={target} />
+          )}
+        </div>
+      </div>
+      <ul className="ws-sky-list" aria-label="What is in the sky" data-testid="sky-list">
+        <li>
+          <b>{sky.suns.map((s) => s.label).join(" and ")}</b>:{" "}
+          {sky.sunAlt > 0
+            ? `${f1(sky.sunAlt)}° above the horizon`
+            : `${f1(-sky.sunAlt)}° below the horizon`}
+          {sky.sunAlt > 0 && sky.sunAlt < 6 ? ", low in the sky" : ""}; local solar time{" "}
+          {String(Math.floor(sky.solarTime)).padStart(2, "0")}:
+          {String(Math.floor((sky.solarTime % 1) * 60)).padStart(2, "0")}.{" "}
+          {sky.suns[0] && `It looks ${sky.suns[0].diameterDeg.toFixed(2)}° wide.`}
+          {phaseNote}
+        </li>
+        {sky.moons.map((m) => (
+          <li key={m.id} data-moon={m.id}>
+            <svg
+              viewBox="-9 -9 18 18"
+              width="18"
+              height="18"
+              aria-hidden="true"
+              className="ws-glyph"
+            >
+              <MoonDisc r={8} illuminated={m.illuminated} limbDeg={m.limbDeg} color={m.color} />
+            </svg>{" "}
+            <b>{m.label}</b>: {m.phase.toLowerCase()}, {Math.round(m.illuminated * 100)}% lit,{" "}
+            {m.alt > 0 ? `${f1(m.alt)}° up` : "below the horizon"}; it looks{" "}
+            {m.diameterDeg.toFixed(2)}° wide.
+            {m.shadowed > 0.02 ? ` In the planet's shadow (${Math.round(m.shadowed * 100)}%).` : ""}
+          </li>
+        ))}
+        {sky.planets
+          .filter((p) => p.magnitude < 3 && p.alt > 0)
+          .map((p) => (
+            <li key={p.id}>
+              <b>{p.label}</b>: a bright wandering star, {f1(p.alt)}° up (brightness{" "}
+              {p.magnitude.toFixed(1)}).
+            </li>
+          ))}
+        {sky.comets.map((c) => (
+          <li key={c.id}>
+            <b>{c.label}</b>: a comet with a tail pointing away from the star.
+          </li>
+        ))}
+        {sky.rings.length > 0 && (
+          <li>
+            <b>Rings</b>:{" "}
+            {sky.rings.some((r) => r.outer.some(Boolean))
+              ? "an arch across the sky"
+              : "not visible from this latitude"}
+            .
+          </li>
+        )}
+      </ul>
+      <div className="ws-sky-place" role="group" aria-label={`Where you stand on ${hostLabel}`}>
+        <label className="ws-speed">
+          <span>Place</span>
+          <select
+            value={PLACES.find((p) => p.lat === st.lat)?.id ?? "custom"}
+            onChange={(e) => {
+              const p = PLACES.find((x) => x.id === e.target.value);
+              if (p) st.setLat(p.lat);
+            }}
+          >
+            {PLACES.every((p) => p.lat !== st.lat) && <option value="custom">Custom</option>}
+            {PLACES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <NumberField
+          label="Latitude"
+          unit="°"
+          value={st.lat}
+          min={-90}
+          max={90}
+          digits={4}
+          onCommit={st.setLat}
+        />
+        <NumberField
+          label="Longitude"
+          unit="°"
+          value={st.lon}
+          min={-180}
+          max={180}
+          digits={4}
+          onCommit={st.setLon}
+        />
+      </div>
+      <TimeControl clock={clock} system={system} st={st} reduced={reduced} />
+    </div>
+  );
+}

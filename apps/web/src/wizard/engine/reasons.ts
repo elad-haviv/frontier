@@ -25,6 +25,7 @@ const WORDS: Record<string, string> = {
   spin: "spin direction",
   fluxEarth: "starlight",
   eccentricity: "eccentricity",
+  tideRangeM: "tides",
   greenhouseOffsetC: "greenhouse offset",
   seaLevelM: "sea level",
   iceAge: "ice age",

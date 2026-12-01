@@ -98,6 +98,12 @@ export const planetSchema = z.object({
   tidallyLocked: z.boolean().optional().catch(undefined),
   /** Length of the year in Earth days, from the orbit. Written by the solar system; display only. */
   yearDays: z.number().min(0).optional().catch(undefined),
+  /**
+   * How far the sea rises and falls between low and high tide at new and full moon, metres (open
+   * sea; Earth about 0.55). Written by the solar system once its moons stage has been made or
+   * edited; absent before, and then erosion takes no tide into account. Strong tides wear coasts.
+   */
+  tideRangeM: z.number().min(0).max(1000).optional().catch(undefined),
 });
 export type PlanetCard = z.infer<typeof planetSchema>;
 

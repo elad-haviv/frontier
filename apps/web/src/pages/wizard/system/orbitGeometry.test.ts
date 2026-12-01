@@ -33,6 +33,25 @@ describe("Kepler", () => {
   });
 });
 
+describe("belts in the view", () => {
+  it("the view reaches the outermost belt, and is unchanged for a system without belts", () => {
+    const w = defaultInputs(1, "x");
+    const sys = structuredClone(w.system!);
+    const plain = viewScale(sys, "scale").maxAU;
+    sys.belts.push({
+      id: "b1",
+      name: "",
+      innerAU: 20,
+      outerAU: 30,
+      density: 0.4,
+      material: "icy",
+      locked: false,
+    });
+    expect(viewScale(sys, "scale").maxAU).toBeGreaterThan(30);
+    expect(plain).toBeLessThan(5);
+  });
+});
+
 describe("the radial scales", () => {
   const w = defaultInputs(1, "x");
   it("to scale is linear, readable is the square root, and they invert", () => {

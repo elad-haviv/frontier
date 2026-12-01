@@ -55,6 +55,12 @@ export const CRITICAL_SLOPE = 0.012;
 const THERMAL_RATE = 0.02;
 /** The most one cell sheds by crumbling in a whole run, metres (times `slopes`). */
 const THERMAL_CAP_M = 250;
+/**
+ * Metres a coastal land cell loses to the tides over a whole run for an Earth-like tide (0.55 m),
+ * and the tide that gives it. Twice the tide, twice the wear; capped at four times Earth's.
+ */
+const TIDE_CUT_M = 12;
+const EARTH_TIDE_M = 0.55;
 /** Sweeps at the full size and at the preview, for "how long" = 1. */
 export const SWEEPS_FULL = 40;
 export const SWEEPS_PREVIEW = 16;
@@ -73,6 +79,8 @@ export interface ErodeInput {
   deposition: number;
   slopes: number;
   sweeps: number;
+  /** The tide range at the planet's coasts, metres (spring tide, open sea). Absent: no tidal wear. */
+  tideRangeM?: number;
 }
 
 export interface ErodeResult {
@@ -243,6 +251,25 @@ export function erode(input: ErodeInput): ErodeResult {
       }
     }
   }
+  // The tides wear the coast: land cells next to the sea lose a little, and it all goes to sea.
+  const tide = input.tideRangeM ?? 0;
+  if (tide > 0 && sweeps > 0) {
+    const cutM = TIDE_CUT_M * Math.min(4, tide / EARTH_TIDE_M) * input.strength;
+    for (let i = 0; i < n; i++) {
+      if (!land[i]) continue;
+      let coast = false;
+      for (let k = 0; k < 8 && !coast; k++) {
+        const j = g.nbr8[i * 8 + k]!;
+        if (j !== i && !land[j]) coast = true;
+      }
+      if (!coast) continue;
+      const take = Math.min(cutM, Math.max(0, hn[i]! - sea - 1));
+      if (take <= 0) continue;
+      hn[i] = hn[i]! - take;
+      removed[i] = removed[i]! + take;
+      lost += take * g.area[i]!;
+    }
+  }
   return { height: hn, removed, deposited, lost };
 }
 
@@ -274,6 +301,8 @@ export const erosionStage: StageDef = {
     settings: i.stages.erosion,
     seaLevelM: i.planet.seaLevelM,
     radiusEarth: i.planet.radiusEarth,
+    // Only when the solar system has made tides: before that nothing changes.
+    ...(i.planet.tideRangeM !== undefined ? { tideRangeM: i.planet.tideRangeM } : {}),
   }),
   run: (ctx) => {
     ctx.progress(0, "Reading heights and rivers");
@@ -290,6 +319,9 @@ export const erosionStage: StageDef = {
       deposition: s.deposition,
       slopes: s.slopes,
       sweeps: sweepsFor(ctx.n, s.years),
+      ...(ctx.inputs.planet.tideRangeM !== undefined
+        ? { tideRangeM: ctx.inputs.planet.tideRangeM }
+        : {}),
     });
     ctx.progress(1);
     return {

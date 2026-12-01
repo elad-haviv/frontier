@@ -15,12 +15,16 @@ import {
   type PlanetBody,
   PLANET_TYPE_NAMES,
   addPlanet,
+  dateOf,
   derivePlanet,
+  deriveClock,
   deriveSources,
   editSystem,
   generateSystem,
   hostOf,
   orbitRangeAU,
+  patchBelt,
+  patchMoon,
   patchPlanet,
   planetColor,
   spacingWarnings,
@@ -32,14 +36,19 @@ import type { WizardSession, SessionState } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS, staleCount } from "../viewModel.ts";
+import { ClockPanel } from "./ClockPanel.tsx";
+import { MoonDiagram } from "./MoonDiagram.tsx";
+import { MoonsPanel } from "./MoonsPanel.tsx";
 import { OrbitView } from "./OrbitView.tsx";
 import { type Change } from "./Parts.tsx";
 import { PlanetPanel } from "./PlanetPanel.tsx";
+import { SkyBlock, useClockPlay, useSkyState } from "./SkyBlock.tsx";
+import { SmallPanel } from "./SmallPanel.tsx";
 import { StarPanel } from "./StarPanel.tsx";
 import { type ScaleMode, viewScale } from "./orbitGeometry.ts";
 import "./system.css";
 
-type StageKey = "star" | "planets" | "card";
+type StageKey = "star" | "planets" | "card" | "moons" | "small" | "clock";
 
 const SPEEDS = [
   { id: "day", text: "1 day a second", years: 1 / 365.25 },
@@ -98,10 +107,18 @@ export function SystemScreen({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]["id"]>("month");
   const [placing, setPlacing] = useState(false);
+  const [moonSel, setMoonSel] = useState("");
+  const [smallSel, setSmallSel] = useState("");
+  const sky = useSkyState();
   const reduced = useReducedMotion();
   const heading = useRef<HTMLHeadingElement>(null);
 
   const labelOf = (p: PlanetBody) => (p.id === system.hostId ? inputs.name : p.name || p.id);
+  const clock = useMemo(
+    () => deriveClock(system, system.hostId, inputs.seed, inputs.name),
+    [system, inputs.seed, inputs.name],
+  );
+  useClockPlay(clock, sky, reduced);
   const selectedPlanet = system.planets.find((p) => p.id === selected) ?? null;
   const planetSel = selectedPlanet ?? host;
   const isStarSel = selected === "star" || (selected === "companion" && system.companion !== null);
@@ -161,6 +178,20 @@ export function SystemScreen({
     else setSelected((s) => (system.planets.some((p) => p.id === s) ? s : host.id));
     heading.current?.focus();
   };
+  const moonHostId = system.planets.some((p) => p.id === selected) ? selected : host.id;
+  const moonHost = system.planets.find((p) => p.id === moonHostId) ?? host;
+  // The first moon (or ring) is the one being edited until another is picked.
+  const moonShown =
+    system.moons.some((m) => m.hostId === moonHost.id && m.id === moonSel) ||
+    system.rings.some((r) => r.hostId === moonHost.id && r.id === moonSel)
+      ? moonSel
+      : (system.moons.find((m) => m.hostId === moonHost.id)?.id ??
+        system.rings.find((r) => r.hostId === moonHost.id)?.id ??
+        "");
+  const smallShown =
+    system.belts.some((b) => b.id === smallSel) || system.comets.some((c) => c.id === smallSel)
+      ? smallSel
+      : (system.belts[0]?.id ?? system.comets[0]?.id ?? "");
 
   const generate = () =>
     void session.edit("Generate system", (d) => {
@@ -242,7 +273,7 @@ export function SystemScreen({
           <span className="ww-stage-title">{r.title}</span>
           <span className="ww-stage-sub">{chip}</span>
         </button>
-        {r.id !== "card" && (
+        {r.id !== "card" && r.id !== "clock" && (
           <button
             type="button"
             className="ww-lock"
@@ -403,167 +434,311 @@ export function SystemScreen({
               <ol onKeyDown={onRovingKey}>{rows.map(stageButton)}</ol>
               <p className="ws-hint">
                 The frost line and habitable zone come from the star. The formation disc will use
-                them later.
+                them later. Moons, belts, comets and the sky come after the planets.
               </p>
             </nav>
           )}
 
-          <section className="ws-center" aria-label="Orbit view">
-            <div className="ws-view">
-              <OrbitView
+          <section
+            className="ws-center"
+            aria-label={
+              stage === "clock" ? "Sky view" : stage === "moons" ? "Moon view" : "Orbit view"
+            }
+          >
+            <Seg
+              label="Show"
+              className="ww-seg ws-viewtabs"
+              items={[
+                {
+                  id: "orbits",
+                  text: "Orbits",
+                  on: stage === "star" || stage === "planets" || stage === "card",
+                  onClick: () => pickStage(stage === "card" ? "card" : "planets"),
+                  title: "The star and its planets from above",
+                },
+                {
+                  id: "moons",
+                  text: "Moons",
+                  on: stage === "moons",
+                  onClick: () => pickStage("moons"),
+                  title: "A planet's moons and rings",
+                },
+                {
+                  id: "small",
+                  text: "Belts and comets",
+                  on: stage === "small",
+                  onClick: () => pickStage("small"),
+                  title: "Asteroid belts and comets, drawn in the orbit view",
+                },
+                {
+                  id: "sky",
+                  text: "Sky and calendar",
+                  on: stage === "clock",
+                  onClick: () => pickStage("clock"),
+                  title: "The sky from a place on this world, and its clock",
+                },
+              ]}
+            />
+            {stage === "clock" && clock ? (
+              <SkyBlock
+                clock={clock}
                 system={system}
-                sources={sources}
-                scale={scale}
-                t={t}
-                selected={selected}
+                st={sky}
+                reduced={reduced}
                 hostLabel={inputs.name}
-                unstable={unstable}
-                placing={placing}
-                labelOf={labelOf}
-                onSelect={select}
-                onDistance={(id, au) => {
-                  const p = system.planets.find((x) => x.id === id);
-                  if (!p) return;
-                  const [lo, hi] = orbitRangeAU(system, p, inputs.mythMode);
-                  const v = Number(Math.min(hi, Math.max(lo, au)).toPrecision(3));
-                  if (v === p.semiMajorAU) return;
-                  change(
-                    "Planet distance",
-                    (s) => patchPlanet(s, id, { semiMajorAU: v }),
-                    `stroke:system.dist.${id}`,
-                  );
-                }}
-                onPlace={(at) => addAt(at)}
               />
-              <ul className="ws-keys" aria-label="Key to the picture">
-                <li>
-                  <i className="ws-key-hz" aria-hidden="true" /> Habitable zone
-                </li>
-                <li>
-                  <i className="ws-key-frost" aria-hidden="true" /> Frost line
-                </li>
-                <li>
-                  <i className="ws-key-host" aria-hidden="true" /> This world
-                </li>
-              </ul>
-            </div>
-            <div className="ws-strip" role="group" aria-label="Time and view">
-              <button
-                type="button"
-                className="ww-icon ws-play"
-                aria-label={playing ? "Pause" : "Play"}
-                aria-pressed={playing}
-                disabled={reduced}
-                title={
-                  reduced
-                    ? "Motion is off because your system asks for less. Use the time slider."
-                    : playing
-                      ? "Pause"
-                      : "Play"
-                }
-                onClick={() => setPlaying((p) => !p)}
-              >
-                <Icon icon={playing ? Pause : Play} size="sm" />
-              </button>
-              <label className="ws-time">
-                <span>
-                  Time <output>{t.toFixed(2)} years</output>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={T_MAX}
-                  step={0.01}
-                  value={t}
-                  aria-label="Time in years"
-                  onChange={(e) => setT(Number(e.target.value))}
-                />
-              </label>
-              {!simple && (
-                <>
-                  <label className="ws-speed">
-                    <span>Speed</span>
-                    <select
-                      value={speed}
-                      onChange={(e) => setSpeed(e.target.value as (typeof SPEEDS)[number]["id"])}
-                    >
-                      {SPEEDS.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.text}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <Seg
-                    label="Scale"
-                    items={[
-                      {
-                        id: "readable",
-                        text: "Readable",
-                        on: scaleMode === "readable",
-                        onClick: () => setScaleMode("readable"),
-                        title: "Distances squeezed so the inner planets show",
-                      },
-                      {
-                        id: "scale",
-                        text: "To scale",
-                        on: scaleMode === "scale",
-                        onClick: () => setScaleMode("scale"),
-                        title: "Distances drawn in proportion",
-                      },
-                    ]}
+            ) : stage === "moons" ? (
+              <>
+                <div className="ws-view">
+                  <MoonDiagram
+                    system={system}
+                    sources={sources}
+                    planet={moonHost}
+                    planetLabel={labelOf(moonHost)}
+                    hours={sky.hours}
+                    selected={moonShown}
+                    onSelect={setMoonSel}
+                    onDistance={(id, km) => {
+                      const m = system.moons.find((x) => x.id === id);
+                      if (!m) return;
+                      const v = Number(Math.max(100, km).toPrecision(4));
+                      if (v === m.semiMajorKm) return;
+                      change(
+                        "Moon distance",
+                        (sys) => patchMoon(sys, id, { semiMajorKm: v }),
+                        `stroke:system.moondist.${id}`,
+                      );
+                    }}
                   />
-                </>
-              )}
-              <Check label="Simple mode" checked={simple} onChange={toggleSimple} />
-              {!simple && (
-                <button
-                  type="button"
-                  className={`ww-ghost${placing ? " is-on" : ""}`}
-                  aria-pressed={placing}
-                  onClick={() => setPlacing((p) => !p)}
-                  title="Then click in the picture where the planet goes"
-                >
-                  {placing ? "Click in the picture…" : "Place a planet"}
-                </button>
-              )}
-            </div>
-            <p className="ws-hint ws-simple-note">Simple mode: fewer controls; nothing is lost.</p>
-            <ul className="ws-bodies" aria-label="Bodies" onKeyDown={onRovingKey}>
-              {bodyItems.map((b, i) => (
-                <li key={b.id}>
+                </div>
+                <p className="ws-hint">
+                  Drag a moon toward or away from the planet to change its distance. Where it is on
+                  its orbit follows the time set in the sky view (year{" "}
+                  {clock ? dateOf(clock, sky.hours).year : 1}).
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="ws-view">
+                  <OrbitView
+                    system={system}
+                    sources={sources}
+                    scale={scale}
+                    t={t}
+                    selected={selected}
+                    hostLabel={inputs.name}
+                    unstable={unstable}
+                    placing={placing}
+                    labelOf={labelOf}
+                    onSelect={select}
+                    onDistance={(id, au) => {
+                      const p = system.planets.find((x) => x.id === id);
+                      if (!p) return;
+                      const [lo, hi] = orbitRangeAU(system, p, inputs.mythMode);
+                      const v = Number(Math.min(hi, Math.max(lo, au)).toPrecision(3));
+                      if (v === p.semiMajorAU) return;
+                      change(
+                        "Planet distance",
+                        (s) => patchPlanet(s, id, { semiMajorAU: v }),
+                        `stroke:system.dist.${id}`,
+                      );
+                    }}
+                    onPlace={(at) => addAt(at)}
+                    smallSelected={stage === "small" ? smallShown : ""}
+                    onSelectSmall={(id) => {
+                      setSmallSel(id);
+                      setStage("small");
+                    }}
+                    onBeltEdge={(id, edge, au) => {
+                      const b = system.belts.find((x) => x.id === id);
+                      if (!b) return;
+                      const v = Number(Math.max(0.005, au).toPrecision(3));
+                      if (v === (edge === "inner" ? b.innerAU : b.outerAU)) return;
+                      change(
+                        "Belt edge",
+                        (sys) =>
+                          patchBelt(sys, id, edge === "inner" ? { innerAU: v } : { outerAU: v }),
+                        `stroke:system.belt.${id}.${edge}`,
+                      );
+                    }}
+                  />
+                  <ul className="ws-keys" aria-label="Key to the picture">
+                    <li>
+                      <i className="ws-key-hz" aria-hidden="true" /> Habitable zone
+                    </li>
+                    <li>
+                      <i className="ws-key-frost" aria-hidden="true" /> Frost line
+                    </li>
+                    <li>
+                      <i className="ws-key-host" aria-hidden="true" /> This world
+                    </li>
+                  </ul>
+                </div>
+                <div className="ws-strip" role="group" aria-label="Time and view">
                   <button
                     type="button"
-                    data-roving=""
-                    data-body-id={b.id}
-                    tabIndex={i === stop ? 0 : -1}
-                    aria-current={selected === b.id ? "true" : undefined}
-                    className={selected === b.id ? "is-selected" : ""}
-                    onClick={() => select(b.id)}
+                    className="ww-icon ws-play"
+                    aria-label={playing ? "Pause" : "Play"}
+                    aria-pressed={playing}
+                    disabled={reduced}
+                    title={
+                      reduced
+                        ? "Motion is off because your system asks for less. Use the time slider."
+                        : playing
+                          ? "Pause"
+                          : "Play"
+                    }
+                    onClick={() => setPlaying((p) => !p)}
                   >
-                    <i style={{ background: b.colour }} aria-hidden="true" />
-                    <span className="ws-body-name">{b.label}</span>
-                    <span className="ws-body-sub">
-                      {b.sub}
-                      {b.tag ? ` · ${b.tag}` : ""}
-                      {unstable.has(b.id) ? " · unstable" : ""}
-                    </span>
+                    <Icon icon={playing ? Pause : Play} size="sm" />
                   </button>
-                </li>
-              ))}
-              <li>
-                <button type="button" className="ws-add" onClick={() => addAt()}>
-                  + Add a planet
-                </button>
-              </li>
-            </ul>
+                  <label className="ws-time">
+                    <span>
+                      Time <output>{t.toFixed(2)} years</output>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={T_MAX}
+                      step={0.01}
+                      value={t}
+                      aria-label="Time in years"
+                      onChange={(e) => setT(Number(e.target.value))}
+                    />
+                  </label>
+                  {!simple && (
+                    <>
+                      <label className="ws-speed">
+                        <span>Speed</span>
+                        <select
+                          value={speed}
+                          onChange={(e) =>
+                            setSpeed(e.target.value as (typeof SPEEDS)[number]["id"])
+                          }
+                        >
+                          {SPEEDS.map((sp) => (
+                            <option key={sp.id} value={sp.id}>
+                              {sp.text}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Seg
+                        label="Scale"
+                        items={[
+                          {
+                            id: "readable",
+                            text: "Readable",
+                            on: scaleMode === "readable",
+                            onClick: () => setScaleMode("readable"),
+                            title: "Distances squeezed so the inner planets show",
+                          },
+                          {
+                            id: "scale",
+                            text: "To scale",
+                            on: scaleMode === "scale",
+                            onClick: () => setScaleMode("scale"),
+                            title: "Distances drawn in proportion",
+                          },
+                        ]}
+                      />
+                    </>
+                  )}
+                  <Check label="Simple mode" checked={simple} onChange={toggleSimple} />
+                  {!simple && (
+                    <button
+                      type="button"
+                      className={`ww-ghost${placing ? " is-on" : ""}`}
+                      aria-pressed={placing}
+                      onClick={() => setPlacing((p) => !p)}
+                      title="Then click in the picture where the planet goes"
+                    >
+                      {placing ? "Click in the picture…" : "Place a planet"}
+                    </button>
+                  )}
+                </div>
+                <p className="ws-hint ws-simple-note">
+                  Simple mode: fewer controls; nothing is lost.
+                </p>
+                <ul className="ws-bodies" aria-label="Bodies" onKeyDown={onRovingKey}>
+                  {bodyItems.map((b, i) => (
+                    <li key={b.id}>
+                      <button
+                        type="button"
+                        data-roving=""
+                        data-body-id={b.id}
+                        tabIndex={i === stop ? 0 : -1}
+                        aria-current={selected === b.id ? "true" : undefined}
+                        className={selected === b.id ? "is-selected" : ""}
+                        onClick={() => select(b.id)}
+                      >
+                        <i style={{ background: b.colour }} aria-hidden="true" />
+                        <span className="ws-body-name">{b.label}</span>
+                        <span className="ws-body-sub">
+                          {b.sub}
+                          {b.tag ? ` · ${b.tag}` : ""}
+                          {unstable.has(b.id) ? " · unstable" : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  <li>
+                    <button type="button" className="ws-add" onClick={() => addAt()}>
+                      + Add a planet
+                    </button>
+                  </li>
+                </ul>
+              </>
+            )}
           </section>
 
           <section className="ws-inspector" aria-labelledby="ws-insp-h">
             <h2 id="ws-insp-h" ref={heading} tabIndex={-1} className="ws-insp-h">
-              {isStarSel ? "1. The star" : stage === "card" ? "4. Planet card" : "3. Planets"}
+              {stage === "moons"
+                ? "5. Moons and rings"
+                : stage === "small"
+                  ? "6. Small bodies"
+                  : stage === "clock"
+                    ? "7. Time, calendar and sky"
+                    : isStarSel
+                      ? "1. The star"
+                      : stage === "card"
+                        ? "4. Planet card"
+                        : "3. Planets"}
             </h2>
-            {isStarSel ? (
+            {stage === "moons" ? (
+              <MoonsPanel
+                key={moonHost.id}
+                inputs={inputs}
+                system={system}
+                sources={sources}
+                hostId={moonHost.id}
+                planetLabel={labelOf(moonHost)}
+                selId={moonShown}
+                onSelect={setMoonSel}
+                planetChoices={system.planets.map((p) => ({ id: p.id, label: labelOf(p) }))}
+                onPickPlanet={(id) => {
+                  setSelected(id);
+                  setMoonSel("");
+                }}
+                change={change}
+                simple={simple}
+              />
+            ) : stage === "small" ? (
+              <SmallPanel
+                inputs={inputs}
+                system={system}
+                sources={sources}
+                clock={clock}
+                selId={smallShown}
+                onSelect={setSmallSel}
+                change={change}
+                simple={simple}
+                hostLabel={inputs.name}
+              />
+            ) : stage === "clock" && clock ? (
+              <ClockPanel system={system} clock={clock} st={sky} hostLabel={inputs.name} />
+            ) : isStarSel ? (
               <StarPanel
                 inputs={inputs}
                 system={system}

@@ -122,9 +122,23 @@ export interface SystemStageRow {
 export function systemStageRows(s: SystemInputs): SystemStageRow[] {
   return SYSTEM_STAGES.map((d) => {
     if (!d.built) return { ...d, status: "empty", locked: false };
+    // The clock is worked out from everything else: nothing to edit or lock.
+    if (d.id === "clock") return { ...d, status: "generated", locked: false };
     const id = d.id as BuiltSystemStage;
     const locked = s.locks[id];
-    const status: StageStatus = locked ? "locked" : s.edited[id] ? "edited" : "generated";
+    const made =
+      id === "moons"
+        ? s.made.moons || s.moons.length + s.rings.length > 0
+        : id === "small"
+          ? s.made.small || s.belts.length + s.comets.length > 0
+          : true;
+    const status: StageStatus = locked
+      ? "locked"
+      : s.edited[id]
+        ? "edited"
+        : made
+          ? "generated"
+          : "empty";
     return { ...d, status, locked };
   });
 }

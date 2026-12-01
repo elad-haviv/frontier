@@ -10,6 +10,9 @@ import {
   type PlanetBody,
   type SystemInputs,
   type SystemSources,
+  BELT_COLORS,
+  beltLabel,
+  cometLabel,
   planetColor,
 } from "../../../wizard/system/index.ts";
 import {
@@ -42,6 +45,11 @@ export interface OrbitViewProps {
   onDistance: (id: string, au: number) => void;
   onPlace: (at: { aAU: number; phaseDeg: number }) => void;
   labelOf: (p: PlanetBody) => string;
+  /** The selected belt or comet (stage 6), or "". */
+  smallSelected?: string;
+  onSelectSmall?: (id: string) => void;
+  /** A belt's edge was dragged: which edge and its new distance in AU. */
+  onBeltEdge?: (id: string, edge: "inner" | "outer", au: number) => void;
 }
 
 const starRadius = (mass: number) => 3 + 4.2 * Math.pow(Math.max(mass, 0.05), 0.35);
@@ -91,6 +99,17 @@ export function OrbitView(props: OrbitViewProps) {
   };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const handle = (e.target as Element).closest<SVGElement>("[data-handle]")?.dataset.handle;
+    if (handle) {
+      drag.current = `handle:${handle}`;
+      svg.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+    const small = (e.target as Element).closest<SVGElement>("[data-small]")?.dataset.small;
+    if (small && props.onSelectSmall) {
+      props.onSelectSmall(small);
+      return;
+    }
     const target = (e.target as Element).closest<SVGElement>("[data-body]");
     const id = target?.dataset.body;
     if (placing && !id) {
@@ -112,6 +131,13 @@ export function OrbitView(props: OrbitViewProps) {
     const id = drag.current;
     if (!id) return;
     const [x, y] = local(e);
+    if (id.startsWith("handle:")) {
+      const [, bid, edge] = id.split(":");
+      if (bid && (edge === "inner" || edge === "outer")) {
+        props.onBeltEdge?.(bid, edge, auOfRadius(Math.hypot(x, y), scale));
+      }
+      return;
+    }
     props.onDistance(id, auOfRadius(Math.hypot(x, y), scale));
   };
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -163,6 +189,9 @@ export function OrbitView(props: OrbitViewProps) {
       onPointerCancel={onPointerUp}
     >
       <defs>
+        <clipPath id="ws-clip">
+          <circle r={SIZE - 1} />
+        </clipPath>
         <radialGradient id="ws-glow-1">
           <stop offset="0" stopColor={primaryColour} stopOpacity="0.9" />
           <stop offset="0.4" stopColor={primaryColour} stopOpacity="0.25" />
@@ -188,6 +217,104 @@ export function OrbitView(props: OrbitViewProps) {
       >
         frost line
       </text>
+
+      {/* Belts of small bodies. */}
+      {system.belts.map((b) => {
+        const mid = Math.sqrt(b.innerAU * b.outerAU);
+        const sel = props.smallSelected === b.id;
+        return (
+          <g key={b.id} data-small={b.id} className={`ws-belt${sel ? " is-selected" : ""}`}>
+            <path
+              d={ringPath(b.innerAU, b.outerAU, scale)}
+              fillRule="evenodd"
+              fill={BELT_COLORS[b.material]}
+              opacity={0.12 + 0.5 * b.density}
+            />
+            <path
+              d={ringPath(b.innerAU, b.outerAU, scale)}
+              fillRule="evenodd"
+              fill="none"
+              className="ws-belt-edge"
+              strokeDasharray="0.6 2.4"
+            />
+            <title>{beltLabel(system, b)}</title>
+            {sel && (
+              <>
+                {(["inner", "outer"] as const).map((edge) => {
+                  const r = radiusOfAU(edge === "inner" ? b.innerAU : b.outerAU, scale);
+                  const a = -0.7;
+                  return (
+                    <circle
+                      key={edge}
+                      className="ws-handle"
+                      data-handle={`${b.id}:${edge}`}
+                      cx={r * Math.cos(a)}
+                      cy={r * Math.sin(a)}
+                      r={3.4}
+                    />
+                  );
+                })}
+                <text
+                  className="ws-label"
+                  x={0}
+                  y={-radiusOfAU(mid, scale) - 2}
+                  textAnchor="middle"
+                >
+                  {beltLabel(system, b)}
+                </text>
+              </>
+            )}
+          </g>
+        );
+      })}
+
+      {/* Comets: a long ellipse and where it is now. */}
+      {system.comets.map((c) => {
+        const period = Math.sqrt(c.semiMajorAU ** 3 / sources.centralMassSolar);
+        const q = planetAt(
+          {
+            semiMajorAU: c.semiMajorAU,
+            eccentricity: c.eccentricity,
+            periapsisDeg: c.periapsisDeg,
+            phaseDeg: (-c.sincePerihelionYears / period) * 360,
+          },
+          sources.centralMassSolar,
+          t,
+        );
+        const [x, y] = pointAt(q.r, q.theta, scale);
+        const sel = props.smallSelected === c.id;
+        const near = q.r < sources.frostLineAU * 1.2;
+        const inside = Math.hypot(x, y) <= RADIUS + 4;
+        return (
+          <g key={c.id} data-small={c.id} className={`ws-comet${sel ? " is-selected" : ""}`}>
+            <path
+              className="ws-orbit-line ws-orbit-comet"
+              d={orbitPath(c, scale)}
+              clipPath="url(#ws-clip)"
+            />
+            {inside && (
+              <>
+                <circle className="ws-hit" cx={x} cy={y} r={7} />
+                {near && (
+                  <line
+                    x1={x}
+                    y1={y}
+                    x2={x + (x / Math.max(1, Math.hypot(x, y))) * 9}
+                    y2={y + (y / Math.max(1, Math.hypot(x, y))) * 9}
+                    className="ws-comet-tail"
+                  />
+                )}
+                <circle cx={x} cy={y} r={sel ? 2.8 : 2} className="ws-comet-dot" />
+                {sel && (
+                  <text className="ws-label" x={x} y={y + 8} textAnchor="middle">
+                    {cometLabel(system, c)}
+                  </text>
+                )}
+              </>
+            )}
+          </g>
+        );
+      })}
 
       {/* Orbits. */}
       {system.planets.map((p) => (

@@ -101,6 +101,44 @@ describe("erosion: the simulation", () => {
     expect(r.lost).toBeLessThan(removed);
   });
 
+  it("tides wear the coast and nothing else: no tide range changes nothing, twice the tide takes twice the coast, and rock is still conserved", () => {
+    const input = world();
+    const g = input.grid;
+    const plain = erode(input);
+    expect(Array.from(erode({ ...input, tideRangeM: 0 }).height)).toEqual(Array.from(plain.height));
+    const tide1 = erode({ ...input, tideRangeM: 0.55 });
+    const tide2 = erode({ ...input, tideRangeM: 1.1 });
+    let coast = 0;
+    let inland = 0;
+    let cut1 = 0;
+    let cut2 = 0;
+    for (let i = 0; i < g.count; i++) {
+      if (input.height[i]! <= 0) continue;
+      let isCoast = false;
+      for (let k = 0; k < 8; k++) {
+        const j = g.nbr8[i * 8 + k]!;
+        if (j !== i && input.height[j]! <= 0) isCoast = true;
+      }
+      if (isCoast) {
+        coast++;
+        cut1 += plain.height[i]! - tide1.height[i]!;
+        cut2 += plain.height[i]! - tide2.height[i]!;
+        expect(tide1.height[i]!).toBeLessThanOrEqual(plain.height[i]! + 1e-4);
+        expect(tide1.height[i]!).toBeGreaterThan(0);
+      } else {
+        inland++;
+        expect(tide1.height[i]).toBe(plain.height[i]);
+      }
+    }
+    expect(coast).toBeGreaterThan(5);
+    expect(inland).toBeGreaterThan(5);
+    expect(cut1).toBeGreaterThan(0);
+    expect(cut2 / cut1).toBeGreaterThan(1.6);
+    expect(cut2 / cut1).toBeLessThan(2.1);
+    const net = volume(g, tide2.height) - volume(g, input.height);
+    expect(Math.abs(net + tide2.lost)).toBeLessThan(2e-3 * volume(g, tide2.removed));
+  });
+
   it("changes nothing with no strength and no crumbling, and more with more strength", () => {
     const base = world();
     const still = erode({ ...base, strength: 0, slopes: 0 });
@@ -188,6 +226,10 @@ describe("erosion: the stage in the pipeline", () => {
     expect(changed((d) => void (d.stages.erosion.slopes = 0))).toBe(true);
     expect(changed((d) => void (d.planet.seaLevelM = 30))).toBe(true);
     expect(changed((d) => void (d.stages.climate.precipScale = 2))).toBe(false);
+    // Tides: absent for a world that never had moons (so nothing about it changes), then read.
+    expect(base.planet.tideRangeM).toBeUndefined();
+    expect(hash(base)).not.toContain("tideRangeM");
+    expect(changed((d) => void (d.planet.tideRangeM = 1.2))).toBe(true);
   });
 
   async function built(n: number): Promise<Pipeline> {

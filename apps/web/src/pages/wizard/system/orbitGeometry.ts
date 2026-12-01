@@ -61,8 +61,11 @@ export function extentAU(
   const far = Math.max(...system.planets.map((p) => p.semiMajorAU * (1 + p.eccentricity)));
   const stars =
     system.companion && sources.mode === "primary" ? system.companion.separationAU * 1.1 : 0;
+  // Belts are drawn too, so the outermost one fits (a world without belts is drawn as before).
+  const belts = Math.max(0, ...system.belts.map((b) => b.outerAU * 1.06));
   return Math.max(
     far * 1.08,
+    belts,
     sources.habitableZoneAU.outer * 1.15,
     sources.frostLineAU * 1.1,
     stars,

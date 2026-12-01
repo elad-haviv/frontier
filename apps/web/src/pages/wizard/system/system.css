@@ -186,7 +186,8 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .ws-pipeline ol {
+  /* `.ws .` keeps this ahead of wizard.css's own `.ww-pipeline ol` (it loads later). */
+  .ws .ws-pipeline ol {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
@@ -836,5 +837,344 @@
 @container ws (min-width: 52rem) and (max-width: 66rem) {
   .ws-body {
     grid-template-columns: 13rem minmax(0, 1fr) 16.5rem;
+  }
+}
+
+/* ---- Stages 5, 6 and 7: moons, belts and comets, the clock and the sky -------------------------- */
+.ws-viewtabs {
+  flex-wrap: wrap;
+}
+.ws-moonsys {
+  background: var(--map-bg, #11151c);
+}
+.ws-hill {
+  fill: none;
+  stroke: rgb(245 181 68 / 0.6);
+  stroke-width: 0.4;
+  stroke-dasharray: 1 2;
+}
+.ws-handle {
+  fill: var(--accent, #3f6fb5);
+  stroke: #fff;
+  stroke-width: 0.8;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.ws-belt {
+  cursor: pointer;
+}
+.ws-belt-edge {
+  stroke: rgb(233 230 223 / 0.45);
+  stroke-width: 0.35;
+}
+.ws-belt.is-selected .ws-belt-edge {
+  stroke: #f5b544;
+  stroke-width: 0.6;
+}
+.ws-orbit-comet {
+  stroke: rgb(207 230 255 / 0.4);
+  stroke-dasharray: 1 1.5;
+}
+.ws-comet.is-selected .ws-orbit-comet {
+  stroke: #cfe6ff;
+  stroke-dasharray: none;
+}
+.ws-comet-dot {
+  fill: #fff;
+}
+.ws-comet-tail {
+  stroke: rgb(207 230 255 / 0.8);
+  stroke-width: 1.2;
+}
+.ws-moon-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.ws-moon-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.5rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.6rem;
+  text-align: left;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+.ws-moon-list button.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ws-moon-list i {
+  grid-row: span 2;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 1px solid rgb(0 0 0 / 0.3);
+}
+.ws-moon-list i.ws-ring-dot {
+  background: none;
+  border: 3px double;
+}
+.ws-edit {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  min-width: 0;
+}
+.ws-edit h4,
+.ws-panel h4 {
+  margin: 0.3rem 0 0;
+  font-size: 0.95rem;
+  font-family: var(--serif);
+}
+.ws-pick {
+  max-width: 100%;
+}
+.ws-tides {
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 0.88rem;
+}
+.ws-tides p {
+  margin: 0;
+}
+.ws-later {
+  border-top: 1px dotted var(--rule);
+  padding-top: 0.4rem;
+}
+.ws-muted {
+  color: var(--ink-faint);
+  font-size: 0.85em;
+}
+
+/* The sky and its time control */
+.ws-sky-block {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.ws-sky-tools,
+.ws-sky-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+.ws-sky-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.3rem 0;
+  background: var(--paper);
+}
+.ws-sky-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #05070d;
+}
+.ws-sky {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: #e9e6df;
+}
+.ws-sky-label {
+  font-size: 7px;
+  fill: rgb(233 230 223 / 0.85);
+}
+.ws-sky-compass {
+  font-size: 8px;
+  fill: rgb(233 230 223 / 0.75);
+}
+.ws-sky-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+.ws-glyph {
+  vertical-align: -0.2rem;
+}
+.ws-time-block {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.ws-date {
+  margin: 0;
+}
+.ws-steps,
+.ws-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.ws-steps button,
+.ws-jump button {
+  min-height: 2.4rem;
+  padding: 0 0.6rem;
+}
+.ws-time-block .ws-time {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+.ws-time-block .ws-time span {
+  display: flex;
+  justify-content: space-between;
+}
+.ws-time-block .ws-time input[type="range"] {
+  width: 100%;
+}
+.ws-speed select {
+  min-height: 2.4rem;
+  max-width: 100%;
+}
+
+/* Tables, events and the calendar */
+.ws-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.ws-table th,
+.ws-table td {
+  padding: 0.2rem 0.3rem;
+  text-align: left;
+  border-bottom: 1px dotted var(--rule);
+  font-weight: 400;
+}
+.ws-table thead th {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+.ws-table tbody th {
+  font-weight: 600;
+}
+.ws-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.ws-events li {
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  font-size: 0.85rem;
+}
+.ws-events li[data-kind="solar-eclipse"],
+.ws-events li[data-kind="lunar-eclipse"] {
+  border-left: 3px solid #b7791f;
+}
+.ws-events .ws-hint {
+  margin: 0.15rem 0 0;
+}
+.ws-event-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  align-items: baseline;
+}
+.ws-event-date {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.ws-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+}
+.ws-event-actions button {
+  min-height: 2.4rem;
+}
+.ws-zone {
+  margin: 0.4rem 0 0;
+}
+.ws-zone canvas {
+  width: 100%;
+  max-width: 24rem;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  background: #1c2430;
+}
+.ws-zone figcaption {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  margin-top: 0.2rem;
+}
+.ws-cal {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.1rem, 1fr));
+  gap: 2px;
+}
+.ws-cal li {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 2.1rem;
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-raised);
+  font-size: 0.65rem;
+  color: var(--ink-soft);
+}
+.ws-cal li svg {
+  display: block;
+}
+.ws-cal li.has-event {
+  border-color: #b7791f;
+  background: var(--accent-soft);
+}
+.ws-cal-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b7791f;
+}
+
+@container ws (max-width: 39.99rem) {
+  .ws-viewtabs button {
+    min-height: 2.75rem;
+  }
+  .ws-steps button,
+  .ws-jump button,
+  .ws-event-actions button {
+    min-height: 2.75rem;
+  }
+  .ws-moon-list button {
+    min-height: 2.75rem;
   }
 }

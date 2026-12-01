@@ -37,6 +37,10 @@ export function PlanetCard({
     { k: "Eccentricity", v: show(p.eccentricity) },
     ...(p.yearDays !== undefined ? [{ k: "Year", v: `${show(p.yearDays)} days` }] : []),
     { k: "Tidal locking", v: locked ? "Locked" : "Not locked" },
+    // Only once the solar system's moons stage has been made or edited (older worlds have none).
+    ...(p.tideRangeM !== undefined
+      ? [{ k: "Tides", v: `${show(p.tideRangeM)} m at new and full moon (wears coasts)` }]
+      : []),
   ];
   return (
     <div className="ww-planet">

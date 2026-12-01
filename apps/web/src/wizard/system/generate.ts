@@ -7,7 +7,9 @@
 import { type Rng, makeRng } from "../core/util.ts";
 import { deriveSources, frostLine } from "./derive.ts";
 import { hostOf, normaliseSystem, systemLimits } from "./link.ts";
+import { generateMoonsInto } from "./moons.ts";
 import { type PlanetBody, type PlanetType, type SystemInputs } from "./schema.ts";
+import { generateSmallInto } from "./smallBodies.ts";
 
 const logUniform = (rng: Rng, lo: number, hi: number) =>
   Math.exp(rng.range(Math.log(lo), Math.log(hi)));
@@ -144,6 +146,15 @@ export function generateSystem(
     next.edited.planets = false;
   }
   normaliseSystem(next);
+  // Moons, rings, belts and comets last: they depend on the planets. A locked stage is left alone.
+  if (!next.locks.moons) {
+    generateMoonsInto(seed, next);
+    next.edited.moons = false;
+  }
+  if (!next.locks.small) {
+    generateSmallInto(seed, next);
+    next.edited.small = false;
+  }
   return next;
 }
 

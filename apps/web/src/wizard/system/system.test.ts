@@ -405,14 +405,15 @@ describe("editing the system writes the planet card", () => {
       "generated",
       "empty",
       "empty",
-      "empty",
+      "generated",
     ]);
     patchStar(s, { massSolar: 0.8 });
     toggleStageLock(s, "planets");
     const rows = systemStageRows(s);
     expect(rows[0]!.status).toBe("edited");
     expect(rows[2]!.status).toBe("locked");
-    expect(rows.filter((r) => !r.built).length).toBe(4);
+    // Only the formation disc is still to come (moons, small bodies and the clock are built).
+    expect(rows.filter((r) => !r.built).length).toBe(1);
   });
 
   it("says in plain words what the surface gets", () => {

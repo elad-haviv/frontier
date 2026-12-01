@@ -150,7 +150,7 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   tidal locking come from the solar system and are shown on the card with an "Edit in System"
   link; greenhouse offset, biosphere and myth mode are edited on the card itself.
 - **Solar-system level** (`?level=system`, from the breadcrumb): stages 1 The star, 3 Planets and
-  4 Planet card, with the five statuses and a lock per stage; 2, 5, 6 and 7 listed as coming later.
+  4 Planet card, with the five statuses and a lock per stage; 2 listed as coming later (5, 6 and 7 are built: see "The full solar system" below).
   Star from mass on a log slider with named points (red dwarf to blue giant) and everything derived
   (type, colour, luminosity, radius, lifetime, age, habitable zone, frost line, a small H-R
   diagram); advanced age, metals, activity, colour; an optional second star (planets circle both
@@ -279,12 +279,124 @@ world, biomes and fields have curved edges, the Key works, and the map turns to 
   cell a few kilometres wide (floats cannot hold the difference), which made a 200 km region
   build run without end; regions use their own `localNeighbourKm`.
 
+## The full solar system: moons and rings, small bodies, the clock and the sky
+
+Stages 5, 6 and 7 of the solar-system level, in `apps/web/src/wizard/system/` (`moons.ts`,
+`smallBodies.ts`, `clock.ts`, `kepler.ts`; all pure and deterministic) and
+`apps/web/src/pages/wizard/system/` (`MoonsPanel`, `MoonDiagram`, `SmallPanel`, `ClockPanel`,
+`SkyBlock`, `SkyView`). The orbit view's tabs (Orbits, Moons, Belts and comets, Sky and calendar)
+and the stage list switch between them; each stage's panel is on the right.
+
+**Inputs and saving.** `system.moons`, `rings`, `belts` and `comets` are lists with stable ids
+(`m1`, `r1`, `b1`, `c1`), a per-item `locked`, and flags `edited.moons`/`edited.small`,
+`locks.moons`/`locks.small` and `made.moons`/`made.small` (whether "Make" has run, so an empty result
+is still a result). Everything else (periods, masses, tides, eclipses, the calendar) is derived. All
+of them default to empty and are read leniently, so a world saved before this step opens with no
+moons, "Empty" chips on stages 5 and 6, the same planet card and no tide (a test loads such a
+record). Edits go through `editSystem`/`session.edit`: one undo step each (a drag is one step),
+saved with the world.
+
+**Moons** (stage 5). Per moon: kind (rocky, icy, volcanic), size, mass (from size and kind unless
+set), distance, period (editing the period sets the distance by Kepler's third law), oval-ness,
+tilt of the orbit against the planet's orbit (above 90 degrees it goes backwards), where it starts
+and where its orbit crosses the planet's plane. The physical checks are sentences, never blocks:
+inside the planet, inside the Roche limit (solid 1.26, loose 2.44 R times the density ratio to the
+one third), outside the Hill sphere or beyond 0.5 of it (0.7 going backwards), more than a tenth of
+the planet's mass, crowded against another moon (mutual Hill radii), a volcanic kind with no tidal
+heat, a moon inside a ring. Tidal locking (Peale), tidal heating (Io's formula, calibrated to
+Io's 2 to 3 W/m2), apparent size from the planet and the tide a moon raises are shown. Myth mode
+widens the ranges (sizes, distances past the Hill sphere, eccentricity, mass) and leaves the
+warnings on. Moons exist for every planet; "Make moons" and Generate system make them from the
+seed (a giant gets many and often rings, a rocky planet few; the world gets a large one with a
+70 percent chance; kinds follow the frost line and tidal heating), keeping locked ones. Rings: two
+edges in planet radii, thickness (also opacity), material, evenly spaced gaps, colour, a check
+against the Roche limit of the material and against moons inside them.
+
+**Tides and the surface.** Each moon and the star raise an equilibrium tide, `0.7 * 1.5 * (m/M)
+(R/d)^3 R`: the Moon gives 0.37 m, the Sun 0.17 m, spring tides 0.55 m on Earth (tests). Once the
+moons stage has been made or edited, the host's spring-tide range is written to `planet.tideRangeM`
+(and shown as words with spring and neap, and as a "Tides" line on the planet card). It is an optional planet-card field: a world without it
+(every world saved before) has no tidal wear, so its erosion is unchanged. The erosion stage reads
+it (`inputsOf` adds it only when present) and wears the cells next to the sea by 12 m for an
+Earth-like tide over a whole run, scaled with the tide up to four times, capped so no coast cell
+goes under the sea, and counted as rock lost to the sea so the mass balance still holds. So adding
+or changing a moon marks Erosion and what follows it "out of date: Tides changed", the same way the
+star and orbit changes do, and not the land or the climate; undo and redo give the same reason.
+A moon's phase, name, colour or tilt do not touch the surface. A large moon is said to hold the
+tilt steady; the tide from the planet on a moon shows as locking and heating.
+
+**Small bodies** (stage 6). Belts are bands between two distances with a crowding and a material
+(rock, metal, ice), drawn in the orbit view with handles on the two edges when selected; comets are
+long ellipses with a size and the years since they were last at their closest point, so their
+returns are fixed. Made from the seed: belts in the gap just inside a giant planet, an icy belt past
+the outermost planet, three to six comets (three that return within a few centuries). Warnings for a
+belt crossed by a planet and for ice that is too near the star. A planet's meteor index (belts near
+its orbit, crossing comets, rings) is a relative number shown beside them; it is not yet used by the
+surface's events tool.
+
+**The celestial clock** (stage 7; `clock.ts`). Analytic (Kepler), per world, from the host planet.
+It is built to agree with the climate stage and the surface map's month control: the year starts at
+the map's month 1, the planet is closest to the star at 1 percent of the year and the sun's
+declination is `sin d = sin(tilt) sin(2 pi (f - 0.22))` exactly on a round orbit (tests compare it
+to the climate formula; at Earth's eccentricity the difference is under 0.8 degrees). Day: the
+card's day length is the turn against the stars; the calendar day is sunrise to sunrise (24.07 hours
+for a 24-hour spin, so a 24-hour world has a 364.25-day year of 365.25 turns); a tidally locked world
+has no days (its calendar day is its year, the sun stays put, and its tilt counts as 0 as in the
+climate stage); a 3:2 world has a two-year day. Seasons: the four with their lengths from the
+orbit's shape. Moons: sidereal and synodic months (phase cycle = synodic period, tested), months
+per year, nodes sliding back (18 years for the Moon), the eclipse year. Events: solar eclipses
+(total, annular, partial by the sun's and moon's angular sizes and the moon's parallax) and lunar
+eclipses (umbra and penumbra) found at new and full moons and then refined, only near the nodes
+(a test checks the moon's latitude and the 173-day spacing of eclipse seasons); one moon hiding
+another or two side by side; every moon full or new together; seasons; closest and farthest from the
+star; comet returns. The event list can be filtered, jumped to, and for an eclipse a coarse map of
+where on the planet it can be seen is drawn from the real geometry at every place. The calendar is
+a grid of the year's days with the phase of a chosen moon and the events, the dates of new and full
+moons, the seasons, and a table of the surface map's twelve months with the sun's height and the
+daylight at the chosen latitude.
+
+**The sky view.** From a latitude and longitude, at a time: the star(s) at their true size and
+colour (a second star shows when there is one), moons with phase, lit edge, apparent size and
+shadow, other planets as wandering stars with a rough brightness, comets near the star with a tail
+pointing away, the ring arch (computed from the equator plane), a field of stars from the world seed
+(the space level's star map is later), sky colour from the sun's height, an eclipse darkening the
+sky and a corona. Two pictures: a 180-degree panorama facing a compass direction (sun and moons are
+drawn larger than life so they can be seen, and the list under the picture gives their real sizes
+in words), and a close-up at true size on the star or a moon, where an eclipse can be watched. The
+time control has year, day and time of day (typed and sliders), steps of an hour, day, month and
+year both ways, play with a speed, and a jump to the next or previous event of a kind, including
+"an eclipse seen from here". Keyboard: every control is a native input or button.
+
+**Choices where the spec was open.**
+- One moon's orbit tilt is measured against the planet's own orbit (not its equator), so eclipses
+  follow from it directly.
+- A moon's own direction uses its mean longitude (its oval-ness only changes its distance).
+- Calendar days and "hours" are the world's own day split in 24 parts; real Earth hours are shown
+  where a figure is a length of time.
+- Moons of the other planets are listed, edited and drawn, but only the world's moons are in the
+  clock and sky.
+- Planets have no orbit tilt yet (the system is flat), so planets crossing the sun and planet
+  meetings are not events; the other planets show in the sky.
+- The time of the sky (year 1, day 1, midnight at longitude 0) is the clock's zero; the orbit
+  view's time strip and the planets' starting phases are kept as they were, and the sky places the
+  other planets so that they agree with the orbit picture at that moment.
+- Generated moons and belts follow the "tendencies, not laws" of the spec: anything can be added by
+  hand with a warning.
+
+**Not built, shown as "Coming later" on the screens.** A moon as a world of its own (its own
+surface), tilting a ring against the equator, the day growing longer from tides, meteors feeding
+the surface events tool, dwarf planets and the comet cloud, the formation disc, constellations and
+the star map behind the sky, culture calendars and holidays, planets meeting in the sky and
+transits, the sky colour from an atmosphere, and the path of an eclipse drawn on the globe (the
+coarse visibility map is built).
+
 ## Not built yet (the spec's later steps)
 
 - The levels above and below the surface: space and site (the region level is built, see below). The
-  breadcrumb shows space as not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
-  the celestial clock and sky view, a third star, orbital inclination, atmosphere and magnetic
-  field on the card, and one world record per planet (one record holds one surface for now).
+  breadcrumb shows space as not built. In the solar system: the formation disc, a third star,
+  orbital inclination of planets, atmosphere and magnetic field on the card, and one world record
+  per planet (one record holds one surface for now). What the full solar system still lacks is
+  listed in its own section.
 - Stage 2 Tectonic plates. Of stage 11 Civilisations (the six sub-stages are views of the one
   simulation): races as the author defines them with needs profiles (peoples are made by the
   simulation, all of one race, human), editing by hand (painting a culture or a border, moving or

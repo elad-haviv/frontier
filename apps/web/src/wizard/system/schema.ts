@@ -5,9 +5,9 @@
  * world saved by an older version still opens. It holds only INPUTS (masses, distances, angles);
  * everything else (luminosity, flux, year length, habitable zone...) is derived in `derive.ts`.
  *
- * Room is left for the later steps (moons and rings, small bodies, the celestial clock): a
- * planet is an object that can grow new optional fields, and stage ids for them are already
- * listed in `SYSTEM_STAGES` as "coming later".
+ * Moons, rings, belts and comets are lists of their own (stages 5 and 6); they default to empty,
+ * so a world saved before they existed loads with none and looks the same. The celestial clock
+ * (stage 7) has no inputs of its own: it is worked out from everything else (clock.ts).
  */
 import { z } from "zod";
 
@@ -98,8 +98,109 @@ export const bodySchema = z.object({
 });
 export type PlanetBody = z.infer<typeof bodySchema>;
 
-/** The three system stages that have something to lock or edit (the others are coming later). */
-export const BUILT_SYSTEM_STAGES = ["star", "planets", "card"] as const;
+// ---- Moons and rings (stage 5) ---------------------------------------------------------------------------
+
+export const MOON_TYPES = ["rocky", "icy", "volcanic"] as const;
+export type MoonType = (typeof MOON_TYPES)[number];
+export const MOON_TYPE_NAMES: Record<MoonType, string> = {
+  rocky: "Rocky",
+  icy: "Icy",
+  volcanic: "Volcanic",
+};
+
+/** A moon of one planet. Inputs only: its period, mass, tides and eclipses are derived (moons.ts). */
+export const moonSchema = z.object({
+  id: z.string(),
+  /** The planet it circles. */
+  hostId: z.string(),
+  name: z.string().catch(""),
+  type: z.enum(MOON_TYPES).catch("rocky"),
+  radiusKm: num(1737, 1, 60000),
+  /** Mass in lunar masses; null = worked out from the size and the type. */
+  massLunar: z.number().min(1e-9).max(1e6).nullable().catch(null),
+  /** Mean distance from the planet's centre. */
+  semiMajorKm: num(384400, 100, 1e9),
+  eccentricity: num(0.02, 0, 0.9),
+  /** Tilt of its orbit to the planet's own orbit, degrees; above 90 it circles backwards. */
+  inclinationDeg: num(3, 0, 180),
+  /** Where on its orbit it is at time zero, degrees. */
+  phaseDeg: num(0, 0, 360),
+  /** Where its orbit crosses the planet's orbit plane (ascending node) at time zero, degrees. */
+  nodeDeg: num(0, 0, 360),
+  color: hex,
+  /** "Generate moons" leaves a locked moon alone. */
+  locked: z.boolean().catch(false),
+});
+export type MoonBody = z.infer<typeof moonSchema>;
+
+export const RING_MATERIALS = ["ice", "rock", "dust"] as const;
+export type RingMaterial = (typeof RING_MATERIALS)[number];
+
+/** A ring system of one planet (a band between two radii, with optional gaps). */
+export const ringSchema = z.object({
+  id: z.string(),
+  hostId: z.string(),
+  name: z.string().catch(""),
+  /** Inner and outer edge in planet radii. */
+  innerRadii: num(1.3, 1.01, 200),
+  outerRadii: num(2.3, 1.02, 400),
+  /** How thick the material is, 0 (faint) to 1 (solid); it is also the opacity. */
+  density: num(0.6, 0, 1),
+  material: z.enum(RING_MATERIALS).catch("ice"),
+  /** Gaps cut into the band (evenly spaced). */
+  gaps: z.number().int().min(0).max(6).catch(0),
+  color: hex,
+  locked: z.boolean().catch(false),
+});
+export type RingBand = z.infer<typeof ringSchema>;
+
+// ---- Small bodies (stage 6) ---------------------------------------------------------------------------------
+
+export const BELT_MATERIALS = ["rocky", "metallic", "icy"] as const;
+export type BeltMaterial = (typeof BELT_MATERIALS)[number];
+
+/** A belt of asteroids (or, beyond the frost line, icy bodies): a band between two distances. */
+export const beltSchema = z.object({
+  id: z.string(),
+  name: z.string().catch(""),
+  innerAU: num(2.2, 0.005, 5000),
+  outerAU: num(3.2, 0.006, 6000),
+  /** How crowded it is, 0 to 1. */
+  density: num(0.4, 0, 1),
+  material: z.enum(BELT_MATERIALS).catch("rocky"),
+  locked: z.boolean().catch(false),
+});
+export type Belt = z.infer<typeof beltSchema>;
+
+/** A comet: a long ellipse around the main star, with a tail near it and a time of return. */
+export const cometSchema = z.object({
+  id: z.string(),
+  name: z.string().catch(""),
+  semiMajorAU: num(20, 0.5, 5000),
+  eccentricity: num(0.9, 0.3, 0.995),
+  /** Direction of the closest point, degrees. */
+  periapsisDeg: num(0, 0, 360),
+  /** Years since it was last at its closest point, at time zero of the clock (0 to its period). */
+  sincePerihelionYears: num(0, 0, 1e6),
+  /** Size of the nucleus. */
+  radiusKm: num(5, 0.05, 500),
+  locked: z.boolean().catch(false),
+});
+export type Comet = z.infer<typeof cometSchema>;
+
+/** An array whose bad items are dropped instead of failing the load. */
+const lenient = <T extends z.ZodTypeAny>(item: T) =>
+  z.unknown().transform((arr): z.output<T>[] =>
+    Array.isArray(arr)
+      ? arr.flatMap((x) => {
+          const r = item.safeParse(x);
+          return r.success ? [r.data as z.output<T>] : [];
+        })
+      : [],
+  );
+
+/** The stages that have something to lock or edit ("clock" is worked out; it has neither). */
+export const BUILT_SYSTEM_STAGES = ["star", "planets", "card", "moons", "small"] as const;
 export type BuiltSystemStage = (typeof BUILT_SYSTEM_STAGES)[number];
 
 const flags = section(
@@ -107,6 +208,8 @@ const flags = section(
     star: z.boolean().catch(false),
     planets: z.boolean().catch(false),
     card: z.boolean().catch(false),
+    moons: z.boolean().catch(false),
+    small: z.boolean().catch(false),
   }),
 );
 
@@ -132,6 +235,14 @@ export const systemSchema = z.object({
   edited: flags,
   /** Which stages "Generate system" leaves alone. */
   locks: flags,
+  /** Moons and rings of every planet. Empty in a world saved before they existed. */
+  moons: lenient(moonSchema),
+  rings: lenient(ringSchema),
+  /** Belts and comets. */
+  belts: lenient(beltSchema),
+  comets: lenient(cometSchema),
+  /** Whether "Generate" has made moons / small bodies yet (an empty result is still a result). */
+  made: section(z.object({ moons: z.boolean().catch(false), small: z.boolean().catch(false) })),
 });
 export type SystemInputs = z.infer<typeof systemSchema>;
 
@@ -150,7 +261,7 @@ export const SYSTEM_STAGES: readonly SystemStageDef[] = [
   { id: "disc", number: 2, title: "Formation disc", built: false },
   { id: "planets", number: 3, title: "Planets", built: true },
   { id: "card", number: 4, title: "Planet card", built: true },
-  { id: "moons", number: 5, title: "Moons and rings", built: false },
-  { id: "small", number: 6, title: "Small bodies", built: false },
-  { id: "clock", number: 7, title: "Time, calendar and sky", built: false },
+  { id: "moons", number: 5, title: "Moons and rings", built: true },
+  { id: "small", number: 6, title: "Small bodies", built: true },
+  { id: "clock", number: 7, title: "Time, calendar and sky", built: true },
 ];

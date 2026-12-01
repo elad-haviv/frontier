@@ -22,6 +22,7 @@ import {
   deriveSources,
   radiusOf,
 } from "./derive.ts";
+import { hostTideRangeM, pruneMoons } from "./moons.ts";
 import { type PlanetBody, SURFACE_TYPES, type SystemInputs, systemSchema } from "./schema.ts";
 
 /** A day this long on a card without a `tidallyLocked` flag means locked (the old sentinel). */
@@ -114,6 +115,7 @@ export function normaliseSystem(system: SystemInputs): void {
     const pick = system.planets.find((p) => SURFACE_TYPES.includes(p.type)) ?? system.planets[0]!;
     system.hostId = pick.id;
   }
+  pruneMoons(system);
 }
 
 /** What the system determines on the planet card, for the host planet. */
@@ -146,6 +148,11 @@ export function deriveCard(system: SystemInputs): DerivedCard {
 export function syncPlanetFromSystem(draft: WorldInputs): void {
   if (!draft.system) return;
   Object.assign(draft.planet, deriveCard(draft.system));
+  // Tides come from the moons (and the star) once the moons stage has said anything; before that
+  // the card has none, so a world saved before moons existed keeps its erosion exactly.
+  const tide = hostTideRangeM(draft.system);
+  if (tide === undefined) delete draft.planet.tideRangeM;
+  else draft.planet.tideRangeM = tide;
 }
 
 /**

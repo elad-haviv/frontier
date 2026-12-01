@@ -87,7 +87,8 @@ test("System opens from the breadcrumb with its stages, orbit view and a default
   const stages = page.getByRole("navigation", { name: "Solar system stages" });
   await expect(stages.locator(".ws-stage")).toHaveCount(7);
   await expect(chip(page, "The star")).toHaveText("Generated");
-  await expect(stages.locator(".ww-chip.is-later")).toHaveCount(4);
+  // Only the formation disc is still to come: moons and rings, small bodies and the clock are built.
+  await expect(stages.locator(".ww-chip.is-later")).toHaveCount(1);
   await expect(stages.getByText("Coming later").first()).toBeAttached();
   // The skeleton: the Sun and this world.
   await expect(bodies(page).first()).toContainText("G2");
