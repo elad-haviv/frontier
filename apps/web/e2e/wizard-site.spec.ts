@@ -121,12 +121,15 @@ test("a settlement opens as a site, with its stages, patterns, years and keyfram
     expect(await marks.count()).toBeGreaterThan(0);
     const slider = page.locator("#si-year");
     await slider.focus();
+    const atEnd = await picture(page);
     await page.keyboard.press("Home");
     await expect(page.getByTestId("site-tag")).toContainText("years ago");
+    // The canvas repaints a frame after the tag changes: wait for it, then keep that picture.
+    await expect.poll(() => picture(page), { timeout: 10_000 }).not.toBe(atEnd);
     const early = await picture(page);
     await page.keyboard.press("End");
     await expect(page.getByTestId("site-tag")).toContainText("Now");
-    expect(await picture(page)).not.toBe(early);
+    await expect.poll(() => picture(page), { timeout: 10_000 }).not.toBe(early);
     // The bracket keys jump between keyframes; Escape stops a play.
     await page
       .locator("body")
