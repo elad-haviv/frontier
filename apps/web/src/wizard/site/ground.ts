@@ -173,6 +173,33 @@ export interface GroundArgs {
 const roadClass = (f: Feature): 1 | 2 | 3 =>
   f.props["class"] === "main" ? 3 : f.props["class"] === "secondary" ? 2 : 1;
 
+const thickCache = new WeakMap<RegionBuild, Uint8Array>();
+/**
+ * The region cells that are really sea or lake: water with water all round it. A river valley that dips
+ * below the sea's level is water too in the region's own coarse terms, but a line one or two cells wide is not
+ * a sea, and the harbour of a town must not be put on it.
+ */
+function thickSea(b: RegionBuild): Uint8Array {
+  const had = thickCache.get(b);
+  if (had) return had;
+  const side = b.grid.side;
+  const wet = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= side || y >= side) return true;
+    const k = y * side + x;
+    return !!b.lake[k] || b.biome[k] === OCEAN;
+  };
+  const out = new Uint8Array(side * side);
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      let all = wet(x, y);
+      for (let dy = -1; dy <= 1 && all; dy++)
+        for (let dx = -1; dx <= 1 && all; dx++) if (!wet(x + dx, y + dy)) all = false;
+      out[y * side + x] = all ? 1 : 0;
+    }
+  thickCache.set(b, out);
+  return out;
+}
+
 export function buildGround(a: GroundArgs): SiteGround {
   const { b, widthM, seed } = a;
   const n = GROUND_N;
@@ -234,10 +261,19 @@ export function buildGround(a: GroundArgs): SiteGround {
 
   // The region's own water: its sea and its lakes. Only this, and what joins it, is water on the map.
   const lake = new Uint8Array(n * n);
+  const thickAt = new Float32Array(n * n);
+  {
+    const th = thickSea(b);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const { fx, fy } = regionXY([-half + (i + 0.5) * cell, -half + (j + 0.5) * cell]);
+        thickAt[j * n + i] = bil(th, fx, fy);
+      }
+  }
   const regionWater = new Uint8Array(n * n);
   for (let k = 0; k < n * n; k++) {
     if (lakeMask[k]! > 0.5) lake[k] = 1;
-    if (baseArr[k]! <= 0 || lake[k]) regionWater[k] = 1;
+    if (lake[k] || (baseArr[k]! <= 0 && thickAt[k]! > 0.5)) regionWater[k] = 1;
   }
   // How far each cell is from it, in metres (two passes of a chamfer).
   const toWater = new Float32Array(n * n);
@@ -351,6 +387,7 @@ export function buildGround(a: GroundArgs): SiteGround {
     coast = { dir: unit([sx, sy]), synthetic: false };
   } else if (a.wantWater) {
     // The nearest sea or lake cell of the region, within a few cells.
+    const thick = thickSea(b);
     let best: P | null = null;
     let bd = Infinity;
     const r0 = Math.round(here.fy);
@@ -363,7 +400,7 @@ export function buildGround(a: GroundArgs): SiteGround {
         if (x < 0 || y < 0 || x >= side || y >= side) continue;
         const k = y * side + x;
         // Only the region's real sea and lakes count: low ground by a river mouth is not the sea.
-        if (!b.lake[k] && b.biome[k] !== OCEAN) continue;
+        if (!thick[k]) continue;
         const v: Vec3 = [rg.x[k]!, rg.y[k]!, rg.z[k]!];
         const p = toLocal(frame, v);
         const d = Math.hypot(p[0], p[1]);
