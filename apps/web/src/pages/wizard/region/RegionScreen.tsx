@@ -37,7 +37,14 @@ import {
   stageStatus,
 } from "../../../wizard/region/index.ts";
 import { setNameIn } from "../../../wizard/features/model.ts";
-import { type Constraint, placesOf, tally } from "../../../wizard/travel/index.ts";
+import { localCellAt } from "../../../wizard/region/index.ts";
+import {
+  type Constraint,
+  placesOf,
+  snapToShore,
+  statementsUsing,
+  tally,
+} from "../../../wizard/travel/index.ts";
 import type { SessionState, WizardSession } from "../session.ts";
 import { Seg } from "../Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS } from "../viewModel.ts";
@@ -46,8 +53,12 @@ import { useLayout } from "../useLayout.ts";
 import {
   StoryPanel,
   TravelPanel,
+  flashField,
+  focusPickButton,
   resetStoryUi,
   setStoryUi,
+  showMap,
+  useFitRoute,
   useStory,
   useStoryUi,
 } from "../story/index.ts";
@@ -66,7 +77,7 @@ function nameOf(
   const own = names[f.id]?.name?.trim();
   if (own) return own;
   const made = typeof f.props["name"] === "string" ? f.props["name"].trim() : "";
-  return made || (f.kind === "fort" ? "Unnamed fort" : "Unnamed place");
+  return made || (f.kind === "fort" ? "Unnamed fort" : "Unnamed settlement");
 }
 
 function factsOf(f: Feature, stateNames: ReadonlyMap<number, string>): string[] {
@@ -97,6 +108,27 @@ function factsOf(f: Feature, stateNames: ReadonlyMap<number, string>): string[] 
   if (p["scale"] === "surface") out.push("From the surface map");
   if (p["own"] === true) out.push("Added by hand");
   return out;
+}
+
+/** A big number of people in words: "about 780,000" is written "780,000". */
+const peopleWords = (n: number): string =>
+  n >= 10000
+    ? (Math.round(n / 1000) * 1000).toLocaleString("en")
+    : (Math.round(n / 100) * 100).toLocaleString("en");
+
+function HamletNote({ build }: { build: RegionBuild }) {
+  const drawn = build.hamlets.positions.length / 3;
+  const per = drawn > 0 ? build.hamlets.count / drawn : 1;
+  return (
+    <p className="ww-hint rg-hamlets" data-testid="region-hamlets">
+      About {build.hamlets.count.toLocaleString("en")} villages and hamlets besides the{" "}
+      {build.made.villages.length} named, with about {build.hamlets.each} people each
+      {per > 1.15
+        ? `: ${drawn.toLocaleString("en")} dots are drawn, so one dot stands for about ${Math.round(per)}`
+        : ""}
+      . In all about {peopleWords(build.people.total)} people.
+    </p>
+  );
 }
 
 export function RegionScreen({
@@ -134,6 +166,16 @@ export function RegionScreen({
 
   useEffect(() => {
     resetStoryUi();
+  }, [regionId]);
+
+  // Opening a region lands at the top, with its name and map in view (the page may have been
+  // scrolled down in the surface's controls).
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.scrollingElement?.scrollTo?.(0, 0);
+    root.current?.scrollIntoView?.({ block: "start" });
+    title.current?.focus({ preventScroll: true });
   }, [regionId]);
 
   // The region is made from the surface: again when the surface or the region's own settings change.
@@ -186,6 +228,13 @@ export function RegionScreen({
     if (armed && build) {
       return {
         on: true,
+        label:
+          armed.kind === "move"
+            ? "Tap the map to put the place down"
+            : armed.stage === "forts"
+              ? "Tap the map to add a fort"
+              : "Tap the map to add a village",
+        onCancel: () => setArmed(null),
         onPick: (at: Vec3) => {
           const a = armed;
           setArmed(null);
@@ -206,17 +255,33 @@ export function RegionScreen({
     if (pickOn && world && build) {
       return {
         on: true,
+        label: `Tap the map to set ${pickOn === "a" ? "From" : "To"}`,
+        onCancel: () => {
+          setStoryUi({ picking: null });
+          focusPickButton(pickOn);
+        },
         onPick: (at: Vec3) => {
+          const snapped = snapToShore(world, at, storyUi.mode);
           setStoryUi({
-            [pickOn]: refAt(world, at, build.grid.cellKm * 3),
+            [pickOn]: refAt(world, snapped.at, build.grid.cellKm * 3, snapped.moved),
             picking: null,
             focus: null,
           });
+          flashField(pickOn);
         },
       };
     }
     return undefined;
-  }, [armed, pickOn, world, build, regionId]);
+  }, [armed, pickOn, world, build, regionId, storyUi.mode]);
+  // Arming a click on the map brings the map into view (on a phone it may be above the screen).
+  useEffect(() => {
+    if (armed || pickOn) showMap();
+  }, [armed, pickOn]);
+  // A new route turns the region map to it (the surface turns its globe; see `useFitRoute`).
+  const [fit, setFit] = useState<{ seq: number; points: readonly Vec3[] } | null>(null);
+  useFitRoute(story.shown.route, story.fitKey, (points) =>
+    setFit((f) => ({ seq: (f?.seq ?? 0) + 1, points })),
+  );
 
   // The heading of the stage picked takes the focus, so a keyboard user lands on what they chose.
   const first = useRef(true);
@@ -237,6 +302,17 @@ export function RegionScreen({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [build, names, filter]);
   const deleted = spec.edits.flatMap((e) => (e.op === "delete" ? [e.featureId] : []));
+  // Places that stand in the sea (a coast moved under a place the author moved, added or locked).
+  const inSea = useMemo(() => {
+    if (!build) return new Set<string>();
+    const out = new Set<string>();
+    for (const f of build.features) {
+      if (f.geom !== "point" || f.props["scale"] === "surface") continue;
+      const c = localCellAt(build.grid, f.position as Vec3);
+      if (c >= 0 && build.height[c]! <= build.seaLevelM) out.add(f.id);
+    }
+    return out;
+  }, [build]);
   const sel = build?.features.find((f) => f.id === selected && f.geom === "point") ?? null;
 
   const edit = (label: string, fn: (d: typeof inputs) => void, k?: string) =>
@@ -267,7 +343,9 @@ export function RegionScreen({
     base: build
       ? `Carried: ${build.carried} ${build.carried === 1 ? "place" : "places"}, ${build.made.roads.filter((r) => r.props["scale"] === "surface").length} roads`
       : "",
-    villages: build ? `${build.made.villages.length} villages` : "",
+    villages: build
+      ? `${build.made.villages.length} named, about ${build.hamlets.count.toLocaleString("en")} more`
+      : "",
     roads: build ? `${build.made.roads.length} roads` : "",
     land: build
       ? `${Math.round((100 * Array.from(build.landuse).filter((u) => u === 2).length) / Math.max(1, Array.from(build.height).filter((h) => h > build.seaLevelM).length))}% fields`
@@ -276,13 +354,33 @@ export function RegionScreen({
     travel: "",
   };
 
-  const legend = build ? regionLegend(build, layer) : [];
+  const legend = build
+    ? [
+        ...regionLegend(build, layer),
+        ...(overlays.roads
+          ? [
+              { colour: "#f1e2b0", label: "Main road" },
+              { colour: "#e2cf9a", label: "Secondary road" },
+              { colour: "#d6c394", label: "Track (dashed)" },
+            ]
+          : []),
+        ...(overlays.places
+          ? [
+              { colour: "#fff6dc", label: "Town or capital" },
+              { colour: "#f3ede0", label: "Named village" },
+              { colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (dot)" },
+              { colour: "#3b3f4a", label: "Fort" },
+            ]
+          : []),
+      ]
+    : [];
 
   const pipeline = (
     <nav className="ww-pipeline rg-pipeline" aria-label="Region pipeline">
       <h2>Region stages</h2>
       <ol>
         {REGION_STAGES.map((s) => {
+          const isTool = s.id === "travel";
           const status = build ? stageStatus(spec, s.id) : "empty";
           const isSel = stage === s.id;
           return (
@@ -297,7 +395,7 @@ export function RegionScreen({
                 className="ww-stage-pick"
                 data-roving=""
                 aria-current={isSel ? "step" : undefined}
-                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[status]}`}
+                aria-label={`${s.number} ${s.title}, ${isTool ? "a tool" : STATUS_WORDS[status]}`}
                 onClick={() => {
                   setStage(s.id);
                   setArmed(null);
@@ -309,14 +407,23 @@ export function RegionScreen({
                 </b>
                 <span className="ww-stage-title">{s.title}</span>
                 <span className="ww-stage-sub">
-                  <span
-                    className={`ww-chip is-${status}`}
-                    title={STATUS_HELP[status]}
-                    data-status={status}
-                  >
-                    <i aria-hidden="true" />
-                    <span className="ww-chip-word">{STATUS_WORDS[status]}</span>
-                  </span>
+                  {isTool ? (
+                    <span
+                      className="ww-chip is-tool"
+                      title="A tool: it measures, it does not make anything"
+                    >
+                      <span className="ww-chip-word">Tool</span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`ww-chip is-${status}`}
+                      title={STATUS_HELP[status]}
+                      data-status={status}
+                    >
+                      <i aria-hidden="true" />
+                      <span className="ww-chip-word">{STATUS_WORDS[status]}</span>
+                    </span>
+                  )}
                   {counts[s.id] && <span className="ww-reason">{counts[s.id]}</span>}
                 </span>
               </button>
@@ -360,6 +467,13 @@ export function RegionScreen({
               setArmed(null);
               setStoryUi({ picking: null });
             },
+          },
+          {
+            id: "surface",
+            title: `\u2039 Back to the surface`,
+            selected: false,
+            action: true,
+            onClick: onSurface,
           },
         ]}
       />
@@ -480,7 +594,8 @@ export function RegionScreen({
             <p className="ww-hint">
               The region takes the surface&rsquo;s coast, heights, climate, rivers, biomes, borders,
               roads and places, and adds detail from the world seed and its place on the planet. It
-              follows the surface: change the surface and the region follows.
+              follows the surface: change the surface and the region follows. A place you moved that
+              is now in the sea is shown with a warning and listed under Needs attention.
             </p>
             <Seg
               label="Size"
@@ -519,6 +634,10 @@ export function RegionScreen({
                   States, with the surface&rsquo;s borders:{" "}
                   {new Set(Array.from(build.state).filter(Boolean)).size}
                 </li>
+                <li>
+                  People: about {peopleWords(build.people.total)} (the surface says{" "}
+                  {peopleWords(build.people.surface)} for this area)
+                </li>
               </ul>
             )}
             <button
@@ -543,9 +662,13 @@ export function RegionScreen({
         {stage === "villages" && (
           <>
             <p className="ww-hint">
-              Small settlements where the land feeds them: by rivers and the sea, on good farmland,
-              off steep ground, away from the surface&rsquo;s own towns.
+              Market towns and large villages, named and listed: where the land feeds them, by
+              rivers and the sea, on good farmland, off steep ground, away from the surface&rsquo;s
+              own towns. The country people live in many more villages and hamlets, drawn as dots
+              and not named or listed: the surface&rsquo;s people over this area, shared out by how
+              good the land is.
             </p>
+            {build && <HamletNote build={build} />}
             {amountSeg("How many villages", spec.settings.villages, AMOUNTS, (v) =>
               setSettings({ villages: v as (typeof AMOUNTS)[number] }, "Change the villages"),
             )}
@@ -611,7 +734,12 @@ export function RegionScreen({
   };
 
   const placeCard = sel && (
-    <section className="rg-place" aria-label="The place picked" data-testid="region-place">
+    <section
+      className="rg-place"
+      id="rg-place-card"
+      aria-label="The place picked"
+      data-testid="region-place"
+    >
       <h3>
         <input
           aria-label="Name"
@@ -626,6 +754,11 @@ export function RegionScreen({
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       </h3>
+      {inSea.has(sel.id) && (
+        <p className="ww-stale-note" data-testid="place-in-sea">
+          This place is now in the sea: the coast moved. Move it onto the land.
+        </p>
+      )}
       <ul className="rg-facts">
         {factsOf(sel, build!.stateNames).map((x) => (
           <li key={x}>{x}</li>
@@ -659,7 +792,17 @@ export function RegionScreen({
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => {
+          onClick={async () => {
+            const used = statementsUsing(constraints, sel.id);
+            if (used > 0) {
+              const ok = await dialogs.confirm({
+                title: `Delete ${names.get(sel.id) ?? "this place"}?`,
+                body: `${used} story ${used === 1 ? "statement uses" : "statements use"} ${names.get(sel.id) ?? "it"} and will not be checked. You can undo this, or bring the place back from Deleted.`,
+                action: "Delete",
+                danger: true,
+              });
+              if (!ok) return;
+            }
             edit("Delete a place", (d) => deleteInRegion(d, regionId, sel.id));
             setSelected(null);
           }}
@@ -709,6 +852,21 @@ export function RegionScreen({
           setLimit(40);
         }}
       />
+      {inSea.size > 0 && (
+        <details className="rg-attention" open data-testid="needs-attention">
+          <summary>Needs attention ({inSea.size})</summary>
+          <ul>
+            {[...inSea].map((id) => (
+              <li key={id}>
+                <button type="button" className="ww-ghost" onClick={() => setSelected(id)}>
+                  {names.get(id) ?? id}
+                </button>
+                <small> is in the sea</small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <ul className="rg-place-list">
         {rows.slice(0, limit).map(({ f, name }) => (
           <li key={f.id}>
@@ -775,10 +933,7 @@ export function RegionScreen({
           {phone ? (
             <div className="ww-head-links">
               <button type="button" className="ww-back ww-back-btn" onClick={onSurface}>
-                &lsaquo; Surface
-              </button>
-              <button type="button" className="ww-back ww-back-btn" onClick={onSystem}>
-                System &rsaquo;
+                &lsaquo; {inputs.name} surface
               </button>
             </div>
           ) : (
@@ -824,7 +979,7 @@ export function RegionScreen({
             </nav>
           )}
           <div className="ww-title">
-            <h1 className="ww-name">
+            <h1 className="ww-name" ref={title} tabIndex={-1}>
               <input
                 aria-label="Region name"
                 key={spec.name}
@@ -912,11 +1067,13 @@ export function RegionScreen({
                 onSelect={setSelected}
                 draw={story.shown}
                 pick={pick}
+                fit={fit}
+                hamlets={build.hamlets.positions}
                 label={`Map of ${spec.name}. Drag or use the arrow keys to move it, the wheel or plus and minus to zoom.`}
               >
-                <details className="rg-legend" data-occupies>
+                <details className="rg-legend" data-occupies data-nodrag>
                   <summary>Key</summary>
-                  <ul>
+                  <ul data-testid="region-key">
                     {legend.map((l) => (
                       <li key={l.label}>
                         <i style={{ background: l.colour }} aria-hidden="true" />
@@ -925,6 +1082,24 @@ export function RegionScreen({
                     ))}
                   </ul>
                 </details>
+                {phone && sel && (
+                  <div className="rg-sheet" data-nodrag data-occupies data-testid="region-sheet">
+                    <span>
+                      {names.get(sel.id)} &middot;{" "}
+                      {sel.kind === "fort" ? "fort" : String(sel.props["size"] ?? "village")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById("rg-place-card")
+                          ?.scrollIntoView({ block: "start", behavior: "smooth" })
+                      }
+                    >
+                      Open
+                    </button>
+                  </div>
+                )}
                 {(making || sketch) && (
                   <p className="rg-note" role="status" data-nodrag data-occupies>
                     {making

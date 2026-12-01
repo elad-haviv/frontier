@@ -39,10 +39,18 @@ import {
 import { fertilityOf } from "../stages/civ/habitat.ts";
 import { MinHeap, Scratch, shortestPath, spreadFrom } from "../stages/civ/spatial.ts";
 import { foodFallback, landEdgeCosts, landMask } from "../stages/civ/terrain.ts";
+import type { FoodMaps } from "../stages/civ/types.ts";
 import { makeName } from "../features/names.ts";
 import { type SurfaceData, monthlyFrom, placesOf } from "../travel/world.ts";
 import type { TravelWorld } from "../travel/model.ts";
-import { type LocalGrid, localCellAt, localNeighbourKm, localVec, makeLocalGrid } from "./local.ts";
+import {
+  type LocalGrid,
+  localCellAt,
+  localNeighbourKm,
+  localPoint,
+  localVec,
+  makeLocalGrid,
+} from "./local.ts";
 import type { Frozen, RegionInput, RegionStageId } from "./schema.ts";
 
 const EARTH_RADIUS_KM = 6371;
@@ -79,6 +87,10 @@ export interface RegionBuild {
   made: Record<"villages" | "roads" | "forts", Feature[]>;
   /** How many of the places come from the surface. */
   carried: number;
+  /** The villages and hamlets that have no name or entry: counted, and drawn as dots. */
+  hamlets: Hamlets;
+  /** Who lives where: in the surface's towns, in the named villages, in the hamlets; and what the surface says lives here. */
+  people: { towns: number; named: number; hamlets: number; surface: number; total: number };
   stateNames: Map<number, string>;
   /** The travel map of the region. */
   travel: TravelWorld;
@@ -230,6 +242,12 @@ interface Base {
   road: Uint8Array;
   /** The surface cell each local cell is in. */
   parent: Int32Array;
+  /** What the land can feed (the Civilisations stage's food model on the finer ground). */
+  food: FoodMaps;
+  /** People living in each cell (land only), from the surface's population smoothed over the region. */
+  people: Float32Array;
+  /** The people of the surface over this patch, summed (the target the region must add up to). */
+  surfacePeople: number;
   settlements: PointFeature[];
   surfaceRoads: { cls: number; id: string; runs: Vec3[][] }[];
   stateNames: Map<number, string>;
@@ -258,13 +276,14 @@ export function buildBase(
   const n = g.count;
   const oct = detailOctaves(g.cellKm / radiusKm);
 
-  // A little wobble of where the surface is read, so its square cells do not show in the borders.
+  // Where the surface is read is moved about by a warp of four octaves, the coarsest as far as
+  // a third of a surface cell: the surface's square cells then never show as straight edges.
   const wamp = 0.35 * sg.cellWidth;
   const wscale = 1 / (2.2 * sg.cellWidth);
   const warped = (v: Vec3): Vec3 => {
-    const a = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 11, 2, 2, 0.5);
-    const b = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 12, 2, 2, 0.5);
-    const c = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 13, 2, 2, 0.5);
+    const a = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 11, 4, 2.1, 0.55);
+    const b = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 12, 4, 2.1, 0.55);
+    const c = fbm("simplex", v[0] * wscale, v[1] * wscale, v[2] * wscale, seed + 13, 4, 2.1, 0.55);
     return normalise([v[0] + wamp * a, v[1] + wamp * b, v[2] + wamp * c]);
   };
 
@@ -297,6 +316,38 @@ export function buildBase(
     height[i] = height[i]! + sample(sg, delta, v);
   }
 
+  // The sideways wander of the surface's rivers (see below), by position only.
+  const mscale = 1 / (1.1 * sg.cellWidth);
+  const mamp = 0.11 * sg.cellWidth;
+  const meander = (p: Vec3, a: Vec3, b: Vec3): Vec3 => {
+    const tx = b[0] - a[0];
+    const ty = b[1] - a[1];
+    const tz = b[2] - a[2];
+    // Sideways: perpendicular to the way and to the up of the sphere.
+    let sx = p[1] * tz - p[2] * ty;
+    let sy = p[2] * tx - p[0] * tz;
+    let sz = p[0] * ty - p[1] * tx;
+    const sl = Math.hypot(sx, sy, sz);
+    if (sl < 1e-12) return p;
+    sx /= sl;
+    sy /= sl;
+    sz /= sl;
+    const n =
+      fbm("simplex", p[0] * mscale, p[1] * mscale, p[2] * mscale, seed + 41, 3, 2.3, 0.5) +
+      0.5 *
+        fbm(
+          "simplex",
+          p[0] * mscale * 3.1,
+          p[1] * mscale * 3.1,
+          p[2] * mscale * 3.1,
+          seed + 43,
+          2,
+          2,
+          0.5,
+        );
+    return normalise([p[0] + sx * mamp * n, p[1] + sy * mamp * n, p[2] + sz * mamp * n]);
+  };
+
   // The surface's rivers: valleys carved along them, and what they bring in where they enter.
   const inflow = new Float32Array(n);
   const carve = new Float32Array(n);
@@ -313,11 +364,14 @@ export function buildBase(
       const parts = Math.max(1, Math.ceil(len / step));
       for (let t = 0; t <= parts; t++) {
         const w = t / parts;
-        const p = normalise([
+        const p0 = normalise([
           a[0] + (b[0] - a[0]) * w,
           a[1] + (b[1] - a[1]) * w,
           a[2] + (b[2] - a[2]) * w,
         ]);
+        // A river wanders: it is moved sideways by up to a tenth of a surface cell, by noise that
+        // depends only on the place (so overlapping regions agree), the same at both its banks.
+        const p = meander(p0, a, b);
         const c = cellOfVec(g, p);
         if (c < 0) {
           inside = false;
@@ -362,21 +416,48 @@ export function buildBase(
     precip[i] = Math.max(0, sample(sg, sPrec, v) * clamp(1 + 0.0004 * up, 0.4, 1.8));
   }
 
-  // Biomes, lakes and borders, read through the wobble.
-  const dominantLand = (sc: number): number => {
-    const tally = new Map<number, number>();
+  // Biomes, lakes and borders, read through the warp. A biome is chosen from the surface cell and
+  // its eight neighbours by a weight that falls off with distance, with a little noise on each, so
+  // the edge between two biomes is a curve and not the edge of a surface cell.
+  const NB = BIOME_KINDS.length;
+  const kernel = 0.62 * sg.cellWidth;
+  const hiScale = 1 / (0.45 * sg.cellWidth);
+  const smoothBiome = (v: Vec3, w: Vec3, sc: number, skipOcean: boolean): number => {
+    const wt = new Float32Array(NB);
     for (let k = -1; k < 8; k++) {
       const j = k < 0 ? sc : sg.nbr8[sc * 8 + k]!;
-      const b = sBiome[j]!;
-      if (b !== OCEAN && b !== ALPINE && b !== ICE) tally.set(b, (tally.get(b) ?? 0) + 1);
+      if (k >= 0 && j === sc) continue;
+      const bj = sBiome[j]!;
+      if (skipOcean && bj === OCEAN) continue;
+      const dx = w[0] - sg.x[j]!;
+      const dy = w[1] - sg.y[j]!;
+      const dz = w[2] - sg.z[j]!;
+      const d2 = (dx * dx + dy * dy + dz * dz) / (kernel * kernel);
+      wt[bj] = wt[bj]! + Math.exp(-d2);
     }
-    let best: number = GRASSLAND;
+    let best = -1;
     let most = 0;
-    for (const [b, c] of tally)
-      if (c > most) {
+    for (let b = 0; b < NB; b++) {
+      if (wt[b]! <= 0) continue;
+      const jitter =
+        1 +
+        0.45 *
+          fbm(
+            "simplex",
+            v[0] * hiScale + b * 7.1,
+            v[1] * hiScale,
+            v[2] * hiScale,
+            seed + 51 + b,
+            2,
+            2.2,
+            0.5,
+          );
+      const x = wt[b]! * jitter;
+      if (x > most) {
+        most = x;
         best = b;
-        most = c;
       }
+    }
     return best;
   };
   const biome = new Uint8Array(n);
@@ -388,11 +469,18 @@ export function buildBase(
     const w = warped(v);
     const sc = cellAt(sg, w[0], w[1], w[2]);
     const alt = height[i]! - seaM;
-    let b = sBiome[sc]!;
+    let b = smoothBiome(v, w, sc, false);
+    if (b < 0) b = sBiome[sc]!;
     if (alt <= 0) b = OCEAN;
     else {
-      if (b === OCEAN) b = dominantLand(sc);
-      if (b === ALPINE && alt < 1100) b = dominantLand(sc);
+      if (b === OCEAN) {
+        const land = smoothBiome(v, w, sc, true);
+        b = land >= 0 ? land : GRASSLAND;
+      }
+      if (b === ALPINE && alt < 1100) {
+        const land = smoothBiome(v, w, sc, true);
+        b = land >= 0 && land !== ALPINE ? land : GRASSLAND;
+      }
       if (alt > ALPINE_ALT_M && b !== ICE) b = ALPINE;
       if (sLake[sc]! > 0) {
         const l = lakeCells.get(sc);
@@ -498,6 +586,36 @@ export function buildBase(
       stateNames.set(f.props["index"], String(f.props["name"] ?? "State"));
   }
 
+  // What the land feeds, and so how many people live on it: the surface's population, smoothed
+  // across the patch and shared out by how good the finer land is, adding up to the surface's.
+  const food = foodFallback({
+    grid: g,
+    land,
+    tempMean,
+    precip,
+    biome,
+    river,
+    lake,
+    fertility: fertilityOf,
+  });
+  const sPop = r["civilisations.population"] as Float32Array | undefined;
+  const people = new Float32Array(n);
+  let surfacePeople = 0;
+  let landPeople = 0;
+  let weightSum = 0;
+  for (let i = 0; i < n; i++) {
+    const d = sPop ? sample(sg, sPop, localVec(g, i)) : 6 * food.habit[i]!;
+    surfacePeople += Math.max(0, d) * cellKm2;
+    if (!land[i]) continue;
+    landPeople += Math.max(0, d) * cellKm2;
+    people[i] = Math.max(0, d) * (0.4 + food.habit[i]!);
+    weightSum += people[i]!;
+  }
+  if (weightSum > 0) {
+    const k = landPeople / weightSum;
+    for (let i = 0; i < n; i++) people[i] = people[i]! * k;
+  }
+
   // Ground costs for the roads and the travel tool.
   const edge = landEdgeCosts({ grid: g, height, seaLevelM: seaM, biome, river, lake, land, km });
   const road = new Uint8Array(n);
@@ -518,6 +636,9 @@ export function buildBase(
     edge,
     road,
     parent,
+    food,
+    people,
+    surfacePeople,
     settlements,
     surfaceRoads,
     stateNames,
@@ -700,41 +821,69 @@ function settle(spec: RegionInput, stage: RegionStageId, generated: Feature[]): 
 
 // ---- Stage 2: villages ----------------------------------------------------------------------------------------------------
 
-const VILLAGE_AMOUNT = { few: 0.55, normal: 1, many: 1.7 } as const;
+/** Good land (km2) that one named village or market town stands for, by amount. */
+const NAMED_KM2 = { few: 800, normal: 400, many: 230 } as const;
+/** The most named villages, by amount (a big region would otherwise have thousands to list). */
+const NAMED_MAX = { few: 50, normal: 100, many: 150 } as const;
+/** People in one unnamed village or hamlet. */
+export const HAMLET_PEOPLE = 250;
+/** No two unnamed villages are closer than this (km), and none is closer than 1.5 km to a named place. */
+const HAMLET_SPACING_KM = 2.5;
+/** The most unnamed villages drawn: more than this and each dot stands for several. */
+export const MAX_HAMLET_DOTS = 6000;
 
-function makeVillages(
-  b: Base,
-  inputs: WorldInputs,
-  spec: RegionInput,
-  taken: Set<string>,
-): Feature[] {
+/**
+ * The villages of a region that have no name and no entry in the list: where they are (a unit
+ * vector each), how many there are in all (the dots drawn may be fewer in a big region, see
+ * `MAX_HAMLET_DOTS`), and the people in each.
+ */
+export interface Hamlets {
+  count: number;
+  positions: Float32Array;
+  each: number;
+}
+
+export interface VillageMake {
+  named: Feature[];
+  hamlets: Hamlets;
+  /** People in the surface's towns carried into the region, in the named villages and in the hamlets. */
+  people: { towns: number; named: number; hamlets: number };
+}
+
+/** The names a region may not use: every name on the surface and in the world's other regions. */
+type Namer = (id: string, kind: "settlement" | "fort") => string;
+
+function makeVillages(b: Base, inputs: WorldInputs, spec: RegionInput, name: Namer): VillageMake {
   const g = b.grid;
   const n = g.count;
   const seed = inputs.seed;
   const rng = makeRng(seed, "villages", spec.id, spec.rolls["villages"] ?? 0);
-  const food = foodFallback({
-    grid: g,
-    land: b.land,
-    tempMean: b.tempMean,
-    precip: b.precip,
-    biome: b.biome,
-    river: b.river,
-    lake: b.lake,
-    fertility: fertilityOf,
-  });
+  const food = b.food;
+  const cellKm2 = g.cellKm * g.cellKm;
   let landKm2 = 0;
-  let habit = 0;
+  let goodKm2 = 0;
+  let allPeople = 0;
   for (let i = 0; i < n; i++) {
     if (!b.land[i]) continue;
-    landKm2 += g.cellKm * g.cellKm;
-    habit += food.habit[i]!;
+    landKm2 += cellKm2;
+    if (food.habit[i]! >= 0.3) goodKm2 += cellKm2;
+    allPeople += b.people[i]!;
   }
-  if (landKm2 <= 0) return [];
-  const meanHabit = habit / (landKm2 / (g.cellKm * g.cellKm));
+  const townPeople = b.settlements.reduce(
+    (sum, t) => sum + (typeof t.props["pop"] === "number" ? t.props["pop"] : 0),
+    0,
+  );
+  const none: VillageMake = {
+    named: [],
+    hamlets: { count: 0, positions: new Float32Array(0), each: HAMLET_PEOPLE },
+    people: { towns: townPeople, named: 0, hamlets: 0 },
+  };
+  if (landKm2 <= 0) return none;
+  // Market towns and large villages: named and listed, one to every few hundred km2 of good land.
   const target = clamp(
-    Math.round((VILLAGE_AMOUNT[spec.settings.villages] * landKm2 * meanHabit) / 1800),
+    Math.round(goodKm2 / NAMED_KM2[spec.settings.villages]),
     spec.settings.villages === "few" ? 2 : 4,
-    150,
+    NAMED_MAX[spec.settings.villages],
   );
   const spacing = Math.max(g.cellKm * 2, 0.6 * Math.sqrt(landKm2 / Math.max(1, target)));
   // Where a village may stand, best first, with some chance in it.
@@ -774,6 +923,7 @@ function makeVillages(
     chosen.push(c);
   }
   const out: Feature[] = [];
+  let namedPeople = 0;
   for (const c of chosen) {
     const position = localVec(g, c);
     const id = idFor(seed, "settlement", position);
@@ -790,15 +940,8 @@ function makeVillages(
     if (coast) why.push("the sea");
     if (food.crops[c]! >= 0.5) why.push("good farmland");
     else if (food.pasture[c]! >= 0.6) why.push("pasture");
-    const name = makeName({
-      seed,
-      id,
-      kind: "settlement",
-      flavour: inputs.stages.landmarks.nameFlavour,
-      roll: 0,
-      taken,
-    });
-    taken.add(name.toLowerCase());
+    const pop = Math.round(250 + 1250 * food.habit[c]! * (0.4 + 0.6 * rng.next()));
+    namedPeople += pop;
     out.push({
       id,
       kind: "settlement",
@@ -806,17 +949,106 @@ function makeVillages(
       geom: "point",
       position,
       props: {
-        name,
-        size: "hamlet",
+        name: name(id, "settlement"),
+        size: pop >= 900 ? "village" : "hamlet",
         scale: "village",
-        pop: Math.round(60 + 700 * food.habit[c]! * (0.4 + 0.6 * rng.next())),
+        pop,
         port: coast,
         state: b.state[c]!,
         reasons: why,
       },
     });
   }
-  return out;
+  // Named places never hold more than two fifths of the country people.
+  const rural = Math.max(0, allPeople - townPeople);
+  if (namedPeople > 0.4 * rural && namedPeople > 0) {
+    const k = (0.4 * rural) / namedPeople;
+    namedPeople = 0;
+    for (const f of out) {
+      if (f.geom !== "point") continue;
+      const pop = Math.max(60, Math.round(Number(f.props["pop"]) * k));
+      f.props["pop"] = pop;
+      namedPeople += pop;
+    }
+  }
+
+  // The rest of the people live in villages and hamlets that are drawn but not named or listed.
+  const hamletPeople = Math.max(0, allPeople - townPeople - namedPeople);
+  const count = Math.round(hamletPeople / HAMLET_PEOPLE);
+  const keep = Math.min(1, MAX_HAMLET_DOTS / Math.max(1, count));
+  const cellsList: number[] = [];
+  let weight = 0;
+  for (let i = 0; i < n; i++) {
+    if (b.land[i] && b.people[i]! > 0 && b.biome[i] !== ICE) {
+      cellsList.push(i);
+      weight += b.people[i]!;
+    }
+  }
+  for (let k = cellsList.length - 1; k > 0; k--) {
+    const j = Math.floor(rng.next() * (k + 1));
+    [cellsList[k], cellsList[j]] = [cellsList[j]!, cellsList[k]!];
+  }
+  const hash = new Map<number, number[]>();
+  const hk = (x: number, y: number): number =>
+    Math.floor(x / HAMLET_SPACING_KM) * 4096 + Math.floor(y / HAMLET_SPACING_KM);
+  const put = (x: number, y: number, r: number) => {
+    const key = hk(x, y);
+    const l = hash.get(key);
+    if (l) l.push(x, y, r);
+    else hash.set(key, [x, y, r]);
+  };
+  const clear = (x: number, y: number, r: number): boolean => {
+    const cx = Math.floor(x / HAMLET_SPACING_KM);
+    const cy = Math.floor(y / HAMLET_SPACING_KM);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const l = hash.get((cx + dx) * 4096 + (cy + dy));
+        if (!l) continue;
+        for (let q = 0; q < l.length; q += 3) {
+          const need = Math.max(r, l[q + 2]!);
+          if ((l[q]! - x) ** 2 + (l[q + 1]! - y) ** 2 < need * need) return false;
+        }
+      }
+    return true;
+  };
+  const kmOf = (c: number): [number, number] => [
+    ((c % g.side) + 0.5) * g.cellKm,
+    (Math.floor(c / g.side) + 0.5) * g.cellKm,
+  ];
+  for (const f of [...b.settlements, ...out]) {
+    if (f.geom !== "point") continue;
+    const c = localCellAt(g, f.position as Vec3);
+    if (c >= 0) {
+      const [x, y] = kmOf(c);
+      put(x, y, 1.5);
+    }
+  }
+  const pos: number[] = [];
+  if (count > 0 && weight > 0) {
+    for (const c of cellsList) {
+      const expected = (b.people[c]! / weight) * count * keep;
+      const k = Math.floor(expected + rng.next());
+      for (let t = 0; t < k; t++) {
+        // A few tries at another spot in the cell when the first is too close to a neighbour.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const fx = (c % g.side) + rng.next();
+          const fy = Math.floor(c / g.side) + rng.next();
+          const x = fx * g.cellKm;
+          const y = fy * g.cellKm;
+          if (!clear(x, y, HAMLET_SPACING_KM)) continue;
+          put(x, y, HAMLET_SPACING_KM);
+          const v = localPoint(g, fx, fy);
+          pos.push(v[0], v[1], v[2]);
+          break;
+        }
+      }
+    }
+  }
+  return {
+    named: out,
+    hamlets: { count, positions: new Float32Array(pos), each: HAMLET_PEOPLE },
+    people: { towns: townPeople, named: namedPeople, hamlets: hamletPeople },
+  };
 }
 
 // ---- Stage 3: roads --------------------------------------------------------------------------------------------------------
@@ -901,7 +1133,7 @@ function makeRoads(
   }
 
   // Each village is joined to the network: the cheapest to join goes first, so the network grows outward.
-  const todo = [...villages]
+  let todo = [...villages]
     .map((f) => ({
       id: f.id,
       name: String(f.props["name"] ?? "Village"),
@@ -925,37 +1157,40 @@ function makeRoads(
       scratch,
       Infinity,
     );
-    let best = -1;
-    let bestCost = Infinity;
-    for (let t = 0; t < todo.length; t++) {
-      const cost = field.cost[todo[t]!.cell]!;
-      if (cost < bestCost) {
-        bestCost = cost;
-        best = t;
+    // The cheapest few to join go together, off one picture of the network: with a hundred
+    // villages, joining them one at a time would search the whole map a hundred times.
+    const order = todo
+      .map((t, idx) => ({ idx, cost: field.cost[t.cell]! }))
+      .filter((x) => x.cost < Infinity)
+      .sort((x, y) => x.cost - y.cost || x.idx - y.idx);
+    if (order.length === 0) break;
+    const take = Math.max(1, Math.min(12, Math.ceil(todo.length / 10)));
+    const batch = order.slice(0, take);
+    const gone = new Set(batch.map((x) => x.idx));
+    for (const { idx } of batch) {
+      const node = todo[idx]!;
+      const p = shortestPath(g, e, node.cell, field.label[node.cell]!, scratch);
+      if (!p || p.path.length < 2) {
+        joined.add(node.cell);
+        continue;
       }
+      for (const c of p.path) {
+        joined.add(c);
+        use[c] = Math.min(255, use[c]! + 1);
+      }
+      mark(p.path, 1);
+      const pts2 = cellsToVecs(g, thin(p.path, 40));
+      const mid = pts2[Math.floor(pts2.length / 2)]!;
+      features.push({
+        id: idFor(seed, "road", mid),
+        kind: "road",
+        stage: REGION_STAGE_KEY,
+        geom: "path",
+        points: pts2,
+        props: { class: "path", scale: "village", name: `${node.name} road`, fromId: node.id },
+      });
     }
-    if (best < 0) break;
-    const node = todo.splice(best, 1)[0]!;
-    const p = shortestPath(g, e, node.cell, field.label[node.cell]!, scratch);
-    if (!p || p.path.length < 2) {
-      joined.add(node.cell);
-      continue;
-    }
-    for (const c of p.path) {
-      joined.add(c);
-      use[c] = Math.min(255, use[c]! + 1);
-    }
-    mark(p.path, 1);
-    const pts2 = cellsToVecs(g, thin(p.path, 40));
-    const mid = pts2[Math.floor(pts2.length / 2)]!;
-    features.push({
-      id: idFor(seed, "road", mid),
-      kind: "road",
-      stage: REGION_STAGE_KEY,
-      geom: "path",
-      points: pts2,
-      props: { class: "path", scale: "village", name: `${node.name} road`, fromId: node.id },
-    });
+    todo = todo.filter((_, i) => !gone.has(i));
   }
   // Where several ways share a stretch it is a better road.
   for (let i = 0; i < n; i++) if (use[i]! >= 3 && roadRaster[i]! < 2) roadRaster[i] = 2;
@@ -990,22 +1225,14 @@ function makeLandUse(
   inputs: WorldInputs,
   spec: RegionInput,
   places: readonly PointFeature[],
+  hamlets: Hamlets,
   road: Uint8Array,
 ): Uint8Array {
   const g = b.grid;
   const n = g.count;
   const seed = inputs.seed + (spec.rolls["land"] ?? 0) * 977;
   const out = new Uint8Array(n);
-  const food = foodFallback({
-    grid: g,
-    land: b.land,
-    tempMean: b.tempMean,
-    precip: b.precip,
-    biome: b.biome,
-    river: b.river,
-    lake: b.lake,
-    fertility: fertilityOf,
-  });
+  const food = b.food;
   // Forest: the biome says how much, noise says where.
   const oct = 3;
   for (let i = 0; i < n; i++) {
@@ -1017,34 +1244,50 @@ function makeLandUse(
     const wet = clamp(b.precip[i]! / 900, 0.4, 1.2);
     if (t < cover * wet * 1.1 && b.slope[i]! < 180) out[i] = USE_FOREST;
   }
-  // Fields and meadows around the places, as far as the people there can work.
+  // Fields and meadows round the places, as far as the people there can work: out over the
+  // ground (a river, a steep slope or a wood is a hindrance, a road is a help), not in a circle.
   const reach = FIELD_REACH[spec.settings.fields];
+  const edge = new Float32Array(b.edge);
+  for (let i = 0; i < n; i++) {
+    if (!road[i]) continue;
+    for (let k = 0; k < 8; k++) {
+      const j = g.nbr8[i * 8 + k]!;
+      if (j !== i && road[j] && edge[i * 8 + k]! !== Infinity)
+        edge[i * 8 + k] = edge[i * 8 + k]! * 0.6;
+    }
+  }
+  const sources: { cell: number; reach: number; label: number }[] = [];
   for (const p of places) {
     const c = localCellAt(g, p.position as Vec3);
     if (c < 0) continue;
     const pop = typeof p.props["pop"] === "number" ? p.props["pop"] : 200;
-    const km = clamp(4 + Math.sqrt(pop) * 0.5, 4, 30) * reach;
-    const cells = Math.ceil(km / g.cellKm);
-    const cx = c % g.side;
-    const cy = Math.floor(c / g.side);
-    for (let dy = -cells; dy <= cells; dy++) {
-      for (let dx = -cells; dx <= cells; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 0 || y < 0 || x >= g.side || y >= g.side) continue;
-        const j = y * g.side + x;
-        if (!b.land[j] || b.river[j]! >= 3) continue;
-        const d = Math.hypot(dx, dy) * g.cellKm;
-        if (d > km) continue;
-        const v = localVec(g, j);
-        const t =
-          0.5 + 0.5 * fbm("simplex", v[0] * 120, v[1] * 120, v[2] * 120, seed ^ 0xf1, 2, 2, 0.5);
-        const near = 1 - d / km;
-        if (b.slope[j]! < 60 && food.crops[j]! >= 0.1 && t < 0.5 + 0.6 * near) out[j] = USE_FIELD;
-        else if (food.pasture[j]! >= 0.25 && t < 0.25 + 0.6 * near && out[j] !== USE_FOREST)
-          out[j] = USE_MEADOW;
-      }
-    }
+    sources.push({
+      cell: c,
+      reach: clamp(4 + Math.sqrt(pop) * 0.5, 4, 30) * reach,
+      label: sources.length,
+    });
+  }
+  for (let k = 0; k + 2 < hamlets.positions.length; k += 3) {
+    const c = localCellAt(g, [
+      hamlets.positions[k]!,
+      hamlets.positions[k + 1]!,
+      hamlets.positions[k + 2]!,
+    ]);
+    if (c >= 0) sources.push({ cell: c, reach: 3.5 * reach, label: sources.length });
+  }
+  const field = spreadFrom(g, edge, sources, new Scratch(g), 1);
+  for (let j = 0; j < n; j++) {
+    const key = field.key[j]!;
+    if (key > 1 || !b.land[j] || b.river[j]! >= 3) continue;
+    const v = localVec(g, j);
+    const t =
+      0.5 + 0.5 * fbm("simplex", v[0] * 120, v[1] * 120, v[2] * 120, seed ^ 0xf1, 2, 2, 0.5);
+    const near = 1 - key;
+    // A wood is cleared near a place, and kept further off.
+    if (out[j] === USE_FOREST && near < 0.55) continue;
+    if (b.slope[j]! < 60 && food.crops[j]! >= 0.1 && t < 0.5 + 0.6 * near) out[j] = USE_FIELD;
+    else if (food.pasture[j]! >= 0.25 && t < 0.25 + 0.6 * near && out[j] !== USE_FOREST)
+      out[j] = USE_MEADOW;
   }
   for (const p of places) {
     const c = localCellAt(g, p.position as Vec3);
@@ -1064,7 +1307,7 @@ function makeForts(
   inputs: WorldInputs,
   spec: RegionInput,
   road: Uint8Array,
-  taken: Set<string>,
+  name: Namer,
 ): Feature[] {
   const g = b.grid;
   const n = g.count;
@@ -1129,15 +1372,7 @@ function makeForts(
     chosen.push(c);
     const position = localVec(g, c);
     const id = idFor(seed, "fort", position);
-    const name = makeName({
-      seed,
-      id,
-      kind: "settlement",
-      flavour: inputs.stages.landmarks.nameFlavour,
-      roll: 1,
-      taken,
-    });
-    taken.add(name.toLowerCase());
+    const base = name(id, "fort");
     out.push({
       id,
       kind: "fort",
@@ -1145,7 +1380,7 @@ function makeForts(
       geom: "point",
       position,
       props: {
-        name: `${name} ${chosen.length % 2 ? "Keep" : "Watch"}`,
+        name: `${base} ${chosen.length % 2 ? "Keep" : "Watch"}`,
         size: chosen.length % 3 === 0 ? "tower" : "keep",
         state: b.state[c]!,
         reasons: why,
@@ -1157,7 +1392,70 @@ function makeForts(
 
 // ---- The whole region ----------------------------------------------------------------------------------------------------------
 
-/** Builds the region from the built surface. Null when the surface lacks what it needs (heights, climate, water, biomes). */
+// ---- Names --------------------------------------------------------------------------------------------------------------
+
+/** Every name the surface already uses, for anything: places, rivers, states, the author's own. */
+function surfaceNames(surface: SurfaceData, inputs: WorldInputs): Set<string> {
+  const used = new Set<string>();
+  const add = (v: unknown) => {
+    if (typeof v === "string" && v.trim()) used.add(v.trim().toLowerCase());
+  };
+  for (const f of surface.features) {
+    add(f.props["name"]);
+    add(inputs.featureMeta[f.id]?.name);
+  }
+  for (const u of inputs.userFeatures) add(u.props["name"]);
+  for (const m of Object.values(inputs.featureMeta)) add(m?.name);
+  for (const r of inputs.regions) add(r.name);
+  return used;
+}
+
+/**
+ * The names the places of the world's other regions have, by place id, so that a name is used
+ * once in the whole world. A region keeps the names of the regions before it in the list (those
+ * are made first, in order), so adding a region never renames a place in another. Built on
+ * demand and kept while the surface and the regions are the same.
+ */
+const namesMemo = new WeakMap<SurfaceData, Map<string, Map<string, string>>>();
+
+function otherNames(
+  surface: SurfaceData,
+  inputs: WorldInputs,
+  spec: RegionInput,
+): Map<string, string> {
+  const at = inputs.regions.findIndex((r) => r.id === spec.id);
+  const before =
+    at < 0 ? inputs.regions.filter((r) => r.id !== spec.id) : inputs.regions.slice(0, at);
+  const out = new Map<string, string>();
+  let memo = namesMemo.get(surface);
+  if (!memo) {
+    memo = new Map();
+    namesMemo.set(surface, memo);
+  }
+  for (let k = 0; k < before.length; k++) {
+    const r = before[k]!;
+    const key = `${inputs.seed}|${JSON.stringify(before.slice(0, k + 1))}|${JSON.stringify(inputs.featureMeta)}`;
+    let names = memo.get(key);
+    if (!names) {
+      names = new Map();
+      const built = buildRegion(surface, inputs, r);
+      if (built)
+        for (const f of built.features)
+          if (
+            f.geom === "point" &&
+            typeof f.props["name"] === "string" &&
+            f.props["scale"] !== "surface"
+          )
+            names.set(f.id, f.props["name"] as string);
+      memo.set(key, names);
+      if (memo.size > 12) memo.delete(memo.keys().next().value!);
+    }
+    for (const [id, name] of names) out.set(id, name);
+  }
+  return out;
+}
+
+/** Builds the region from the built surface. Null when the surface lacks what it needs (heights, climate, water and biomes). */
 export function buildRegion(
   surface: SurfaceData,
   inputs: WorldInputs,
@@ -1166,14 +1464,48 @@ export function buildRegion(
   const b = buildBase(surface, inputs, spec);
   if (!b) return null;
   const g = b.grid;
-  const taken = new Set<string>(
-    b.settlements.map((s) => String(s.props["name"] ?? "").toLowerCase()),
-  );
+  const used = surfaceNames(surface, inputs);
+  const others = otherNames(surface, inputs, spec);
+  for (const name of others.values()) used.add(name.toLowerCase());
+  // A name for a new place: made from its id, and not one the world has used. A place that another
+  // region already named (the same place, in an overlapping region) keeps that name.
+  const namer: Namer = (id, kind) => {
+    const had = others.get(id);
+    if (had) return kind === "fort" ? had.replace(/ (Keep|Watch)$/, "") : had;
+    for (let roll = kind === "fort" ? 1 : 0; roll < 60; roll++) {
+      const name = makeName({
+        seed: inputs.seed,
+        id,
+        kind: "settlement",
+        flavour: inputs.stages.landmarks.nameFlavour,
+        roll,
+        taken: used,
+      });
+      if (!used.has(name.toLowerCase())) {
+        used.add(name.toLowerCase());
+        return name;
+      }
+    }
+    return makeName({
+      seed: inputs.seed,
+      id,
+      kind: "settlement",
+      flavour: inputs.stages.landmarks.nameFlavour,
+      roll: 99,
+    });
+  };
 
   // Stage 2.
-  const made2 = settle(spec, "villages", makeVillages(b, inputs, spec, taken));
+  const village = makeVillages(b, inputs, spec, namer);
+  const made2 = settle(spec, "villages", village.named);
   const villages = made2.filter((f): f is PointFeature => f.geom === "point");
   const towns = b.settlements;
+  // A village the author added has a made name at once, so no place is "unnamed".
+  for (const v of villages) {
+    if (typeof v.props["name"] === "string" && v.props["name"].trim()) continue;
+    if (inputs.featureMeta[v.id]?.name?.trim()) continue;
+    v.props = { ...v.props, name: namer(v.id, "settlement") };
+  }
 
   // Stage 3.
   const roads = makeRoads(b, inputs, spec, towns, villages);
@@ -1203,10 +1535,15 @@ export function buildRegion(
 
   // Stage 4.
   const allPlaces: PointFeature[] = [...towns, ...villages];
-  const landuse = makeLandUse(b, inputs, spec, allPlaces, road);
+  const landuse = makeLandUse(b, inputs, spec, allPlaces, village.hamlets, road);
 
   // Stage 5.
-  const made5 = settle(spec, "forts", makeForts(b, inputs, spec, road, taken));
+  const made5 = settle(spec, "forts", makeForts(b, inputs, spec, road, namer));
+  for (const f of made5) {
+    if (f.geom !== "point" || typeof f.props["name"] === "string") continue;
+    if (inputs.featureMeta[f.id]?.name?.trim()) continue;
+    f.props = { ...f.props, name: `${namer(f.id, "fort")} Keep` };
+  }
 
   const features: Feature[] = [...towns, ...made2, ...made3, ...made5];
   const places = placesOf(features, inputs);
@@ -1240,6 +1577,12 @@ export function buildRegion(
     features,
     made: { villages: made2, roads: made3, forts: made5 },
     carried: towns.length,
+    hamlets: village.hamlets,
+    people: {
+      ...village.people,
+      surface: b.surfacePeople,
+      total: village.people.towns + village.people.named + village.people.hamlets,
+    },
     stateNames: b.stateNames,
     travel,
   };

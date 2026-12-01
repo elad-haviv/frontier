@@ -16,7 +16,7 @@ import {
 import type { Feature } from "../../../wizard/index.ts";
 import type { Vec3 } from "../../../wizard/index.ts";
 import { dot, normalise } from "../../../wizard/index.ts";
-import { type RegionBuild, type RegionLayer, regionColours } from "../../../wizard/region/index.ts";
+import { type RegionBuild, type RegionLayer, regionPicture } from "../../../wizard/region/index.ts";
 import type { MapPick } from "../mapDraw.ts";
 
 export interface RegionDraw {
@@ -94,6 +94,8 @@ export function RegionMap({
   onSelect,
   draw,
   pick,
+  fit,
+  hamlets,
   children,
   label,
 }: {
@@ -106,6 +108,10 @@ export function RegionMap({
   onSelect: (id: string | null) => void;
   draw: RegionDraw;
   pick: MapPick | undefined;
+  /** A request to turn the map to some points (a new route); a new `seq` is a new request. */
+  fit?: { seq: number; points: readonly Vec3[] } | null;
+  /** The unnamed villages and hamlets, as unit vectors three to a place. */
+  hamlets?: Float32Array;
   children?: ReactNode;
   label: string;
 }) {
@@ -120,21 +126,16 @@ export function RegionMap({
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const raf = useRef(0);
 
-  // The picture: one pixel per cell, flipped so the north edge is the top row.
+  // The picture: a few pixels to a cell, the edges between kinds of ground bent.
   const picture = useMemo(() => {
-    const g = build.grid;
-    const colours = regionColours(build, layer);
+    const pic = regionPicture(build, layer);
     const el = document.createElement("canvas");
-    el.width = g.side;
-    el.height = g.side;
+    el.width = pic.width;
+    el.height = pic.height;
     const ctx = el.getContext("2d");
     if (ctx) {
-      const img = ctx.createImageData(g.side, g.side);
-      for (let j = 0; j < g.side; j++) {
-        const from = j * g.side * 4;
-        const to = (g.side - 1 - j) * g.side * 4;
-        img.data.set(colours.subarray(from, from + g.side * 4), to);
-      }
+      const img = ctx.createImageData(pic.width, pic.height);
+      img.data.set(pic.data);
       ctx.putImageData(img, 0, 0);
     }
     return el;
@@ -243,6 +244,22 @@ export function RegionMap({
       ctx.setLineDash([]);
     }
 
+    // Villages and hamlets with no name: small dots under the places.
+    if (overlays.places && hamlets && hamlets.length > 0) {
+      const r = Math.max(1.1, Math.min(2.2, kmPx * 0.55));
+      ctx.fillStyle = "rgba(250,244,230,0.92)";
+      ctx.strokeStyle = "rgba(14,18,26,0.7)";
+      ctx.lineWidth = 0.8;
+      for (let k = 0; k + 2 < hamlets.length; k += 3) {
+        const q = project([hamlets[k]!, hamlets[k + 1]!, hamlets[k + 2]!]);
+        if (!q || q.x < -4 || q.y < -4 || q.x > cssW + 4 || q.y > cssH + 4) continue;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     // Places.
     const list: Marker[] = [];
     const boxes: { x: number; y: number; w: number; h: number }[] = [];
@@ -304,25 +321,29 @@ export function RegionMap({
     }
     markers.current = list;
 
-    // The two ends of the tool.
-    for (const [p, letter, colour] of [
-      [draw.a, "A", "#2b8a57"],
-      [draw.b, "B", "#c2410c"],
+    // The two ends of the tool: smaller when they are close, so they never hide the line between them.
+    const qa = draw.a ? project(draw.a) : null;
+    const qb = draw.b ? project(draw.b) : null;
+    const apart = qa && qb ? Math.hypot(qa.x - qb.x, qa.y - qb.y) : Infinity;
+    const er = Math.max(3.5, Math.min(9, apart / 4));
+    for (const [q, letter, colour] of [
+      [qa, "A", "#2b8a57"],
+      [qb, "B", "#c2410c"],
     ] as const) {
-      if (!p) continue;
-      const q = project(p);
       if (!q) continue;
       ctx.beginPath();
-      ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
+      ctx.arc(q.x, q.y, er, 0, Math.PI * 2);
       ctx.fillStyle = colour;
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = "rgba(255,255,255,0.95)";
       ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.font = "700 11px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(letter, q.x, q.y + 0.5);
+      if (er >= 7) {
+        ctx.fillStyle = "#fff";
+        ctx.font = "700 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(letter, q.x, q.y + 0.5);
+      }
     }
 
     // A scale bar.
@@ -376,6 +397,44 @@ export function RegionMap({
     v.cx = clamp(v.cx, Math.min(0.5, half), Math.max(0.5, 1 - half));
     v.cy = clamp(v.cy, Math.min(0.5, half), Math.max(0.5, 1 - half));
   };
+  // A new route (or request to show some points) turns the view to them: they fill about 70% of the map.
+  const fitSeq = fit?.seq;
+  useEffect(() => {
+    if (!fit || fit.points.length === 0) return;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const p of fit.points) {
+      const n = toNorm(build, p);
+      if (!n) continue;
+      x0 = Math.min(x0, n.x);
+      x1 = Math.max(x1, n.x);
+      y0 = Math.min(y0, n.y);
+      y1 = Math.max(y1, n.y);
+    }
+    if (!(x1 >= x0)) return;
+    const span = Math.max(x1 - x0, y1 - y0, 0.02);
+    const v = view.current;
+    v.zoom = clamp(0.7 / span, 1, ZOOM_MAX);
+    v.cx = (x0 + x1) / 2;
+    v.cy = (y0 + y1) / 2;
+    keepIn();
+    kick();
+    // Only a new request is a new view.
+  }, [fitSeq]);
+
+  // Escape ends picking, wherever the focus is.
+  const cancelPick = pick?.on ? pick.onCancel : undefined;
+  useEffect(() => {
+    if (!cancelPick) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelPick();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cancelPick]);
+
   const zoomBy = (f: number, at?: { x: number; y: number }) => {
     const v = view.current;
     const before = at ? normAt(at.x, at.y) : null;
@@ -516,6 +575,16 @@ export function RegionMap({
       onKeyDown={key}
     >
       <canvas ref={canvas} className="ww-canvas" aria-hidden="true" data-testid="region-canvas" />
+      {pick?.on && pick.label && (
+        <div className="ww-pickbar" role="status" data-nodrag data-occupies>
+          <span>{pick.label}</span>
+          {pick.onCancel && (
+            <button type="button" className="ww-pickbar-cancel" onClick={pick.onCancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
       {hover && (
         <div className="ww-hover" style={{ left: hover.x, top: hover.y }} role="status">
           {hover.text}

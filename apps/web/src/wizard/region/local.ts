@@ -138,3 +138,14 @@ export function localNeighbourKm(g: LocalGrid): Float32Array {
   }
   return out;
 }
+
+/** The point of the sphere at a fractional position on the patch: `fx`, `fy` in cells, a cell's middle at the cell number plus a half. */
+export function localPoint(g: LocalGrid, fx: number, fy: number): Vec3 {
+  const U = g.reach * ((fx / g.side) * 2 - 1);
+  const V = g.reach * ((fy / g.side) * 2 - 1);
+  return normalise([
+    g.centre[0] + U * g.east[0] + V * g.north[0],
+    g.centre[1] + U * g.east[1] + V * g.north[1],
+    g.centre[2] + U * g.east[2] + V * g.north[2],
+  ]);
+}

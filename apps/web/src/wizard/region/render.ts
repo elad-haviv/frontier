@@ -142,6 +142,87 @@ export function regionColours(b: RegionBuild, layer: RegionLayer): Uint8ClampedA
   return out;
 }
 
+// ---- The picture: cells drawn smoothly ----------------------------------------------------------------------------------
+
+const lattice = (x: number, y: number, seed: number): number => {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 2246822519)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296 - 0.5;
+};
+
+/** Smooth value noise in [-0.5, 0.5] at a point (in lattice units). */
+function valueNoise(x: number, y: number, seed: number): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = lattice(x0, y0, seed);
+  const b = lattice(x0 + 1, y0, seed);
+  const c = lattice(x0, y0 + 1, seed);
+  const d = lattice(x0 + 1, y0 + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+export interface RegionPicture {
+  width: number;
+  height: number;
+  /** RGBA, north at the top. */
+  data: Uint8ClampedArray;
+}
+
+/**
+ * The layer as a picture a few pixels to a cell, with the edges between kinds of ground bent
+ * instead of stepped: each pixel takes the colour of a cell near it, picked through a little noise,
+ * so a coast or a field edge runs in a curve. The heights are a continuous ramp and are blended.
+ */
+export function regionPicture(b: RegionBuild, layer: RegionLayer): RegionPicture {
+  const side = b.grid.side;
+  const f = Math.max(2, Math.ceil(480 / side));
+  const w = side * f;
+  const cells = regionColours(b, layer);
+  const data = new Uint8ClampedArray(w * w * 4);
+  const smooth = layer === "heights";
+  for (let py = 0; py < w; py++) {
+    // Row 0 of the picture is the north edge; row 0 of the cells is the south.
+    const cy = (w - 1 - py + 0.5) / f;
+    for (let px = 0; px < w; px++) {
+      const cx = (px + 0.5) / f;
+      const o = (py * w + px) * 4;
+      if (smooth) {
+        const gx = Math.max(0, Math.min(side - 1.001, cx - 0.5));
+        const gy = Math.max(0, Math.min(side - 1.001, cy - 0.5));
+        const x0 = Math.floor(gx);
+        const y0 = Math.floor(gy);
+        const tx = gx - x0;
+        const ty = gy - y0;
+        for (let k = 0; k < 3; k++) {
+          const a = cells[(y0 * side + x0) * 4 + k]!;
+          const bb = cells[(y0 * side + x0 + 1) * 4 + k]!;
+          const c = cells[((y0 + 1) * side + x0) * 4 + k]!;
+          const d = cells[((y0 + 1) * side + x0 + 1) * 4 + k]!;
+          data[o + k] =
+            a * (1 - tx) * (1 - ty) + bb * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty;
+        }
+        data[o + 3] = 255;
+        continue;
+      }
+      // Two octaves of noise move where the cell is read from, by up to half a cell.
+      const nx = valueNoise(cx * 1.25, cy * 1.25, 3) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 5);
+      const ny = valueNoise(cx * 1.25, cy * 1.25, 4) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 6);
+      const sx = Math.max(0, Math.min(side - 1, Math.floor(cx + 0.7 * nx)));
+      const sy = Math.max(0, Math.min(side - 1, Math.floor(cy + 0.7 * ny)));
+      const i = (sy * side + sx) * 4;
+      data[o] = cells[i]!;
+      data[o + 1] = cells[i + 1]!;
+      data[o + 2] = cells[i + 2]!;
+      data[o + 3] = 255;
+    }
+  }
+  return { width: w, height: w, data };
+}
+
 export interface LegendItem {
   colour: string;
   label: string;
@@ -154,12 +235,25 @@ export function regionLegend(b: RegionBuild, layer: RegionLayer): LegendItem[] {
   const water: LegendItem = { colour: css(SEA_SHALLOW), label: "Sea and lakes" };
   const river: LegendItem = { colour: css(RIVER), label: "Rivers" };
   if (layer === "heights") {
+    // A ramp from this region's own lowest land to its highest, in metres above the sea.
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < b.grid.count; i++) {
+      const rel = b.height[i]! - b.seaLevelM;
+      if (rel <= 0 || b.lake[i]) continue;
+      lo = Math.min(lo, rel);
+      hi = Math.max(hi, rel);
+    }
+    if (!(hi > lo)) return [water, { colour: css(heightRgb(100)), label: "Flat land" }];
+    const m = (v: number) => `${(Math.round(v / 10) * 10).toLocaleString("en")} m`;
     return [
       water,
-      { colour: css(heightRgb(100)), label: "Lowland" },
-      { colour: css(heightRgb(900)), label: "Hills" },
-      { colour: css(heightRgb(2400)), label: "Mountains" },
-      { colour: css(heightRgb(5000)), label: "Snow" },
+      ...[0, 0.25, 0.5, 0.75, 1].map((t) => ({
+        colour: css(heightRgb(lo + (hi - lo) * t)),
+        label:
+          t === 0 ? `${m(lo)} (lowest)` : t === 1 ? `${m(hi)} (highest)` : m(lo + (hi - lo) * t),
+      })),
+      { colour: "transparent", label: "Shaded as if lit from the north-west" },
     ];
   }
   if (layer === "land") {

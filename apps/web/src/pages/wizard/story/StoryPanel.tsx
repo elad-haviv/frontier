@@ -23,7 +23,6 @@ import {
   TRAVEL_MODES,
   applyFix,
   biomeProse,
-  refOf,
   statementText,
   tally,
 } from "../../../wizard/travel/index.ts";
@@ -95,7 +94,6 @@ function NumberField({
   useEffect(() => {
     setText((t) => (parse(t) === value ? t : String(value)));
     setBad(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
     <label>

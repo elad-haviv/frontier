@@ -265,10 +265,18 @@ describe("what a region adds", () => {
     expect(joined / villages.length).toBeGreaterThan(0.9);
     const uses = new Set(Array.from(r.landuse));
     expect(uses.has(2)).toBe(true);
-    // Fields are close to places: most field cells lie within 30 km of one.
-    const places = r.features.filter(
+    // Fields are close to people: most field cells lie within 35 km of a place or an unnamed village.
+    const places: { position: Vec3 }[] = r.features.filter(
       (f): f is PointFeature => f.kind === "settlement" && f.geom === "point",
     );
+    for (let k = 0; k + 2 < r.hamlets.positions.length; k += 3)
+      places.push({
+        position: [
+          r.hamlets.positions[k]!,
+          r.hamlets.positions[k + 1]!,
+          r.hamlets.positions[k + 2]!,
+        ],
+      });
     let fields = 0;
     let close = 0;
     for (let i = 0; i < g.count; i += 3) {

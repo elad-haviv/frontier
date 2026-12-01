@@ -334,10 +334,7 @@ function evalTravel(c: TravelConstraint, w: TravelWorld, withFixes: boolean): Ve
         `${gone} is not on this map any more (it was deleted or has fallen to ruin). Pick another place.`,
       ],
       fixes: withFixes
-        ? nearestFix(w, !a ? c.from : c.to, !a ? "from" : "to", [
-            c.from.id ?? "",
-            c.to.id ?? "",
-          ])
+        ? nearestFix(w, !a ? c.from : c.to, !a ? "from" : "to", [c.from.id ?? "", c.to.id ?? ""])
         : [],
     };
   }

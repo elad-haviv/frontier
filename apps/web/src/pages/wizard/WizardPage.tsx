@@ -717,7 +717,6 @@ function Wizard({ session }: { session: WizardSession }) {
   useEffect(() => {
     if (tool === "regions" && draftRing) fitMap(draftRing);
     // The outline is a new array every render; its place and size are what matter.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, regionUiState.draft?.centre, regionUiState.draft?.size]);
   const editStory = (label: string, fn: (list: Constraint[]) => Constraint[], key?: string) =>
     void session.edit(label, (d) => editConstraints(d, "surface", fn), key);

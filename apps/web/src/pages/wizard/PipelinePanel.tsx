@@ -54,6 +54,8 @@ export interface CrossRow {
   /** A short count or state beside the title ("2 fail"). */
   badge?: string | undefined;
   selected: boolean;
+  /** A way out, not a tool to switch to (it has no pressed state). */
+  action?: boolean;
   onClick: () => void;
 }
 
@@ -75,7 +77,7 @@ export function CrossLayers({ rows, phone }: { rows: readonly CrossRow[]; phone?
               data-roving=""
               data-cross={r.id}
               className={`ww-cross-pick${r.selected ? " is-selected" : ""}`}
-              aria-pressed={r.selected}
+              aria-pressed={r.action ? undefined : r.selected}
               tabIndex={r.selected || (i === 0 && !rows.some((x) => x.selected)) ? 0 : -1}
               onClick={r.onClick}
             >

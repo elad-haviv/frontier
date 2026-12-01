@@ -107,10 +107,13 @@ export function useStory(
 }
 
 /** Turns the map to the route when a new one appears (new ends, a new way of travelling, or "Show the way"). */
-export function useFitRoute(route: Vec3[] | null, key: string): void {
+export function useFitRoute(
+  route: Vec3[] | null,
+  key: string,
+  fit: (points: readonly Vec3[]) => void = fitMap,
+): void {
   useEffect(() => {
-    if (route && route.length > 1) fitMap(route);
+    if (route && route.length > 1) fit(route);
     // Only a new key is a new route; the same route in another season is not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 }

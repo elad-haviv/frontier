@@ -229,3 +229,59 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* On a phone: the place tapped on the map, one line over the foot of the map, that goes to its card. */
+.rg-sheet {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  border-radius: 8px;
+  background: var(--map-panel);
+  color: var(--map-ink);
+  font-size: 0.9rem;
+}
+.rg-sheet button {
+  min-height: 2.5rem;
+  min-width: 4.5rem;
+  padding: 0 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rg-sheet button:focus-visible {
+  outline: 2px solid #ffd666;
+  outline-offset: 2px;
+}
+.rg-map .ww-pickbar {
+  top: 2.6rem;
+}
+.rg-area {
+  margin: 0.3rem 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.rg-attention {
+  margin: 0.4rem 0;
+  font-size: 0.86rem;
+}
+.rg-attention ul {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+}
+.ww-chip.is-tool {
+  color: var(--ink-soft);
+}
+.rg-legend li i[style*="transparent"] {
+  display: none;
+}
