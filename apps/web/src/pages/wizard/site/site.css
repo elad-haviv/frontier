@@ -211,7 +211,7 @@
 }
 .si-now {
   order: 5;
-  min-width: 8.5rem;
+  min-width: 0;
   text-align: left;
 }
 .si-now-short {

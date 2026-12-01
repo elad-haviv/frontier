@@ -362,7 +362,8 @@ export function buildGround(a: GroundArgs): SiteGround {
         const y = r0 + dy;
         if (x < 0 || y < 0 || x >= side || y >= side) continue;
         const k = y * side + x;
-        if (b.height[k]! > sea && !b.lake[k] && b.biome[k] !== OCEAN) continue;
+        // Only the region's real sea and lakes count: low ground by a river mouth is not the sea.
+        if (!b.lake[k] && b.biome[k] !== OCEAN) continue;
         const v: Vec3 = [rg.x[k]!, rg.y[k]!, rg.z[k]!];
         const p = toLocal(frame, v);
         const d = Math.hypot(p[0], p[1]);

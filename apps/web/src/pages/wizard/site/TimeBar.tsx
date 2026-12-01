@@ -253,7 +253,11 @@ export function SiteTimeBar({
         </span>
       </button>
       <div className="ww-month-track si-track" ref={track}>
-        <div className="si-spark" aria-hidden="true" title="The size of the town through its history">
+        <div
+          className="si-spark"
+          aria-hidden="true"
+          title="The size of the town through its history"
+        >
           <svg viewBox="0 0 100 100" preserveAspectRatio="none">
             <path d={path} />
           </svg>
@@ -340,8 +344,8 @@ export function SiteTimeBar({
         </div>
       </div>
       <p className="si-keys">
-        &larr; &rarr; a year &middot; Page Up/Down 10% &middot; {prev} {next} previous and next event
-        &middot; Space play
+        &larr; &rarr; a year &middot; Page Up/Down 10% &middot; {prev} {next} previous and next
+        event &middot; Space play
       </p>
     </div>
   );

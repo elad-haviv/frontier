@@ -125,7 +125,7 @@ export function SiteScreen({
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [fit, setFit] = useState<{ seq: number } | null>(null);
   const [filter, setFilter] = useState("");
-  const [addSeq, setAddSeq] = useState(0);
+  const [addFocus, setAddFocus] = useState(false);
   const sheetY = useRef<number | null>(null);
 
   useEffect(() => {
@@ -581,9 +581,9 @@ export function SiteScreen({
             <GroundFacts b={b} />
             <p className="ww-hint st-later">
               <b>Coming later:</b> shaping the ground by hand (raise, lower, level a building site,
-              cut a channel), springs, trees and undergrowth as editable layers, seasons
-              on the map, underground levels for caves and mines, and the other kinds of site (a
-              fort, a monastery, a ruin, a cave, a camp, a ship).
+              cut a channel), springs, trees and undergrowth as editable layers, seasons on the map,
+              underground levels for caves and mines, and the other kinds of site (a fort, a
+              monastery, a ruin, a cave, a camp, a ship).
             </p>
           </>
         )}
@@ -721,7 +721,7 @@ export function SiteScreen({
                   <li>
                     {b.timeline.wallYear !== null
                       ? `Raised ${yearWords(b.timeline.wallYear)}`
-                      : "No wall keyframe: the wall never goes up"}
+                      : "No wall event: the wall never goes up"}
                   </li>
                   <li>
                     {b.plan.gates.length} {b.plan.gates.length === 1 ? "gate" : "gates"}:{" "}
@@ -738,7 +738,7 @@ export function SiteScreen({
                   {b.sz.classId === "hamlet" || b.sz.classId === "village"
                     ? "A place this small has no wall."
                     : "Nothing in its history asked for one."}{" "}
-                  Choose Walled, or add a New wall keyframe, to build one.
+                  Choose Walled, or add a New wall event, to build one.
                 </li>
               )}
             </ul>
@@ -851,7 +851,8 @@ export function SiteScreen({
           <TimeStage
             b={b}
             phone={phone}
-            addSeq={addSeq}
+            addFocus={addFocus}
+            onAddFocused={() => setAddFocus(false)}
             year={year}
             selectedKf={selectedKf}
             onSelectKf={setSelectedKf}
@@ -1015,18 +1016,18 @@ export function SiteScreen({
       onAdd={() => {
         // One way in: the add row of the Time and events stage, with the kind to choose.
         setStage("time");
-        setAddSeq((n) => n + 1);
+        setAddFocus(true);
       }}
     />
   );
 
   // The events at this year, up to two (the tag names them, so the bar's marks need not).
   const tagEvents = view
-    ? build?.timeline.keyframes
+    ? (build?.timeline.keyframes
         .filter((k) => Math.abs(k.year - year) <= Math.max(2, -founded * 0.01))
         .slice(0, 2)
         .map((k) => k.label)
-        .join("; ") ?? ""
+        .join("; ") ?? "")
     : "";
   const sketch = state.fullPending;
   const placeName = build?.intake.name ?? spec.name;
@@ -1300,7 +1301,7 @@ export function SiteScreen({
                     onClick={async () => {
                       const ok = await dialogs.confirm({
                         title: `Remove ${spec.name}?`,
-                        body: "The site's own work (keyframes, edits, locks) goes with it. You can undo this.",
+                        body: "The site's own work (events, edits, locks) goes with it. You can undo this.",
                         action: "Remove",
                         danger: true,
                       });
@@ -1341,7 +1342,7 @@ export function SiteScreen({
                   onClick={async () => {
                     const ok = await dialogs.confirm({
                       title: `Remove ${spec.name}?`,
-                      body: "The site's own work (keyframes, edits, locks) goes with it. You can undo this.",
+                      body: "The site's own work (events, edits, locks) goes with it. You can undo this.",
                       action: "Remove",
                       danger: true,
                     });
@@ -1572,8 +1573,12 @@ function ObjectCard({
   const [built, setBuilt] = useState("");
   const [ended, setEnded] = useState("");
   useEffect(() => {
-    setBuilt(period && period.op === "period" && period.built !== null ? String(-period.built) : "");
-    setEnded(period && period.op === "period" && period.ended !== null ? String(-period.ended) : "");
+    setBuilt(
+      period && period.op === "period" && period.built !== null ? String(-period.built) : "",
+    );
+    setEnded(
+      period && period.op === "period" && period.ended !== null ? String(-period.ended) : "",
+    );
   }, [o.id, period]);
   const view = viewAt(b, year);
   const homes = bk?.home
@@ -1788,7 +1793,8 @@ function ObjectCard({
 function TimeStage({
   b,
   phone,
-  addSeq,
+  addFocus,
+  onAddFocused,
   year,
   selectedKf,
   onSelectKf,
@@ -1799,8 +1805,9 @@ function TimeStage({
 }: {
   b: SiteBuild;
   phone: boolean;
-  /** Bumped each time the bar's "Add an event here" is pressed: the add row scrolls into view and takes focus. */
-  addSeq: number;
+  /** Set when the bar's "Add an event here" is pressed: the add row scrolls into view and takes focus. */
+  addFocus: boolean;
+  onAddFocused: () => void;
   year: number;
   selectedKf: string | null;
   onSelectKf: (id: string | null) => void;
@@ -1817,17 +1824,19 @@ function TimeStage({
   const [busy, setBusy] = useState(false);
   const ago = (y: number): number => Math.max(0, -y);
   const maxAgo = Math.max(0, -tl.founded);
-  const eagoNum = exportAgo === null ? ago(year) : Math.max(0, Math.min(maxAgo, Math.round(Number(exportAgo) || 0)));
+  const eagoNum =
+    exportAgo === null
+      ? ago(year)
+      : Math.max(0, Math.min(maxAgo, Math.round(Number(exportAgo) || 0)));
   const eyear = -eagoNum;
   const addRow = useRef<HTMLDivElement>(null);
   const addSelect = useRef<HTMLSelectElement>(null);
-  const seen = useRef(addSeq);
   useEffect(() => {
-    if (seen.current === addSeq) return;
-    seen.current = addSeq;
+    if (!addFocus) return;
     addRow.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     addSelect.current?.focus({ preventScroll: true });
-  }, [addSeq]);
+    onAddFocused();
+  }, [addFocus]);
   const when = (y: number): string => (phone ? yearShort(y) : yearWords(y));
 
   const exportPicture = async () => {
@@ -2012,11 +2021,7 @@ function TimeStage({
           />
         </label>
         {exportAgo !== null && eagoNum !== ago(year) && (
-          <button
-            type="button"
-            className="ww-linkish"
-            onClick={() => setExportAgo(null)}
-          >
+          <button type="button" className="ww-linkish" onClick={() => setExportAgo(null)}>
             Use the year on the map ({yearWords(year).toLowerCase()})
           </button>
         )}
@@ -2071,11 +2076,7 @@ function KeyframeCard({
   const sets = k.extent !== undefined;
   const pct = Math.round((k.extent ?? extentNow) * 100);
   return (
-    <section
-      className="rg-place si-kf"
-      aria-label="The event picked"
-      data-testid="keyframe-card"
-    >
+    <section className="rg-place si-kf" aria-label="The event picked" data-testid="keyframe-card">
       <h3>
         {mine ? "Your event" : k.id === "founding" ? "The founding" : "From the world’s history"}
       </h3>
@@ -2188,7 +2189,7 @@ function KeyframeCard({
                 aria-label="Size of the town then"
                 onChange={(e) =>
                   edit(
-                    "Set the size at a keyframe",
+                    "Set the size at an event",
                     (d) =>
                       updateKeyframeIn(d, siteId, k.id, { extent: Number(e.target.value) / 100 }),
                     `kfx:${k.id}`,

@@ -80,11 +80,11 @@ test("a settlement opens as a site, with its stages, patterns, years and keyfram
     const titles = [
       "Ground and water",
       "Streets and paths",
-      "Districts and land use",
+      "Districts and farmland",
       "Walls and gates",
       "Buildings",
       "Landmarks",
-      "Time and keyframes",
+      "Time and events",
     ];
     for (let k = 0; k < titles.length; k++) {
       await stage(page, k).click();
@@ -135,29 +135,34 @@ test("a settlement opens as a site, with its stages, patterns, years and keyfram
       .locator("body")
       .click({ position: { x: 2, y: 2 } })
       .catch(() => undefined);
-    await page.getByRole("button", { name: "Previous keyframe" }).click();
+    await page.getByRole("button", { name: "Previous event" }).click();
     const yearNow = (await page.getByTestId("site-tag").textContent()) ?? "";
     expect(yearNow).not.toContain("Now ·");
     await page.getByRole("button", { name: "Play the site's history" }).click();
     await page.getByRole("button", { name: "Pause the site's history" }).click();
-    // A keyframe made here is a mark on the bar; undo takes it away.
-    const before = await marks.count();
-    await page.getByRole("button", { name: /Keyframe here/ }).click();
-    await expect(marks).toHaveCount(before + 1);
-    await expect(page.getByRole("heading", { name: /7\. Time and keyframes/ })).toBeVisible();
+    // One way to add an event: the bar's button opens the add row (it adds nothing itself); undo takes it away.
+    await page.getByRole("button", { name: "Add an event here" }).click();
+    await expect(page.getByRole("heading", { name: /7\. Time and events/ })).toBeVisible();
+    const events = page.locator(".si-kf-list li");
+    const before = await events.count();
+    await expect(page.getByLabel("Kind of event to add")).toBeFocused();
+    await page.getByLabel("Kind of event to add").selectOption("fire");
+    await expect(page.getByTestId("event-hint")).toContainText("Wooden buildings burn first");
+    await page.locator(".si-addbox").getByRole("button", { name: "Add", exact: true }).click();
+    await expect(events).toHaveCount(before + 1);
     await expect(page.getByTestId("keyframe-card")).toBeVisible();
-    await page.getByLabel("Kind of keyframe", { exact: true }).selectOption("fire");
-    await page.getByLabel("Keyframe label").fill("The great fire");
-    await page.getByLabel("Keyframe label").blur();
+    await page.getByLabel("Kind of event", { exact: true }).selectOption("siege");
+    await page.getByLabel("Event label").fill("The great fire");
+    await page.getByLabel("Event label").blur();
     await expect(page.locator(".si-kf-list")).toContainText("The great fire");
     await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(marks).toHaveCount(before);
+    await expect(events).toHaveCount(before);
     await page.getByRole("button", { name: "Redo" }).click();
     await page.getByRole("button", { name: "Redo" }).click();
     await page.getByRole("button", { name: "Redo" }).click();
-    await expect(marks).toHaveCount(before + 1);
+    await expect(events).toHaveCount(before + 1);
     await noSidewaysScroll(page);
   });
 
@@ -172,7 +177,7 @@ test("a settlement opens as a site, with its stages, patterns, years and keyfram
     await name.fill("Old Hall");
     await name.blur();
     await expect(page.locator(".si-list")).toContainText("Old Hall");
-    await card.getByLabel("Year built").fill("-300");
+    await card.getByLabel("Built, years ago").fill("300");
     await card.getByRole("button", { name: "Set the years" }).click();
     await expect(card).toContainText("Built 300 years ago");
     await card.getByRole("button", { name: "Lock", exact: true }).click();
@@ -217,7 +222,7 @@ test("a settlement opens as a site, with its stages, patterns, years and keyfram
     await stage(page, 6).click();
     const box = page.getByTestId("site-export");
     await box.scrollIntoViewIfNeeded();
-    await box.getByLabel("Year to export").fill("-500");
+    await box.getByLabel("Years ago to export").fill("500");
     const f = page.waitForEvent("download");
     await box.getByRole("button", { name: "Features (GeoJSON)" }).click();
     const file = await f;

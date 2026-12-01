@@ -86,10 +86,7 @@ export function SiteMap({
     const r = Math.max(build.plan.ctx.rW, build.sz.rPeak) * 2.7;
     // A map that is mostly sea is framed on the town, not on the middle of the water.
     const seaRich = build.ground.waterShare > 0.35;
-    const span = Math.min(
-      build.ground.widthM,
-      Math.max(seaRich ? build.sz.rPeak * 2.5 : r, 260),
-    );
+    const span = Math.min(build.ground.widthM, Math.max(seaRich ? build.sz.rPeak * 2.5 : r, 260));
     cam.current = {
       cx: build.plan.ctx.core[0],
       cy: build.plan.ctx.core[1],
