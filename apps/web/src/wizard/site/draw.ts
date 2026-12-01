@@ -438,7 +438,33 @@ export function drawSite(
   // Buildings seen from far off: single plots are too small to read, so each block of them is one patch
   // of the colour that most of its plots have, cut by the streets. The pattern shows in the street network.
   const farOff = vp.ppm < 0.35;
-  const streetList = objs.filter((v) => v.o.kind === "street" && v.o.points);
+  // Streets that lead nowhere yet are not drawn: a main street always, any other only where a building
+  // stands within 30 m of it in the shown year.
+  const stands = new Map<string, number>();
+  const key30 = (x: number, y: number): string => `${Math.floor(x / 30)},${Math.floor(y / 30)}`;
+  for (const v of objs) {
+    const ob = v.o;
+    if (ob.stage !== "buildings" || !ob.at) continue;
+    if (v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown") continue;
+    const k = key30(ob.at[0], ob.at[1]);
+    stands.set(k, (stands.get(k) ?? 0) + 1);
+  }
+  const served = (pts: readonly P[]): boolean => {
+    for (let i = 0; i < pts.length; i += 2) {
+      const q = pts[i]!;
+      const cx = Math.floor(q[0] / 30);
+      const cy = Math.floor(q[1] / 30);
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++) if (stands.has(`${cx + dx},${cy + dy}`)) return true;
+    }
+    return false;
+  };
+  const streetList = objs.filter(
+    (v) =>
+      v.o.kind === "street" &&
+      v.o.points &&
+      (v.o.props["class"] === "main" || stands.size === 0 || served(v.o.points)),
+  );
   const streetPx = (cls: string, w0: number, grown: number): number => {
     const min = cls === "main" ? 3 : cls === "lane" ? 1 : 2;
     return Math.max(min, w0 * grown * vp.ppm);

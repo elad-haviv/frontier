@@ -315,7 +315,24 @@ export function SiteTimeBar({
                   {many && <b aria-hidden="true">{grp.length}</b>}
                 </button>
                 {many && open === gi && (
-                  <div className="si-menu" role="menu" aria-label="Events at this year">
+                  <div
+                    className="si-menu"
+                    role="menu"
+                    aria-label="Events at this year"
+                    ref={(el) => el?.querySelector<HTMLButtonElement>("button")?.focus()}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const items = [
+                        ...e.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
+                      ];
+                      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+                      const to =
+                        (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+                      items[to]?.focus();
+                    }}
+                  >
                     {grp.map((x) => (
                       <button
                         key={x.id}

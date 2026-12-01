@@ -667,7 +667,7 @@ function landUseOf(ctx: PlanCtx, ways: Spots, ids: Ids, streets: readonly Street
     // How far it can run before a road, the water, wet or steep ground, or the edge of the map.
     let usable = 0;
     let wetNear = false;
-    for (let s = 0; s <= c.len; s += 10) {
+    for (let s = 0; s <= c.len; s += 5) {
       const q: P = [c.p0[0] + dir[0] * s, c.p0[1] + dir[1] * s];
       const cc = cellOf(g, q);
       if (
@@ -675,7 +675,7 @@ function landUseOf(ctx: PlanCtx, ways: Spots, ids: Ids, streets: readonly Street
         g.water[cc] !== 0 ||
         g.slope[cc]! > 0.14 ||
         g.arable[cc]! < 0.25 ||
-        (s > 0 && ways.hit(q[0], q[1], sw * 0.45)) ||
+        (s >= 14 && ways.hit(q[0], q[1], 3)) ||
         Math.abs(q[0]) > g.half - 4 ||
         Math.abs(q[1]) > g.half - 4
       )
