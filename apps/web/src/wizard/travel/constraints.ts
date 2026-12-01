@@ -13,10 +13,13 @@ import {
   type TravelPlace,
   type TravelWorld,
   MODE_INFO,
+  COARSE_CELL_KM,
+  cellKmOf,
   compassWord,
   daysText,
   planRoute,
   roundDays,
+  seasonReport,
 } from "./model.ts";
 import {
   type Comparison,
@@ -24,6 +27,7 @@ import {
   type NearConstraint,
   type PlaceRef,
   type TravelConstraint,
+  type TravelMode,
   SEASONS,
   TRAVEL_MODES,
 } from "./schema.ts";
@@ -33,6 +37,29 @@ export const COMPARISON_WORDS: Record<Comparison, string> = {
   about: "about",
   atLeast: "at least",
 };
+
+/** A kind of ground as it reads in a sentence ("jungle", not "Rainforest / jungle"). */
+const BIOME_PROSE: Record<string, string> = {
+  ocean: "the sea",
+  coast: "a coast",
+  ice: "ice",
+  tundra: "tundra",
+  taiga: "taiga",
+  forest: "forest",
+  jungle: "jungle",
+  grassland: "grassland",
+  savanna: "savanna",
+  scrub: "scrubland",
+  "desert-sand": "sand desert",
+  "desert-rock": "rock desert",
+  wetland: "marsh",
+  alpine: "high mountains",
+  wasteland: "wasteland",
+};
+
+/** The name of a kind of ground for a sentence. */
+export const biomeProse = (kind: string): string =>
+  BIOME_PROSE[kind] ?? BIOMES[kind as BiomeKind]?.name.toLowerCase() ?? kind;
 
 export type Status = "holds" | "fails" | "unknown";
 
@@ -76,7 +103,10 @@ export function resolve(
   return p ? { position: p.position, name: p.name, id: p.id } : null;
 }
 
-/** Whether a measured number satisfies the statement. */
+/**
+ * Whether a measured number satisfies the statement. Pass the days as they are shown
+ * (`Route.shownDays`), so what the card says, what is checked and what a fix offers are one number.
+ */
 export function satisfies(cmp: Comparison, actual: number, target: number): boolean {
   const a = roundDays(actual);
   if (cmp === "atMost") return a <= target;
@@ -85,38 +115,41 @@ export function satisfies(cmp: Comparison, actual: number, target: number): bool
 }
 
 /** How far off the number is, as a sentence part: "10 days too long". */
-function gapText(cmp: Comparison, actual: number, target: number): string {
-  if (cmp === "atMost") return `${daysText(actual - target)} too long`;
-  if (cmp === "atLeast") return `${daysText(target - actual)} too short`;
-  return actual > target
-    ? `${daysText(actual - target)} too long`
-    : `${daysText(target - actual)} too short`;
+function gapText(cmp: Comparison, actual: number, target: number, mode: TravelMode, approx: boolean): string {
+  const t = (d: number) => daysText(d, { mode, approx });
+  if (cmp === "atMost") return `${t(actual - target)} too long`;
+  if (cmp === "atLeast") return `${t(target - actual)} too short`;
+  return actual > target ? `${t(actual - target)} too long` : `${t(target - actual)} too short`;
 }
 
 /** The statement in words. */
 export function statementText(c: Constraint): string {
   if (c.kind === "travel") {
-    return `${c.from.label} to ${c.to.label}: ${COMPARISON_WORDS[c.cmp]} ${daysText(c.days)} ${MODE_INFO[c.mode].short} in ${c.season}`;
+    return `${c.from.label} to ${c.to.label}: ${COMPARISON_WORDS[c.cmp]} ${daysText(c.days, { mode: c.mode })} ${MODE_INFO[c.mode].short} in ${c.season}`;
   }
-  const b = BIOMES[c.biome as BiomeKind]?.name.toLowerCase() ?? c.biome;
-  return `${c.place.label} is within ${c.km.toLocaleString("en")} km of ${b}`;
+  return `${c.place.label} is within ${c.km.toLocaleString("en")} km of ${biomeProse(c.biome)}`;
 }
 
 // ---- Travel ----------------------------------------------------------------------------------------------------------------
 
-function whyTravel(c: TravelConstraint, r: Route): string[] {
+function whyTravel(
+  c: TravelConstraint,
+  r: Route,
+  seasonNote: string,
+): string[] {
   const out: string[] = [];
+  const t = (d: number) => daysText(d, { mode: c.mode, approx: r.approx });
   out.push(
-    `The way is ${Math.round(r.km).toLocaleString("en")} km (${Math.round(r.straightKm).toLocaleString("en")} km in a straight line) and takes ${daysText(r.days)}; ${COMPARISON_WORDS[c.cmp]} ${daysText(c.days)} was asked, so it is ${gapText(c.cmp, r.days, c.days)}.`,
+    `The way is ${Math.round(r.km).toLocaleString("en")} km (${Math.round(r.straightKm).toLocaleString("en")} km in a straight line) and takes ${t(r.shownDays)}; ${COMPARISON_WORDS[c.cmp]} ${daysText(c.days, { mode: c.mode })} was asked, so it is ${gapText(c.cmp, r.shownDays, c.days, c.mode, r.approx)}.`,
   );
   const top = r.breakdown[0];
   if (top && r.breakdown.length > 1 && top.days >= 0.3 * r.days) {
     out.push(
-      `Most of the time goes on one kind of ground: ${top.label.toLowerCase()}, ${Math.round(top.km).toLocaleString("en")} km and ${daysText(top.days)}.`,
+      `Most of the time goes on one kind of ground: ${top.label.toLowerCase()}, ${Math.round(top.km).toLocaleString("en")} km and ${t(roundDays(top.days, r.approx))}.`,
     );
   }
   if (Math.abs(r.seasonDays) >= 0.08 * r.days && Math.abs(r.seasonDays) >= 0.5)
-    out.push(r.seasonNote);
+    out.push(seasonNote);
   if (c.mode === "foot" || c.mode === "horse") {
     const share = r.km > 0 ? r.roadKm / r.km : 0;
     out.push(
@@ -128,11 +161,17 @@ function whyTravel(c: TravelConstraint, r: Route): string[] {
   return out;
 }
 
+/** "310 km south-west of Cazoa": where a place is, to say which one a fix means. */
+function whereText(w: TravelWorld, p: TravelPlace, of: { position: Vec3; name: string }): string {
+  const km = angleBetween(p.position, of.position) * w.radiusKm;
+  const kmText = km < 10 ? `${Math.max(1, Math.round(km))}` : `${Math.round(km / 10) * 10}`;
+  return `${Number(kmText).toLocaleString("en")} km ${compassWord(of.position, p.position)} of ${of.name}`;
+}
+
 function travelFixes(c: TravelConstraint, w: TravelWorld, r: Route | null): Fix[] {
-  const fixes: Fix[] = [];
   const a = resolve(c.from, w);
   const b = resolve(c.to, w);
-  if (!a || !b) return fixes;
+  if (!a || !b) return [];
   const plan = (patch: Partial<TravelConstraint>, end?: { position: Vec3; id?: string }) => {
     const m = patch.mode ?? c.mode;
     const s = patch.season ?? c.season;
@@ -144,51 +183,68 @@ function travelFixes(c: TravelConstraint, w: TravelWorld, r: Route | null): Fix[
       ends: [a.id ?? "", end?.id ?? b.id ?? ""],
     });
   };
-  const holds = (x: Route) => satisfies(c.cmp, x.days, c.days);
-  // The statement's own parts: the way of travelling, the season.
-  for (const mode of TRAVEL_MODES) {
-    if (mode === c.mode) continue;
-    const x = plan({ mode });
-    if (x.ok && holds(x)) {
-      fixes.push({
-        id: `mode:${mode}`,
-        text: `Travel ${MODE_INFO[mode].short} instead: ${daysText(x.days)}.`,
-        patch: { mode },
-        bent: `Went ${MODE_INFO[mode].short} instead of ${MODE_INFO[c.mode].short}.`,
-      });
-    }
+  const holds = (x: Route) => satisfies(c.cmp, x.shownDays, c.days);
+  const show = (x: Route) => daysText(x.shownDays, { mode: x.mode, approx: x.approx });
+  // Fixes in the order an author would try them: the number, the season, the other end, the way of
+  // travelling (magic last), and a road as a proposal for the world.
+  const byNumber: Fix[] = [];
+  const bySeason: Fix[] = [];
+  const byPlace: Fix[] = [];
+  const byMode: Fix[] = [];
+  const byMagic: Fix[] = [];
+  const byRoad: Fix[] = [];
+  if (r) {
+    // The number the card shows, so that an applied fix always holds.
+    const target = Math.max(0.5, r.shownDays);
+    byNumber.push({
+      id: "days",
+      text: `Change the number to ${daysText(target, { mode: c.mode, approx: r.approx })}, which is what the world gives.`,
+      patch: { days: target },
+      bent: `Changed the time from ${daysText(c.days, { mode: c.mode })} to ${daysText(target, { mode: c.mode, approx: r.approx })}.`,
+    });
   }
   if (c.mode !== "magic") {
     for (const season of SEASONS) {
       if (season === c.season) continue;
       const x = plan({ season });
       if (x.ok && holds(x)) {
-        fixes.push({
+        bySeason.push({
           id: `season:${season}`,
-          text: `Go in ${season} instead: ${daysText(x.days)}.`,
+          text: `Go in ${season} instead: ${show(x)}.`,
           patch: { season },
           bent: `Went in ${season} instead of ${c.season}.`,
         });
       }
     }
   }
-  // Another place at the far end, near the first.
+  // Another place at the far end, near the first. Not one that is far from what was asked for.
   const near = [...w.places]
     .filter((p) => p.id !== a.id && p.id !== b.id)
     .map((p) => ({ p, d: angleBetween(p.position, b.position) }))
     .sort((x, y) => x.d - y.d)
     .slice(0, 8);
-  let swaps = 0;
   for (const { p } of near) {
-    if (swaps >= 2) break;
+    if (byPlace.length >= 2) break;
     const x = plan({}, p);
+    if (!x.ok || !holds(x)) continue;
+    if (c.cmp === "atLeast" && x.shownDays > 1.5 * c.days) continue;
+    if (c.cmp === "atMost" && x.shownDays < 0.5 * c.days) continue;
+    byPlace.push({
+      id: `place:${p.id}`,
+      text: `Use ${p.name} (${whereText(w, p, b)}) instead: ${show(x)}.`,
+      patch: { to: refOf(p) },
+      bent: `Used ${p.name} instead of ${b.name}.`,
+    });
+  }
+  for (const mode of TRAVEL_MODES) {
+    if (mode === c.mode) continue;
+    const x = plan({ mode });
     if (x.ok && holds(x)) {
-      swaps++;
-      fixes.push({
-        id: `place:${p.id}`,
-        text: `Use ${p.name} instead of ${b.name}: ${daysText(x.days)}.`,
-        patch: { to: refOf(p) },
-        bent: `Used ${p.name} instead of ${b.name}.`,
+      (mode === "magic" ? byMagic : byMode).push({
+        id: `mode:${mode}`,
+        text: `Travel ${MODE_INFO[mode].short} instead: ${show(x)}.`,
+        patch: { mode },
+        bent: `Went ${MODE_INFO[mode].short} instead of ${MODE_INFO[c.mode].short}.`,
       });
     }
   }
@@ -220,29 +276,15 @@ function travelFixes(c: TravelConstraint, w: TravelWorld, r: Route | null): Fix[
       });
       if (x.ok && holds(x)) {
         const km = Math.round((r.km * added) / r.cells.length);
-        fixes.push({
+        byRoad.push({
           id: "road",
-          text: `Proposal for the world: a main road along this way (about ${km.toLocaleString("en")} km of new road) would make it ${daysText(x.days)}. Nothing is built.`,
+          text: `Proposal for the world: a main road along this way (about ${km.toLocaleString("en")} km of new road) would make it ${show(x)}. Nothing is built.`,
         });
       }
     }
   }
-  // Last, the number itself.
-  if (r) {
-    const target =
-      c.cmp === "atMost"
-        ? Math.ceil(r.days)
-        : c.cmp === "atLeast"
-          ? Math.max(1, Math.floor(r.days))
-          : Math.max(1, Math.round(r.days));
-    fixes.push({
-      id: "days",
-      text: `Change the number to ${daysText(target)}, which is what the world gives.`,
-      patch: { days: target },
-      bent: `Changed the time from ${daysText(c.days)} to ${daysText(target)}.`,
-    });
-  }
-  return fixes;
+  // Magic is offered only as the last of the fixes, unless the statement is already about magic.
+  return [...byNumber, ...bySeason, ...byPlace, ...byMode, ...byRoad, ...byMagic];
 }
 
 function evalTravel(c: TravelConstraint, w: TravelWorld, withFixes: boolean): Verdict {
@@ -276,18 +318,40 @@ function evalTravel(c: TravelConstraint, w: TravelWorld, withFixes: boolean): Ve
       fixes: withFixes ? travelFixes(c, w, null) : [],
     };
   }
-  const ok = satisfies(c.cmp, r.days, c.days);
-  const summary = `Takes ${daysText(r.days)}`;
+  const ok = satisfies(c.cmp, r.shownDays, c.days);
+  const summary = `Takes ${daysText(r.shownDays, { mode: c.mode, approx: r.approx })}`;
   if (ok)
-    return { id: c.id, status: "holds", summary, why: [], fixes: [], route: r, actual: r.days };
+    return {
+      id: c.id,
+      status: "holds",
+      summary,
+      why: [],
+      fixes: [],
+      route: r,
+      actual: r.shownDays,
+    };
+  // The comparison of the four seasons costs three more searches, so it is made only for the open card.
+  const seasonNote = withFixes
+    ? seasonReport(
+        w,
+        {
+          from: a.position,
+          to: b.position,
+          mode: c.mode,
+          season: c.season,
+          ends: [a.id ?? "", b.id ?? ""],
+        },
+        r,
+      ).note
+    : r.seasonNote;
   return {
     id: c.id,
     status: "fails",
     summary,
-    why: whyTravel(c, r),
+    why: whyTravel(c, r, seasonNote),
     fixes: withFixes ? travelFixes(c, w, r) : [],
     route: r,
-    actual: r.days,
+    actual: r.shownDays,
   };
 }
 
@@ -317,10 +381,25 @@ export function nearestBiome(
   return at ? { km: best * w.radiusKm, at } : null;
 }
 
+const roundTo = (v: number, step: number): number => Math.max(step, Math.round(v / step) * step);
+
+/** A distance in km, rounded to what the map can tell: tens on a coarse map, whole km otherwise. */
+function kmRound(km: number, cellKm: number): string {
+  return (cellKm > COARSE_CELL_KM ? roundTo(km, 10) : Math.round(km)).toLocaleString("en");
+}
+
+/** "96 km from jungle"; on a coarse map "about 210 km from jungle", or "within about 210 km of jungle" under one cell. */
+function distanceFrom(km: number, cellKm: number, word: string): string {
+  if (cellKm <= COARSE_CELL_KM) return `${Math.round(km).toLocaleString("en")} km from ${word}`;
+  if (km < cellKm) return `within about ${roundTo(cellKm, 10).toLocaleString("en")} km of ${word}`;
+  return `about ${roundTo(km, 10).toLocaleString("en")} km from ${word}`;
+}
+
 function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdict {
   const p = resolve(c.place, w);
   const bi = BIOME_KINDS.indexOf(c.biome as BiomeKind);
-  const word = BIOMES[c.biome as BiomeKind]?.name.toLowerCase() ?? c.biome;
+  const word = biomeProse(c.biome);
+  const cellKm = cellKmOf(w);
   if (!p || bi < 0) {
     return {
       id: c.id,
@@ -340,7 +419,7 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
       id: c.id,
       status: "holds",
       summary:
-        n.km < 1 ? `Stands in ${word}` : `${Math.round(n.km).toLocaleString("en")} km from ${word}`,
+        n.km < 1 ? `Stands in ${word}` : distanceFrom(n.km, cellKm, word),
       why: [],
       fixes: [],
       actual: n.km,
@@ -371,7 +450,7 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
     for (const e of cand) {
       fixes.unshift({
         id: `place:${e.x.id}`,
-        text: `Use ${e.x.name} instead: ${e.near!.km < 1 ? "it stands in" : `${Math.round(e.near!.km).toLocaleString("en")} km from`} ${word}.`,
+        text: `Use ${e.x.name} instead: ${e.near!.km < 1 ? `it stands in ${word}` : distanceFrom(e.near!.km, cellKm, word)}.`,
         patch: { place: refOf(e.x) },
         bent: `Used ${e.x.name} instead of ${p.name}.`,
       });
@@ -381,11 +460,11 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
     id: c.id,
     status: "fails",
     summary: n
-      ? `${Math.round(n.km).toLocaleString("en")} km from ${word}`
+      ? distanceFrom(n.km, cellKm, word)
       : `No ${word} on this map`,
     why: [
       n
-        ? `The nearest ${word} is ${Math.round(n.km).toLocaleString("en")} km to the ${compassWord(p.position, n.at)}, ${Math.round(n.km - c.km).toLocaleString("en")} km further than the ${c.km.toLocaleString("en")} km asked for.`
+        ? `The nearest ${word} is ${cellKm > COARSE_CELL_KM && n.km < cellKm ? "within about" : cellKm > COARSE_CELL_KM ? "about" : ""} ${kmRound(n.km, cellKm)} km to the ${compassWord(p.position, n.at)}, further than the ${c.km.toLocaleString("en")} km asked for.`.replace("  ", " ")
         : `There is no ${word} anywhere on this map.`,
     ],
     fixes,

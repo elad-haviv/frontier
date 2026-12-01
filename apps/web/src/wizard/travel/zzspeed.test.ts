@@ -10,7 +10,7 @@ import { travelWorldOfSurface } from "./world.ts";
 function measure(label: string, w: TravelWorld, trips: number, maxKm: number) {
   const g = w.grid;
   const out: string[] = [];
-  for (const mode of ["foot", "horse", "ship"] as const)
+  for (const mode of (process.env["MODES"] ?? "foot,horse").split(",") as ("foot"|"horse"|"ship")[])
     for (const season of ["summer", "winter"] as const) {
       const rows = new Map<string, { km: number; days: number }>();
       let ok = 0, fail = 0, tk = 0, td = 0, sk = 0;
@@ -38,7 +38,7 @@ function measure(label: string, w: TravelWorld, trips: number, maxKm: number) {
 it("speeds", async () => {
   const { inputs, surface } = await builtSurface(48213, 96);
   const sw = travelWorldOfSurface(surface, inputs)!;
-  measure("surface", sw, 150, 3000);
+  measure("surface", sw, 200, 9000);
   const towns = surface.features.filter((f) => f.kind === "settlement" && f.geom === "point");
   const centre = (towns[3] as { position: Vec3 }).position;
   for (const [km, n] of [[200, 96], [500, 144]] as const) {

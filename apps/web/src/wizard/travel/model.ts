@@ -15,8 +15,15 @@
 import type { Grid, Raster } from "../core/grid.ts";
 import { type Vec3, angleBetween, clamp, cross, dot, normalise } from "../core/util.ts";
 import { Scratch, shortestPath } from "../stages/civ/spatial.ts";
-import { landEdgeCosts, landMask, landmasses, neighbourKm } from "../stages/civ/terrain.ts";
+import { landMask, landmasses, neighbourKm } from "../stages/civ/terrain.ts";
 import { isLocalGrid, localNeighbourKm } from "../region/local.ts";
+import {
+  CLIMB_M_PER_HOUR,
+  FERRY_KM_PER_DAY,
+  type Ground,
+  TRAVEL_HOURS_PER_DAY,
+  travelGround,
+} from "./ground.ts";
 import { SEASONS, type Season, TRAVEL_MODES, type TravelMode } from "./schema.ts";
 import {
   ALPINE,
@@ -118,7 +125,9 @@ interface Derived {
   land: Uint8Array;
   water: Uint8Array;
   km: Float32Array;
-  groundF: Float32Array;
+  ground: Ground;
+  /** The width of a cell in km (the mean on the surface). */
+  cellKm: number;
   scratch: Scratch;
   isle: Uint16Array;
   edges: Map<string, Float32Array>;
@@ -186,7 +195,7 @@ function computeDerived(w: TravelWorld): Derived {
   const water = new Uint8Array(g.count);
   for (let i = 0; i < g.count; i++) water[i] = land[i] ? 0 : 1;
   const km = isLocalGrid(g) ? localNeighbourKm(g) : neighbourKm(g, w.radiusKm);
-  const raw = landEdgeCosts({
+  const ground = travelGround({
     grid: g,
     height: w.height,
     seaLevelM: w.seaLevelM,
@@ -196,17 +205,12 @@ function computeDerived(w: TravelWorld): Derived {
     land,
     km,
   });
-  // The ground factor of each edge: effort per km, 1 on flat open ground.
-  const groundF = new Float32Array(raw.length);
-  for (let e = 0; e < raw.length; e++) {
-    const k = km[e]!;
-    groundF[e] = k > 0 && raw[e]! !== Infinity ? raw[e]! / k : Infinity;
-  }
   const d: Derived = {
     land,
     water,
     km,
-    groundF,
+    ground,
+    cellKm: isLocalGrid(g) ? g.cellKm : w.radiusKm * g.cellWidth,
     scratch: new Scratch(g),
     isle: landmasses(g, land).id,
     edges: new Map(),
@@ -251,18 +255,42 @@ const ROAD_FACTOR: Record<"foot" | "horse", readonly number[]> = {
 /** How much of the weather a road keeps off the traveller. */
 const ROAD_SHELTER = [1, 0.8, 0.5, 0.25] as const;
 
+/** What slows a walker or rider in a cell in the season: each is 1 or more. */
+interface Weather {
+  snow: number;
+  cold: number;
+  heat: number;
+  mud: number;
+}
+
+const WEATHER_WORDS: Record<keyof Weather, string> = {
+  snow: "snow",
+  cold: "deep cold",
+  heat: "heat",
+  mud: "mud and rain",
+};
+
+function weatherParts(
+  w: TravelWorld,
+  c: CellClimate,
+  i: number,
+  mode: "foot" | "horse",
+): Weather {
+  const snow = c.snow ? c.snow[i]! / 100 : 0;
+  const t = c.temp ? c.temp[i]! : 12;
+  const b = w.biome[i]!;
+  return {
+    snow: 1 + snow * (mode === "foot" ? 0.9 : 1.1),
+    cold: t < -15 ? 1.25 : 1,
+    heat: (t > 36 ? 1.2 : 1) * ((b === SAND || b === ROCK) && t > 30 ? 1.1 : 1),
+    mud: c.precip && c.precip[i]! > 120 && t > 2 && snow < 0.2 ? 1.15 : 1,
+  };
+}
+
 /** The slow-down of a cell in the season, 1 or more (snow, deep cold, heat, mud). */
 function weatherSlow(w: TravelWorld, c: CellClimate, i: number, mode: "foot" | "horse"): number {
-  let m = 1;
-  const snow = c.snow ? c.snow[i]! / 100 : 0;
-  m *= 1 + snow * (mode === "foot" ? 0.9 : 1.1);
-  const t = c.temp ? c.temp[i]! : 12;
-  if (t < -15) m *= 1.25;
-  if (t > 36) m *= 1.2;
-  const b = w.biome[i]!;
-  if ((b === SAND || b === ROCK) && t > 30) m *= 1.1;
-  if (c.precip && c.precip[i]! > 120 && t > 2 && snow < 0.2) m *= 1.15;
-  return m;
+  const p = weatherParts(w, c, i, mode);
+  return p.snow * p.cold * p.heat * p.mud;
 }
 
 /** The speed factor of a ship sailing from cell i to cell j in the wind of cell i. */
@@ -306,6 +334,7 @@ function edgeFn(
   d: Derived,
   mode: "foot" | "horse" | "ship",
   season: Season,
+  ignoreIce = false,
 ): EdgeFn {
   const g = w.grid;
   const c = climateFor(w, d, season);
@@ -317,29 +346,39 @@ function edgeFn(
       const km = d.km[i * 8 + k]!;
       if (!seasonal) return km / base;
       let ice = 0;
-      if (c.seaIce) ice = Math.max(c.seaIce[i]!, c.seaIce[j]!);
+      if (c.seaIce && !ignoreIce) ice = Math.max(c.seaIce[i]!, c.seaIce[j]!);
       if (ice >= 60) return Infinity;
       return (km / (base * Math.max(0.2, sailFactor(w, c, i, j)))) * (1 + (ice / 100) * 1.5);
     };
   }
   const speed = MODE_INFO[mode].kmPerDay;
   const roads = ROAD_FACTOR[mode];
+  const climbPerM = 1 / (CLIMB_M_PER_HOUR[mode] * TRAVEL_HOURS_PER_DAY);
+  const { factor, rise, cross, ferry } = d.ground;
   return (i, k, seasonal) => {
-    const j = g.nbr8[i * 8 + k]!;
-    const f = d.groundF[i * 8 + k]!;
+    const e = i * 8 + k;
+    const j = g.nbr8[e]!;
+    const f = factor[e]!;
     if (j === i || f === Infinity) return Infinity;
+    if (ferry[e]) {
+      // A boat: the same for a walker and a rider, not slowed by snow or mud, shut by ice.
+      if (seasonal && c.seaIce && Math.max(c.seaIce[i]!, c.seaIce[j]!) >= 60) return Infinity;
+      return d.km[e]! / FERRY_KM_PER_DAY + cross[e]!;
+    }
     let eff = f;
     if (mode === "horse" && eff > 1.5) eff = 1.5 + (eff - 1.5) * 1.4;
     const ri = w.road ? w.road[i]! : 0;
     const rj = w.road ? w.road[j]! : 0;
     const road = Math.min(ri, rj);
     if (road > 0) eff = Math.min(eff, roads[road]!);
+    let days = (d.km[e]! * eff) / speed + rise[e]! * climbPerM;
     if (seasonal) {
       let m = 0.5 * (weatherSlow(w, c, i, mode) + weatherSlow(w, c, j, mode));
       if (road > 0) m = 1 + (m - 1) * ROAD_SHELTER[road]!;
-      eff *= m;
+      days *= m;
     }
-    return (d.km[i * 8 + k]! * eff) / speed;
+    // A ford or a ferry over a big river is a delay, not a longer way; a road has its bridge.
+    return days + (road > 0 ? 0 : cross[e]!);
   };
 }
 
@@ -348,11 +387,12 @@ function edgesOf(
   d: Derived,
   mode: "foot" | "horse" | "ship",
   season: Season,
+  ignoreIce = false,
 ): Float32Array {
-  const key = `${mode}:${season}`;
+  const key = `${mode}:${season}${ignoreIce ? ":open" : ""}`;
   const hit = d.edges.get(key);
   if (hit) return hit;
-  const fn = edgeFn(w, d, mode, season);
+  const fn = edgeFn(w, d, mode, season, ignoreIce);
   const out = new Float32Array(w.grid.count * 8);
   for (let i = 0; i < w.grid.count; i++) {
     for (let k = 0; k < 8; k++) out[i * 8 + k] = fn(i, k, true);
@@ -388,12 +428,23 @@ export interface Route {
   km: number;
   straightKm: number;
   days: number;
+  /**
+   * `days` as it is shown everywhere (the big line, the breakdown total, a story statement and its
+   * fixes): tenths under ten days, whole days above, and whole days from three days on a coarse map.
+   */
+  shownDays: number;
+  /** True on a map whose cells are wide (the surface): the figures are approximate. */
+  approx: boolean;
+  /** The width of a cell of the map this was worked out on, in km. */
+  cellKm: number;
   /** Where the time goes, longest first. Their days add up to `days` less the season's share. */
   breakdown: BreakdownRow[];
   /** Days the season (snow, cold, heat, mud, sea ice, the wind) added; negative when it helped. */
   seasonDays: number;
-  /** What the season did, in words. */
+  /** What the season did, in words (this season alone; `seasonReport` compares the four). */
   seasonNote: string;
+  /** The main thing the season did to this way: "snow", "deep cold", "heat", "mud and rain", "head winds", "sea ice" ("" when nothing). */
+  seasonCause: string;
   /** Km of the way on a road. */
   roadKm: number;
   passes: RoutePass[];
@@ -409,21 +460,42 @@ export type RouteResult = Route | NoRoute;
 
 const km3 = (a: Vec3, b: Vec3, radiusKm: number): number => angleBetween(a, b) * radiusKm;
 
-/** Rounds a time in days for showing: tenths under ten days, whole days above. */
-export function roundDays(days: number): number {
+/** A map with cells wider than this (km) gives times that are only approximate. */
+export const COARSE_CELL_KM = 40;
+
+/**
+ * Rounds a time in days for showing: tenths under ten days, whole days above; on a coarse map
+ * (`approx`) whole days from three days on, since the tenths mean nothing there.
+ */
+export function roundDays(days: number, approx = false): number {
+  if (approx && days >= 3) return Math.round(days);
   return days < 10 ? Math.round(days * 10) / 10 : Math.round(days);
 }
 
-/** "6.5 days", "21 days (about 3 weeks)", "less than a day". */
-export function daysText(days: number): string {
+/**
+ * "6.5 days", "52 days (about 7 weeks)", "123 days (about 4 months)", "about 3 hours". A day of
+ * travel is eight hours on the move (a magic day is the whole twenty-four).
+ */
+export function daysText(
+  days: number,
+  opts: { mode?: TravelMode; approx?: boolean } = {},
+): string {
   if (!Number.isFinite(days)) return "no way through";
-  if (days < 0.95) return days < 0.2 ? "less than an hour" : `about ${Math.round(days * 24)} hours`;
-  const r = roundDays(days);
+  if (days < 0.95) {
+    const hours = days * (opts.mode === "magic" ? 24 : TRAVEL_HOURS_PER_DAY);
+    if (hours < 1) return "under an hour";
+    const h = hours < 3 ? Math.round(hours * 2) / 2 : Math.round(hours);
+    return `about ${h} ${h === 1 ? "hour" : "hours"}`;
+  }
+  const r = roundDays(days, opts.approx ?? false);
   const base = `${r} ${r === 1 ? "day" : "days"}`;
-  if (days >= 13.5) {
-    const weeks = days / 7;
-    if (Math.abs(weeks - Math.round(weeks)) < 0.1)
-      return `${base} (about ${Math.round(weeks)} weeks)`;
+  if (r >= 60) {
+    const months = Math.round(r / 30.4);
+    return `${base} (about ${months} ${months === 1 ? "month" : "months"})`;
+  }
+  if (r >= 14) {
+    const weeks = Math.round(r / 7);
+    return `${base} (about ${weeks} ${weeks === 1 ? "week" : "weeks"})`;
   }
   return base;
 }
@@ -521,7 +593,7 @@ export interface PlanInput {
 }
 
 /** Finds the quickest way between two points and says where the time goes. */
-export function planRoute(w: TravelWorld, input: PlanInput): RouteResult {
+export function planRoute(w: TravelWorld, input: PlanInput, quiet = false): RouteResult {
   const { from, to, mode, season } = input;
   const g = w.grid;
   const straightKm = km3(from, to, w.radiusKm);
@@ -544,6 +616,8 @@ export function planRoute(w: TravelWorld, input: PlanInput): RouteResult {
       }
     }
     const days = straightKm / MODE_INFO.magic.kmPerDay;
+    const cellKm = isLocalGrid(g) ? g.cellKm : w.radiusKm * g.cellWidth;
+    const approx = cellKm > COARSE_CELL_KM;
     return {
       ok: true,
       mode,
@@ -553,9 +627,13 @@ export function planRoute(w: TravelWorld, input: PlanInput): RouteResult {
       km: straightKm,
       straightKm,
       days,
+      shownDays: roundDays(days, approx),
+      approx,
+      cellKm,
       breakdown: [{ id: "straight", label: "Straight line", km: straightKm, days }],
       seasonDays: 0,
       seasonNote: "Weather and seasons do not slow magic.",
+      seasonCause: "",
       roadKm: 0,
       passes: [],
     };
@@ -590,13 +668,33 @@ export function planRoute(w: TravelWorld, input: PlanInput): RouteResult {
     const edges = edgesOf(w, d, "ship", season);
     const p = shortestPath(g, edges, wa, wb, d.scratch);
     if (!p) {
-      const cold = climateFor(w, d, season).seaIce !== null && season === "winter";
+      // Is the sea frozen, or are the two places on different waters? Try again without the ice.
+      const open = quiet
+        ? null
+        : shortestPath(g, edgesOf(w, d, "ship", season, true), wa, wb, d.scratch);
+      if (open) {
+        let best: Route | null = null;
+        for (const other of SEASONS) {
+          if (other === season) continue;
+          const q = planRoute(w, { ...input, season: other }, true);
+          if (q.ok && (!best || q.days < best.days)) best = q;
+        }
+        const when = best?.season;
+        const days = best;
+        return {
+          ok: false,
+          reason: `The sea is frozen on the way in ${season}.${
+            when && days
+              ? ` In ${when} it takes ${daysText(days.shownDays, { approx: days.approx })}.`
+              : " It is frozen in every season."
+          }`,
+          hint: when ? `Try ${when}, or go overland.` : "Go overland, or by magic.",
+        };
+      }
       return {
         ok: false,
-        reason: cold
-          ? "No ship can get through: the sea is frozen or the two places are on different waters."
-          : "No ship can get from one to the other: they are on different waters.",
-        hint: cold ? "Try another season, or go overland." : "Go overland, or by magic.",
+        reason: "No ship can get from one to the other: they are on different waters.",
+        hint: "Go overland, or by magic.",
       };
     }
     return finish(w, d, input, p.path, edges, "ship", ends, [from, to]);
@@ -638,12 +736,16 @@ function finish(
   const g = w.grid;
   const cellVec = (c: number): Vec3 => [g.x[c]!, g.y[c]!, g.z[c]!];
   const fn = edgeFn(w, d, mode, input.season);
+  const climate = climateFor(w, d, input.season);
   const rows = new Map<string, BreakdownRow>();
   const cumKm: number[] = [0];
   let km = 0;
   let days = 0;
   let calm = 0;
   let roadKm = 0;
+  // Where the season's extra days came from, by cause.
+  const causes = new Map<string, number>();
+  const addCause = (name: string, dd: number) => causes.set(name, (causes.get(name) ?? 0) + dd);
   let firstRow: { id: string; label: string; pace: number; calmPace: number } | null = null;
   let lastRow: { id: string; label: string; pace: number; calmPace: number } | null = null;
   const add = (id: string, label: string, k: number, dd: number) => {
@@ -664,19 +766,25 @@ function finish(
     days += e;
     calm += calmE;
     cumKm.push(km);
+    if (e - calmE > 1e-9) seasonCauses(w, climate, mode, i, j, e - calmE, addCause);
+    else if (mode === "ship" && e - calmE < -1e-9) addCause("fair winds", e - calmE);
     let cls: { id: string; label: string };
     if (mode === "ship") cls = { id: "sea", label: "At sea" };
     else {
       const ri = w.road ? w.road[i]! : 0;
       const rj = w.road ? w.road[j]! : 0;
-      if (Math.min(ri, rj) > 0) {
+      const road = Math.min(ri, rj);
+      const dh = Math.abs(w.height[i]! - w.height[j]!);
+      if (d.ground.ferry[i * 8 + k]) cls = { id: "ferry", label: "Ferry over a lake" };
+      else if (road > 0) {
         roadKm += stepKm;
-        cls = { id: "road", label: "On a road" };
-      } else if (w.lake[i] || w.lake[j]) cls = { id: "ferry", label: "Ferry over a lake" };
-      else if (w.river[i]! >= 3 !== w.river[j]! >= 3 && Math.min(w.river[i]!, w.river[j]!) === 0)
+        cls = ROAD_CLASS[road]!;
+      } else if (d.ground.cross[i * 8 + k]! > 0)
         cls = { id: "river", label: "Crossing a big river" };
-      else if (Math.max(w.height[i]!, w.height[j]!) - w.seaLevelM > 1000)
+      else if (dh > 800 || dh / (stepKm * 1000) > 0.04)
         cls = { id: "mountain", label: "Mountains" };
+      else if (Math.max(w.height[i]!, w.height[j]!) - w.seaLevelM > 1000)
+        cls = { id: "high", label: "High ground" };
       else cls = BIOME_CLASS(w.biome[j]!);
     }
     add(cls.id, cls.label, stepKm, e);
@@ -707,6 +815,14 @@ function finish(
   const points = smoothOpen([from, ...path.map(cellVec), to]);
   const seasonDays = days - calm;
   const breakdown = [...rows.values()].sort((x, y) => y.days - x.days);
+  const approx = d.cellKm > COARSE_CELL_KM;
+  let cause = "";
+  let top = 0;
+  for (const [name, dd] of causes)
+    if (Math.abs(dd) > Math.abs(top)) {
+      top = dd;
+      cause = name;
+    }
   return {
     ok: true,
     mode,
@@ -716,12 +832,52 @@ function finish(
     km,
     straightKm: km3(from, to, w.radiusKm),
     days,
+    shownDays: roundDays(days, approx),
+    approx,
+    cellKm: d.cellKm,
     breakdown,
     seasonDays,
-    seasonNote: seasonSentence(mode, input.season, seasonDays, days),
+    seasonNote: seasonSentence(mode, input.season, seasonDays, days, cause, approx),
+    seasonCause: cause,
     roadKm,
     passes: passesOf(w, path, cumKm, ends),
   };
+}
+
+const ROAD_CLASS: Record<number, { id: string; label: string }> = {
+  3: { id: "road", label: "Main road" },
+  2: { id: "road2", label: "Secondary road" },
+  1: { id: "track", label: "Track" },
+};
+
+/** Shares the extra days of one edge among the things that slowed it (by the log of each slow-down). */
+function seasonCauses(
+  w: TravelWorld,
+  c: CellClimate,
+  mode: "foot" | "horse" | "ship",
+  i: number,
+  j: number,
+  extra: number,
+  add: (name: string, days: number) => void,
+): void {
+  const parts: [string, number][] = [];
+  if (mode === "ship") {
+    const ice = c.seaIce ? Math.max(c.seaIce[i]!, c.seaIce[j]!) : 0;
+    parts.push(["sea ice", 1 + (ice / 100) * 1.5]);
+    parts.push(["head winds and calms", 1 / Math.max(0.2, sailFactor(w, c, i, j))]);
+  } else {
+    const a = weatherParts(w, c, i, mode);
+    const b = weatherParts(w, c, j, mode);
+    for (const key of Object.keys(WEATHER_WORDS) as (keyof Weather)[])
+      parts.push([WEATHER_WORDS[key], 0.5 * (a[key] + b[key])]);
+  }
+  let total = 0;
+  for (const [, m] of parts) total += Math.max(0, Math.log(m));
+  if (total <= 1e-9) return;
+  for (const [name, m] of parts) {
+    const share = Math.max(0, Math.log(m)) / total;
+    if (share > 0) add(name, extra * share);
+  }
 }
 
 function seasonSentence(
@@ -729,18 +885,74 @@ function seasonSentence(
   season: Season,
   seasonDays: number,
   days: number,
+  cause: string,
+  approx: boolean,
 ): string {
-  const name = season;
+  const title = SEASON_TITLES[season];
   if (Math.abs(seasonDays) < 0.05 * Math.max(1, days) && Math.abs(seasonDays) < 0.5)
-    return `The ${name} makes little difference.`;
+    return `${title} changes this way very little.`;
+  const t = daysText(Math.abs(seasonDays), { approx });
   if (mode === "ship") {
     return seasonDays > 0
-      ? `Winds and ice in ${name} add about ${daysText(seasonDays)} to a calm sea.`
-      : `The winds of ${name} save about ${daysText(-seasonDays)} against a calm sea.`;
+      ? `${title} adds about ${t} to a calm sea (${cause}).`
+      : `The winds of ${season} save about ${t} against a calm sea.`;
   }
   return seasonDays > 0
-    ? `${SEASON_TITLES[season]} weather (snow, cold, heat or mud) adds about ${daysText(seasonDays)}.`
-    : `${SEASON_TITLES[season]} weather makes it about ${daysText(-seasonDays)} quicker.`;
+    ? `${title} adds about ${t} to this way${cause ? ` (${cause})` : ""}.`
+    : `${title} makes it about ${t} quicker.`;
+}
+
+export interface SeasonReport {
+  /** The time in each season as shown, or null where there is no way. */
+  shown: Record<Season, number | null>;
+  /** The sentence that compares them. */
+  note: string;
+}
+
+/** The trip in all four seasons and one sentence on how they compare (the edges are cached by season). */
+export function seasonReport(w: TravelWorld, input: PlanInput, route: Route): SeasonReport {
+  const shown = {} as Record<Season, number | null>;
+  const raw: Partial<Record<Season, number>> = {};
+  let slowest: Season | null = null;
+  let quickest: Season | null = null;
+  for (const season of SEASONS) {
+    const r = season === route.season ? route : planRoute(w, { ...input, season }, true);
+    shown[season] = r.ok ? r.shownDays : null;
+    if (!r.ok) continue;
+    raw[season] = r.days;
+    if (slowest === null || r.days > raw[slowest]!) slowest = season;
+    if (quickest === null || r.days < raw[quickest]!) quickest = season;
+  }
+  const title = SEASON_TITLES[route.season];
+  const closed = SEASONS.filter((s) => shown[s] === null);
+  const closedNote =
+    closed.length > 0 ? ` No way in ${closed.join(" or ")} (the sea is frozen).` : "";
+  if (input.mode === "magic" || slowest === null || quickest === null)
+    return { shown, note: route.seasonNote };
+  const hi = shown[slowest]!;
+  const lo = shown[quickest]!;
+  const diff = (a: number, b: number) => daysText(Math.abs(a - b), { approx: route.approx });
+  if (hi - lo < Math.max(0.5, 0.05 * lo) && closed.length === 0)
+    return {
+      shown,
+      note: `The season makes little difference to this trip: the four are within ${diff(hi, lo)}.`,
+    };
+  const mine = shown[route.season]!;
+  const why = route.seasonCause ? `: ${causeSentence(route.seasonCause, input.mode)}` : "";
+  let note: string;
+  if (mine >= hi) {
+    note = `${title} is the slowest season for this trip (${diff(mine, lo)} more than ${quickest})${why}.`;
+  } else if (mine <= lo) {
+    note = `${title} is the quickest season for this trip (${diff(hi, mine)} less than ${slowest}).`;
+  } else {
+    note = `${title} takes ${diff(mine, lo)} more than ${quickest} and ${diff(hi, mine)} less than ${slowest}${why}.`;
+  }
+  return { shown, note: note + closedNote };
+}
+
+function causeSentence(cause: string, mode: TravelMode): string {
+  if (mode === "ship") return cause === "sea ice" ? "sea ice slows the ships" : cause;
+  return `${cause} slows the way`;
 }
 
 /** The compass word for the direction from one point to another ("north-east"). */
@@ -762,6 +974,10 @@ export function compassWord(from: Vec3, to: Vec3): string {
   ];
   return names[Math.round(((a + 360) % 360) / 45) % 8]!;
 }
+
+/** The width of a cell of a map in km (the mean on the surface). */
+export const cellKmOf = (w: TravelWorld): number =>
+  isLocalGrid(w.grid) ? w.grid.cellKm : w.radiusKm * w.grid.cellWidth;
 
 /** Whether a place has water beside it, so a ship can use it. */
 export function isPort(w: TravelWorld, position: Vec3): boolean {
