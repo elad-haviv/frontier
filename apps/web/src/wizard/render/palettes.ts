@@ -170,23 +170,104 @@ export function crustRgb(continental: boolean, field: number, out: Rgb = [0, 0, 
 
 // ---- Tectonic plates --------------------------------------------------------------------------------
 
-/** A plate's colour: its own hue, light over continental crust and dark over oceanic crust. */
-export function plateRgb(index: number, continental: boolean, out: Rgb = [0, 0, 0]): Rgb {
-  const hue = ((index * 137.508) % 360) / 360;
-  const sat = continental ? 0.55 : 0.42;
-  const light = continental ? 0.7 : 0.26;
-  const q = light < 0.5 ? light * (1 + sat) : light + sat - light * sat;
-  const p = 2 * light - q;
-  const at = (t0: number): number => {
-    const t = (t0 + 1) % 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  out[0] = 255 * at(hue + 1 / 3);
-  out[1] = 255 * at(hue);
-  out[2] = 255 * at(hue - 1 / 3);
+/**
+ * Twelve muted fills for the plates, chosen to stay clear of the four boundary-line hues (red,
+ * violet, yellow, cyan) and the hotspot orange. A plate's fill is light over continental crust and
+ * the same hue darker (30% lightness) over oceanic crust.
+ */
+export const PLATE_LAND_HEX = [
+  "#c9b79c",
+  "#a9c3a0",
+  "#b5b0cf",
+  "#d1a9a0",
+  "#9fbcc4",
+  "#cdbf8e",
+  "#b7a5b8",
+  "#a7b59a",
+  "#c4a68b",
+  "#9fb1c9",
+  "#c3c0a6",
+  "#b2a39a",
+] as const;
+/** The same colour at a given lightness (HSL), hue and saturation kept. */
+function withLightness(c: Rgb, l: number): Rgb {
+  const r = c[0] / 255;
+  const g = c[1] / 255;
+  const b = c[2] / 255;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  const l0 = (mx + mn) / 2;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l0 - 1));
+  let h = 0;
+  if (d !== 0) {
+    if (mx === r) h = ((((g - b) / d) % 6) + 6) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+  }
+  const k = (1 - Math.abs(2 * l - 1)) * sat;
+  const x = k * (1 - Math.abs((h % 2) - 1));
+  const m = l - k / 2;
+  const [r1, g1, b1] =
+    h < 1
+      ? [k, x, 0]
+      : h < 2
+        ? [x, k, 0]
+        : h < 3
+          ? [0, k, x]
+          : h < 4
+            ? [0, x, k]
+            : h < 5
+              ? [x, 0, k]
+              : [k, 0, x];
+  return [255 * (r1! + m), 255 * (g1! + m), 255 * (b1! + m)];
+}
+const PLATE_LAND: readonly Rgb[] = PLATE_LAND_HEX.map(hexRgb);
+const PLATE_SEA: readonly Rgb[] = PLATE_LAND.map((c) => withLightness(c, 0.3));
+
+/**
+ * Which of the twelve fills each plate gets: greedy colouring over which plates touch, so two
+ * neighbours never share one (while twelve are enough, which they are for a map of plates). Cached
+ * per plate map.
+ */
+const slotCache = new WeakMap<Uint8Array, number[]>();
+export function plateSlots(
+  grid: { count: number; nbr4: ArrayLike<number> },
+  plate: Uint8Array,
+): number[] {
+  const hit = slotCache.get(plate);
+  if (hit) return hit;
+  let top = 0;
+  for (let i = 0; i < grid.count; i++) top = Math.max(top, plate[i]!);
+  const touch: Set<number>[] = Array.from({ length: top + 1 }, () => new Set<number>());
+  for (let i = 0; i < grid.count; i++) {
+    const a = plate[i]!;
+    for (let q = 0; q < 4; q++) {
+      const b = plate[grid.nbr4[i * 4 + q]!]!;
+      if (a !== b) {
+        touch[a]!.add(b);
+        touch[b]!.add(a);
+      }
+    }
+  }
+  const slot: number[] = new Array(top + 1).fill(-1);
+  for (let p = 0; p <= top; p++) {
+    const used = new Set<number>();
+    for (const q of touch[p]!) if (slot[q]! >= 0) used.add(slot[q]!);
+    let s = 0;
+    while (used.has(s) && s < PLATE_LAND.length - 1) s++;
+    slot[p] = s;
+  }
+  slotCache.set(plate, slot);
+  return slot;
+}
+
+/** A plate's colour from its slot (see `plateSlots`): light over continental crust, dark over oceanic. */
+export function plateRgb(slot: number, continental: boolean, out: Rgb = [0, 0, 0]): Rgb {
+  const t = (continental ? PLATE_LAND : PLATE_SEA)[slot % PLATE_LAND.length]!;
+  out[0] = t[0];
+  out[1] = t[1];
+  out[2] = t[2];
   return out;
 }
 
@@ -334,6 +415,8 @@ export interface LegendContext {
   lifeRole?: SpeciesKind;
   /** The Civilisations view: the map, the moment in words, and the owners to list (name and colour). */
   civ?: { map: CivMap; when: string; entries?: readonly { label: string; colour: string }[] };
+  /** The Plates view: the length of each kind of boundary in the frame (km) and how many hot spots there are. */
+  plates?: { lengthKm: Partial<Record<keyof typeof BOUNDARY_RGB, number>>; hotspots: number };
 }
 
 export interface LegendStop {
@@ -341,6 +424,8 @@ export interface LegendStop {
   label: string;
   /** Drawn over the colour on the map: dots or diagonal hatching. */
   pattern?: "dots" | "hatch";
+  /** How a swatch is drawn when it is not a plain square: "plate", "line-<kind>", "line-hotspot" or "arrow". */
+  mark?: string;
   /** The value the colour is the ramp's colour for, when the legend is a ramp. */
   value?: number;
 }
@@ -421,20 +506,33 @@ export function legendOf(view: ViewId, ctx: LegendContext = {}): Legend {
           { colour: rgbHex(crustRgb(false, 0)), label: "Oceanic crust" },
         ],
       };
-    case "plates":
+    case "plates": {
+      const km = ctx.plates?.lengthKm;
+      const row = (kind: keyof typeof BOUNDARY_RGB, words: string): LegendStop[] => {
+        if (km && !(km[kind]! > 0)) return [];
+        const len = km ? ` · ${Math.round(km[kind]!).toLocaleString("en-US")} km` : "";
+        return [{ colour: rgbHex(BOUNDARY_RGB[kind]), label: words + len, mark: `line-${kind}` }];
+      };
       return {
         title: "Tectonic plates",
         kind: "categories",
         stops: [
-          { colour: rgbHex(plateRgb(0, true)), label: "Continental crust (light)" },
-          { colour: rgbHex(plateRgb(0, false)), label: "Oceanic crust (dark)" },
-          { colour: rgbHex(BOUNDARY_RGB.subduction), label: "Subduction zone" },
-          { colour: rgbHex(BOUNDARY_RGB.collision), label: "Collision" },
-          { colour: rgbHex(BOUNDARY_RGB.rift), label: "Rift or spreading ridge" },
-          { colour: rgbHex(BOUNDARY_RGB.transform), label: "Sliding (transform)" },
-          { colour: rgbHex(HOTSPOT_RGB), label: "Hotspot" },
+          {
+            colour: PLATE_LAND_HEX[0],
+            label: "Each colour is one plate: light over land crust, dark over ocean crust",
+            mark: "plate",
+          },
+          ...row("subduction", "Ocean plate dives under"),
+          ...row("collision", "Plates crush together"),
+          ...row("rift", "Plates pull apart"),
+          ...row("transform", "Plates slide past each other"),
+          ...(!ctx.plates || ctx.plates.hotspots > 0
+            ? [{ colour: rgbHex(HOTSPOT_RGB), label: "Hot spot chain", mark: "line-hotspot" }]
+            : []),
+          { colour: "#ffffff", label: "Plate's drift (longer is faster)", mark: "arrow" },
         ],
       };
+    }
     case "biomes":
       return {
         title: "Biomes",

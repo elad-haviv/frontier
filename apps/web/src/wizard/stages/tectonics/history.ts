@@ -33,6 +33,43 @@ export interface Overlap {
   loserSrc: number;
 }
 
+/**
+ * The overlapped cells within `rings` steps of a cell that is not overlapped: the front of the
+ * overlap, where the plates are meeting now.
+ */
+export function overlapFront(grid: Grid, overlaps: readonly Overlap[], rings: number): Set<number> {
+  const covered = new Uint8Array(grid.count);
+  for (const o of overlaps) covered[o.cell] = 1;
+  const depth = new Int16Array(grid.count);
+  let ring: number[] = [];
+  for (const o of overlaps) {
+    for (let k = 0; k < 8; k++) {
+      const j = grid.nbr8[o.cell * 8 + k]!;
+      if (j !== o.cell && !covered[j]) {
+        depth[o.cell] = 1;
+        ring.push(o.cell);
+        break;
+      }
+    }
+  }
+  const out = new Set<number>(ring);
+  for (let d = 2; d <= rings && ring.length > 0; d++) {
+    const next: number[] = [];
+    for (const i of ring) {
+      for (let k = 0; k < 8; k++) {
+        const j = grid.nbr8[i * 8 + k]!;
+        if (j !== i && covered[j] && depth[j] === 0) {
+          depth[j] = d;
+          next.push(j);
+          out.add(j);
+        }
+      }
+    }
+    ring = next;
+  }
+  return out;
+}
+
 /** A plate as a cap: the middle of its cells and how far they reach. */
 interface Cap {
   centre: Vec3;

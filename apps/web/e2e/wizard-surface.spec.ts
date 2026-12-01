@@ -84,8 +84,8 @@ test("Erosion and Resources build with the rest, and their layers and legends sh
   // Before the world is built the two stages are in the pipeline, empty and runnable.
   await expect(chip(page, "Erosion")).toHaveText("Empty");
   await expect(chip(page, "Resources")).toHaveText("Empty");
-  // Tectonic plates is built but optional: listed as empty, and passed by when the world is built.
-  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
+  // Tectonic plates is built but optional: listed as off, and passed by when the world is built.
+  await expect(chip(page, "Tectonic plates")).toHaveText("Off (optional)");
   await expect(chip(page, "Life")).toHaveText("Empty");
   await build(page);
 

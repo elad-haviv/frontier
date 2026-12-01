@@ -189,6 +189,9 @@ function edgeDistance(grid: Grid, mask: Uint8Array): Float32Array {
 
 /** Mountains are never taller than this share of what gravity allows at mountainScale 1. */
 const FULL_RELIEF = 0.9;
+/** With plates: the share of full relief a range at full uplift reaches, and the height it cannot pass (the top of the height key is 5,500 m). */
+const TECT_RELIEF = 0.9;
+const TECT_PEAK_M = 5400;
 /** Land stays at least this high and open sea at least this low, so the shore stays on the crust edge. */
 const LAND_FLOOR_M = 5;
 const OCEAN_CEIL_M = -5;
@@ -265,6 +268,10 @@ export const heightStage: StageDef = {
     const cap = maxMountainM(inputs.planet, inputs.mythMode);
     // What mountains are built to (the gravity limit even in myth mode: myth only lifts the cap).
     const relief = FULL_RELIEF * maxMountainM(inputs.planet, false);
+    // Plate-built ranges are narrow and full height, so they are scaled to top out where the height
+    // key does (a Mountain scale above 1 lifts the top).
+    const topM = tect ? Math.min(cap, TECT_PEAK_M * Math.max(1, s.mountainScale)) : cap;
+    const reliefM = tect ? relief * TECT_RELIEF : relief;
 
     ctx.progress(0.02, "margins");
     const d = edgeDistance(grid, mask);
@@ -328,10 +335,10 @@ export const heightStage: StageDef = {
           base -= 260 * tect.basin[i]! * inland;
           base += 500 * tect.hot[i]!;
         }
-        const mountain = softCap(shaped * taper * relief * s.mountainScale, cap);
+        const mountain = softCap(shaped * taper * reliefM * s.mountainScale, topM);
         // Rougher the higher it is: the detail grows with the ground it sits on.
         const amp = rough * (25 + 0.18 * mountain + 0.05 * base) * (0.4 + 0.6 * inland);
-        h[i] = Math.max(LAND_FLOOR_M, softCap(base + mountain + grain * amp, cap));
+        h[i] = Math.max(LAND_FLOOR_M, softCap(base + mountain + grain * amp, topM));
       } else {
         const out = -e;
         // Shelf, then slope down to the abyssal plain. Where the plates meet at a coast the shelf is

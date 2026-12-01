@@ -40,7 +40,7 @@ import {
   classifyEdges,
 } from "./tectonics/classify.ts";
 import { type PlateSet, generatePlates } from "./tectonics/generate.ts";
-import { Timeline } from "./tectonics/history.ts";
+import { type Overlap, Timeline, overlapFront } from "./tectonics/history.ts";
 import { TRACK_MAX_MYR, hash01, placeHotspots, trackOf } from "./tectonics/hotspots.ts";
 import { eastNorthCmYr, headingAt, motionDegrees, speedCmYr } from "./tectonics/motion.ts";
 import { ANCIENT_MYR, presentFields, regionsOf } from "./tectonics/present.ts";
@@ -48,11 +48,19 @@ import { spreadMax } from "./tectonics/spread.ts";
 
 export * from "./tectonics/classify.ts";
 export { ageFactor, ANCIENT_MYR } from "./tectonics/present.ts";
-export { generatePlates, type Plate, type PlateSet } from "./tectonics/generate.ts";
-export { Timeline } from "./tectonics/history.ts";
+export {
+  continents,
+  generatePlates,
+  landSummary,
+  type Plate,
+  type PlateSet,
+} from "./tectonics/generate.ts";
+export { Timeline, overlapFront } from "./tectonics/history.ts";
 export * from "./tectonics/motion.ts";
 
 const EARTH_RADIUS_KM = 6371;
+/** How wide (radians, about 320 km) the strip along the front of an overlap is that counts as crushed. */
+const FRONT_RAD = 0.05;
 /** The timeline is this many steps long (so this many plus one snapshots). */
 export const SNAPSHOT_STEPS = 10;
 export const snapLayer = (what: "plate" | "crust" | "edge", k: number): string =>
@@ -163,19 +171,27 @@ export function buildTectonics(
     onProgress(0.1 + (0.5 * k) / SNAPSHOT_STEPS, "moving the plates");
     cancel();
     const myr = (s.spanMyr * k) / SNAPSHOT_STEPS;
-    last = timeline.frameAt(myr, (o) => {
+    const overlaps: Overlap[] = [];
+    last = timeline.frameAt(myr, (o) => overlaps.push(o));
+    // Where one plate rides over another the crust is crushed: but only the strip along the front
+    // of the overlap is mountain-building at this moment (the rest is the plate simply lying on
+    // the other, as a continent that has crossed an ocean plate does), so only that strip is marked.
+    const band = overlapFront(grid, overlaps, Math.max(1, Math.round(FRONT_RAD / grid.cellWidth)));
+    for (const o of overlaps) {
+      if (!band.has(o.cell)) continue;
       const wc = crust0[o.winnerSrc]! === 1;
       const lc = crust0[o.loserSrc]! === 1;
       const mark = (src: number, v: number) => {
         strength[src] = Math.min(3, strength[src]! + v);
         time[src] = myr;
       };
+      // Only continent meeting continent raises ranges along the way; an ocean plate going under a
+      // continent makes its arc at the boundary (the present's), and leaves nothing behind it.
       if (wc && lc) {
         mark(o.winnerSrc, 1);
         mark(o.loserSrc, 1);
-      } else if (wc) mark(o.winnerSrc, 0.6);
-      else if (!lc) mark(o.winnerSrc, 0.4);
-    });
+      }
+    }
     frames.push({ plate: last.plate, crust: last.crust, myr });
   }
   return {

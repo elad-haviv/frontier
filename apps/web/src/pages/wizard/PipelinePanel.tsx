@@ -6,14 +6,13 @@
  */
 import { Lock, LockOpen } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { StageId, StageStatus } from "../../wizard/index.ts";
+import type { StageId } from "../../wizard/index.ts";
 import type { StageRow } from "../../wizard/engine/index.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { onRovingKey } from "./Seg.tsx";
-import { STATUS_HELP, STATUS_WORDS } from "./viewModel.ts";
+import { type RowStatus, STATUS_HELP, STATUS_WORDS } from "./viewModel.ts";
 
-export function StatusChip({ row }: { row: StageRow }) {
-  const status = row.status;
+export function StatusChip({ row, status = row.status }: { row: StageRow; status?: RowStatus }) {
   return (
     <span className={`ww-chip is-${status}`} title={STATUS_HELP[status]} data-status={status}>
       <i aria-hidden="true" />
@@ -22,13 +21,13 @@ export function StatusChip({ row }: { row: StageRow }) {
   );
 }
 
-const KEY: StageStatus[] = ["empty", "generated", "edited", "stale", "locked"];
+const KEY: RowStatus[] = ["empty", "generated", "edited", "stale", "locked"];
 
 /** What each status looks like and means: the same dots and shapes as the rows, said in words. */
-export function StatusKey() {
+export function StatusKey({ showOff }: { showOff?: boolean }) {
   return (
     <ul className="ww-status-key" aria-label="What the statuses mean">
-      {KEY.map((k) => (
+      {(showOff ? [...KEY, "off" as const] : KEY).map((k) => (
         <li key={k} title={STATUS_HELP[k]}>
           <span className={`ww-chip is-${k}`}>
             <i aria-hidden="true" />
@@ -100,7 +99,10 @@ export function PipelinePanel({
   phone,
   onPlanet,
   cross,
+  platesOff,
 }: {
+  /** The optional Tectonic plates stage is turned off in this world: its row says so. */
+  platesOff?: boolean;
   stages: StageRow[];
   selected: StageId | "planet" | null;
   onSelect: (id: StageId) => void;
@@ -116,6 +118,7 @@ export function PipelinePanel({
   const later = stages.filter((s) => !s.built);
   const stop = built.some((s) => s.id === selected) ? selected : built[0]?.id;
   const picked = stages.find((s) => s.id === selected);
+  const statusOf = (s: StageRow): RowStatus => (platesOff && s.id === "plates" ? "off" : s.status);
 
   // On a phone the dots are one row that scrolls: the picked one is brought into view.
   const dots = useRef<HTMLOListElement>(null);
@@ -163,7 +166,7 @@ export function PipelinePanel({
           {built.map((s) => (
             <li
               key={s.id}
-              data-status={s.status}
+              data-status={statusOf(s)}
               className={`ww-stage${selected === s.id ? " is-selected" : ""}`}
             >
               <button
@@ -172,14 +175,18 @@ export function PipelinePanel({
                 data-roving=""
                 tabIndex={s.id === stop ? 0 : -1}
                 aria-current={selected === s.id ? "step" : undefined}
-                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[s.status]}`}
+                aria-label={
+                  statusOf(s) === "off"
+                    ? `${s.number}, ${s.title}, off, optional`
+                    : `${s.number} ${s.title}, ${STATUS_WORDS[s.status]}`
+                }
                 onClick={() => onSelect(s.id)}
               >
                 <b className="ww-num" aria-hidden="true">
                   {s.number}
                 </b>
                 <span className="ww-sr-text">{s.title}</span>
-                <StatusChip row={s} />
+                <StatusChip row={s} status={statusOf(s)} />
               </button>
             </li>
           ))}
@@ -196,7 +203,7 @@ export function PipelinePanel({
           ))}
         </ol>
         <div className="ww-dots-foot">
-          <StatusFold />
+          <StatusFold showOff={!!platesOff} />
           {later.length > 0 && <span className="ww-later-count">+{later.length} later</span>}
           <button type="button" className="ww-ghost ww-planet-button" onClick={onPlanet}>
             Planet card
@@ -210,8 +217,10 @@ export function PipelinePanel({
                 {picked.number}. {picked.title}
               </b>
               <span className="ww-picked-status">
-                {STATUS_WORDS[picked.status]}
-                {reasonOf(picked, stages, true) ? ` · ${reasonOf(picked, stages, true)}` : ""}
+                {STATUS_WORDS[statusOf(picked)]}
+                {statusOf(picked) !== "off" && reasonOf(picked, stages, true)
+                  ? ` · ${reasonOf(picked, stages, true)}`
+                  : ""}
               </span>
             </p>
             {lock(picked)}
@@ -224,16 +233,17 @@ export function PipelinePanel({
   return (
     <nav className="ww-pipeline" aria-label="Pipeline">
       <h2>Pipeline</h2>
-      <StatusKey />
+      <StatusKey showOff={!!platesOff} />
       <ol onKeyDown={onRovingKey}>
         {stages.map((s) => {
           if (!s.built) return laterRow(s);
           const isSel = selected === s.id;
-          const reason = reasonOf(s, stages, isSel);
+          const status = statusOf(s);
+          const reason = status === "off" ? null : reasonOf(s, stages, isSel);
           return (
             <li
               key={s.id}
-              data-status={s.status}
+              data-status={status}
               className={`ww-stage${isSel ? " is-selected" : ""}`}
             >
               <button
@@ -242,7 +252,7 @@ export function PipelinePanel({
                 data-roving=""
                 tabIndex={s.id === stop ? 0 : -1}
                 aria-current={isSel ? "step" : undefined}
-                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[s.status]}`}
+                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[status]}`}
                 onClick={() => onSelect(s.id)}
               >
                 <b className="ww-num" aria-hidden="true">
@@ -250,7 +260,7 @@ export function PipelinePanel({
                 </b>
                 <span className="ww-stage-title">{s.title}</span>
                 <span className="ww-stage-sub">
-                  <StatusChip row={s} />
+                  <StatusChip row={s} status={status} />
                   {reason && <span className="ww-reason">{reason}</span>}
                 </span>
               </button>
@@ -265,11 +275,11 @@ export function PipelinePanel({
 }
 
 /** On a phone the key is folded away, a tap from being read. */
-function StatusFold() {
+function StatusFold({ showOff }: { showOff: boolean }) {
   return (
     <details className="ww-key-fold">
       <summary>What the dots mean</summary>
-      <StatusKey />
+      <StatusKey showOff={showOff} />
     </details>
   );
 }

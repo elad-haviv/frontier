@@ -2051,3 +2051,160 @@
 .ww-plate-body {
   padding: 0 0.6rem 0.6rem;
 }
+
+/* ---- UX review 6: the Plates key ------------------------------------------------------------------ */
+
+/* No key runs past the map: it scrolls inside it instead. */
+.ww-legend {
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+}
+.ww-swatches.is-plates {
+  grid-template-columns: 1fr;
+  max-height: none;
+  overflow: visible;
+}
+.ww-swatches.is-plates li {
+  align-items: flex-start;
+}
+.ww-swatches .ww-mark {
+  flex: none;
+  width: 28px;
+  height: 14px;
+}
+
+/* ---- UX review 6: the geological time bar ----------------------------------------------------- */
+.ww-tectime {
+  min-height: 3rem;
+}
+.ww-tectime input[type="range"] {
+  /* The filled part is grey, so it does not read as the season control. */
+  accent-color: var(--ink-faint);
+}
+.ww-tectime label {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.ww-tect-none p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-faint);
+}
+.ww-linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+@container ww (max-width: 39.99rem) {
+  .ww-tectime {
+    min-height: 3rem;
+  }
+  .ww-tectime .ww-play {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  /* The moment is told in the map's tag: the bar does not say it twice. */
+  .ww-tect-now {
+    display: none;
+  }
+}
+
+/* ---- UX review 6: the Tectonic plates panel ---------------------------------------------------- */
+.ww-warn {
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid #b7791f;
+  background: var(--paper);
+  font-size: 0.85rem;
+}
+.ww-warn p {
+  margin: 0.2rem 0 0.4rem;
+}
+.ww-turn-on {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.ww-turning-on ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+.ww-turn-off {
+  margin: 0.8rem 0 0.4rem;
+}
+.ww-plate-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid #00000033;
+  margin-right: 0.4rem;
+  vertical-align: -2px;
+  flex: none;
+}
+.ww-compass {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 0.4rem;
+}
+.ww-compass button {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 0.3rem;
+  font-size: 0.78rem;
+}
+.ww-compass button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ww-layer-key {
+  margin-left: auto;
+  padding-left: 0.8rem;
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+.ww-layer-list button[role="option"] {
+  display: flex;
+  align-items: center;
+}
+
+/* The optional stage that is left out: a dashed grey hollow dot and grey text. */
+.ww-chip.is-off {
+  color: var(--ink-faint);
+}
+.ww-chip.is-off i {
+  background: transparent;
+  border: 1.5px dashed var(--ink-faint);
+}
+.ww-stage[data-status="off"] .ww-stage-title,
+.ww-stage[data-status="off"] .ww-num {
+  color: var(--ink-faint);
+}
+@container ww (max-width: 39.99rem) {
+  .ww-dots .ww-stage[data-status="off"] .ww-stage-pick {
+    border-style: dashed;
+    border-color: var(--ink-faint);
+    color: var(--ink-faint);
+  }
+}
+.ww-dots .ww-stage[data-status="off"] .ww-chip {
+  display: none;
+}
+
+.ww-tag-plates {
+  max-width: calc(100% - 1rem);
+  white-space: normal;
+}
+
+.ww-plate-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}

@@ -17,10 +17,10 @@ import { type Motion, velocityAt } from "./motion.ts";
 export const BOUNDARY = { none: 0, subduction: 1, collision: 2, rift: 3, transform: 4 } as const;
 export type BoundaryKind = Exclude<keyof typeof BOUNDARY, "none">;
 export const BOUNDARY_NAMES: Record<BoundaryKind, string> = {
-  subduction: "Subduction zone",
-  collision: "Collision",
-  rift: "Rift or spreading ridge",
-  transform: "Sliding (transform)",
+  subduction: "Ocean plate dives under",
+  collision: "Plates crush together",
+  rift: "Plates pull apart",
+  transform: "Plates slide past each other",
 };
 export const BOUNDARY_KINDS: readonly BoundaryKind[] = [
   "subduction",
@@ -30,6 +30,12 @@ export const BOUNDARY_KINDS: readonly BoundaryKind[] = [
 ];
 export const boundaryKindOf = (code: number): BoundaryKind | null =>
   BOUNDARY_KINDS.find((k) => BOUNDARY[k] === code) ?? null;
+
+/**
+ * A stretch takes the kind most of the stretches within this distance (km, either side) have, so a
+ * run of another kind shorter than twice this (about 600 km) is absorbed by the longer runs round it.
+ */
+const SETTLE_KM = 300;
 
 /** Below this relative speed (cm a year) two plates are not really moving against each other. */
 const STILL_CMYR = 0.35;
@@ -99,7 +105,7 @@ function settle(grid: Grid, edges: Edge[], crust: Uint8Array, dyn: Dynamics): Ed
     if (list) list.push(e);
     else groups.set(key, [e]);
   }
-  const reach = Math.cos(grid.cellWidth * 3.2);
+  const reach = Math.cos(Math.max(grid.cellWidth * 3.2, SETTLE_KM / dyn.radiusKm));
   for (const list of groups.values()) {
     if (list.length < 3) continue;
     const next = list.map((e) => {
@@ -254,6 +260,44 @@ const chainLength = (line: readonly Vec3[]): number => {
   return sum;
 };
 
+/** The angle from `p` to the great circle through `a` and `b` (to the nearer end beyond the segment). */
+function offLine(p: Vec3, a: Vec3, b: Vec3): number {
+  const n: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = Math.hypot(n[0], n[1], n[2]);
+  const ang = (u: Vec3, v: Vec3) => Math.acos(Math.max(-1, Math.min(1, dot(u, v))));
+  if (len < 1e-9) return ang(p, a);
+  const across = Math.abs(Math.asin(Math.max(-1, Math.min(1, dot(p, n) / len))));
+  // Past either end of the segment the distance is to that end.
+  const ab = ang(a, b);
+  return ang(p, a) > ab || ang(p, b) > ab ? Math.min(ang(p, a), ang(p, b)) : across;
+}
+
+/** Douglas-Peucker: drops the points of a line that lie within `tol` radians of the line through the kept ones. */
+export function simplify(line: readonly Vec3[], tol: number): Vec3[] {
+  if (line.length < 3) return [...line];
+  const keep = new Uint8Array(line.length);
+  keep[0] = 1;
+  keep[line.length - 1] = 1;
+  const stack: [number, number][] = [[0, line.length - 1]];
+  while (stack.length) {
+    const [lo, hi] = stack.pop()!;
+    let worst = -1;
+    let at = -1;
+    for (let i = lo + 1; i < hi; i++) {
+      const d = offLine(line[i]!, line[lo]!, line[hi]!);
+      if (d > worst) {
+        worst = d;
+        at = i;
+      }
+    }
+    if (at >= 0 && worst > tol) {
+      keep[at] = 1;
+      stack.push([lo, at], [at, hi]);
+    }
+  }
+  return line.filter((_, i) => keep[i] === 1);
+}
+
 /** A light smoothing of a polyline's inside points (the ends stay put). */
 function smooth(line: Vec3[]): Vec3[] {
   if (line.length < 4) return line;
@@ -292,7 +336,9 @@ export function boundaryLines(grid: Grid, edges: readonly Edge[]): BoundaryLine[
       list.map((e) => e.mid),
       grid.cellWidth * 1.7,
       4,
-    ).filter((c) => chainLength(c) >= grid.cellWidth * 3.5);
+    )
+      .filter((c) => chainLength(c) >= grid.cellWidth * 3.5)
+      .map((c) => simplify(c, grid.cellWidth * 0.6));
     const closing = list.reduce((s, e) => s + e.closing, 0) / list.length;
     const sliding = list.reduce((s, e) => s + e.sliding, 0) / list.length;
     for (const points of chains) {

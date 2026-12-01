@@ -80,7 +80,11 @@ export function stepMonth(v: MonthValue, by: 1 | -1): MonthValue {
   return ((v - 1 + by + 12) % 12) + 1;
 }
 
-export const STATUS_WORDS: Record<StageStatus, string> = {
+/** A status as a row shows it: the stages' own, and "off" for the optional stage that is left out. */
+export type RowStatus = StageStatus | "off";
+
+export const STATUS_WORDS: Record<RowStatus, string> = {
+  off: "Off (optional)",
   empty: "Empty",
   generated: "Generated",
   edited: "Edited by hand",
@@ -89,7 +93,8 @@ export const STATUS_WORDS: Record<StageStatus, string> = {
 };
 
 /** A short explanation of each status, for a tooltip and the key. */
-export const STATUS_HELP: Record<StageStatus, string> = {
+export const STATUS_HELP: Record<RowStatus, string> = {
+  off: "Optional, and left out of this world. Turn it on in its own panel.",
   empty: "Not run yet.",
   generated: "Run, and up to date.",
   edited: "Up to date, with changes made by hand.",
@@ -135,8 +140,18 @@ export const layerKeyText = (index: number): string =>
   index < 9 ? String(index + 1) : index === 9 ? "0" : `Shift+${index - 9}`;
 
 /** The layer switcher's buttons, in order, with the reason for each that has no data yet. */
-export function layerChoices(world: RenderWorld, stages: readonly StageRow[]): LayerChoice[] {
+export function layerChoices(
+  world: RenderWorld,
+  stages: readonly StageRow[],
+  platesOff = false,
+): LayerChoice[] {
   return VIEWS.map((v) => {
+    if (v.id === "plates" && platesOff)
+      return {
+        id: v.id,
+        title: v.title,
+        disabled: "Tectonic plates are off. Turn them on in stage 2.",
+      };
     if (viewHasData(v, world)) return { id: v.id, title: v.title, disabled: null };
     const owners = [...new Set(v.needs.map((l) => stageOfLayer(l)).filter((s) => !!s))];
     const names = owners.map((o) => stages.find((s) => s.id === o)?.title ?? o).join(" or ");

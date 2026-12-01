@@ -230,7 +230,12 @@ export function drawPins(
   const boxes: LabelBox[] = [];
   const spots = new Map<string, { x: number; y: number; text: string }>();
   const ruined = new Set(pins.points.filter((p) => p.ruin).map((p) => p.id));
-  for (const p of pins.points) {
+  // Volcanoes are drawn last, over the other pins, so the few of them can be found among the many dots.
+  const ordered = [
+    ...pins.points.filter((p) => p.kind !== "volcano"),
+    ...pins.points.filter((p) => p.kind === "volcano"),
+  ];
+  for (const p of ordered) {
     const at = drag && drag.id === p.id ? drag.position : p.position;
     const q = project(mode, at, w, h, camera);
     if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) continue;
@@ -238,6 +243,22 @@ export function drawPins(
     const selected = pins.selected === p.id;
     if (p.kind === "settlement" && (p.size || p.ruin)) {
       settlementMark(ctx, q.x, q.y, p.size, p.ruin === true, p.locked, unit);
+    } else if (p.kind === "volcano") {
+      // A red triangle 11 px wide and 10 high with a white dot near its apex.
+      ctx.beginPath();
+      ctx.moveTo(q.x, q.y - 5 * unit);
+      ctx.lineTo(q.x + 5.5 * unit, q.y + 5 * unit);
+      ctx.lineTo(q.x - 5.5 * unit, q.y + 5 * unit);
+      ctx.closePath();
+      ctx.fillStyle = "#d2452b";
+      ctx.fill();
+      ctx.lineWidth = 1.5 * unit;
+      ctx.strokeStyle = p.locked ? "rgba(255,255,255,0.95)" : "#11161e";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(q.x, q.y - 1.5 * unit, 1.5 * unit, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
     } else {
       ctx.beginPath();
       if (p.kind === "settlement") ctx.rect(q.x - 3 * unit, q.y - 3 * unit, 6 * unit, 6 * unit);

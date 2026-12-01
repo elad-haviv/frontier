@@ -246,6 +246,27 @@ year is written as days plus hours with a short last day. Eclipse wording follow
 gas giants get no tide box. The step buttons are two rows of four, and the picture, time control
 and list come in that order. Stored data is unchanged.
 
+### Sixth review (see `stage-36-world-wizard-review-6.md`)
+
+Changed since (tectonic plates): forward mode seeds its plates the way fitted mode does (each big
+continent has plate hearts of its own and rides as a whole), defaults to 100 million years, and the
+panel says what happened to the land ("Land: 30% at the start, 28% today. Your 15 landmasses became
+8."), with a warning and two one-click fixes when the continents broke up. Ranges are narrow (500 km
+either side of a collision, 380 km behind a subduction zone), only continent meeting continent raises
+ranges along the way, at most 6% of the land keeps them, and if more than 9% of the land would stand
+above about 3,000 m the ranges are lowered together; peaks stop at 5,400 m (the top of the height
+key is 5,500) with Mountain scale 1. Places and rivers are hidden while the time slider looks back
+(they are today's), faded before the rebuild, and start off on the Plates layer. The stage can be
+**off** in the pipeline ("Off (optional)", dashed hollow dot), the off panel says what turning it on
+changes and offers "Turn on: fit to my land" and "Turn on: move my land"; "Turn plates off" is always
+at the bottom. The key lists only the boundary kinds in the frame with their length; boundaries are
+drawn in patterns (teeth, ticks, double line, dashes, dots), plates in twelve muted fills coloured so
+neighbours differ; short runs of another kind are absorbed (600 km) and lines simplified. The time
+bar is "Geological time" with a tick per step and sits under the map on a phone; fitted mode keeps
+its place with a line that offers "Move my land". Volcanoes are red triangles drawn over the other
+pins. Stored data is unchanged except that a world that never set a history length now gets 100
+million years instead of 200.
+
 ### Region level
 
 - Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"
@@ -414,7 +435,7 @@ switch. While it is off, "Run everything", "Run what's out of date" and the firs
 stage by (`StageDef.skipWhen`; running it by name still builds it), the stages that read it
 (heights, erosion, landmarks, resources) see no plates, and the surface is exactly the one the
 world had before (a test loads a record from before and compares every raster). Turning it on is an
-undoable edit with a "Use tectonics" button; "Stop using tectonics" (under Advanced) turns it off
+undoable edit with a "Turn on" button (fit to my land, or move my land); "Turn plates off" (at the foot of the panel) turns it off
 again, the stage then makes nothing and what follows goes back to being built without plates.
 The reader stages declare the plates as an optional dependency, the way they declare erosion, so
 turning tectonics on, changing it or off marks them out of date with the reason "Tectonic plates
@@ -434,14 +455,14 @@ that paints a plate's number on `plates.start`, the plate map at the start (forw
 the stage is made again at once when the stroke ends (the only stage that is: it takes a fraction
 of a second at the preview size).
 
-**Forward.** The crust is the start. At any time t a cell of the world holds what, at the start,
+**Forward.** The crust is the start, and the plates are seeded as in fitted mode (below), so a continent rides on plates of its own as a whole and breaks up only where a boundary was put through it. At any time t a cell of the world holds what, at the start,
 lay where each plate would have to have come from to be there; this is a closed form of the
 start, so there is no step-by-step drift, and scrubbing the timeline is exact. Where two plates
 cover a cell the plates are closing: continental crust stays on top of ocean crust, and of two
 of a kind the plate with the lower rank does (the ocean plate with the higher rank dives). Where
 none covers it they are opening: new ocean crust, given to the plate it grew from. A one-cell gap
 between continental cells is the grid's rounding and is closed with continental crust. The span
-is a setting (50 to 600 million years, 200 by default), the timeline has ten steps and eleven
+is a setting (50 to 600 million years, 100 by default), the timeline has ten steps and eleven
 snapshots (`plates.snap.{plate,crust,edge}.NN`), the last is the frozen present. The heights
 are built from the present crust (`plates.crust`), so forward mode moves the land. The crust
 stage's own layer is still the start. Continental crust that two plates push together is lost to
@@ -451,7 +472,7 @@ the overlap, so the land share usually falls a little in forward mode.
 to three plate hearts inside it and its cells may only belong to those plates, so a boundary never
 cuts a continent that has a plate of its own in two; a continent too small for a plate of its own
 goes whole to the plate that held most of it; the remaining plates fill the oceans. Motions are
-made up and chosen as above; the map says "Inferred: fitted to your land, nothing moved" and there
+made up and chosen as above; the map says "Fitted to your land: nothing moved" and there
 is no time slider. Ages of the ranges in inferred mode are made up from the place (young at the
 active boundaries, old in the belts inside the continents).
 

@@ -192,6 +192,10 @@ export function describe(kind: string, props: Record<string, unknown>): string {
   if (thick !== null) bits.push(`${thick.toLocaleString("en")} m of ice`);
   if (typeof props["size"] === "string") bits.push(String(props["size"]).replace(/-/g, " "));
   if (props["salt"] === true) bits.push("salt");
+  if (kind === "volcano") {
+    if (props["origin"] === "hotspot") bits.push("over a hot spot");
+    else if (props["origin"] === "subduction zone") bits.push("where a plate dives under");
+  }
   const base = kindWords(kind).singular;
   return bits.length ? `${base}, ${bits.join(", ")}` : base;
 }

@@ -157,9 +157,9 @@ test("a fresh world offers to build and lists all 11 stages, all of which can ru
   ]) {
     await expect(chip(page, t)).toHaveText("Empty");
   }
-  // Tectonic plates is built too, but optional: building the world leaves it empty.
+  // Tectonic plates is built too, but optional: it says it is off until it is turned on.
   for (const t of ["Tectonic plates"]) {
-    await expect(chip(page, t)).toHaveText("Empty");
+    await expect(chip(page, t)).toHaveText("Off (optional)");
     await expect(stage(page, t).getByRole("button").first()).toBeVisible();
   }
   await expect(page.getByRole("button", { name: /Build from seed/ })).toBeVisible();

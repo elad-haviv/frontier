@@ -43,6 +43,7 @@ import {
   erosionRgb,
   heightRgb,
   plateRgb,
+  plateSlots,
   iceThicknessRgb,
   oceanRgb,
   precipRgb,
@@ -908,9 +909,10 @@ function platesView(world: RenderWorld, opts: ViewOptions): Uint8ClampedArray {
     world.raster("plates.crust") ||
     world.raster("crust.mask");
   if (!plate) return fillGrey(grid);
+  const slots = plateSlots(grid, plate as Uint8Array);
   const out = new Uint8ClampedArray(grid.count * 4);
   for (let i = 0; i < grid.count; i++) {
-    plateRgb(plate[i]!, crust ? crust[i]! > 0 : true, rgb);
+    plateRgb(slots[plate[i]!] ?? plate[i]!, crust ? crust[i]! > 0 : true, rgb);
     put(out, i, rgb[0], rgb[1], rgb[2]);
   }
   return out;

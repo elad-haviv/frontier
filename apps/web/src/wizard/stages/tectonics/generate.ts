@@ -3,10 +3,12 @@
  *
  * The same seed, plate count and re-roll always make the same plates. The partition is a
  * weighted Voronoi split of the sphere whose boundaries are bent by two noise fields, so plates
- * are uneven, as real ones are. In "forward" mode the plates are scattered over the whole planet.
- * In "inferred" mode the crust is today's and must not move, so the plates are fitted to it: each
+ * are uneven, as real ones are. In both modes the plates are fitted to the crust of stage 1: each
  * big continent sits wholly inside plates of its own (a boundary may cross an ocean or hug a
- * coast, never cut a continent unless it is huge), and the rest of the plates fill the oceans.
+ * coast, never cut a continent unless it is huge), and the rest of the plates fill the oceans. In
+ * "inferred" mode the crust is today's and nothing moves; in "forward" mode it is the start, and the
+ * continents then ride on their plates as wholes (they break up only where a boundary was put
+ * through them: by a huge size, a brush stroke, or a plate pinned by hand).
  *
  * Motions are drawn several times and the most plausible draw is kept (some plates closing, some
  * opening, some sliding), because a random draw is often all one thing.
@@ -70,6 +72,20 @@ export function continents(grid: Grid, crust: Uint8Array): { cells: number[]; ar
   return out.sort((a, b) => b.area - a.area || a.cells[0]! - b.cells[0]!);
 }
 
+/** A landmass counts when it is at least this share of the planet: 20 cells of the full-size grid. */
+const MIN_LANDMASS_SHARE = 20 / 55296;
+
+/** How much of the planet is land (0..1) and how many landmasses there are (the tiny specks are not counted). */
+export function landSummary(grid: Grid, crust: Uint8Array): { share: number; landmasses: number } {
+  let land = 0;
+  for (let i = 0; i < grid.count; i++) if (crust[i]) land += grid.area[i]!;
+  const whole = 4 * Math.PI;
+  const landmasses = continents(grid, crust).filter(
+    (c) => c.area / whole >= MIN_LANDMASS_SHARE,
+  ).length;
+  return { share: land / whole, landmasses };
+}
+
 /** The point on the sphere farthest from all of `have`, out of `tries` random candidates. */
 function farthest(rng: Rng, have: readonly Vec3[], tries: number, ok: (v: Vec3) => boolean): Vec3 {
   let best: Vec3 = rng.onSphere();
@@ -108,7 +124,7 @@ function chooseCentres(
   // bit set over plate numbers is too wide, so a continent number; -1 elsewhere.
   let owner: Int16Array | null = null;
   const free = (): number[] => centres.flatMap((c, i) => (c ? [] : [i]));
-  if (settings.mode === "inferred") {
+  {
     owner = new Int16Array(grid.count).fill(-1);
     const conts = continents(grid, crust);
     const mean = (4 * Math.PI) / count;
@@ -130,8 +146,7 @@ function chooseCentres(
   }
   const have = (): Vec3[] => centres.filter((v): v is Vec3 => v !== null);
   for (const slot of free()) {
-    const inOcean = (v: Vec3) =>
-      settings.mode !== "inferred" || !crust[cellAt(grid, v[0], v[1], v[2])];
+    const inOcean = (v: Vec3) => !crust[cellAt(grid, v[0], v[1], v[2])];
     centres[slot] = farthest(rng, have(), 40, inOcean);
   }
   return { centres: centres as Vec3[], fixed, owner };
@@ -308,8 +323,8 @@ export function generatePlates(grid: Grid, input: PlateInput): PlateSet {
     for (let o = 0; o < ownerPlates.length; o++) ownerPlates[o] ??= [];
   }
   const start = partition(grid, centres, weights, bend, fields, owner, ownerPlates);
-  // In inferred mode no continent that has no plate of its own (the small ones) is cut either: it
-  // goes to the plate that held most of it.
+  // No continent that has no plate of its own (the small ones) is cut either: it goes to the plate
+  // that held most of it.
   if (owner) keepWhole(grid, crust, owner, start);
 
   // Motions: several draws, the most plausible kept; hand-set poles and rates stay as set.

@@ -62,6 +62,8 @@ export interface ControlsProps {
   empty?: boolean;
   /** Runs this stage, after whatever it reads that is not made yet. */
   run?: () => void;
+  /** Makes this stage again at once, with no comparison to confirm (for a quick stage that follows a slider). */
+  remake?: () => void;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */

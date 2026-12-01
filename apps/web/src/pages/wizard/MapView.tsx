@@ -133,6 +133,10 @@ export interface MapViewProps {
   tectonics?: TectonicsDraw | undefined;
   /** The Plates layer's step of the timeline (the present when left out). */
   tectonicStep?: number | undefined;
+  /** How opaque the places, rivers and routes are drawn (1 when left out): the Plates layer fades them. */
+  overlayAlpha?: number | undefined;
+  /** The id of a text that describes the map for a screen reader. */
+  describedBy?: string | undefined;
   children?: ReactNode;
 }
 
@@ -179,6 +183,8 @@ export function MapView(props: MapViewProps) {
     pick,
     tectonics,
     tectonicStep,
+    overlayAlpha = 1,
+    describedBy,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -295,6 +301,8 @@ export function MapView(props: MapViewProps) {
     if (source) {
       const feats = (compare ? (show === "before" ? compare.before : compare.after) : frame)
         ?.features;
+      ctx.save();
+      ctx.globalAlpha = overlayAlpha;
       const overlay = drawOverlays(
         ctx,
         mode,
@@ -311,6 +319,7 @@ export function MapView(props: MapViewProps) {
         },
         scale,
       );
+      ctx.restore();
       if (tectonics && !compare) drawTectonics(ctx, mode, w, h, cam, tectonics, scale);
       // What lies over the map (the key, the pickers) is not written under.
       const occupied = occupiedBoxes(box.current, scale);
@@ -331,6 +340,8 @@ export function MapView(props: MapViewProps) {
           ctx.restore();
         }
       } else if (!compare) civBoxes = drawCiv(ctx, mode, w, h, cam, civ, scale, occupied);
+      ctx.save();
+      ctx.globalAlpha = overlayAlpha;
       const placed =
         pins && !compare
           ? drawPins(
@@ -350,6 +361,7 @@ export function MapView(props: MapViewProps) {
               [...civBoxes, ...occupied],
             )
           : [];
+      ctx.restore();
       if (travel && !compare) drawTravel(ctx, mode, w, h, cam, travel, scale);
       markers.current = [...overlay, ...placed].map((m) => ({
         ...m,
@@ -400,6 +412,7 @@ export function MapView(props: MapViewProps) {
     civPair,
     travel,
     tectonics,
+    overlayAlpha,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would
@@ -720,6 +733,7 @@ export function MapView(props: MapViewProps) {
       data-sea={seaRoom ? undefined : "off"}
       role="group"
       aria-label="World map. Drag or use the arrow keys to turn it, the wheel or plus and minus to zoom."
+      aria-describedby={describedBy}
       tabIndex={0}
       onPointerDown={down}
       onPointerMove={move}

@@ -248,7 +248,7 @@ export const platesSettingsSchema = z.object({
   /** "Roll again" for the plates alone (named so it is not mistaken for the land's own roll). */
   reroll: z.number().int().catch(0),
   /** Forward mode: how many million years the plates move the crust. */
-  spanMyr: num(200, 50, 600),
+  spanMyr: num(100, 50, 600),
   /** How many hotspots (plumes under the plates that make island chains). */
   hotspots: z.number().int().min(0).max(10).catch(4),
   /** Per plate (by its number as text): what the author set by hand. */

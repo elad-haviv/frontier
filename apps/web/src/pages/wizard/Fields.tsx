@@ -22,6 +22,8 @@ export interface SliderProps {
   random?: () => number;
   hint?: ReactNode;
   disabled?: boolean;
+  /** The pointer or key was let go after changing the value (for a quick stage that follows the slider). */
+  onCommit?: () => void;
 }
 
 const STEPS = 1000;
@@ -38,6 +40,7 @@ export function Slider({
   random,
   hint,
   disabled,
+  onCommit,
 }: SliderProps) {
   const id = useId();
   const log = scale === "log";
@@ -78,6 +81,15 @@ export function Slider({
         disabled={disabled}
         aria-valuetext={format(value)}
         onChange={(e) => onChange(fromPos(Number(e.target.value)))}
+        onPointerUp={onCommit}
+        onKeyUp={
+          onCommit
+            ? (e) =>
+                e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End"
+                  ? onCommit()
+                  : undefined
+            : undefined
+        }
       />
       {hint && <p className="ww-hint">{hint}</p>}
     </div>

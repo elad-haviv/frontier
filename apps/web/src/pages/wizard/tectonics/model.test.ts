@@ -8,9 +8,12 @@ import {
 } from "../../../wizard/core/worldState.ts";
 import type { Frame, StageRow } from "../../../wizard/engine/index.ts";
 import {
+  PLATE_LAND_HEX,
   colourCells,
   legendOf,
   makeGrid,
+  plateRgb,
+  plateSlots,
   viewHasData,
   VIEWS,
   worldOf,
@@ -27,6 +30,10 @@ import { staleChain } from "../viewModel.ts";
 import { PLATES_LATER } from "./Controls.tsx";
 import {
   NO_TECTONICS,
+  type PlateInfo,
+  boundaryLengths,
+  landChange,
+  plateLabel,
   platesOfFrame,
   presentStep,
   snapshotCount,
@@ -56,12 +63,15 @@ describe("the screen's tectonics", () => {
     expect(platesOfFrame(null)).toEqual([]);
     expect(snapshotCount(f)).toBe(11);
     expect(presentStep(f)).toBe(10);
-    expect(stepWords(10, 11, 200)).toBe("Present");
-    expect(stepWords(5, 11, 200)).toBe("100 Myr ago");
-    expect(stepWords(0, 11, 200)).toBe("Start, 200 Myr ago");
-    expect(stepWords(0, 1, 200)).toBe("Present");
+    expect(stepWords(10, 11, 200)).toBe("Today");
+    expect(stepWords(5, 11, 200)).toBe("100 million years ago");
+    expect(stepWords(0, 11, 200)).toBe("Start, 200 million years ago");
+    expect(stepWords(0, 1, 200)).toBe("Today");
     const lines = tectonicsLines(f);
-    expect(lines[0]).toMatch(/^10 plates meet along \d+ stretches of boundary/);
+    expect(lines[0]).toMatch(
+      /^10 plates\. Where they meet: [\d,]+ km pull apart, [\d,]+ km dive under, [\d,]+ km crush together, [\d,]+ km slide past\.$/,
+    );
+    expect(lines.join(" ")).not.toMatch(/stretch/);
     expect(tectonicsLines(null)).toEqual([]);
   });
 
@@ -95,17 +105,94 @@ describe("the screen's tectonics", () => {
     expect(present.length).toBe(grid.count * 4);
     expect(Array.from(present)).not.toEqual(Array.from(start));
     for (let i = 0; i < grid.count; i++) expect(present[i * 4 + 3]).toBe(255);
+    // Without a frame's numbers the key lists every kind; one swatch stands for every plate colour.
     const legend = legendOf("plates");
-    expect(legend.stops.map((s) => s.label)).toEqual(
-      expect.arrayContaining([
-        "Subduction zone",
-        "Collision",
-        "Rift or spreading ridge",
-        "Hotspot",
-      ]),
+    expect(legend.stops.map((s) => s.label)).toEqual([
+      "Each colour is one plate: light over land crust, dark over ocean crust",
+      "Ocean plate dives under",
+      "Plates crush together",
+      "Plates pull apart",
+      "Plates slide past each other",
+      "Hot spot chain",
+      "Plate's drift (longer is faster)",
+    ]);
+    expect(legend.stops.map((s) => s.mark)).toEqual([
+      "plate",
+      "line-subduction",
+      "line-collision",
+      "line-rift",
+      "line-transform",
+      "line-hotspot",
+      "arrow",
+    ]);
+    // With the frame's numbers only the kinds that are there are listed, with their length.
+    const lengths = boundaryLengths(f);
+    const counted = legendOf("plates", {
+      plates: { lengthKm: lengths, hotspots: 0 },
+    }).stops.map((s) => s.label);
+    expect(counted.some((l) => l.startsWith("Hot spot"))).toBe(false);
+    for (const [word, km] of [
+      ["Ocean plate dives under", lengths.subduction],
+      ["Plates pull apart", lengths.rift],
+    ] as const)
+      expect(counted.find((l) => l.startsWith(word))).toBe(
+        `${word} · ${Math.round(km).toLocaleString("en-US")} km`,
+      );
+    const none = legendOf("plates", {
+      plates: { lengthKm: { subduction: 0, collision: 0, rift: 5, transform: 0 }, hotspots: 1 },
+    }).stops.map((s) => s.label);
+    expect(none.filter((l) => l.includes("km"))).toEqual(["Plates pull apart · 5 km"]);
+  });
+
+  it("gives neighbouring plates different fills, from one set of twelve that avoids the line colours", async () => {
+    const f = await frameOf("inferred");
+    const grid = makeGrid(PREVIEW_N);
+    const plate = f.rasters["plates.id"] as Uint8Array;
+    const slots = plateSlots(grid, plate);
+    for (let i = 0; i < grid.count; i++)
+      for (let q = 0; q < 4; q++) {
+        const j = grid.nbr4[i * 4 + q]!;
+        if (plate[i] !== plate[j]) expect(slots[plate[i]!]).not.toBe(slots[plate[j]!]);
+      }
+    expect(PLATE_LAND_HEX).toHaveLength(12);
+    expect(new Set(PLATE_LAND_HEX).size).toBe(12);
+    // Land crust is light, ocean crust dark, in the same hue family.
+    const land = plateRgb(3, true);
+    const sea = plateRgb(3, false);
+    expect(land[0] + land[1] + land[2]).toBeGreaterThan((sea[0] + sea[1] + sea[2]) * 1.5);
+    // The plates list reads the same slot the map paints.
+    expect(platesOfFrame(f).map((p) => p.slot)).toEqual(
+      platesOfFrame(f).map((p) => slots[p.index]),
     );
-    // Light over continental crust, dark over ocean crust.
-    expect(legend.stops[0]!.colour).not.toBe(legend.stops[1]!.colour);
+  });
+
+  it("says what happened to the land in forward mode, and nothing in fitted mode", async () => {
+    const f = await frameOf("forward");
+    const c = landChange(f)!;
+    expect(c.line).toMatch(
+      /^Land: \d+% of the planet at the start, \d+% today\. Your \d+ landmasses? became \d+\.$/,
+    );
+    expect(c.startShare).toBeCloseTo(0.3, 1);
+    expect(c.broke).toBe(false);
+    expect(landChange(await frameOf("inferred"))).toBeNull();
+    expect(landChange(null)).toBeNull();
+  });
+
+  it("names a plate by what is on it", () => {
+    const base = platesOfFrame(null);
+    expect(base).toEqual([]);
+    const p = { name: "Plate 1", continental: 0.5, under: ["Tovik", "Hudal"] } as PlateInfo;
+    expect(plateLabel(p)).toBe("Plate 1, under Tovik and Hudal");
+    expect(plateLabel({ ...p, under: [], continental: 0 })).toBe("Plate 1, ocean");
+    expect(plateLabel({ ...p, under: [] })).toBe("Plate 1, bare land");
+  });
+
+  it("knows which side of a subduction line the plate on top lies, for the teeth", async () => {
+    const f = await frameOf("inferred");
+    const d = tectonicsDraw(f, null);
+    const sub = d.lines.filter((l) => l.kind === "subduction");
+    expect(sub.length).toBeGreaterThan(0);
+    for (const l of d.lines) expect([1, -1]).toContain(l.side);
   });
 
   it("has a brush that draws a plate, and lists what is coming later", () => {

@@ -13,9 +13,11 @@ import {
   platesSettingsSchema,
 } from "../../../wizard/index.ts";
 import { Icon } from "../../../components/ui/Icon.tsx";
-import { Advanced, Choice, Slider, rand } from "../Fields.tsx";
+import { plateRgb, rgbHex } from "../../../wizard/index.ts";
+import { Choice, Slider, rand } from "../Fields.tsx";
 import type { ControlsProps } from "../StageControls.tsx";
-import { type PlateInfo, platesOfFrame, tectonicsLines } from "./model.ts";
+import { setTools } from "../tools/toolsStore.ts";
+import { type PlateInfo, landChange, platesOfFrame, plateLabel, tectonicsLines } from "./model.ts";
 import {
   headingAt,
   motionDegrees,
@@ -37,7 +39,7 @@ const mut =
   };
 
 export const PLATES_ABOUT =
-  "Divides the planet into plates that drift, collide and pull apart. It decides where mountain ranges, trenches, island chains and old basins are. It is optional: a world without it is built from the land and sea as they are.";
+  "Divides the planet into plates that drift, collide and pull apart. It decides where mountain ranges, trenches, island chains and old basins are.";
 
 /** What is in the spec's tectonics section and is not built yet. */
 export const PLATES_LATER = [
@@ -64,33 +66,53 @@ const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export const compassOf = (deg: number): string =>
   COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]!;
 
-export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProps) {
+export function PlatesControls({ inputs, edit, frame, empty, run, remake }: ControlsProps) {
   const s = platesOf(inputs);
   const plates = platesOfFrame(frame ?? null);
   const lines = tectonicsLines(frame ?? null);
+  const land = landChange(frame ?? null);
+  const turnOn = (mode: PlatesSettings["mode"]) => {
+    edit(
+      mode === "inferred" ? "Use tectonics: fit to my land" : "Use tectonics: move my land",
+      mut((p) => {
+        p.enabled = true;
+        p.mode = mode;
+      }),
+    );
+    run?.();
+  };
   if (!s.enabled) {
     return (
       <>
         <section className="ww-reads" aria-label="Tectonics is off">
-          <h4>Not used in this world</h4>
-          <p>
-            Heights are built from the land and sea as they are. Turn tectonics on to put plates
-            under them: mountains then rise where plates meet, and trenches, island chains and old
-            basins follow.
+          <h4>Plates are off in this world</h4>
+          <p className="ww-hint">
+            Your heights are built straight from the land and sea you drew. With plates, mountains
+            rise where plates push together, trenches and volcanoes form where one dives under
+            another, and lines of volcanic islands appear over hot spots.
           </p>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              edit(
-                "Use tectonics",
-                mut((p) => void (p.enabled = true)),
-              );
-              run?.();
-            }}
-          >
-            Use tectonics
-          </button>
+          <section className="ww-reads ww-turning-on" aria-label="Turning plates on">
+            <h4>Turning plates on</h4>
+            <ul>
+              <li>
+                Heights and the 8 stages after it will be out of date. Nothing changes until you run
+                them.
+              </li>
+              <li>
+                Fit to my land keeps your coastlines. Move my land drifts them and can change them a
+                lot.
+              </li>
+              <li>Undo, or Turn plates off, puts everything back.</li>
+            </ul>
+          </section>
+          <div className="ww-row ww-turn-on">
+            <button type="button" className="primary" onClick={() => turnOn("inferred")}>
+              Turn on: fit to my land
+            </button>
+            <button type="button" className="ww-ghost" onClick={() => turnOn("forward")}>
+              Turn on: move my land
+            </button>
+          </div>
         </section>
         <ComingLater />
       </>
@@ -107,7 +129,7 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
   return (
     <>
       <Choice
-        label="How the plates are made"
+        label="What happens to the land you drew"
         value={s.mode}
         options={[
           {
@@ -130,8 +152,8 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
       />
       <p className="ww-hint">
         {s.mode === "inferred"
-          ? "Inferred: the land and sea you made is today's. The plates and their boundaries are proposed to fit it, and nothing is moved. They are marked “inferred” on the map."
-          : "Forward: the land and sea you made is where the history starts. The plates carry it for the span below, and the heights are built from where it ends up, the present."}
+          ? "Your land and sea stay exactly as drawn. Plates are fitted under them to explain where mountains and trenches go."
+          : "Your land and sea are the start. The plates carry them for the time below, and the world is built from where they end up. Coastlines can change a lot."}
       </p>
       <Slider
         label="Plates"
@@ -166,11 +188,11 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
             )
           }
           random={() => Math.round(rand(100, 400) / 10) * 10}
-          hint="How long the plates move the land. The time slider under the map goes from the start to the present."
+          hint="How long the plates move the land. The time slider under the map goes from the start to today."
         />
       )}
       <Slider
-        label="Hotspots"
+        label="Hot spots"
         value={s.hotspots}
         min={0}
         max={10}
@@ -178,13 +200,13 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
         format={(v) => String(v)}
         onChange={(v) =>
           edit(
-            "Hotspots",
+            "Hot spots",
             mut((p) => void (p.hotspots = v)),
             "plates.hotspots",
           )
         }
         random={() => Math.round(rand(2, 7))}
-        hint="Plumes under the plates. Each leaves a chain of volcanic islands behind the plate's drift."
+        hint="Hot spots deep under the crust punch up volcanoes. As a plate drifts over one, it leaves a line of volcanic islands, oldest farthest away."
       />
       <div className="ww-row">
         <button
@@ -214,12 +236,64 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
             {lines.map((l) => (
               <li key={l}>{l}</li>
             ))}
+            {land && <li data-testid="land-change">{land.line}</li>}
           </ul>
+          {land?.broke && s.mode === "forward" && (
+            <div className="ww-warn" role="status" data-testid="continents-broke">
+              <b>Your continents broke up.</b>
+              <p>
+                The plates tore them apart and pushed some of the land under other land. For a world
+                closer to what you drew, use fewer plates, a shorter history, or Fit to my land.
+              </p>
+              <div className="ww-row">
+                {s.spanMyr > 100 && (
+                  <button
+                    type="button"
+                    className="ww-ghost"
+                    onClick={() => {
+                      edit(
+                        "Shorten the history to 100 million years",
+                        mut((p) => void (p.spanMyr = 100)),
+                      );
+                      run?.();
+                    }}
+                  >
+                    Shorten to 100 million years
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ww-ghost"
+                  onClick={() => {
+                    edit(
+                      "Switch to Fit to my land",
+                      mut((p) => void (p.mode = "inferred")),
+                    );
+                    run?.();
+                  }}
+                >
+                  Switch to Fit to my land
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
       {plates.length > 0 && (
         <section className="ww-plates-list" aria-label="Each plate">
           <h4>Each plate</h4>
+          <p className="ww-hint ww-reshape">
+            <b>Reshape a plate:</b> pick{" "}
+            <button
+              type="button"
+              className="ww-linkish"
+              onClick={() => setTools({ brushOn: true })}
+            >
+              Brush
+            </button>{" "}
+            above the map (B), choose Draw a plate and the plate, and paint.
+            {s.mode === "forward" ? " The map then shows the start of the history." : ""}
+          </p>
           <ul>
             {plates.map((pl) => (
               <PlateRow
@@ -227,6 +301,7 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
                 plate={pl}
                 override={s.overrides[String(pl.index)]}
                 setOverride={(patch, label, key) => setOverride(pl.index, patch, label, key)}
+                commit={() => remake?.()}
                 reset={() =>
                   edit(
                     `Put ${pl.name} back`,
@@ -238,28 +313,24 @@ export function PlatesControls({ inputs, edit, frame, empty, run }: ControlsProp
           </ul>
         </section>
       )}
-      <Advanced>
-        <p className="ww-hint">
-          Drawing plate boundaries by hand: turn the brush on (B) and paint a plate&rsquo;s area;
-          then run this stage.
-        </p>
+      <div className="ww-turn-off">
         <button
           type="button"
           className="ww-ghost"
           onClick={() =>
             edit(
-              "Stop using tectonics",
+              "Turn plates off",
               mut((p) => void (p.enabled = false)),
             )
           }
         >
-          Stop using tectonics
+          Turn plates off
         </button>
         <p className="ww-hint">
           The heights and what follows go back to being built without plates. Run what is out of
           date to see it.
         </p>
-      </Advanced>
+      </div>
       <ComingLater />
     </>
   );
@@ -269,11 +340,14 @@ function PlateRow({
   plate,
   override,
   setOverride,
+  commit,
   reset,
 }: {
   plate: PlateInfo;
   override: PlateOverride | undefined;
   setOverride: (patch: PlateOverride, label: string, key?: string) => void;
+  /** A slider was let go: the plates are made again so the arrow follows. */
+  commit: () => void;
   reset: () => void;
 }) {
   const centre = latLonToVec(plate.centreLat * RAD, plate.centreLon * RAD);
@@ -302,13 +376,42 @@ function PlateRow({
     <li className="ww-plate">
       <details>
         <summary>
-          <span className="ww-plate-name">{plate.name}</span>
+          <i
+            className="ww-plate-swatch"
+            style={{ background: rgbHex(plateRgb(plate.slot, true)) }}
+            aria-hidden="true"
+          />
+          <span className="ww-plate-name">{plateLabel(plate)}</span>
           <span className="ww-plate-sum">
             {head.speed.toFixed(1)} cm a year, {compassOf(head.azimuthDeg)}
             {locked ? " · kept" : override ? " · changed" : ""}
           </span>
         </summary>
         <div className="ww-plate-body">
+          <div
+            className="ww-compass"
+            role="group"
+            aria-label={`${plate.name} direction, by compass point`}
+          >
+            {COMPASS.map((c, k) => (
+              <button
+                key={c}
+                type="button"
+                className="ww-ghost"
+                aria-pressed={compassOf(head.azimuthDeg) === c}
+                onClick={() => {
+                  setOverride(
+                    heading(k * 45, Math.max(0.2, head.speed)),
+                    `Turn ${plate.name}`,
+                    `${key}.dir`,
+                  );
+                  commit();
+                }}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
           <Slider
             label={`${plate.name} direction`}
             value={Math.round(head.azimuthDeg)}
@@ -320,7 +423,8 @@ function PlateRow({
               setOverride(heading(v, Math.max(0.2, head.speed)), `Turn ${plate.name}`, `${key}.dir`)
             }
             random={() => Math.round(rand(0, 359))}
-            hint="The way the plate's heart moves, as a compass bearing."
+            onCommit={commit}
+            hint="Which way this plate drifts, measured at its middle."
           />
           <Slider
             label={`${plate.name} speed`}
@@ -333,6 +437,7 @@ function PlateRow({
               setOverride(heading(head.azimuthDeg, v), `Speed of ${plate.name}`, `${key}.speed`)
             }
             random={() => Math.round(rand(1, 9) * 10) / 10}
+            onCommit={commit}
             hint="Earth's plates move 1 to 10 cm a year."
           />
           <div className="ww-row">
@@ -360,9 +465,11 @@ function PlateRow({
               <Icon icon={locked ? Lock : LockOpen} size="sm" />{" "}
               {locked ? "Kept when rolling" : "Keep when rolling"}
             </button>
-            <button type="button" className="ww-ghost" disabled={!override} onClick={reset}>
-              Put it back
-            </button>
+            {override && (
+              <button type="button" className="ww-ghost" onClick={reset}>
+                Undo my changes to {plate.name}
+              </button>
+            )}
           </div>
           <p className="ww-hint">
             {Math.round(plate.share * 100)}% of the planet, {Math.round(plate.continental * 100)}%

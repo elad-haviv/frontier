@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeGrid } from "../../wizard/index.ts";
+import { makeGrid, worldOf } from "../../wizard/index.ts";
 import type { Frame } from "../../wizard/engine/index.ts";
 import type { StageRow } from "../../wizard/engine/index.ts";
 import {
@@ -9,6 +9,9 @@ import {
   groupLayers,
   iceFigures,
   iceHoldsM,
+  STATUS_HELP,
+  STATUS_WORDS,
+  layerChoices,
   layerKeyText,
   staleChain,
   type LayerChoice,
@@ -186,5 +189,25 @@ describe("what the ice age adds to what the ice holds", () => {
     expect(figs.holds).toBeGreaterThan(0);
     expect(figs.extra).toBeGreaterThanOrEqual(0);
     expect(figs.extra).toBeLessThanOrEqual(figs.holds);
+  });
+});
+
+describe("the optional stage that is off (review 6)", () => {
+  it("is a status of its own, in words, with a help line", () => {
+    expect(STATUS_WORDS.off).toBe("Off (optional)");
+    expect(STATUS_HELP.off).toMatch(/left out/);
+  });
+
+  it("makes the Plates layer unavailable with the right reason: off is not the same as not run", () => {
+    const world = worldOf(makeGrid(8), {}, 0);
+    const stages = [{ id: "plates", title: "Tectonic plates" }] as StageRow[];
+    const run = layerChoices(world, stages, false).find((c) => c.id === "plates")!;
+    expect(run.disabled).toMatch(/Run Tectonic plates first/);
+    const off = layerChoices(world, stages, true).find((c) => c.id === "plates")!;
+    expect(off.disabled).toBe("Tectonic plates are off. Turn them on in stage 2.");
+    // No other layer is touched.
+    expect(
+      layerChoices(world, stages, true).filter((c) => c.disabled?.includes("off")),
+    ).toHaveLength(1);
   });
 });

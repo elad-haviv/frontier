@@ -82,22 +82,28 @@ test("Tectonics is optional: building the world leaves it empty and unused, and 
   const project = await ownProject(page, "Tectonics off", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
+  await expect(chip(page, "Tectonic plates")).toHaveText("Off (optional)");
   await build(page);
   // Run everything built the ten and passed the optional stage by.
-  await expect(chip(page, "Tectonic plates")).toHaveText("Empty");
+  await expect(chip(page, "Tectonic plates")).toHaveText("Off (optional)");
   // The Plates layer has nothing to show yet and says what to run.
   const plates = await layerControl(page, "Plates");
   await expect(plates).toHaveAttribute("aria-disabled", "true");
-  await expect(plates).toHaveAttribute("title", /Run Tectonic plates/);
+  await expect(plates).toHaveAttribute(
+    "title",
+    /Tectonic plates are off\. Turn them on in stage 2/,
+  );
   await page.keyboard.press("Escape");
   await pickStage(page, info, "Tectonic plates");
   await expect(page.getByRole("heading", { name: "2. Tectonic plates" })).toBeVisible();
-  await expect(page.getByText("Not used in this world")).toBeVisible();
+  await expect(page.getByText("Plates are off in this world")).toBeVisible();
+  const turning = page.getByRole("region", { name: "Turning plates on" });
+  await expect(turning).toContainText("Heights and the 8 stages after it will be out of date");
   const later = page.getByRole("region", { name: "Coming later" });
   await expect(later).toContainText("splitting in two");
   await expect(later).toContainText("alternative histories");
-  await expect(page.getByRole("button", { name: "Use tectonics" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on: fit to my land" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on: move my land" })).toBeVisible();
   await noSidewaysScroll(page);
 });
 
@@ -110,30 +116,47 @@ test("Use tectonics: the Plates layer, its key and its inferred label; heights s
   await open(page, project, id);
   await build(page);
   await pickStage(page, info, "Tectonic plates");
-  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await page.getByRole("button", { name: "Turn on: fit to my land" }).click();
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
   // The map now shows the plates, with its key and the label that says they are inferred.
   await expect.poll(() => currentLayer(page)).toBe("Plates");
-  await expect(page.getByTestId("plates-tag")).toContainText("Inferred");
+  await expect(page.getByTestId("plates-tag")).toContainText("Fitted to your land");
   const key = page.locator(".ww-legend");
   await expect(key.locator("summary")).toContainText("Tectonic plates");
   if (!(await key.evaluate((el) => (el as HTMLDetailsElement).open)))
     await key.locator("summary").click();
   for (const word of [
-    "Subduction zone",
-    "Collision",
-    "Rift or spreading ridge",
-    "Sliding",
-    "Hotspot",
+    "Each colour is one plate",
+    "Ocean plate dives under",
+    "Plates pull apart",
+    "Plates slide past each other",
+    "Hot spot chain",
+    "Plate's drift",
   ]) {
     await expect(key).toContainText(word);
   }
+  // The key never runs past the map: it scrolls inside it when it is too tall.
+  const mapBox = (await page.locator(".ww-map").boundingBox())!;
+  const keyBox = (await key.boundingBox())!;
+  expect(keyBox.y).toBeGreaterThanOrEqual(mapBox.y - 1);
+  expect(keyBox.y + keyBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height + 1);
+  // Places and rivers start off on this layer, and the sea-level handle is not shown.
+  if (info.project.name !== "phone")
+    await expect(page.getByRole("button", { name: "Places", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  await expect(page.locator(".ww-sea")).toHaveCount(0);
+  // The stage can be turned off from its panel at any time.
+  await expect(page.getByRole("button", { name: "Turn plates off" })).toBeVisible();
+  await expect(page.getByText("Reshape a plate:")).toBeVisible();
   // What the plates made, in words.
   await expect(page.getByRole("region", { name: "What the plates made" })).toContainText(
-    /\d+ plates meet/,
+    /\d+ plates\. Where they meet: [\d,]+ km pull apart/,
   );
   // There is no timeline in inferred mode: no time slider.
   await expect(page.getByTestId("tectonics-time")).toHaveCount(0);
+  await expect(page.getByTestId("tectonics-nohistory")).toContainText("No history");
   // The stages that read the plates are out of date, with the reason in plain words.
   await expect(chip(page, "Heights")).toHaveText("Out of date");
   await pickStage(page, info, "Heights");
@@ -150,28 +173,46 @@ test("Forward mode: the time slider moves the continents, from the start to the 
   await open(page, project, id);
   await build(page);
   await pickStage(page, info, "Tectonic plates");
-  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await page.getByRole("button", { name: "Turn on: fit to my land" }).click();
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
-  await page.getByText("Move my land").click();
+  await page.getByRole("button", { name: "Move my land" }).first().click();
   // The mode is a setting: the stage is out of date until it is run again.
   await expect(chip(page, "Tectonic plates")).toHaveText("Out of date");
   await (await runBar(page, /Run Tectonic plates/)).click();
   await keep(page);
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
-  const time = page.getByRole("slider", { name: "Time" });
+  const time = page.getByRole("slider", { name: "Geological time" });
   await expect(time).toBeVisible();
-  await expect(page.getByTestId("plates-tag")).toHaveText("Present");
+  // What happened to the land, as numbers: the start's land and landmasses against today's.
+  await expect(page.getByTestId("land-change")).toContainText(
+    /^Land: \d+% of the planet at the start, \d+% today\. Your \d+ landmasses? became \d+\.$/,
+  );
+  // On a phone the bar sits right under the map, above the step dots.
+  if (info.project.name === "phone") {
+    const bar = (await page.getByTestId("tectonics-time").boundingBox())!;
+    const dots = (await page.locator(".ww-dots").boundingBox())!;
+    const mapB = (await page.locator(".ww-map").boundingBox())!;
+    expect(bar.y).toBeGreaterThanOrEqual(mapB.y + mapB.height - 1);
+    expect(bar.y).toBeLessThan(dots.y);
+  }
+  await expect(page.getByTestId("plates-tag")).toHaveText(/^Today/);
   // Keyboard: the slider takes the arrow keys, Home goes to the start.
   await time.focus();
   await page.keyboard.press("Home");
   await expect(time).toHaveValue("0");
-  await expect(page.getByTestId("plates-tag")).toContainText(/Start, \d+ Myr ago/);
+  await expect(page.getByTestId("plates-tag")).toContainText(/Start, \d+ million years ago/);
+  // Looking back in time, today's places and rivers are not drawn, and their buttons say so.
+  if (info.project.name !== "phone") {
+    const places = page.getByRole("button", { name: "Places", exact: true });
+    await expect(places).toHaveAttribute("aria-disabled", "true");
+    await expect(places).toHaveAttribute("title", /hidden while you look back in time/);
+  }
   const start = await canvasBytes(page);
   await time.fill("5");
-  await expect(page.getByTestId("plates-tag")).toContainText(/\d+ Myr ago/);
+  await expect(page.getByTestId("plates-tag")).toContainText(/\d+ million years ago/);
   const middle = await canvasBytes(page);
   await time.fill("10");
-  await expect(page.getByTestId("plates-tag")).toHaveText("Present");
+  await expect(page.getByTestId("plates-tag")).toHaveText(/^Today/);
   const present = await canvasBytes(page);
   // The continents moved: three different pictures.
   expect(new Set([start, middle, present]).size).toBe(3);
@@ -189,7 +230,7 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
   await open(page, project, id);
   await build(page);
   await pickStage(page, info, "Tectonic plates");
-  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await page.getByRole("button", { name: "Turn on: fit to my land" }).click();
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
   // The plates: a count, and each one's compass direction and speed.
   const count = page.getByRole("slider", { name: "Plates", exact: true });
@@ -225,7 +266,7 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
   await expect(page.locator(".ww-stale-note")).toBeVisible();
 });
 
-test("Heights and landmarks read the plates, and Stop using tectonics gives the old world back", async ({
+test("Heights and landmarks read the plates, and Turn plates off gives the old world back", async ({
   page,
 }, info) => {
   test.setTimeout(240_000);
@@ -239,7 +280,7 @@ test("Heights and landmarks read the plates, and Stop using tectonics gives the 
   await pickStage(page, info, "Heights");
   const before = await canvasBytes(page);
   await pickStage(page, info, "Tectonic plates");
-  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await page.getByRole("button", { name: "Turn on: fit to my land" }).click();
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
   await (await runBar(page, /Run what.s out of date/)).click();
   await keep(page);
@@ -253,9 +294,7 @@ test("Heights and landmarks read the plates, and Stop using tectonics gives the 
   await expect(page.getByText(/Volcano/).first()).toBeAttached({ timeout: 10_000 });
   // Turn it off again: the same settings give the same heights as before.
   await pickStage(page, info, "Tectonic plates");
-  const advanced = page.getByText("Advanced", { exact: true });
-  await advanced.click();
-  await page.getByRole("button", { name: "Stop using tectonics" }).click();
+  await page.getByRole("button", { name: "Turn plates off" }).click();
   await (await runBar(page, /Run what.s out of date/)).click();
   await keep(page);
   for (const t of TEN) await expect(chip(page, t)).toHaveText("Generated", { timeout: 90_000 });
@@ -274,7 +313,7 @@ test("The brush draws a plate by hand, and the plates are made again when the st
   await open(page, project, id);
   await build(page);
   await pickStage(page, info, "Tectonic plates");
-  await page.getByRole("button", { name: "Use tectonics" }).click();
+  await page.getByRole("button", { name: "Turn on: fit to my land" }).click();
   await expect(chip(page, "Tectonic plates")).toHaveText("Generated", { timeout: 30_000 });
   const brush = page
     .getByRole("group", { name: "Pointer tool" })

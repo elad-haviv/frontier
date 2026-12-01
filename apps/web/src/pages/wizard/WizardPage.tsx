@@ -20,6 +20,7 @@ import {
   type ViewId,
   VIEW_IDS,
   makeGrid,
+  platesSettingsSchema,
   worldOf,
 } from "../../wizard/index.ts";
 import { createEngine } from "../../wizard/engine/index.ts";
@@ -73,8 +74,14 @@ import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
 import { useWords } from "../../components/Shell.tsx";
 import { fitMap, flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
-import { TectonicsBar } from "./tectonics/TimeBar.tsx";
-import { snapshotCount, stepWords, tectonicsDraw } from "./tectonics/model.ts";
+import { TectonicsBar, TectonicsNoHistory } from "./tectonics/TimeBar.tsx";
+import {
+  boundaryLengths,
+  snapshotCount,
+  stepWords,
+  tectonicsDraw,
+  tectonicsLines,
+} from "./tectonics/model.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
 import {
   MakeMaps,
@@ -283,6 +290,8 @@ function Wizard({ session }: { session: WizardSession }) {
   // The Plates layer's time slider: a step of the timeline (null: the present) and whether it plays.
   const [tectStep, setTectStep] = useState<number | null>(null);
   const [tectPlaying, setTectPlaying] = useState(false);
+  // The Plates layer keeps its own choice of what to draw over it: places and rivers start off there.
+  const [platesOverlays, setPlatesOverlays] = useState<Overlays | null>(null);
   // At a middle width the stage's controls sit under the map and can be folded away.
   const [foldRight, setFoldRight] = useState(false);
   const [mode, setMode] = useState<MapMode>("globe");
@@ -319,7 +328,7 @@ function Wizard({ session }: { session: WizardSession }) {
     setSelected(s);
     if (s === "planet") return;
     const v = PICK_VIEW[s];
-    if (v && !layerChoices(world, stages).find((c) => c.id === v)?.disabled) setView(v);
+    if (v && !layerChoices(world, stages, platesOff).find((c) => c.id === v)?.disabled) setView(v);
     if (PICK_SHOWS_PLACES.has(s)) setOverlays((o) => (o.features ? o : { ...o, features: true }));
     if (s === "civilisations") setOverlays((o) => (o.routes ? o : { ...o, routes: true }));
   };
@@ -576,13 +585,36 @@ function Wizard({ session }: { session: WizardSession }) {
   // The Plates layer: the timeline's steps, the one shown, and what to draw over the map.
   const tectSteps = snapshotCount(shown);
   const tectLast = Math.max(0, tectSteps - 1);
-  const tectAt = Math.min(tectStep ?? tectLast, tectLast);
+  // The brush draws the plates as they begin: while it is on in the history, the map shows the start.
+  const tectBrush = tools.brushOn && selected === "plates" && view === "plates" && tectSteps > 1;
+  const tectAt = tectBrush ? 0 : Math.min(tectStep ?? tectLast, tectLast);
   const tectShown = view === "plates" || selected === "plates";
   const tectDraw = useMemo(
     () => (tectShown ? tectonicsDraw(shown, tectSteps > 1 ? tectAt : null) : undefined),
     [tectShown, shown, tectSteps, tectAt],
   );
   const tectTime = view === "plates" && tectSteps > 1;
+  const platesOff = !(inputs.stages.plates?.enabled ?? false);
+  const onPlates = view === "plates";
+  // Looking back in time: the places and rivers are the present world's, so they are not drawn.
+  const looksBack = onPlates && tectTime && tectAt < tectLast;
+  // At today, with the heights not rebuilt yet: they are still the world before the plates moved the land.
+  const oldPlaces = onPlates && tectTime && !looksBack && row("height")?.status === "stale";
+  const baseOverlays: Overlays = onPlates
+    ? (platesOverlays ?? { ...overlays, rivers: false, features: false })
+    : overlays;
+  const shownOverlays: Overlays = looksBack
+    ? { ...baseOverlays, rivers: false, features: false, routes: false }
+    : baseOverlays;
+  const overlayAlpha = oldPlaces ? 0.35 : onPlates ? 0.5 : 1;
+  const platesKey = useMemo(
+    () => ({
+      lengthKm: boundaryLengths(shown),
+      hotspots: shown?.features.filter((f) => f.kind === "hotspot").length ?? 0,
+    }),
+    [shown],
+  );
+  const platesSummary = tectonicsLines(shown)[0] ?? "";
   useEffect(() => {
     if (!tectPlaying) return;
     const t = window.setInterval(() => {
@@ -604,7 +636,7 @@ function Wizard({ session }: { session: WizardSession }) {
     if (hasPlates && !hadPlates.current && selected === "plates") setView("plates");
     hadPlates.current = hasPlates;
   }, [hasPlates]);
-  const choices = layerChoices(world, stages);
+  const choices = layerChoices(world, stages, platesOff);
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
 
@@ -889,6 +921,7 @@ function Wizard({ session }: { session: WizardSession }) {
       onSelect={pick}
       onPlanet={() => pick("planet")}
       cross={cross}
+      platesOff={platesOff}
       onToggleLock={(s) => void session.toggleLock(s)}
     />
   );
@@ -903,10 +936,12 @@ function Wizard({ session }: { session: WizardSession }) {
       : `Run ${selectedRow.title}`
     : null;
   const canRun = !!selectedRow?.built && !working && !selectedRow.locked;
+  // The picked stage is itself out of date: running it is the next step, not everything after it.
+  const selfStale = selectedRow?.status === "stale";
   const rerun = (
     <button
       type="button"
-      className={stale > 0 && chain.length === 0 ? "primary" : ""}
+      className={stale > 0 && chain.length === 0 && !selfStale ? "primary" : ""}
       disabled={working || stale === 0}
       onClick={() => void session.rerunDownstream()}
     >
@@ -916,7 +951,7 @@ function Wizard({ session }: { session: WizardSession }) {
   const runOne = selectedRow?.built && (
     <button
       type="button"
-      className={stale === 0 || chain.length > 0 ? "primary" : ""}
+      className={stale === 0 || chain.length > 0 || selfStale ? "primary" : ""}
       disabled={working || selectedRow.locked}
       title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
       onClick={() => void session.runChain(selectedRow.id)}
@@ -1090,17 +1125,62 @@ function Wizard({ session }: { session: WizardSession }) {
     </div>
   );
 
-  const overlayItems = OVERLAYS.map((k) => ({
-    id: k,
-    text: OVERLAY_NAMES[k],
-    on: overlays[k],
-    onClick: () => setOverlays({ ...overlays, [k]: !overlays[k] }),
-  }));
+  const HISTORY_WHY =
+    "Places and rivers are from today's world, so they are hidden while you look back in time.";
+  const overlayItems = OVERLAYS.map((k) => {
+    const gone = looksBack && (k === "rivers" || k === "features" || k === "routes");
+    return {
+      id: k,
+      text: OVERLAY_NAMES[k],
+      on: baseOverlays[k],
+      ...(gone ? { ariaDisabled: true, title: HISTORY_WHY } : {}),
+      onClick: () => {
+        if (gone) return;
+        if (onPlates) setPlatesOverlays({ ...baseOverlays, [k]: !baseOverlays[k] });
+        else setOverlays({ ...overlays, [k]: !overlays[k] });
+      },
+    };
+  });
 
   const showHow = fresh && !picked;
   // The sea-level column matters on Land and sea and on Heights. On a phone it takes room the
   // other stages need, so there it gives way to a button.
-  const seaShown = !phone || selected === "crust" || selected === "height";
+  const seaShown = (!phone || selected === "crust" || selected === "height") && view !== "plates";
+
+  const tectBar = tectTime ? (
+    <TectonicsBar
+      step={tectAt}
+      steps={tectSteps}
+      spanMyr={inputs.stages.plates?.spanMyr ?? 100}
+      onChange={(k) => {
+        setTectPlaying(false);
+        setTectStep(k);
+      }}
+      playing={tectPlaying}
+      playDisabled={tectBrush}
+      locked={tectBrush}
+      onPlay={() => {
+        if (!tectPlaying && tectAt >= tectLast) setTectStep(0);
+        setTectPlaying((p) => !p);
+      }}
+    />
+  ) : null;
+  const moveMyLand = (
+    <TectonicsNoHistory
+      onMove={() =>
+        edit("Tectonics mode", (d) => {
+          const p = (d.stages.plates ??= platesSettingsSchema.parse({}));
+          p.mode = "forward";
+        })
+      }
+    />
+  );
+
+  const tectBarArea = tectTime
+    ? tectBar
+    : onPlates && !platesOff && shown?.rasters["plates.id"]
+      ? moveMyLand
+      : null;
 
   const timeData = civCmp ? cmpAfter : civData;
   const owners = civData.legend.entries.filter((e) => !e.hatch).length;
@@ -1315,7 +1395,13 @@ function Wizard({ session }: { session: WizardSession }) {
               quiet={quiet}
               seaRoom={seaShown}
               mode={mode}
-              overlays={frame || overlays.graticule ? overlays : { ...overlays, graticule: true }}
+              overlays={
+                frame || shownOverlays.graticule
+                  ? shownOverlays
+                  : { ...shownOverlays, graticule: true }
+              }
+              overlayAlpha={overlayAlpha}
+              describedBy={view === "plates" && platesSummary ? "ww-plates-summary" : undefined}
               meta={{}}
               paint={paint}
               lockMask={lockMask}
@@ -1326,13 +1412,27 @@ function Wizard({ session }: { session: WizardSession }) {
               tectonicStep={tectTime ? tectAt : undefined}
             >
               {!compare && frame && view === "plates" && frame.rasters["plates.id"] && (
-                <span className="ww-tag ww-tag-plates" data-testid="plates-tag" data-occupies>
-                  {tectSteps > 1
-                    ? tectAt >= tectLast
-                      ? "Present"
-                      : stepWords(tectAt, tectSteps, inputs.stages.plates?.spanMyr ?? 200)
-                    : "Inferred: fitted to your land, nothing moved"}
-                </span>
+                <>
+                  <span
+                    className="ww-tag ww-tag-plates"
+                    data-testid="plates-tag"
+                    data-occupies
+                    aria-live="polite"
+                  >
+                    {tectSteps <= 1
+                      ? "Fitted to your land: nothing moved"
+                      : tectBrush
+                        ? "Start: you are drawing the plates as they begin"
+                        : tectAt >= tectLast
+                          ? oldPlaces
+                            ? "Today: run what's out of date to rebuild places and rivers on the moved land"
+                            : "Today"
+                          : stepWords(tectAt, tectSteps, inputs.stages.plates?.spanMyr ?? 100)}
+                  </span>
+                  <p id="ww-plates-summary" className="ww-sr">
+                    {platesSummary}
+                  </p>
+                </>
               )}
               {!compare && frame && (
                 <Legend
@@ -1355,6 +1455,7 @@ function Wizard({ session }: { session: WizardSession }) {
                       ? { total: `About ${peopleText(people)} people` }
                       : {}),
                   }}
+                  plates={platesKey}
                   afterErosion={!!shown?.rasters["erosion.height"]}
                   sketch={sketch && (civView || (view === "life" && !!lifeId))}
                   onPickEntry={(id) => {
@@ -1388,7 +1489,8 @@ function Wizard({ session }: { session: WizardSession }) {
                   onCommit={(m) => void session.commitSea(m)}
                 />
               ) : (
-                phone && (
+                phone &&
+                view !== "plates" && (
                   <SeaButton
                     value={seaM}
                     onLive={(m) => session.setLiveSea(m)}
@@ -1483,24 +1585,14 @@ function Wizard({ session }: { session: WizardSession }) {
             )}
 
             {phone && civView && timeBar}
+            {phone && onPlates && tectBarArea}
             {phone && pipeline}
 
-            {tectTime ? (
-              <TectonicsBar
-                step={tectAt}
-                steps={tectSteps}
-                spanMyr={inputs.stages.plates?.spanMyr ?? 200}
-                onChange={(k) => {
-                  setTectPlaying(false);
-                  setTectStep(k);
-                }}
-                playing={tectPlaying}
-                onPlay={() => {
-                  if (!tectPlaying && tectAt >= tectLast) setTectStep(0);
-                  setTectPlaying((p) => !p);
-                }}
-              />
-            ) : view === "plates" ? null : civView ? (
+            {onPlates ? (
+              phone ? null : (
+                tectBarArea
+              )
+            ) : civView ? (
               !phone && timeBar
             ) : (
               <MonthBar
@@ -1619,7 +1711,12 @@ function Wizard({ session }: { session: WizardSession }) {
             ) : (
               selectedRow && (
                 <section className="ww-controls" aria-labelledby="ww-ctl-h">
-                  <h2 id="ww-ctl-h" ref={heading} tabIndex={-1}>
+                  <h2
+                    id="ww-ctl-h"
+                    ref={heading}
+                    tabIndex={-1}
+                    className={phone && selectedRow.id === "plates" ? "ww-sr" : undefined}
+                  >
                     {selectedRow.number}. {selectedRow.title}
                   </h2>
                   {STAGE_SUB[selectedRow.id] && (
@@ -1639,6 +1736,7 @@ function Wizard({ session }: { session: WizardSession }) {
                       sketch={sketch}
                       empty={!selectedRow?.hasOutputs}
                       run={() => selectedRow && void session.runChain(selectedRow.id)}
+                      remake={() => selectedRow && void session.remake(selectedRow.id)}
                     />
                   )}
                   <Check

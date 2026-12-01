@@ -136,7 +136,7 @@ function BrushBar({
   /** What is painted on, where that is a choice (a species). */
   target?: string | null;
   /** The plates, for "Draw a plate". */
-  plates?: readonly { index: number; name: string }[];
+  plates?: readonly { index: number; name: string; slot: number }[];
 }) {
   const tools = useTools();
   const brush = STAGE_BRUSHES[stage]!;
@@ -231,7 +231,11 @@ function BrushBar({
           <span>Plate</span>
           <i
             className="ww-swatch"
-            style={{ background: rgbHex(plateRgb(tools.plate, true)) }}
+            style={{
+              background: rgbHex(
+                plateRgb(plates.find((p) => p.index === tools.plate)?.slot ?? tools.plate, true),
+              ),
+            }}
             aria-hidden="true"
           />
           <select

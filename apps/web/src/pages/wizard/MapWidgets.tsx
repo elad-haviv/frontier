@@ -155,6 +155,11 @@ function LayerMenu({
                   }}
                 >
                   {c.title}
+                  {c.id === "plates" && (
+                    <span className="ww-layer-key" aria-hidden="true">
+                      {layerKeyText(choices.indexOf(c))}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -179,6 +184,90 @@ export function LayerSwitcher(props: {
   );
 }
 
+/** A key sample drawn as it is on the map: a split plate swatch, a boundary line in its pattern, or an arrow. */
+function LegendMark({ mark, colour }: { mark: string; colour: string }) {
+  const under = "rgba(10,12,16,0.65)";
+  return (
+    <svg className="ww-mark" width="28" height="14" viewBox="0 0 28 14" aria-hidden="true">
+      {mark === "plate" && (
+        <>
+          <polygon points="0,0 28,0 0,14" fill="#d9d4cc" />
+          <polygon points="28,0 28,14 0,14" fill="#3a3631" />
+        </>
+      )}
+      {mark === "line-subduction" && (
+        <>
+          <line x1="0" y1="9" x2="28" y2="9" stroke={under} strokeWidth="4.2" />
+          <line x1="0" y1="9" x2="28" y2="9" stroke={colour} strokeWidth="2.4" />
+          {[4, 14, 24].map((x) => (
+            <polygon key={x} points={`${x - 3},8 ${x + 3},8 ${x},2`} fill={colour} />
+          ))}
+        </>
+      )}
+      {mark === "line-collision" && (
+        <>
+          <line x1="0" y1="7" x2="28" y2="7" stroke={under} strokeWidth="5" />
+          <line x1="0" y1="7" x2="28" y2="7" stroke={colour} strokeWidth="3.4" />
+          {[3, 12, 21].map((x) => (
+            <line key={x} x1={x} y1="1" x2={x} y2="13" stroke={colour} strokeWidth="1.4" />
+          ))}
+        </>
+      )}
+      {mark === "line-rift" && (
+        <>
+          <line x1="0" y1="5" x2="28" y2="5" stroke={colour} strokeWidth="1.8" />
+          <line x1="0" y1="9" x2="28" y2="9" stroke={colour} strokeWidth="1.8" />
+        </>
+      )}
+      {mark === "line-transform" && (
+        <>
+          <line
+            x1="0"
+            y1="7"
+            x2="28"
+            y2="7"
+            stroke={under}
+            strokeWidth="4.2"
+            strokeDasharray="6 4"
+          />
+          <line
+            x1="0"
+            y1="7"
+            x2="28"
+            y2="7"
+            stroke={colour}
+            strokeWidth="2.4"
+            strokeDasharray="6 4"
+          />
+        </>
+      )}
+      {mark === "line-hotspot" && (
+        <line
+          x1="2"
+          y1="7"
+          x2="27"
+          y2="7"
+          stroke={colour}
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeDasharray="0.1 5"
+        />
+      )}
+      {mark === "arrow" && (
+        <>
+          <path
+            d="M2 7 H24 M24 7 L19 3 M24 7 L19 11"
+            stroke={under}
+            strokeWidth="4.6"
+            fill="none"
+          />
+          <path d="M2 7 H24 M24 7 L19 3 M24 7 L19 11" stroke="#fff" strokeWidth="2.4" fill="none" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function Legend({
   view,
   seaM,
@@ -189,7 +278,10 @@ export function Legend({
   afterErosion,
   sketch,
   onPickEntry,
+  plates,
 }: {
+  /** The Plates layer's key: the length of each kind of boundary in the frame, and whether it has hot spots. */
+  plates?: { lengthKm: Record<string, number>; hotspots: number } | undefined;
   view: ViewId;
   seaM: number;
   month: MonthValue;
@@ -225,6 +317,7 @@ export function Legend({
     ...(life?.name ? { lifeName: life.name } : {}),
     ...(life?.role ? { lifeRole: life.role } : {}),
     ...(civ ? { civ: asSketch ? { map: civ.map, when: civ.when } : civ } : {}),
+    ...(plates ? { plates } : {}),
   });
   const stops =
     legend.kind === "categories"
@@ -292,16 +385,20 @@ export function Legend({
           {civ?.total && view === "civ" && <p className="ww-legend-total">{civ.total}</p>}
         </div>
       ) : (
-        <ul className="ww-swatches">
+        <ul className={`ww-swatches${view === "plates" ? " is-plates" : ""}`}>
           {stops.map((st) => {
             const entry = ids.get(st.label);
             const swatch = (
               <>
-                <i
-                  className={entry?.hatch ? "is-hatch-people" : undefined}
-                  style={{ background: st.colour }}
-                  aria-hidden="true"
-                />
+                {st.mark ? (
+                  <LegendMark mark={st.mark} colour={st.colour} />
+                ) : (
+                  <i
+                    className={entry?.hatch ? "is-hatch-people" : undefined}
+                    style={{ background: st.colour }}
+                    aria-hidden="true"
+                  />
+                )}
                 {st.label}
               </>
             );

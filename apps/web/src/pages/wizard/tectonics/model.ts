@@ -4,7 +4,7 @@
  * the map (boundary lines, arrows, hotspots) for a step.
  */
 import type { Frame } from "../../../wizard/engine/index.ts";
-import { type Feature, type Vec3, makeGrid } from "../../../wizard/index.ts";
+import { type Feature, type Vec3, cellAt, makeGrid, plateSlots } from "../../../wizard/index.ts";
 import {
   type BoundaryKind,
   BOUNDARY_KINDS,
@@ -13,6 +13,7 @@ import {
   classifyEdges,
   eastNorth,
   eastNorthCmYr,
+  landSummary,
   motionOf,
   snapLayer,
 } from "../../../wizard/stages/plates.ts";
@@ -32,11 +33,39 @@ export interface PlateInfo {
   centreLat: number;
   centreLon: number;
   position: Vec3;
+  /** Which of the twelve fills the plate has on the map (see `plateSlots`). */
+  slot: number;
+  /** The two biggest places on the plate's land (where the places were made), biggest first. */
+  under: string[];
+}
+
+/** "Plate 1, under Tovik and Hudal", or "Plate 4, ocean" when no place is on it. */
+export function plateLabel(p: PlateInfo): string {
+  if (p.under.length > 0) return `${p.name}, under ${p.under.join(" and ")}`;
+  return `${p.name}, ${p.continental < 0.05 ? "ocean" : "bare land"}`;
 }
 
 /** The plates of a frame, in order of their number. Empty before tectonics has run. */
 export function platesOfFrame(frame: Frame | null): PlateInfo[] {
   if (!frame) return [];
+  // The plate map the places lie on: today's in fitted mode, the start's in forward mode.
+  const map = (frame.rasters["plates.snap.plate.00"] ?? frame.rasters["plates.id"]) as
+    Uint8Array | undefined;
+  const grid = makeGrid(frame.n);
+  const slots = map ? plateSlots(grid, (frame.rasters["plates.id"] ?? map) as Uint8Array) : [];
+  const places = new Map<number, { name: string; pop: number }[]>();
+  if (map) {
+    for (const f of frame.features) {
+      if (f.kind !== "settlement" || f.geom !== "point" || f.props["ruin"] === true) continue;
+      const name = f.props["name"];
+      if (typeof name !== "string" || name === "") continue;
+      const at = map[cellAt(grid, f.position[0], f.position[1], f.position[2])]!;
+      const pop = typeof f.props["pop"] === "number" ? (f.props["pop"] as number) : 0;
+      const list = places.get(at) ?? [];
+      list.push({ name, pop });
+      places.set(at, list);
+    }
+  }
   return frame.features
     .filter((f) => f.kind === "plate" && f.geom === "point")
     .map((f): PlateInfo => {
@@ -56,6 +85,11 @@ export function platesOfFrame(frame: Frame | null): PlateInfo[] {
         centreLat: num("centreLat"),
         centreLon: num("centreLon"),
         position: (f as Extract<Feature, { geom: "point" }>).position,
+        slot: slots[num("index")] ?? num("index"),
+        under: (places.get(num("index")) ?? [])
+          .sort((a, b) => b.pop - a.pop || a.name.localeCompare(b.name))
+          .slice(0, 2)
+          .map((x) => x.name),
       };
     })
     .sort((a, b) => a.index - b.index);
@@ -72,19 +106,57 @@ export function snapshotCount(frame: Frame | null): number {
 /** The step the slider rests on: the present, which is the last snapshot. */
 export const presentStep = (frame: Frame | null): number => Math.max(0, snapshotCount(frame) - 1);
 
-/** "Present", "120 Myr ago" or "Start, 200 Myr ago". */
+/** "Today", "100 million years ago" or "Start, 200 million years ago". */
 export function stepWords(step: number, steps: number, spanMyr: number): string {
-  if (steps <= 1) return "Present";
+  if (steps <= 1) return "Today";
   const ago = Math.round((spanMyr * (steps - 1 - step)) / (steps - 1));
-  if (ago <= 0) return "Present";
-  return step === 0 ? `Start, ${ago} Myr ago` : `${ago} Myr ago`;
+  if (ago <= 0) return "Today";
+  return step === 0 ? `Start, ${ago} million years ago` : `${ago} million years ago`;
 }
 
 export interface TectonicsDraw {
-  lines: { kind: BoundaryKind; points: Vec3[] }[];
-  arrows: { position: Vec3; direction: Vec3; speed: number }[];
+  /** `side` is 1 or -1: which side of the line (its left, looking along it, is 1) the plate that stays on top lies, for a subduction zone. */
+  lines: { kind: BoundaryKind; points: Vec3[]; side: 1 | -1 }[];
+  arrows: { position: Vec3; direction: Vec3; speed: number; share: number }[];
   hotspots: Vec3[];
   tracks: Vec3[][];
+}
+
+/**
+ * Which side of a line the plate `over` lies on: 1 when it is on the line's left (looking along
+ * it), else -1. Found by looking at the plate map a little to each side of the line's points.
+ */
+export function sideOf(
+  grid: { n: number; cellWidth: number },
+  plate: ArrayLike<number>,
+  points: readonly Vec3[],
+  over: number,
+): 1 | -1 {
+  let vote = 0;
+  const reach = grid.cellWidth * 1.6;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i]!;
+    const a = points[i - 1]!;
+    const b = points[i + 1]!;
+    const t: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const n: Vec3 = [
+      p[1] * t[2] - p[2] * t[1],
+      p[2] * t[0] - p[0] * t[2],
+      p[0] * t[1] - p[1] * t[0],
+    ];
+    const len = Math.hypot(n[0], n[1], n[2]);
+    if (len < 1e-12) continue;
+    for (const sign of [1, -1] as const) {
+      const q: Vec3 = [
+        p[0] + (sign * n[0] * reach) / len,
+        p[1] + (sign * n[1] * reach) / len,
+        p[2] + (sign * n[2] * reach) / len,
+      ];
+      const m = Math.hypot(...q);
+      if (plate[cellAt(grid, q[0] / m, q[1] / m, q[2] / m)] === over) vote += sign;
+    }
+  }
+  return vote >= 0 ? 1 : -1;
 }
 
 export const NO_TECTONICS: TectonicsDraw = { lines: [], arrows: [], hotspots: [], tracks: [] };
@@ -112,7 +184,20 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
     for (const f of frame.features) {
       if (f.kind !== "boundary" || f.geom !== "path") continue;
       const kind = f.props["type"] as BoundaryKind;
-      if (BOUNDARY_KINDS.includes(kind)) lines.push({ kind, points: f.points });
+      if (!BOUNDARY_KINDS.includes(kind)) continue;
+      const pair = f.props["plates"] as number[] | undefined;
+      const down = f.props["downgoing"];
+      const over =
+        kind === "subduction" && pair && typeof down === "number"
+          ? pair[0] === down
+            ? pair[1]!
+            : pair[0]!
+          : -1;
+      lines.push({
+        kind,
+        points: f.points,
+        side: over >= 0 && plateRaster ? sideOf(grid, plateRaster, f.points, over) : 1,
+      });
     }
   } else if (plateRaster && crustRaster) {
     const edges = classifyEdges(grid, plateRaster as Uint8Array, crustRaster as Uint8Array, {
@@ -120,7 +205,19 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
       rank: plates.map(() => 0),
       radiusKm: 6371,
     });
-    for (const l of boundaryLines(grid, edges)) lines.push({ kind: l.kind, points: l.points });
+    for (const l of boundaryLines(grid, edges)) {
+      const over =
+        l.kind === "subduction" && l.down >= 0
+          ? l.plates[0] === l.down
+            ? l.plates[1]
+            : l.plates[0]
+          : -1;
+      lines.push({
+        kind: l.kind,
+        points: l.points,
+        side: over >= 0 ? sideOf(grid, plateRaster, l.points, over) : 1,
+      });
+    }
   }
   // One arrow per plate, from the middle of the plate in that step.
   const arrows: TectonicsDraw["arrows"] = [];
@@ -149,7 +246,7 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
         (east[1] * v.e + north[1] * v.n) / speed,
         (east[2] * v.e + north[2] * v.n) / speed,
       ];
-      arrows.push({ position: c, direction, speed });
+      arrows.push({ position: c, direction, speed, share: cells[k]! / grid.count });
     });
   }
   const hotspots = frame.features
@@ -165,31 +262,33 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
 
 export { SNAPSHOT_STEPS };
 
+const km = (n: number): string => `${Math.round(n).toLocaleString("en-US")} km`;
+
+/** The length of each kind of boundary in a frame, in km. */
+export function boundaryLengths(frame: Frame | null): Record<BoundaryKind, number> {
+  const out: Record<BoundaryKind, number> = { subduction: 0, collision: 0, rift: 0, transform: 0 };
+  for (const f of frame?.features ?? []) {
+    if (f.kind !== "boundary") continue;
+    const kind = f.props["type"] as BoundaryKind;
+    const len = f.props["lengthKm"];
+    if (BOUNDARY_KINDS.includes(kind) && typeof len === "number") out[kind] += len;
+  }
+  return out;
+}
+
 /** What the plates made, in a few plain lines for the panel. Empty before tectonics has run. */
 export function tectonicsLines(frame: Frame | null): string[] {
   if (!frame) return [];
   const plates = platesOfFrame(frame);
   if (plates.length === 0) return [];
-  const count = (kind: string, type?: string): number =>
-    frame.features.filter((f) => f.kind === kind && (!type || f.props["type"] === type)).length;
-  const lines: string[] = [];
-  const bits = BOUNDARY_KINDS.map((k) => [k, count("boundary", k)] as const).filter(
-    ([, n]) => n > 0,
-  );
-  const word = {
-    subduction: "subduction",
-    collision: "collision",
-    rift: "rift",
-    transform: "sliding",
-  };
-  lines.push(
-    `${plates.length} plates meet along ${count("boundary")} stretches of boundary${
-      bits.length ? `: ${bits.map(([k, n]) => `${n} ${word[k]}`).join(", ")}` : ""
-    }.`,
-  );
+  const count = (kind: string): number => frame.features.filter((f) => f.kind === kind).length;
+  const len = boundaryLengths(frame);
+  const lines: string[] = [
+    `${plates.length} plates. Where they meet: ${km(len.rift)} pull apart, ${km(len.subduction)} dive under, ${km(len.collision)} crush together, ${km(len.transform)} slide past.`,
+  ];
   const hot = count("hotspot");
   if (hot > 0)
-    lines.push(`${hot} hotspot${hot === 1 ? "" : "s"}, each leaving a chain of islands.`);
+    lines.push(`${hot} hot spot${hot === 1 ? "" : "s"}, each leaving a line of islands.`);
   const ages = frame.features
     .filter((f) => f.kind === "orogen")
     .map((f) => f.props["ageMyr"])
@@ -201,6 +300,40 @@ export function tectonicsLines(frame: Frame | null): string[] {
   }
   const basins = count("ancient-basin");
   if (basins > 0)
-    lines.push(`${basins} ancient basin${basins === 1 ? "" : "s"}, where coal and oil may lie.`);
+    lines.push(
+      `${basins} old low basin${basins === 1 ? "" : "s"} where coal and oil may have formed.`,
+    );
   return lines;
+}
+
+export interface LandChange {
+  startShare: number;
+  nowShare: number;
+  startMasses: number;
+  nowMasses: number;
+  /** The line for the panel. */
+  line: string;
+  /** The continents broke up: land fell by more than a sixth, or the landmasses more than doubled. */
+  broke: boolean;
+}
+
+/** In forward mode: the land at the start against the land today. Null in inferred mode or before a run. */
+export function landChange(frame: Frame | null): LandChange | null {
+  if (!frame || snapshotCount(frame) < 2) return null;
+  const start = frame.rasters["crust.mask"] as Uint8Array | undefined;
+  const now = frame.rasters["plates.crust"] as Uint8Array | undefined;
+  if (!start || !now) return null;
+  const grid = makeGrid(frame.n);
+  const a = landSummary(grid, start);
+  const b = landSummary(grid, now);
+  const pct = (x: number): string => `${Math.round(x * 100)}%`;
+  const masses = (n: number): string => `${n} landmass${n === 1 ? "" : "es"}`;
+  return {
+    startShare: a.share,
+    nowShare: b.share,
+    startMasses: a.landmasses,
+    nowMasses: b.landmasses,
+    line: `Land: ${pct(a.share)} of the planet at the start, ${pct(b.share)} today. Your ${masses(a.landmasses)} became ${b.landmasses}.`,
+    broke: (a.share > 0 && (a.share - b.share) / a.share > 0.15) || b.landmasses > 2 * a.landmasses,
+  };
 }

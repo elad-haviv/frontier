@@ -18,14 +18,18 @@ import {
   boundaryKindOf,
   buildTectonics,
   classifyEdges,
+  continents as continentsOf,
   eastNorthCmYr,
   generatePlates,
   headingAt,
+  landSummary,
+  overlapFront,
   motionFromHeading,
   motionOf,
   moveFor,
   poleDistance,
   snapLayer,
+  simplify,
   speedCmYr,
   velocityAt,
 } from "./plates.ts";
@@ -419,6 +423,120 @@ describe("forward mode", () => {
   });
 });
 
+describe("forward mode keeps a believable world (review 6, findings 1 and 2)", () => {
+  /** Share of land above a height, and the highest peak, of a built world. */
+  const relief = (p: Pipeline) => {
+    const g = makeGrid(FULL_N);
+    const h = p.raster("height.v0") as Float32Array;
+    let land = 0;
+    let above3 = 0;
+    let above4 = 0;
+    let peak = -Infinity;
+    for (let i = 0; i < g.count; i++) {
+      if (h[i]! <= 0) continue;
+      land += g.area[i]!;
+      if (h[i]! > 3000) above3 += g.area[i]!;
+      if (h[i]! > 4000) above4 += g.area[i]!;
+      peak = Math.max(peak, h[i]!);
+    }
+    return { above3: above3 / land, above4: above4 / land, peak };
+  };
+  const built = async (mode: "forward" | "inferred", seed: number) => {
+    registerWizardStages();
+    const p = new Pipeline(world(withPlates({ mode }), seed), { resolution: FULL_N });
+    await p.run("plates", { n: FULL_N });
+    await p.run("height", { n: FULL_N });
+    return p;
+  };
+
+  it("defaults to a history of 100 million years", () => {
+    expect(platesSettingsSchema.parse({ enabled: true }).spanMyr).toBe(100);
+  });
+
+  it("carries the continents on plates of their own: the default world keeps its land and its big landmasses", async () => {
+    const p = await built("forward", 48213);
+    const g = makeGrid(FULL_N);
+    const start = landSummary(g, p.raster("crust.mask") as Uint8Array);
+    const now = landSummary(g, p.raster("plates.crust") as Uint8Array);
+    // Land falls by less than a sixth, and the landmasses do not shatter (they may merge).
+    expect(now.share).toBeGreaterThan(start.share * 0.85);
+    expect(now.landmasses).toBeLessThanOrEqual(start.landmasses);
+    // The biggest continent is whole: it is the biggest landmass today too, and has not shrunk by much.
+    const before = continentsOf(g, p.raster("crust.mask") as Uint8Array)[0]!;
+    const after = continentsOf(g, p.raster("plates.crust") as Uint8Array)[0]!;
+    expect(after.area).toBeGreaterThan(before.area * 0.8);
+  });
+
+  it("seeds the plates the same way in both modes: no big continent is cut at the start", async () => {
+    registerWizardStages();
+    const g = makeGrid(PREVIEW_N);
+    const base = new Pipeline(world(withPlates({ mode: "forward" })), { resolution: PREVIEW_N });
+    await base.run("crust", { n: PREVIEW_N });
+    const crust = base.raster("crust.mask") as Uint8Array;
+    const inputs = world(withPlates({ mode: "forward" }));
+    const start = generatePlates(g, {
+      settings: platesOf(inputs),
+      seed: inputs.seed,
+      crust,
+      radiusKm: 6371,
+    }).start;
+    let checked = 0;
+    for (const c of continentsOf(g, crust)) {
+      if (c.area > (4 * Math.PI) / 10 / 1.6 || c.cells.length < 4) continue;
+      checked++;
+      expect(new Set(c.cells.map((i) => start[i])).size).toBe(1);
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  for (const mode of ["forward", "inferred"] as const) {
+    it(`${mode}: ranges are narrow, so high land is a small share of the land and no peak passes the top of the height key`, async () => {
+      for (const seed of [48213, 7, 5]) {
+        const r = relief(await built(mode, seed));
+        expect(r.above3, `${mode} ${seed} above 3,000 m`).toBeLessThanOrEqual(0.12);
+        expect(r.above4, `${mode} ${seed} above 4,000 m`).toBeLessThanOrEqual(0.06);
+        expect(r.peak, `${mode} ${seed} highest peak`).toBeLessThanOrEqual(5500);
+        expect(r.peak, `${mode} ${seed} highest peak`).toBeGreaterThan(2500);
+      }
+    }, 120000);
+  }
+
+  it("finds the front of an overlap: the cells next to the uncovered ones, a few rings deep", () => {
+    const g = makeGrid(PREVIEW_N);
+    // A blob of cells around cell 500 and its neighbours, as overlaps.
+    const blob = new Set<number>([500]);
+    for (let ring = 0; ring < 3; ring++)
+      for (const c of [...blob]) for (let k = 0; k < 8; k++) blob.add(g.nbr8[c * 8 + k]!);
+    const overlaps = [...blob].map((cell) => ({
+      cell,
+      winner: 0,
+      winnerSrc: cell,
+      loser: 1,
+      loserSrc: cell,
+    }));
+    const one = overlapFront(g, overlaps, 1);
+    const two = overlapFront(g, overlaps, 2);
+    expect(one.size).toBeGreaterThan(0);
+    expect(one.size).toBeLessThan(blob.size);
+    expect(two.size).toBeGreaterThan(one.size);
+    expect(one.has(500)).toBe(false);
+    for (const c of one) expect(blob.has(c)).toBe(true);
+  });
+
+  it("simplifies a boundary line without moving it more than the tolerance", () => {
+    const line: Vec3[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const lat = 0.2 + 0.01 * Math.sin(i * 0.9) * 0.1;
+      line.push(latLonToVec(lat, i * 0.01));
+    }
+    const out = simplify(line, 0.005);
+    expect(out.length).toBeLessThan(line.length);
+    expect(out[0]).toEqual(line[0]);
+    expect(out[out.length - 1]).toEqual(line[line.length - 1]);
+    expect(simplify(line.slice(0, 2), 0.005)).toHaveLength(2);
+  });
+});
+
 describe("hotspots", () => {
   it("leave a chain of islands that gets older along the way the plate went", async () => {
     const p = await build(world(withPlates({ hotspots: 5 })));
@@ -706,7 +824,7 @@ describe("the settings", () => {
       enabled: false,
       mode: "inferred",
       count: 10,
-      spanMyr: 200,
+      spanMyr: 100,
       hotspots: 4,
     });
     const bad = platesSettingsSchema.parse({
@@ -717,7 +835,7 @@ describe("the settings", () => {
     });
     expect(bad.mode).toBe("inferred");
     expect(bad.count).toBe(10);
-    expect(bad.spanMyr).toBe(200);
+    expect(bad.spanMyr).toBe(100);
     expect(bad.overrides["1"]!.rateDegMyr).toBeUndefined();
     expect(parseInputs({ seed: 3, stages: { crust: {} } }).stages.plates).toBeUndefined();
     expect(platesOf(parseInputs({ seed: 3 })).enabled).toBe(false);
