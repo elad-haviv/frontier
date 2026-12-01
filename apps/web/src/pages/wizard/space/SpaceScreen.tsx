@@ -17,6 +17,7 @@ import {
   PRIME_PLANE,
   addEvent,
   addNeighbour,
+  addPortal,
   contextOf,
   countOf,
   eventFacts,
@@ -609,6 +610,12 @@ export function SpaceScreen({
                       setSelPortal(id);
                       setStage("planes");
                     }}
+                    onJoin={(a, b) =>
+                      change("Add a portal", (s) => {
+                        const id = addPortal(s, a, b);
+                        queueMicrotask(() => setSelPortal(id));
+                      })
+                    }
                     onMove={(id, x, y) =>
                       change(
                         "Move a plane",
@@ -629,10 +636,24 @@ export function SpaceScreen({
                     <i className="sp-key-dotted" aria-hidden="true" /> Opens once
                   </li>
                 </ul>
+                <ul className="ws-keys" aria-label="Key to the planes">
+                  <li>
+                    <i className="sp-key-plane" aria-hidden="true" /> a universe
+                  </li>
+                  <li>
+                    <i className="sp-key-pocket" aria-hidden="true" /> a pocket world (a small world
+                    someone made)
+                  </li>
+                  <li>
+                    <i className="sp-key-beside" aria-hidden="true" /> a plane beside this one
+                  </li>
+                  <li>&times;4 time runs 4 times faster there</li>
+                  <li>&divide;2 half as fast</li>
+                </ul>
                 <p className="ws-hint">
-                  Press a plane or a portal's dot to read it. Drag a plane to move it, or focus it
-                  and use the arrow keys. A number on a plane says how much faster or slower time
-                  runs there.
+                  Press a plane or a portal's dot to read it. Drag a plane to move it. Drag from the
+                  edge of one plane to another to join them with a portal. From the keyboard, the
+                  arrow keys move between planes and portals, and Shift with an arrow moves a plane.
                 </p>
               </>
             )}
@@ -697,6 +718,7 @@ export function SpaceScreen({
                 onFilter={setFilter}
                 placing={placing}
                 onPlacing={setPlacing}
+                onSystem={onSystem}
               />
             )}
             {stage === "objects" && (

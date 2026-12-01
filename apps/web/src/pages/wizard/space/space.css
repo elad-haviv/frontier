@@ -85,9 +85,6 @@
 .sp-label-chart {
   fill: #ffd98a;
 }
-.sp-label-plane {
-  font-size: calc(var(--sp-fs, 2.6px) * 0.85);
-}
 .sp-label-flow {
   font-size: 2.6px;
   fill: #11151c;
@@ -724,4 +721,66 @@
 
 .sp-key-right {
   margin-left: auto;
+}
+
+.sp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.6rem;
+}
+.sp-chip i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 1px solid rgb(0 0 0 / 0.3);
+}
+
+.sp-label-pill {
+  fill: #11151c;
+  opacity: 0.85;
+}
+.sp-label-plane {
+  font-size: var(--sp-fs, 2.6px);
+  stroke: none;
+}
+.sp-join-preview {
+  stroke: #d9c8ff;
+  stroke-width: 0.5;
+  stroke-dasharray: 1.2 1;
+  pointer-events: none;
+}
+.sp-portal.is-selected .sp-portal-line {
+  stroke: #d9c8ff;
+  stroke-width: 1.4;
+}
+.sp-plane.is-end .sp-plane-body {
+  stroke: #d9c8ff;
+  stroke-width: 0.9;
+}
+
+.sp-key-plane,
+.sp-key-pocket,
+.sp-key-beside {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 0.25rem;
+  border: 1px solid #cfd8ee;
+}
+.sp-key-plane {
+  background: #7a5aa8;
+}
+.sp-key-pocket {
+  background: radial-gradient(circle, #11151c 35%, #a86a4a 40%);
+}
+.sp-key-beside {
+  background: #5b6a8a;
+}
+.sp-warn-row {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
 }

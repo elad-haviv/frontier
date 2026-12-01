@@ -20,6 +20,7 @@ import {
   addCulture,
   addLane,
   addPlane,
+  defaultPortalEnds,
   addPortal,
   defineSystem,
   forgetSystem,
@@ -46,6 +47,7 @@ import {
   timeFlowWords,
   toggleLine,
   travelBetween,
+  countOf,
   travelWarnings,
   unreachablePlanes,
 } from "../../../wizard/space/index.ts";
@@ -58,7 +60,14 @@ import { matchesFilter } from "./NeighbourMap.tsx";
 import { type PanelProps, StageActions } from "./Panels.tsx";
 import { ComingLater, EntryBox, TextField } from "./Parts.tsx";
 
-const CLASSES = ["O", "B", "A", "F", "G", "K", "M"] as const;
+/** The star types, in plain words: each chip stands for one or two spectral classes. */
+const STAR_GROUPS = [
+  { id: "blue", text: "Blue giants", classes: ["O", "B"], colour: "#9bb0ff" },
+  { id: "white", text: "White", classes: ["A", "F"], colour: "#f2f4ff" },
+  { id: "yellow", text: "Yellow (like the Sun)", classes: ["G"], colour: "#fff1c9" },
+  { id: "orange", text: "Orange dwarfs", classes: ["K"], colour: "#ffc98a" },
+  { id: "red", text: "Red dwarfs", classes: ["M"], colour: "#ff9a7a" },
+] as const;
 const f1 = (v: number): string =>
   v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 2 : 1 });
 
@@ -76,7 +85,9 @@ export function StarsPanel({
   onFilter,
   placing,
   onPlacing,
+  onSystem,
 }: PanelProps & {
+  onSystem: () => void;
   selected: string;
   onSelect: (id: string) => void;
   filter: StarFilter;
@@ -128,24 +139,27 @@ export function StarsPanel({
       <fieldset className="sp-filters" aria-label="Filter the stars">
         <legend>Show only</legend>
         <div className="sp-chips">
-          {CLASSES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={filter.classes.includes(c)}
-              className="sp-chip"
-              onClick={() =>
-                onFilter({
-                  ...filter,
-                  classes: filter.classes.includes(c)
-                    ? filter.classes.filter((x) => x !== c)
-                    : [...filter.classes, c],
-                })
-              }
-            >
-              {c}
-            </button>
-          ))}
+          {STAR_GROUPS.map((g) => {
+            const on = g.classes.every((c) => filter.classes.includes(c));
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                className="sp-chip"
+                onClick={() =>
+                  onFilter({
+                    ...filter,
+                    classes: on
+                      ? filter.classes.filter((x) => !(g.classes as readonly string[]).includes(x))
+                      : [...new Set([...filter.classes, ...g.classes])],
+                  })
+                }
+              >
+                <i style={{ background: g.colour }} aria-hidden="true" /> {g.text}
+              </button>
+            );
+          })}
         </div>
         <label className="sp-sel">
           <span>Age</span>
@@ -180,26 +194,29 @@ export function StarsPanel({
           No star matches. Take a filter off.
         </p>
       ) : (
-        <ul className="sp-list sp-stars" aria-label="Stars" data-testid="star-list">
-          {shown.slice(0, 120).map((s) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                data-star-id={s.id}
-                className={s.id === selected ? "is-selected" : ""}
-                aria-current={s.id === selected ? "true" : undefined}
-                onClick={() => onSelect(s.id)}
-              >
-                <i style={{ background: s.colour }} aria-hidden="true" />
-                <span>{s.home ? `${inputs.name}'s star (home)` : s.name}</span>
-                <span className="sp-sub">
-                  {s.spectral}, {s.home ? "home" : `${f1(s.distLy)} ly`}
-                  {s.defined && !s.home ? ", has a system" : ""}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h4 className="sp-list-h">Nearest first</h4>
+          <ul className="sp-list sp-stars" aria-label="Stars" data-testid="star-list">
+            {shown.slice(0, 120).map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  data-star-id={s.id}
+                  className={s.id === selected ? "is-selected" : ""}
+                  aria-current={s.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(s.id)}
+                >
+                  <i style={{ background: s.colour }} aria-hidden="true" />
+                  <span>{s.home ? `${inputs.name}'s star (home)` : s.name}</span>
+                  <span className="sp-sub">
+                    {s.typeName}, {s.home ? "home" : lyWords(s.distLy)}
+                    {s.defined && !s.home ? ", has a system" : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {star && (
         <div className="sp-card" data-testid="star-card">
@@ -216,7 +233,9 @@ export function StarsPanel({
               {star.typeName} ({star.spectral})
             </Fact>
             <Fact k="Distance">{star.home ? "Home" : lyWords(star.distLy)}</Fact>
-            <Fact k="Temperature">{Math.round(star.tempK).toLocaleString("en-US")} K</Fact>
+            <Fact k="Surface">
+              {Math.round(star.tempK - 273.15).toLocaleString("en-US")} °C (the Sun: 5,500 °C)
+            </Fact>
             <Fact k="Brightness">{f1(star.luminosity)} × the Sun</Fact>
             <Fact k="Mass">{f1(star.massSolar)} × the Sun</Fact>
             <Fact k="Age">{f1(star.ageGyr)} billion years</Fact>
@@ -274,26 +293,36 @@ export function StarsPanel({
           )}
           <div className="sp-system" data-testid="star-system">
             {star.home ? (
-              <p className="ws-hint">
-                This is the solar system you are building. Open it from the breadcrumb.
-              </p>
+              <>
+                <p className="ws-hint">This is the solar system you are building.</p>
+                <button
+                  type="button"
+                  className="ww-ghost"
+                  data-testid="open-home-system"
+                  onClick={onSystem}
+                >
+                  Open the solar system &rsaquo;
+                </button>
+              </>
             ) : sys ? (
               <>
                 <h5>Its system</h5>
                 <ul className="sp-sentences" aria-label="Planets of this star">
                   {sys.planets.map((p) => (
                     <li key={p.id}>
-                      {PLANET_TYPE_NAMES[p.type]}, {Number(p.semiMajorAU.toPrecision(3))} AU from
-                      its star
+                      {PLANET_TYPE_NAMES[p.type]}, {Number(p.semiMajorAU.toPrecision(2))} times
+                      Earth's distance from the Sun
                     </li>
                   ))}
                   <li>
-                    {sys.moons.length} moons, {sys.belts.length} belts, {sys.comets.length} comets
+                    {countOf(sys.moons.length, "moon")}, {countOf(sys.belts.length, "belt")},{" "}
+                    {countOf(sys.comets.length, "comet")}
                   </li>
                 </ul>
                 <p className="ws-hint">
-                  Made from this star's mass and age and the iron at home's place. Opening it to
-                  edit comes later: one world holds one solar system for now.
+                  Made from this star's mass and age and the iron at home's place. You can read its
+                  planets here. Editing it as a full solar system comes later, because a world holds
+                  one solar system for now.
                 </p>
                 <button
                   type="button"
@@ -905,11 +934,26 @@ export function PlanesPanel({
         This universe is one plane. Others may be other universes, realms beside it, folds of it or
         small worlds someone made. A portal joins a place in one to a place in another.
       </p>
-      {unreachable.length > 0 && (
-        <p className="sp-warn" role="status" data-testid="unreachable">
-          No portal leads to {unreachable.map((p) => p.name || p.id).join(", ")}.
-        </p>
-      )}
+      {unreachable.map((p) => (
+        <div key={p.id} className="sp-warn-row">
+          <p className="sp-warn" role="status" data-testid="unreachable">
+            No portal leads to {p.name || p.id}, so nobody can reach it.
+          </p>
+          <button
+            type="button"
+            className="ww-ghost"
+            data-testid="add-portal-to-unreached"
+            onClick={() =>
+              change("Add a portal", (s) => {
+                const id = addPortal(s, PRIME_PLANE, p.id);
+                queueMicrotask(() => onSelectPortal(id));
+              })
+            }
+          >
+            Add a portal from this universe to {p.name || p.id}
+          </button>
+        </div>
+      ))}
       <ul className="sp-list" aria-label="Planes" data-testid="plane-list">
         {space.planes.map((p) => (
           <li key={p.id}>
@@ -922,8 +966,8 @@ export function PlanesPanel({
             >
               <span>{p.name || p.id}</span>
               <span className="sp-sub">
-                {PLANE_KINDS.find((k) => k.id === p.kind)?.title}, {portalsOf(space, p.id).length}{" "}
-                portals
+                {PLANE_KINDS.find((k) => k.id === p.kind)?.title},{" "}
+                {countOf(portalsOf(space, p.id).length, "portal")}
               </span>
             </button>
           </li>
@@ -944,17 +988,6 @@ export function PlanesPanel({
           <Icon icon={Plus} size="sm" /> Add a plane
         </button>
       </div>
-      {plane && (
-        <PlaneCard
-          plane={plane}
-          space={space}
-          change={change}
-          worldName={inputs.name}
-          warnings={planeWarnings(space, plane)}
-          onSelectPortal={onSelectPortal}
-          onGone={() => onSelectPlane(PRIME_PLANE)}
-        />
-      )}
       <h4>Portals</h4>
       {space.portals.length === 0 ? (
         <p className="ws-hint sp-empty" data-testid="empty-portals">
@@ -982,7 +1015,24 @@ export function PlanesPanel({
           ))}
         </ul>
       )}
-      <PortalAdder space={space} change={change} onAdded={onSelectPortal} />
+      <PortalAdder
+        space={space}
+        change={change}
+        onAdded={onSelectPortal}
+        selectedPlane={selectedPlane}
+      />
+      {plane && (
+        <PlaneCard
+          plane={plane}
+          space={space}
+          change={change}
+          worldName={inputs.name}
+          warnings={planeWarnings(space, plane)}
+          onSelectPortal={onSelectPortal}
+          onAddPortal={(id) => onSelectPortal(id)}
+          onGone={() => onSelectPlane(PRIME_PLANE)}
+        />
+      )}
       {portal && (
         <PortalCard
           portal={portal}
@@ -1009,33 +1059,37 @@ function PortalAdder({
   space,
   change,
   onAdded,
+  selectedPlane,
 }: {
   space: PanelProps["space"];
   change: PanelProps["change"];
   onAdded: (id: string) => void;
+  selectedPlane: string;
 }) {
-  const first = space.planes[0]?.id ?? PRIME_PLANE;
-  const second = space.planes.find((p) => p.id !== first)?.id ?? first;
+  const ends = defaultPortalEnds(space, selectedPlane);
+  const name = (id: string) => space.planes.find((p) => p.id === id)?.name || id;
   return (
     <div className="sp-buttons">
       <button
         type="button"
         className="ww-ghost"
         data-testid="add-portal"
-        disabled={space.planes.length < 2}
+        disabled={!ends}
         title={
-          space.planes.length < 2
-            ? "Add a second plane first"
-            : "A portal between this universe and another plane"
+          ends
+            ? `A portal between ${name(ends[0])} and ${name(ends[1])}`
+            : "Add a second plane first"
         }
         onClick={() =>
+          ends &&
           change("Add a portal", (s) => {
-            const id = addPortal(s, first, second);
+            const id = addPortal(s, ends[0], ends[1]);
             queueMicrotask(() => onAdded(id));
           })
         }
       >
-        <Icon icon={Plus} size="sm" /> Add a portal
+        <Icon icon={Plus} size="sm" />{" "}
+        {ends ? `Add a portal: ${name(ends[0])} to ${name(ends[1])}` : "Add a portal"}
       </button>
     </div>
   );
@@ -1048,8 +1102,10 @@ function PlaneCard({
   worldName,
   warnings,
   onSelectPortal,
+  onAddPortal,
   onGone,
 }: {
+  onAddPortal: (id: string) => void;
   plane: Plane;
   space: PanelProps["space"];
   change: PanelProps["change"];
@@ -1063,6 +1119,23 @@ function PlaneCard({
   return (
     <div className="sp-card" data-testid="plane-card">
       <h4>{plane.name || plane.id}</h4>
+      {defaultPortalEnds(space, plane.id) && (
+        <button
+          type="button"
+          className="ww-ghost"
+          data-testid="add-portal-to-plane"
+          onClick={() => {
+            const ends = defaultPortalEnds(space, plane.id);
+            if (!ends) return;
+            change("Add a portal", (s) => {
+              const id = addPortal(s, ends[0], ends[1]);
+              queueMicrotask(() => onAddPortal(id));
+            });
+          }}
+        >
+          <Icon icon={Plus} size="sm" /> Add a portal to this plane
+        </button>
+      )}
       <TextField
         label="Name"
         value={plane.name}
@@ -1208,7 +1281,7 @@ function PlaneCard({
       <EntryBox
         name={plane.name}
         kind="plane"
-        facts={[timeFlowWords(plane.timeFlow), `${links.length} portals.`]}
+        facts={[timeFlowWords(plane.timeFlow), `${countOf(links.length, "portal")}.`]}
         note={plane.note}
         worldName={worldName}
         path={plane.entry}

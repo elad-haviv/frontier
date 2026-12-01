@@ -103,7 +103,10 @@ export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1, sharp =
         bar =
           Math.exp(-((across / (0.05 * R)) ** 2)) * Math.exp(-((along / (barHalf(g) * R)) ** 4));
       }
-      return Math.min(1, core * 0.9 + disc * (sharp ? 0.1 + 1.0 * arm : 0.28 + 0.85 * arm) + bar * 0.8);
+      return Math.min(
+        1,
+        core * 0.9 + disc * (sharp ? 0.1 + 1.0 * arm : 0.28 + 0.85 * arm) + bar * 0.8,
+      );
     }
   }
 }

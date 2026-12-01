@@ -298,15 +298,45 @@ export function removeLane(s: SpaceInputs, id: string): void {
 
 // ---- 7. Planes and portals -------------------------------------------------------------------------------------------------------
 
+/** The diagram's size in its own units, the margin round it, and the ring the free-spot search uses. */
+const DIAGRAM = { w: 100, h: 64, margin: 4, ring: 30 };
+
+/**
+ * An empty spot for a new plane: of twelve points on a ring round the middle of the diagram, the
+ * one farthest from every plane there (x and y are shares, 0 to 1).
+ */
+export function freePlaneSpot(planes: readonly Pick<Plane, "x" | "y">[]): { x: number; y: number } {
+  const { w, h, margin, ring } = DIAGRAM;
+  const at = (p: { x: number; y: number }): [number, number] => [
+    margin + p.x * (w - 2 * margin),
+    margin + p.y * (h - 2 * margin),
+  ];
+  let best = { x: 0.5, y: 0.5, d: -1 };
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + 0.3;
+    const px = Math.min(w - margin, Math.max(margin, w / 2 + ring * Math.cos(a)));
+    const py = Math.min(h - margin, Math.max(margin, h / 2 + ring * Math.sin(a)));
+    const d = Math.min(...planes.map((p) => Math.hypot(at(p)[0] - px, at(p)[1] - py)), 1e9);
+    if (d > best.d)
+      best = {
+        x: Math.round(((px - margin) / (w - 2 * margin)) * 100) / 100,
+        y: Math.round(((py - margin) / (h - 2 * margin)) * 100) / 100,
+        d,
+      };
+  }
+  return { x: best.x, y: best.y };
+}
+
 export function addPlane(s: SpaceInputs, patch: Partial<Plane> = {}): string {
   const id = nextId(s.planes, "p");
   const n = s.planes.length;
+  const spot = freePlaneSpot(s.planes);
   s.planes.push(
     planeSchema.parse({
       id,
       name: `Plane ${n}`,
-      x: 0.5 + 0.3 * Math.cos(n * 2.4),
-      y: 0.5 + 0.28 * Math.sin(n * 2.4),
+      x: spot.x,
+      y: spot.y,
       by: "hand",
       ...patch,
     }),
@@ -330,6 +360,17 @@ export function removePlane(s: SpaceInputs, id: string): boolean {
   s.portals = s.portals.filter((q) => q.a.plane !== id && q.b.plane !== id);
   touch(s, "planes");
   return true;
+}
+
+/**
+ * The two ends a new portal gets when it is made "for" a plane: this universe and that plane, or,
+ * for this universe itself, this universe and the first other plane. Null when there is no other plane.
+ */
+export function defaultPortalEnds(s: SpaceInputs, planeId: string): [string, string] | null {
+  if (planeId !== PRIME_PLANE && s.planes.some((p) => p.id === planeId))
+    return [PRIME_PLANE, planeId];
+  const other = s.planes.find((p) => p.id !== PRIME_PLANE);
+  return other ? [PRIME_PLANE, other.id] : null;
 }
 
 export function addPortal(

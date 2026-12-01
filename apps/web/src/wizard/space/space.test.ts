@@ -14,6 +14,8 @@ import {
   addConstellation,
   addNeighbour,
   addPlane,
+  defaultPortalEnds,
+  freePlaneSpot,
   armness,
   radiusOf,
   countOf,
@@ -598,5 +600,52 @@ describe("space level: review 8, the galaxy shows its arms", () => {
     expect(ratio).toBeGreaterThanOrEqual(4);
     // Young stars are only where an arm is.
     for (const [x, y] of dots.young) expect(armness(g, x, y)).toBeGreaterThan(0.35);
+  });
+});
+
+describe("space level: review 8, planes and portals", () => {
+  it("a new plane is put in an empty spot, never on another plane", () => {
+    const w = made();
+    const s = w.space!;
+    const before = s.planes.map((p) => ({ x: p.x, y: p.y }));
+    const spot = freePlaneSpot(before);
+    for (const p of before) {
+      const dx = (spot.x - p.x) * 92;
+      const dy = (spot.y - p.y) * 56;
+      expect(Math.hypot(dx, dy)).toBeGreaterThan(12);
+    }
+    const t = updateInputs(w, (d) =>
+      editSpace(d, (sp) => void addPlane(sp, { name: "A new plane" })),
+    );
+    const added = t.space!.planes.at(-1)!;
+    expect(added.name).toBe("A new plane");
+    for (const p of before) {
+      expect(Math.hypot((added.x - p.x) * 92, (added.y - p.y) * 56)).toBeGreaterThan(12);
+    }
+  });
+
+  it("a portal made for a plane joins this universe to it; for this universe, to the first other plane", () => {
+    const w = made();
+    const s = w.space!;
+    const other = s.planes.find((p) => p.id !== PRIME_PLANE)!;
+    expect(defaultPortalEnds(s, other.id)).toEqual([PRIME_PLANE, other.id]);
+    expect(defaultPortalEnds(s, PRIME_PLANE)).toEqual([PRIME_PLANE, other.id]);
+    expect(
+      defaultPortalEnds(
+        { ...s, planes: s.planes.filter((p) => p.id === PRIME_PLANE) },
+        PRIME_PLANE,
+      ),
+    ).toBeNull();
+    // Even when the first two planes in the list are not the selected plane's.
+    const t = updateInputs(w, (d) =>
+      editSpace(d, (sp) => {
+        const id = addPlane(sp, { name: "A new plane" });
+        const ends = defaultPortalEnds(sp, id)!;
+        addPortal(sp, ends[0], ends[1]);
+      }),
+    );
+    const q = t.space!.portals.at(-1)!;
+    expect([q.a.plane, q.b.plane]).toEqual([PRIME_PLANE, t.space!.planes.at(-1)!.id]);
+    expect(unreachablePlanes(t.space!).map((p) => p.name)).not.toContain("A new plane");
   });
 });
