@@ -189,10 +189,10 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
           Nothing is made yet. Roll the land to see what these settings give.
         </p>
       )}
-      {!empty && s.landFraction === 0 && s.source !== "import" && (
+      {s.landFraction === 0 && s.source !== "import" && (
         <p className="ww-hint">
-          Land share is 0%, so the world is all sea. Paint land with the brush, or raise Land share
-          (or pick a preset) and roll the land again.
+          All sea: Land share is 0%. Paint land with the brush, or raise Land share and roll the
+          land again.
         </p>
       )}
       <Advanced>

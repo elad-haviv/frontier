@@ -198,7 +198,7 @@ export function QuickStart({ session, state }: { session: WizardSession; state: 
         <button
           type="button"
           className="ww-ghost"
-          title="A world that is all sea, to paint land on or to run stage by stage."
+          title="All sea, ready to paint land on. The other stages stay empty."
           onClick={() => {
             setTools({ quickDismissed: true });
             // A blank world is all sea: something to paint land on at once.
