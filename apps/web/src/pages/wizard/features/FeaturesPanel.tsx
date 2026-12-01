@@ -418,7 +418,7 @@ function FeatureDetail({
             title="Open this place as its own map: the town, its buildings and its years"
             onClick={() => ctx.openSite?.(row.id)}
           >
-            Open as a site
+            Open the town plan
           </button>
         )}
       </div>

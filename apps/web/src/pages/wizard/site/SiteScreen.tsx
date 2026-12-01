@@ -125,6 +125,8 @@ export function SiteScreen({
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [fit, setFit] = useState<{ seq: number } | null>(null);
   const [filter, setFilter] = useState("");
+  const [addSeq, setAddSeq] = useState(0);
+  const sheetY = useRef<number | null>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -248,6 +250,34 @@ export function SiteScreen({
   useShortcut("world.prevMonth", () => (build ? jump(-1) : false));
   useShortcut("world.nextMonth", () => (build ? jump(1) : false));
 
+  // Escape: close the picked object first; with nothing picked and no play running, go back to the region.
+  const regionBack = !!spec.regionId && !!regionById(inputs, spec.regionId);
+  const escRef = useRef<() => void>(() => undefined);
+  escRef.current = () => {
+    if (armed) return;
+    if (selected) setSelected(null);
+    else if (!playing && regionBack) onRegion(spec.regionId!);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return;
+      escRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (selected && !phone)
+      window.setTimeout(
+        () => document.getElementById("si-card")?.scrollIntoView({ block: "nearest" }),
+        0,
+      );
+  }, [selected, phone]);
+
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -359,7 +389,10 @@ export function SiteScreen({
       </h2>
       <ol>
         {SITE_STAGES.map((s) => {
-          const status = build ? siteStageStatus(spec, s.id) : "empty";
+          const status0 = build ? siteStageStatus(spec, s.id) : "empty";
+          // Choices made in the panel are not hand edits: they read as "Your settings", in the generated colour.
+          const status = status0 === "settings" ? "generated" : status0;
+          const statusWord = status0 === "settings" ? "Your settings" : STATUS_WORDS[status];
           const isSel = stage === s.id;
           return (
             <li
@@ -373,7 +406,7 @@ export function SiteScreen({
                 className="ww-stage-pick"
                 data-roving=""
                 aria-current={isSel ? "step" : undefined}
-                aria-label={`${s.number} ${s.title}, ${STATUS_WORDS[status]}`}
+                aria-label={`${s.number} ${s.title}, ${statusWord}`}
                 onClick={() => {
                   setStage(s.id);
                   setArmed(null);
@@ -390,7 +423,7 @@ export function SiteScreen({
                     data-status={status}
                   >
                     <i aria-hidden="true" />
-                    <span className="ww-chip-word">{STATUS_WORDS[status]}</span>
+                    <span className="ww-chip-word">{statusWord}</span>
                   </span>
                   {counts[s.id] && <span className="ww-reason">{counts[s.id]}</span>}
                 </span>
@@ -548,7 +581,7 @@ export function SiteScreen({
             <GroundFacts b={b} />
             <p className="ww-hint st-later">
               <b>Coming later:</b> shaping the ground by hand (raise, lower, level a building site,
-              cut a channel), springs and marsh, trees and undergrowth as editable layers, seasons
+              cut a channel), springs, trees and undergrowth as editable layers, seasons
               on the map, underground levels for caves and mines, and the other kinds of site (a
               fort, a monastery, a ruin, a cave, a camp, a ship).
             </p>
@@ -563,7 +596,7 @@ export function SiteScreen({
             </p>
             <Seg
               label="Growth pattern"
-              className="ww-seg st-seg"
+              className="ww-seg st-seg si-seg4"
               items={SITE_PATTERNS.map((p) => ({
                 id: p.id,
                 text: p.title,
@@ -573,6 +606,7 @@ export function SiteScreen({
                   edit("Change the growth pattern", (d) => setSiteIn(d, siteId, { pattern: p.id })),
               }))}
             />
+            <PatternSketches />
             <p className="ww-hint" data-testid="pattern-about">
               {spec.pattern === "auto"
                 ? `By place: ${SITE_PATTERNS.find((p) => p.id === b.pattern)?.title.toLowerCase()}. ${SITE_PATTERNS.find((p) => p.id === b.pattern)?.about}`
@@ -816,6 +850,8 @@ export function SiteScreen({
         {stage === "time" && b && (
           <TimeStage
             b={b}
+            phone={phone}
+            addSeq={addSeq}
             year={year}
             selectedKf={selectedKf}
             onSelectKf={setSelectedKf}
@@ -977,21 +1013,21 @@ export function SiteScreen({
       }}
       peak={build.intake.peak}
       onAdd={() => {
-        let id = "";
-        void session
-          .edit(
-            "Add a keyframe",
-            (d) =>
-              void (id = addKeyframeIn(d, siteId, { year, kind: "snapshot", label: "Snapshot" })),
-          )
-          .then(() => {
-            setSelectedKf(id);
-            setStage("time");
-          });
+        // One way in: the add row of the Time and events stage, with the kind to choose.
+        setStage("time");
+        setAddSeq((n) => n + 1);
       }}
     />
   );
 
+  // The events at this year, up to two (the tag names them, so the bar's marks need not).
+  const tagEvents = view
+    ? build?.timeline.keyframes
+        .filter((k) => Math.abs(k.year - year) <= Math.max(2, -founded * 0.01))
+        .slice(0, 2)
+        .map((k) => k.label)
+        .join("; ") ?? ""
+    : "";
   const sketch = state.fullPending;
   const placeName = build?.intake.name ?? spec.name;
   const regionSaved = !!spec.regionId && !!regionById(inputs, spec.regionId);
@@ -1086,6 +1122,17 @@ export function SiteScreen({
               />
             </h1>
             <div className="ww-head-row">
+              {regionSaved && (
+                <button
+                  type="button"
+                  className="ww-ghost si-back"
+                  data-testid="site-back-region"
+                  title="Back to the region (Escape)"
+                  onClick={() => onRegion(spec.regionId!)}
+                >
+                  &lsaquo; {regionById(inputs, spec.regionId!)!.name} region
+                </button>
+              )}
               <div className="ww-undo">
                 <button
                   type="button"
@@ -1192,11 +1239,9 @@ export function SiteScreen({
                 fit={fit}
                 label={`Map of ${placeName}, ${yearWords(year)}. Drag or use the arrow keys to move it, the wheel or plus and minus to zoom.`}
               >
-                <p className="si-tag" data-testid="site-tag" aria-live="polite">
+                <p className="si-tag" data-testid="site-tag" aria-live="off">
                   {yearWords(year)} &middot; {view.pop.toLocaleString("en")} people
-                  {view.at && Math.abs(view.at.year - year) <= Math.max(2, -founded * 0.01)
-                    ? ` · ${view.at.label}`
-                    : ""}
+                  {tagEvents ? ` · ${tagEvents}` : ""}
                 </p>
                 <details className="rg-legend" data-occupies data-nodrag>
                   <summary>Key</summary>
@@ -1210,21 +1255,29 @@ export function SiteScreen({
                   </ul>
                 </details>
                 {phone && selObj && (
-                  <div className="rg-sheet" data-nodrag data-occupies data-testid="site-sheet">
-                    <span>
-                      {names.get(selObj.id)} &middot; {kindTitle(selObj)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        document
-                          .getElementById("si-card")
-                          ?.scrollIntoView({ block: "start", behavior: "smooth" })
-                      }
-                    >
-                      Open
-                    </button>
+                  <div
+                    className="si-sheet"
+                    data-nodrag
+                    data-occupies
+                    data-testid="site-sheet"
+                    onTouchStart={(e) => {
+                      sheetY.current = e.touches[0]?.clientY ?? null;
+                    }}
+                    onTouchEnd={(e) => {
+                      const y0 = sheetY.current;
+                      const y1 = e.changedTouches[0]?.clientY;
+                      sheetY.current = null;
+                      // A swipe down closes it.
+                      if (y0 !== null && y1 !== undefined && y1 - y0 > 70) setSelected(null);
+                    }}
+                  >
+                    {placeCard}
                   </div>
+                )}
+                {layer === "districts" && build.sz.pop < 1500 && (
+                  <p className="rg-note si-nodistricts" role="status" data-nodrag data-occupies>
+                    Too small for districts (they begin at about 1,500 people).
+                  </p>
                 )}
                 {(making || sketch) && (
                   <p className="rg-note" role="status" data-nodrag data-occupies>
@@ -1277,8 +1330,8 @@ export function SiteScreen({
             {bar}
           </section>
           <div className="ww-right">
+            {!phone && placeCard}
             {stageControls()}
-            {placeCard}
             {list}
             {build && (
               <div className="rg-buttons">
@@ -1309,6 +1362,11 @@ export function SiteScreen({
       </p>
       <p className="ww-sr" role="status" data-testid="site-live">
         {sizeWords}
+      </p>
+      <p className="ww-sr" role="status" data-testid="site-year-live">
+        {playing || !build
+          ? ""
+          : `${yearWords(year)}, ${(view?.pop ?? 0).toLocaleString("en")} people`}
       </p>
     </div>
   );
@@ -1392,6 +1450,38 @@ function IntakeCard({ b }: { b: SiteBuild }) {
   );
 }
 
+/** A line sketch of each growth pattern, so the author sees the difference before choosing. */
+function PatternSketches() {
+  return (
+    <div className="si-patterns" aria-hidden="true" data-testid="pattern-sketches">
+      <figure>
+        <svg viewBox="0 0 120 60">
+          <path d="M5 40 C25 10 45 55 62 30 S100 5 115 25" />
+          <path d="M20 55 C30 35 50 40 62 30 C70 22 80 45 105 52" />
+          <path d="M62 30 C60 20 66 10 58 3" />
+          <path d="M40 22 C48 28 54 26 62 30" />
+        </svg>
+        <figcaption>Organic</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 120 60">
+          <path d="M10 10H110M10 25H110M10 40H110M10 55H110M25 5V58M50 5V58M75 5V58M100 5V58" />
+        </svg>
+        <figcaption>Planned grid</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 120 60">
+          <circle cx="60" cy="30" r="9" />
+          <circle cx="60" cy="30" r="19" />
+          <circle cx="60" cy="30" r="28" />
+          <path d="M60 2V58M32 30H88M40 10L80 50M80 10L40 50" />
+        </svg>
+        <figcaption>Fortified</figcaption>
+      </figure>
+    </div>
+  );
+}
+
 function GroundFacts({ b }: { b: SiteBuild }) {
   const g = b.ground;
   let lo = Infinity;
@@ -1401,6 +1491,18 @@ function GroundFacts({ b }: { b: SiteBuild }) {
     lo = Math.min(lo, g.rel[k]!);
     hi = Math.max(hi, g.rel[k]!);
   }
+  const tl = b.timeline;
+  const now = tl.popAt(0);
+  let peakPop = 0;
+  let peakYear = 0;
+  for (const p of tl.points) {
+    const pp = tl.popAt(p.year);
+    if (pp > peakPop) {
+      peakPop = pp;
+      peakYear = p.year;
+    }
+  }
+  const shrunk = peakPop > 0 && now < peakPop * 0.9;
   return (
     <ul className="rg-facts" data-testid="ground-facts">
       <li>
@@ -1412,7 +1514,14 @@ function GroundFacts({ b }: { b: SiteBuild }) {
           ? `Ground from ${Math.round(lo)} to ${Math.round(hi)} m above the sea`
           : "No dry ground on this map"}
         ; {Math.round(g.waterShare * 100)}% water
+        {g.marshShare > 0.005 ? `, ${Math.round(g.marshShare * 100)}% marsh` : ""}
       </li>
+      {shrunk && (
+        <li data-testid="shrunk">
+          Smaller than at its height: {now.toLocaleString("en")} people now,{" "}
+          {peakPop.toLocaleString("en")} about {yearWords(peakYear).toLowerCase()}.
+        </li>
+      )}
       <li>
         {b.pattern === "grid"
           ? "Planned on a grid"
@@ -1463,8 +1572,8 @@ function ObjectCard({
   const [built, setBuilt] = useState("");
   const [ended, setEnded] = useState("");
   useEffect(() => {
-    setBuilt(period && period.op === "period" && period.built !== null ? String(period.built) : "");
-    setEnded(period && period.op === "period" && period.ended !== null ? String(period.ended) : "");
+    setBuilt(period && period.op === "period" && period.built !== null ? String(-period.built) : "");
+    setEnded(period && period.op === "period" && period.ended !== null ? String(-period.ended) : "");
   }, [o.id, period]);
   const view = viewAt(b, year);
   const homes = bk?.home
@@ -1494,6 +1603,16 @@ function ObjectCard({
       `About ${people} people live here (the town's ${view.pop.toLocaleString("en")} over its ${homes.toLocaleString("en")} homes)`,
     );
   if (o.props["own"] === true) facts.push("Added by hand");
+  const last = spans[spans.length - 1];
+  if (
+    v &&
+    (v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown") &&
+    last &&
+    last.to !== null
+  )
+    facts.push(
+      `Given up ${yearWords(last.to).toLowerCase()}, when the town shrank from ${b.timeline.popAt(last.to - 1).toLocaleString("en")} to ${b.timeline.popAt(last.to).toLocaleString("en")} people.`,
+    );
   const unit = o.kind === "district" ? "district" : "object";
   return (
     <section
@@ -1503,6 +1622,15 @@ function ObjectCard({
       data-testid="site-card"
     >
       <h3>
+        <button
+          type="button"
+          className="ww-icon si-card-x"
+          aria-label="Close the card"
+          title="Close the card (Escape)"
+          onClick={onClose}
+        >
+          &times;
+        </button>
         <input
           aria-label="Name"
           defaultValue={name}
@@ -1521,7 +1649,7 @@ function ObjectCard({
         ))}
       </ul>
       {life.length > 0 && (
-        <details className="si-life">
+        <details className="si-life" open={life.length <= 3} key={o.id}>
           <summary>Its years ({life.length})</summary>
           <ol>
             {life.map((l, i) => (
@@ -1535,26 +1663,28 @@ function ObjectCard({
       {o.geom !== "polygon" && o.kind !== "tree" && (
         <div className="si-period" role="group" aria-label="Years it stands">
           <label>
-            <span>Built (year)</span>
+            <span>Built, years ago</span>
             <input
               type="number"
               inputMode="numeric"
-              max={0}
+              min={0}
+              max={-b.timeline.founded}
               value={built}
-              placeholder="by growth"
-              aria-label="Year built"
+              placeholder="as the town grows"
+              aria-label="Built, years ago"
               onChange={(e) => setBuilt(e.target.value)}
             />
           </label>
           <label>
-            <span>Given up (year)</span>
+            <span>Given up, years ago</span>
             <input
               type="number"
               inputMode="numeric"
-              max={0}
+              min={0}
+              max={-b.timeline.founded}
               value={ended}
-              placeholder="never"
-              aria-label="Year given up"
+              placeholder="still standing"
+              aria-label="Given up, years ago"
               onChange={(e) => setEnded(e.target.value)}
             />
           </label>
@@ -1567,8 +1697,8 @@ function ObjectCard({
                   d,
                   siteId,
                   o.id,
-                  built === "" ? null : Number(built),
-                  ended === "" ? null : Number(ended),
+                  built === "" ? null : -Math.abs(Number(built)),
+                  ended === "" ? null : -Math.abs(Number(ended)),
                   period && period.op === "period" ? period.fate : undefined,
                 ),
               )
@@ -1657,6 +1787,8 @@ function ObjectCard({
 
 function TimeStage({
   b,
+  phone,
+  addSeq,
   year,
   selectedKf,
   onSelectKf,
@@ -1666,6 +1798,9 @@ function TimeStage({
   names,
 }: {
   b: SiteBuild;
+  phone: boolean;
+  /** Bumped each time the bar's "Add an event here" is pressed: the add row scrolls into view and takes focus. */
+  addSeq: number;
   year: number;
   selectedKf: string | null;
   onSelectKf: (id: string | null) => void;
@@ -1676,11 +1811,24 @@ function TimeStage({
 }) {
   const tl = b.timeline;
   const kf = tl.keyframes.find((k) => k.id === selectedKf) ?? null;
-  const [kind, setKind] = useState<KeyframeKind>("fire");
-  const [exportYear, setExportYear] = useState(String(year));
-  useEffect(() => setExportYear(String(year)), [year]);
+  const [kind, setKind] = useState<KeyframeKind>("growth");
+  // The export year (in years ago) follows the slider until the author types in it.
+  const [exportAgo, setExportAgo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const eyear = Math.max(tl.founded, Math.min(0, Math.round(Number(exportYear) || 0)));
+  const ago = (y: number): number => Math.max(0, -y);
+  const maxAgo = Math.max(0, -tl.founded);
+  const eagoNum = exportAgo === null ? ago(year) : Math.max(0, Math.min(maxAgo, Math.round(Number(exportAgo) || 0)));
+  const eyear = -eagoNum;
+  const addRow = useRef<HTMLDivElement>(null);
+  const addSelect = useRef<HTMLSelectElement>(null);
+  const seen = useRef(addSeq);
+  useEffect(() => {
+    if (seen.current === addSeq) return;
+    seen.current = addSeq;
+    addRow.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    addSelect.current?.focus({ preventScroll: true });
+  }, [addSeq]);
+  const when = (y: number): string => (phone ? yearShort(y) : yearWords(y));
 
   const exportPicture = async () => {
     setBusy(true);
@@ -1726,16 +1874,15 @@ function TimeStage({
       `${fileName(b.spec.name)} ${eyear >= 0 ? "now" : `${-eyear} years ago`}.geojson`,
     );
   };
+  const kindAbout = KEYFRAME_KINDS.find((k) => k.id === kind)?.about ?? "";
 
   return (
     <>
       <p className="ww-hint">
-        The town has a founding year and keyframes through its history. The world&rsquo;s history
-        puts in the events that touched it (a founding, a plague, an attack, the walls); you can
-        add, move and delete keyframes, and set how big the town was at one. Drag the bar under the
-        map to see any year; every object has the years it stands.
+        The town&rsquo;s story: when it was founded and what happened to it. Drag the bar under the
+        map to see any year. Add an event to change the town in a year.
       </p>
-      <ul className="si-kf-list" aria-label="Keyframes">
+      <ul className="si-kf-list" aria-label="Events">
         {tl.keyframes.map((k) => (
           <li key={k.id}>
             <button
@@ -1747,7 +1894,7 @@ function TimeStage({
                 onYear(k.year);
               }}
             >
-              <span className="si-kf-year">{yearShort(k.year)}</span>
+              <span className="si-kf-year">{when(k.year)}</span>
               <span>
                 {k.label}
                 {k.moved ? " (moved)" : ""}
@@ -1762,15 +1909,19 @@ function TimeStage({
       </ul>
       {tl.keyframes.length <= 1 && (
         <p className="si-empty" data-testid="no-keyframes">
-          Only the founding so far. Add a keyframe to set the town&rsquo;s size in a year, or to put
+          Only the founding so far. Add an event to set the town&rsquo;s size in a year, or to put
           in a fire, a siege, a plague or a new wall.
         </p>
       )}
-      <div className="rg-buttons si-add-row">
-        <label>
-          <span className="ww-sr">Kind of keyframe</span>
+      <div className="si-addbox" ref={addRow}>
+        <label htmlFor="si-add-kind" className="si-add-label">
+          Add an event at {yearWords(year).toLowerCase()}
+        </label>
+        <div className="rg-buttons si-add-row">
           <select
-            aria-label="Kind of keyframe to add"
+            id="si-add-kind"
+            ref={addSelect}
+            aria-label="Kind of event to add"
             value={kind}
             onChange={(e) => setKind(e.target.value as KeyframeKind)}
           >
@@ -1780,26 +1931,29 @@ function TimeStage({
               </option>
             ))}
           </select>
-        </label>
-        <button
-          type="button"
-          className="ww-ghost"
-          onClick={() => {
-            let id = "";
-            edit(
-              "Add a keyframe",
-              (d) =>
-                void (id = addKeyframeIn(d, siteId, {
-                  year,
-                  kind,
-                  label: KEYFRAME_KINDS.find((k) => k.id === kind)?.title ?? "",
-                })),
-            );
-            window.setTimeout(() => onSelectKf(id || null), 0);
-          }}
-        >
-          Add at {yearShort(year)}
-        </button>
+          <button
+            type="button"
+            className="ww-ghost"
+            onClick={() => {
+              let id = "";
+              edit(
+                "Add an event",
+                (d) =>
+                  void (id = addKeyframeIn(d, siteId, {
+                    year,
+                    kind,
+                    label: KEYFRAME_KINDS.find((k) => k.id === kind)?.title ?? "",
+                  })),
+              );
+              window.setTimeout(() => onSelectKf(id || null), 0);
+            }}
+          >
+            Add
+          </button>
+        </div>
+        <p className="ww-hint si-add-hint" data-testid="event-hint">
+          {kindAbout}
+        </p>
       </div>
       {kf && (
         <KeyframeCard
@@ -1812,6 +1966,7 @@ function TimeStage({
           onGone={() => onSelectKf(null)}
           peak={b.intake.peak}
           extentNow={tl.extentAt(kf.year)}
+          maxAgo={maxAgo}
         />
       )}
       {tl.hidden.length > 0 && (
@@ -1821,13 +1976,13 @@ function TimeStage({
             {tl.hidden.map((k) => (
               <li key={k.id}>
                 <span>
-                  {k.label} ({yearShort(k.year)})
+                  {k.label} ({when(k.year)})
                 </span>
                 <button
                   type="button"
                   className="ww-ghost"
                   onClick={() =>
-                    edit("Bring a keyframe back", (d) => restoreKeyframeIn(d, siteId, k.id))
+                    edit("Bring an event back", (d) => restoreKeyframeIn(d, siteId, k.id))
                   }
                 >
                   Bring back
@@ -1845,17 +2000,26 @@ function TimeStage({
           is for the surface; a region does not export, so the site has its own.)
         </p>
         <label className="si-field">
-          <span>Year (0 is now, the past is negative)</span>
+          <span>Years ago (0 is now)</span>
           <input
             type="number"
             inputMode="numeric"
-            min={tl.founded}
-            max={0}
-            value={exportYear}
-            onChange={(e) => setExportYear(e.target.value)}
-            aria-label="Year to export"
+            min={0}
+            max={maxAgo}
+            value={exportAgo ?? String(ago(year))}
+            onChange={(e) => setExportAgo(e.target.value)}
+            aria-label="Years ago to export"
           />
         </label>
+        {exportAgo !== null && eagoNum !== ago(year) && (
+          <button
+            type="button"
+            className="ww-linkish"
+            onClick={() => setExportAgo(null)}
+          >
+            Use the year on the map ({yearWords(year).toLowerCase()})
+          </button>
+        )}
         <div className="rg-buttons">
           <button
             type="button"
@@ -1873,7 +2037,7 @@ function TimeStage({
       <p className="ww-hint st-later">
         <b>Coming later:</b> sending a big change in the site (a wall pulled down) up to the
         world&rsquo;s timeline as a suggested event, alternative histories through the world&rsquo;s
-        version selector, and drawing a keyframe&rsquo;s state by hand.
+        version selector, and drawing an event&rsquo;s state by hand.
       </p>
     </>
   );
@@ -1888,6 +2052,7 @@ function KeyframeCard({
   onGone,
   peak,
   extentNow,
+  maxAgo,
 }: {
   kf: ResolvedKeyframe;
   year: number;
@@ -1897,36 +2062,38 @@ function KeyframeCard({
   onGone: () => void;
   peak: number;
   extentNow: number;
+  maxAgo: number;
 }) {
   const k = kf;
   const mine = k.source === "author";
-  const [yr, setYr] = useState(String(k.year));
-  useEffect(() => setYr(String(k.year)), [k.year]);
+  const [yr, setYr] = useState(String(-k.year));
+  useEffect(() => setYr(String(-k.year)), [k.year]);
   const sets = k.extent !== undefined;
   const pct = Math.round((k.extent ?? extentNow) * 100);
   return (
     <section
       className="rg-place si-kf"
-      aria-label="The keyframe picked"
+      aria-label="The event picked"
       data-testid="keyframe-card"
     >
       <h3>
-        {mine ? "Your keyframe" : k.id === "founding" ? "The founding" : "From the world’s history"}
+        {mine ? "Your event" : k.id === "founding" ? "The founding" : "From the world’s history"}
       </h3>
       <label className="si-field">
-        <span>Year</span>
+        <span>Years ago</span>
         <input
           type="number"
           inputMode="numeric"
-          max={0}
+          min={0}
+          max={maxAgo}
           value={yr}
-          aria-label="Keyframe year"
+          aria-label="Event years ago"
           onChange={(e) => setYr(e.target.value)}
           onBlur={() => {
-            const v = Math.round(Number(yr));
-            if (Number.isFinite(v) && v !== k.year)
-              edit("Move a keyframe", (d) => moveKeyframeIn(d, siteId, k.id, v));
-            else setYr(String(k.year));
+            const v = -Math.round(Number(yr));
+            if (Number.isFinite(v) && yr !== "" && v !== k.year)
+              edit("Move an event", (d) => moveKeyframeIn(d, siteId, k.id, Math.min(0, v)));
+            else setYr(String(-k.year));
           }}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
@@ -1936,10 +2103,10 @@ function KeyframeCard({
           <label className="si-field">
             <span>What happens</span>
             <select
-              aria-label="Kind of keyframe"
+              aria-label="Kind of event"
               value={k.kind}
               onChange={(e) =>
-                edit("Change a keyframe", (d) =>
+                edit("Change an event", (d) =>
                   updateKeyframeIn(d, siteId, k.id, { kind: e.target.value as KeyframeKind }),
                 )
               }
@@ -1957,10 +2124,10 @@ function KeyframeCard({
               type="text"
               maxLength={80}
               defaultValue={k.label}
-              aria-label="Keyframe label"
+              aria-label="Event label"
               onBlur={(e) =>
                 e.currentTarget.value !== k.label &&
-                edit("Change a keyframe", (d) =>
+                edit("Change an event", (d) =>
                   updateKeyframeIn(d, siteId, k.id, { label: e.currentTarget.value }),
                 )
               }
@@ -1973,10 +2140,10 @@ function KeyframeCard({
               rows={2}
               maxLength={400}
               defaultValue={k.note}
-              aria-label="Keyframe note"
+              aria-label="Event note"
               onBlur={(e) =>
                 e.currentTarget.value !== k.note &&
-                edit("Change a keyframe", (d) =>
+                edit("Change an event", (d) =>
                   updateKeyframeIn(d, siteId, k.id, { note: e.currentTarget.value }),
                 )
               }
@@ -1995,7 +2162,7 @@ function KeyframeCard({
               type="checkbox"
               checked={sets}
               onChange={(e) =>
-                edit("Set the size at a keyframe", (d) =>
+                edit("Set the size at an event", (d) =>
                   mine
                     ? updateKeyframeIn(d, siteId, k.id, {
                         extent: e.target.checked ? Math.max(0.02, extentNow) : undefined,
@@ -2042,23 +2209,29 @@ function KeyframeCard({
           type="button"
           className="ww-ghost"
           disabled={year === k.year}
-          onClick={() => edit("Move a keyframe", (d) => moveKeyframeIn(d, siteId, k.id, year))}
+          title={year === k.year ? "Drag the bar to another year first" : undefined}
+          onClick={() => edit("Move an event", (d) => moveKeyframeIn(d, siteId, k.id, year))}
         >
-          Move to {yearShort(year)}
+          Move this event to {yearWords(year).toLowerCase()}
         </button>
         <button type="button" className="ww-ghost" onClick={() => onYear(k.year)}>
-          Jump here
+          Show on the map
         </button>
         {k.id !== "founding" && (
           <button
             type="button"
             className="ww-ghost"
             onClick={() => {
-              edit(mine ? "Delete a keyframe" : "Hide a keyframe", (d) =>
+              edit(mine ? "Delete an event" : "Hide an event", (d) =>
                 deleteKeyframeIn(d, siteId, k.id),
               );
               onGone();
             }}
+            title={
+              mine
+                ? undefined
+                : "Hide this event from the world's history on this site; you can show it again"
+            }
           >
             {mine ? "Delete" : "Hide"}
           </button>

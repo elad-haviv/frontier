@@ -16,11 +16,11 @@ const pt = z.tuple([z.number(), z.number()]);
 export const SITE_STAGES = [
   { id: "ground", number: 1, title: "Ground and water", locks: false },
   { id: "streets", number: 2, title: "Streets and paths", locks: true },
-  { id: "districts", number: 3, title: "Districts and land use", locks: true },
+  { id: "districts", number: 3, title: "Districts and farmland", locks: true },
   { id: "walls", number: 4, title: "Walls and gates", locks: true },
   { id: "buildings", number: 5, title: "Buildings", locks: true },
   { id: "landmarks", number: 6, title: "Landmarks", locks: true },
-  { id: "time", number: 7, title: "Time and keyframes", locks: false },
+  { id: "time", number: 7, title: "Time and events", locks: false },
 ] as const;
 export type SiteStageId = (typeof SITE_STAGES)[number]["id"];
 /** The stages that make objects (and can be locked). */
@@ -64,14 +64,38 @@ export type WallChoice = (typeof WALL_CHOICES)[number]["id"];
 /** What can happen at a keyframe. `founding` is the place's own first year and is never added by hand. */
 export const KEYFRAME_KINDS = [
   { id: "founding", title: "Founding", about: "The first year of the place." },
-  { id: "growth", title: "Growth", about: "The town reaches a size." },
-  { id: "wall", title: "New wall", about: "A wall is raised round the town." },
-  { id: "fire", title: "Fire", about: "A fire burns part of the town." },
-  { id: "siege", title: "Siege", about: "An attack: the wall and the nearest streets suffer." },
-  { id: "plague", title: "Plague or famine", about: "Many houses stand empty for a while." },
-  { id: "abandoned", title: "Abandoned", about: "The people leave; the town falls to ruin." },
-  { id: "resettled", title: "Resettled", about: "People come back to the place." },
-  { id: "snapshot", title: "Snapshot", about: "A moment set by hand, such as a size in a year." },
+  {
+    id: "growth",
+    title: "Growth",
+    about: "Sets how big the town is that year. The town grows or shrinks to it.",
+  },
+  { id: "wall", title: "New wall", about: "Raises a wall round the town that year." },
+  {
+    id: "fire",
+    title: "Fire",
+    about: "Burns part of the town that year. Wooden buildings burn first.",
+  },
+  {
+    id: "siege",
+    title: "Siege",
+    about: "An attack that year: the wall and the nearest streets suffer.",
+  },
+  {
+    id: "plague",
+    title: "Plague or famine",
+    about: "Many homes stand empty for a while after that year.",
+  },
+  {
+    id: "abandoned",
+    title: "Abandoned",
+    about: "The people leave that year and the town falls to ruin.",
+  },
+  { id: "resettled", title: "Resettled", about: "People come back to the place that year." },
+  {
+    id: "snapshot",
+    title: "Set the size",
+    about: "Sets the size of the town in that year by hand, and nothing else.",
+  },
 ] as const;
 export type KeyframeKind = (typeof KEYFRAME_KINDS)[number]["id"];
 export const KEYFRAME_IDS = KEYFRAME_KINDS.map((k) => k.id) as KeyframeKind[];

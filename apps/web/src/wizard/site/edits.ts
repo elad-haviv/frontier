@@ -270,12 +270,13 @@ export function rollStage(d: WorldInputs, siteId: string, stage: SiteStageId): v
   s.rolls[stage] = (s.rolls[stage] ?? 0) + 1;
 }
 
-export type SiteStatus = "generated" | "edited" | "locked";
+/** `settings`: only choices made in the panel (a pattern, a width), not edits on the map or in a card. */
+export type SiteStatus = "generated" | "settings" | "edited" | "locked";
 
 export function siteStageStatus(s: SiteInput, stage: SiteStageId): SiteStatus {
   if (s.frozen[stage]) return "locked";
   if (stage === "ground")
-    return s.widthM !== null || s.popOverride !== null ? "edited" : "generated";
+    return s.widthM !== null || s.popOverride !== null ? "settings" : "generated";
   if (stage === "time")
     return s.keyframes.length > 0 || Object.keys(s.derived).length > 0 || s.founded !== null
       ? "edited"
@@ -292,12 +293,13 @@ export function siteStageStatus(s: SiteInput, stage: SiteStageId): SiteStatus {
   const edited = s.edits.some((e) =>
     e.op === "add" ? e.stage === stage : e.op === "district" ? stage === "districts" : false,
   );
-  const changed =
+  const changed = stage === "districts" && s.edits.some((e) => e.op === "district");
+  if (pinned || edited || changed) return "edited";
+  const chosen =
     (s.rolls[stage] ?? 0) > 0 ||
-    (stage === "districts" && s.edits.some((e) => e.op === "district")) ||
     (stage === "walls" && s.walls !== "auto") ||
     (stage === "streets" && s.pattern !== "auto");
-  return pinned || edited || changed ? "edited" : "generated";
+  return chosen ? "settings" : "generated";
 }
 
 export const siteStageTitle = (id: SiteStageId): string =>

@@ -768,6 +768,17 @@ export function RegionScreen({
         ))}
       </ul>
       <div className="rg-buttons">
+        {sel.kind === "settlement" && sel.props["ruin"] !== true && (
+          <button
+            type="button"
+            className="primary"
+            data-testid="open-site"
+            title="Open this place as its own map: the town, its buildings and its years"
+            onClick={() => onOpenSite(sel.id, names.get(sel.id) ?? "")}
+          >
+            Open the town plan
+          </button>
+        )}
         <button
           type="button"
           className="ww-ghost"
@@ -812,17 +823,6 @@ export function RegionScreen({
         >
           Delete
         </button>
-        {sel.kind === "settlement" && sel.props["ruin"] !== true && (
-          <button
-            type="button"
-            className="ww-ghost"
-            data-testid="open-site"
-            title="Open this place as its own map: the town, its buildings and its years"
-            onClick={() => onOpenSite(sel.id, names.get(sel.id) ?? "")}
-          >
-            Open as a site
-          </button>
-        )}
         <button
           type="button"
           className="ww-ghost"
