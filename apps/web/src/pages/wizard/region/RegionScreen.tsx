@@ -147,7 +147,7 @@ export function RegionScreen({
   onSystem: () => void;
   onOpenCard: () => void;
   /** Opens a settlement of the region as a site (the level below). */
-  onOpenSite: (placeId: string) => void;
+  onOpenSite: (placeId: string, name: string) => void;
 }) {
   const { inputs, frame } = state;
   const spec = regionById(inputs, regionId)!;
@@ -818,7 +818,7 @@ export function RegionScreen({
             className="ww-ghost"
             data-testid="open-site"
             title="Open this place as its own map: the town, its buildings and its years"
-            onClick={() => onOpenSite(sel.id)}
+            onClick={() => onOpenSite(sel.id, names.get(sel.id) ?? "")}
           >
             Open as a site
           </button>

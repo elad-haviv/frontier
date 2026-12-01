@@ -107,8 +107,28 @@ function groundPicture(b: SiteBuild, kind: "plan" | "ground"): HTMLCanvasElement
   const n = g.n;
   const at = (x: number, y: number): number =>
     g.rel[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))]!;
+  // The sea as a soft field (the mask blurred twice), so its edge is a curve and not a staircase.
+  const soft = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) soft[k] = g.water[k] === 1 ? 1 : 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const copy = soft.slice();
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            const yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+            sum += copy[yy * n + xx]!;
+            cnt++;
+          }
+        soft[y * n + x] = sum / cnt;
+      }
+  }
   const wat = (x: number, y: number): number =>
-    g.water[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))] === 1 ? 1 : 0;
+    soft[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))]!;
   const smooth = (x: number, y: number, f: (a: number, b: number) => number): number => {
     const fx = Math.max(0, Math.min(n - 1.001, x - 0.5));
     const fy = Math.max(0, Math.min(n - 1.001, y - 0.5));

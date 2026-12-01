@@ -1164,7 +1164,9 @@ export function SiteScreen({
               >
                 <p className="si-tag" data-testid="site-tag" aria-live="polite">
                   {yearWords(year)} &middot; {view.pop.toLocaleString("en")} people
-                  {view.at ? ` · ${view.at.label}` : ""}
+                  {view.at && Math.abs(view.at.year - year) <= Math.max(2, -founded * 0.01)
+                    ? ` · ${view.at.label}`
+                    : ""}
                 </p>
                 <details className="rg-legend" data-occupies data-nodrag>
                   <summary>Key</summary>

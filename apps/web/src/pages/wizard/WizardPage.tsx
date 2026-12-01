@@ -293,7 +293,7 @@ function Wizard({ session }: { session: WizardSession }) {
   // Opens (making it, the first time) the site of a place: from the Places list or a region's map.
   // A region that holds the place is the one it is opened in; with none the site is made from an area
   // worked out for it, and the author can keep that as a region from the site's screen.
-  const openSiteOf = (placeId: string, regionHint: string | null = null) => {
+  const openSiteOf = (placeId: string, regionHint: string | null = null, nameHint = "") => {
     const radius = 6371 * state.inputs.planet.radiusEarth;
     const place = state.frame?.features.find((f) => f.id === placeId && f.geom === "point");
     const held =
@@ -305,7 +305,9 @@ function Wizard({ session }: { session: WizardSession }) {
     if (had) return openSite(had.id);
     const meta = state.inputs.featureMeta[placeId]?.name?.trim();
     const name =
-      meta || (place && typeof place.props["name"] === "string" ? place.props["name"] : "Site");
+      meta ||
+      nameHint ||
+      (place && typeof place.props["name"] === "string" ? place.props["name"] : "Site");
     let id = "";
     void session
       .edit("Open as a site", (d) => void (id = addSiteIn(d, placeId, held, name).id))
@@ -895,7 +897,7 @@ function Wizard({ session }: { session: WizardSession }) {
         regionId={regionId}
         onSurface={() => setParams({})}
         onSystem={() => setLevel("system")}
-        onOpenSite={(placeId) => openSiteOf(placeId, regionId)}
+        onOpenSite={(placeId, name) => openSiteOf(placeId, regionId, name)}
         onOpenCard={() => {
           pick("planet");
           setParams({});
