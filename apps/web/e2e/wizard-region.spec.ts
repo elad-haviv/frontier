@@ -81,10 +81,8 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     const pickFrom = page.getByRole("button", { name: "Pick from on the map" });
     await pickFrom.click();
     await expect(page.locator(".ww-pickbar")).toContainText("Tap the map to set From");
-    const mapBox = (await page.locator(".ww-map").boundingBox())!;
-    const view = page.viewportSize()!;
-    expect(mapBox.y).toBeGreaterThanOrEqual(-4);
-    expect(mapBox.y + Math.min(mapBox.height, 200)).toBeLessThanOrEqual(view.height);
+    // (The scroll is animated: the map comes into view, it is not there at once.)
+    await expect(page.locator(".ww-map")).toBeInViewport({ ratio: 0.6 });
     await page.keyboard.press("Escape");
     await expect(pickFrom).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator(".ww-pickbar")).toHaveCount(0);
@@ -201,12 +199,15 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     const name = card.getByRole("textbox", { name: "Name" });
     await name.fill("Testford");
     await name.blur();
+    // There are many places now (a hundred named ones): the list is found by its filter.
+    await page.getByRole("searchbox", { name: "Filter the places" }).fill("Testford");
     await expect(page.locator(".rg-place-list").getByText("Testford")).toBeVisible();
     await card.getByRole("button", { name: "Delete" }).click();
     await expect(page.locator(".rg-place-list").getByText("Testford")).toHaveCount(0);
     await expect(page.locator(".rg-deleted summary")).toContainText("Deleted (1)");
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.locator(".rg-place-list").getByText("Testford")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Filter the places" }).fill("");
     await noSidewaysScroll(page);
   });
 
