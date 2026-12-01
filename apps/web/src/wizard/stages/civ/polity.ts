@@ -27,10 +27,12 @@ const RAZE_BELOW = 4000;
 const RAZE_KM = 600;
 /**
  * Over land that is lived on, a state's rule reaches 1 + this times the square of its technology
- * (0..1), times its reach: a people with ploughs and roads rules far beyond its towns, a tribe
- * hardly beyond them.
+ * (0..1), times its reach: a people with ploughs and roads rules beyond its towns, a tribe hardly
+ * beyond them. Was 12 while the shortest-path search skipped about half the cells (so rule never
+ * got that far); with the search fixed 12 put 90-100% of the peopled land under a state at the
+ * Medieval era, and 1.35 gives the 63-84% (mean 75%) the world was tuned to.
  */
-const OUTER_PER_TECH = 12;
+const OUTER_PER_TECH = 1.35;
 /** People per km2 from which land counts as lived on (a state rules it, out to its far reach). */
 const SETTLED_KM2 = 0.4;
 

@@ -3,6 +3,10 @@
  * territory spreads), and a one-pair shortest path (roads, sea lanes, army marches). Costs are
  * kilometres of effort, taken from a precomputed per-edge array (`count * 8`, Infinity where an edge
  * cannot be crossed), so mountains, seas and rivers are all just numbers in that array.
+ *
+ * The costs are kept in Float32Arrays, so what goes on the heap is always the value read back from
+ * the array: a heap key that is a full double compared with a stored float is "greater" about half
+ * the time and the cell is then never searched from.
  */
 import { type Grid } from "../../core/grid.ts";
 
@@ -147,7 +151,8 @@ export function spreadFrom(
       key[j] = kj;
       label[j] = lab;
       cost[j] = cj;
-      heap.push(kj, j);
+      // Push what was stored (rounded to Float32), so the stale-entry test above compares equals.
+      heap.push(key[j]!, j);
     }
   }
   return { key, label, cost };
@@ -189,7 +194,7 @@ export function shortestPath(
       if (c >= cost[j]! || c > maxCost) continue;
       cost[j] = c;
       prev[j] = i;
-      heap.push(c, j);
+      heap.push(cost[j]!, j);
     }
   }
   if (cost[to]! === Infinity) return null;
@@ -226,7 +231,7 @@ export function costFrom(
       const c = k + e;
       if (c >= out[j]! || c > maxCost) continue;
       out[j] = c;
-      heap.push(c, j);
+      heap.push(out[j]!, j);
     }
   }
   return out;
