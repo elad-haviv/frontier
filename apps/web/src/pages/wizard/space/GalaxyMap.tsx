@@ -30,6 +30,18 @@ const KIND_COLOUR: Record<SpaceObject["kind"], string> = {
   fantasy: "#c79bff",
 };
 
+/** A line of points in light-years moved sideways by `d` picture units (to outline a ribbon). */
+function offsetLine(pts: readonly [number, number][], k: number, d: number): [number, number][] {
+  return pts.map(([x, y], i) => {
+    const p = pts[Math.max(0, i - 1)]!;
+    const q = pts[Math.min(pts.length - 1, i + 1)]!;
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const n = Math.hypot(dx, dy) || 1;
+    return [x + ((-dy / n) * d) / k, y + ((dx / n) * d) / k];
+  });
+}
+
 export function GalaxyMap({
   galaxy,
   seed,
@@ -39,6 +51,7 @@ export function GalaxyMap({
   showBand,
   showZones,
   showObjects,
+  bandFocus,
   editable,
   onSelectObject,
   onMoveHome,
@@ -52,6 +65,8 @@ export function GalaxyMap({
   showBand: boolean;
   showZones: boolean;
   showObjects: boolean;
+  /** The home-distance slider has focus: the habitable band is filled while it does. */
+  bandFocus: boolean;
   editable: boolean;
   onSelectObject: (id: string) => void;
   /** Home was dragged: its radius (a share of the radius) and angle. */
@@ -170,6 +185,9 @@ export function GalaxyMap({
           <stop offset="0.5" stopColor="#ffd98a" stopOpacity="0.35" />
           <stop offset="1" stopColor="#ffd98a" stopOpacity="0" />
         </radialGradient>
+        <filter id="sp-arm-blur" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="2" />
+        </filter>
         <radialGradient id="sp-halo">
           <stop offset="0" stopColor="#9fc6ff" stopOpacity="0.14" />
           <stop offset="1" stopColor="#9fc6ff" stopOpacity="0" />
@@ -177,29 +195,64 @@ export function GalaxyMap({
       </defs>
       <circle r={HALF} fill="url(#sp-halo)" />
       {showBand && (
-        <path
-          className="sp-band"
-          fillRule="evenodd"
-          d={`M${facts.habitable.outer * k} 0A${facts.habitable.outer * k} ${facts.habitable.outer * k} 0 1 1 ${-facts.habitable.outer * k} 0A${facts.habitable.outer * k} ${facts.habitable.outer * k} 0 1 1 ${facts.habitable.outer * k} 0ZM${facts.habitable.inner * k} 0A${facts.habitable.inner * k} ${facts.habitable.inner * k} 0 1 0 ${-facts.habitable.inner * k} 0A${facts.habitable.inner * k} ${facts.habitable.inner * k} 0 1 0 ${facts.habitable.inner * k} 0Z`}
-          data-testid="habitable-band"
-        />
+        <g data-testid="habitable-band">
+          <circle
+            r={facts.habitable.outer * k}
+            className={`sp-band${bandFocus ? " is-filled" : ""}`}
+          />
+          <circle r={facts.habitable.inner * k} className="sp-band sp-band-inner" />
+          <text
+            x="0"
+            y={-facts.habitable.outer * k - 0.9}
+            textAnchor="middle"
+            className="sp-label sp-label-band"
+          >
+            habitable band
+          </text>
+        </g>
       )}
+      {arms.map((a, i) => (
+        <g key={i}>
+          <path d={line(a)} className="sp-arm-glow" filter="url(#sp-arm-blur)" />
+          <path d={line(a)} className="sp-arm" />
+        </g>
+      ))}
       <circle r={coreR * 1.6} fill="url(#sp-core)" />
       <path d={path(dots.old)} className="sp-dots-old" />
       <path d={path(dots.young)} className="sp-dots-young" />
       {bar && <path d={line(bar)} className="sp-bar" />}
-      {arms.map((a, i) => (
-        <path key={i} d={line(a)} className="sp-arm" />
-      ))}
-      {showZones &&
-        facts.zones.slice(0, 2).map((z) => (
-          <g key={z.id}>
-            <circle r={z.to * k} className="sp-zone" />
-            <text x="0" y={-z.to * k + 2.6} textAnchor="middle" className="sp-label sp-label-zone">
-              {z.name}
+      {showZones && (
+        <g data-testid="galaxy-zones">
+          <circle r={coreR} className="sp-zone-core" />
+          <path
+            className="sp-zone-rim"
+            fillRule="evenodd"
+            d={`M${HALF} 0A${HALF} ${HALF} 0 1 1 ${-HALF} 0A${HALF} ${HALF} 0 1 1 ${HALF} 0ZM${0.85 * HALF} 0A${0.85 * HALF} ${0.85 * HALF} 0 1 0 ${-0.85 * HALF} 0A${0.85 * HALF} ${0.85 * HALF} 0 1 0 ${0.85 * HALF} 0Z`}
+          />
+          {arms.map((a, i) => (
+            <g key={i}>
+              <path d={line(offsetLine(a, k, 3.5))} className="sp-zone-arm" />
+              <path d={line(offsetLine(a, k, -3.5))} className="sp-zone-arm" />
+            </g>
+          ))}
+          <text x="0" y={-coreR - 0.8} textAnchor="middle" className="sp-label sp-label-zone">
+            core
+          </text>
+          {arms[0] && (
+            <text
+              x={(arms[0][Math.floor(arms[0].length * 0.55)]?.[0] ?? 0) * k}
+              y={screenY(arms[0][Math.floor(arms[0].length * 0.55)]?.[1] ?? 0) * k}
+              textAnchor="middle"
+              className="sp-label sp-label-zone"
+            >
+              arms
             </text>
-          </g>
-        ))}
+          )}
+          <text x="0" y={-HALF * 0.93} textAnchor="middle" className="sp-label sp-label-zone">
+            rim
+          </text>
+        </g>
+      )}
       {showObjects &&
         objects.map((o) => {
           const x = o.x * k;

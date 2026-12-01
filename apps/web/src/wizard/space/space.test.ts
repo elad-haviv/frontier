@@ -14,6 +14,8 @@ import {
   addConstellation,
   addNeighbour,
   addPlane,
+  armness,
+  radiusOf,
   countOf,
   addPortal,
   defaultSpace,
@@ -521,13 +523,13 @@ describe("space level: review 8, travel sentences", () => {
   const name = (id: string) => (id === h.id ? "Home" : id === n.id ? "Nadaae" : id);
   const jumpSpace = (lanes: typeof s.routes.lanes) => ({
     ...s,
-    routes: { ...s.routes, mode: "jump" as const, jumpLy: 8, jumpDays: 4, lanes },
+    routes: { ...s.routes, mode: "jump" as const, jumpLy: 60, jumpDays: 4, lanes },
   });
 
   it("a jump trip says the ship's time, then that a message can ride the ship while a signal takes years", () => {
     const t = travelBetween(jumpSpace([]), h, n, name);
     expect(t.words).toMatch(
-      /^By ship: 4 days \(one jump; jumps reach up to 8 light-years\)\. No lane joins these two stars yet\.$/,
+      /^By ship: 4 days \(one jump; jumps reach up to 60 light-years\)\. No lane joins these two stars yet\.$/,
     );
     expect(t.delayWords).toMatch(
       /^A radio or light signal takes .+\. A message carried by ship takes 4 days\.$/,
@@ -563,5 +565,38 @@ describe("space level: review 8, travel sentences", () => {
     expect(countOf(4, "portal")).toBe("4 portals");
     expect(countOf(0, "belt")).toBe("0 belts");
     expect(countOf(1, "moon")).toBe("1 moon");
+  });
+});
+
+describe("space level: review 8, the galaxy shows its arms", () => {
+  it("dots are at least four times as dense in the arms as between them, out in the disc", () => {
+    const w = made();
+    const g = w.space!.galaxy;
+    const R = radiusOf(g);
+    const dots = galaxyDots(g, w.seed, 0);
+    expect(dots.old.length + dots.young.length).toBeGreaterThan(2500);
+    // Count dots and area (by grid cells) in the arms and in the gaps, between 0.5 and 0.8 of the radius.
+    const cell = R / 60;
+    const cells = { arm: 0, gap: 0 };
+    for (let x = -R; x < R; x += cell)
+      for (let y = -R; y < R; y += cell) {
+        const rn = Math.hypot(x, y) / R;
+        if (rn < 0.5 || rn > 0.8) continue;
+        const a = armness(g, x, y);
+        if (a > 0.35) cells.arm++;
+        else if (a < 0.1) cells.gap++;
+      }
+    const count = { arm: 0, gap: 0 };
+    for (const [x, y] of [...dots.old, ...dots.young]) {
+      const rn = Math.hypot(x, y) / R;
+      if (rn < 0.5 || rn > 0.8) continue;
+      const a = armness(g, x, y);
+      if (a > 0.35) count.arm++;
+      else if (a < 0.1) count.gap++;
+    }
+    const ratio = count.arm / cells.arm / ((count.gap + 1) / cells.gap);
+    expect(ratio).toBeGreaterThanOrEqual(4);
+    // Young stars are only where an arm is.
+    for (const [x, y] of dots.young) expect(armness(g, x, y)).toBeGreaterThan(0.35);
   });
 });

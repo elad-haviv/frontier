@@ -319,7 +319,14 @@ export function UniversePanel({ inputs, space, rows, change, ctx }: PanelProps) 
 
 // ---- 2. The galaxy ----------------------------------------------------------------------------------------------------------
 
-export function GalaxyPanel({ inputs, space, rows, change, ctx }: PanelProps) {
+export function GalaxyPanel({
+  inputs,
+  space,
+  rows,
+  change,
+  ctx,
+  onHomeFocus,
+}: PanelProps & { onHomeFocus: (on: boolean) => void }) {
   const g = space.galaxy;
   const facts = useMemo(() => galaxyFacts(g, inputs.seed), [g, inputs.seed]);
   const arms = g.shape === "spiral" || g.shape === "barred";
@@ -363,18 +370,20 @@ export function GalaxyPanel({ inputs, space, rows, change, ctx }: PanelProps) {
         }
         hint="The Milky Way is about 100,000 light-years across."
       />
-      <Slider
-        label="Home's distance from the centre"
-        value={g.homeRadius}
-        min={0.05}
-        max={0.95}
-        step={0.01}
-        format={(v) => `${Math.round(v * 100)}% of the way out`}
-        onChange={(v) =>
-          change("Home's place", (s) => patchGalaxy(s, { homeRadius: v }), "space.home")
-        }
-        hint={facts.homeSentence}
-      />
+      <div onFocus={() => onHomeFocus(true)} onBlur={() => onHomeFocus(false)}>
+        <Slider
+          label="Home's distance from the centre"
+          value={g.homeRadius}
+          min={0.05}
+          max={0.95}
+          step={0.01}
+          format={(v) => `${Math.round(v * 100)}% of the way out`}
+          onChange={(v) =>
+            change("Home's place", (s) => patchGalaxy(s, { homeRadius: v }), "space.home")
+          }
+          hint={facts.homeSentence}
+        />
+      </div>
       {arms && (
         <>
           <Slider
@@ -463,7 +472,7 @@ export function GalaxyPanel({ inputs, space, rows, change, ctx }: PanelProps) {
           type="button"
           className="ww-ghost"
           disabled={Math.abs(homeMet - facts.homeMetallicity) < 0.005}
-          title="Writes the iron content of home's place into the home star on the solar system screen"
+          title="Writes the heavy-metal (iron) content of home's place into the home star on the solar system screen"
           onClick={() =>
             change("Home star's iron from the galaxy", (_s, d) =>
               editSystem(d, (sys) =>
@@ -472,7 +481,7 @@ export function GalaxyPanel({ inputs, space, rows, change, ctx }: PanelProps) {
             )
           }
         >
-          Use {dexWords(facts.homeMetallicity)} for the home star's iron
+          Use {dexWords(facts.homeMetallicity)} for how much heavy metal the home star has
         </button>
       </div>
       <p className="ws-hint">

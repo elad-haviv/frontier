@@ -396,7 +396,10 @@ export function useLabelSize(
     const el = ref.current;
     if (!el) return;
     const measure = () => {
-      const scale = Math.min(el.clientWidth / vbWidth, el.clientHeight / vbHeight);
+      const scale = Math.min(
+        el.clientWidth / vbWidth,
+        Number.isFinite(vbHeight) ? el.clientHeight / vbHeight : Infinity,
+      );
       if (scale > 0) setFs(Math.round((Math.max(12, Math.min(16, px)) / scale) * 100) / 100);
     };
     measure();

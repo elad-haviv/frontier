@@ -160,6 +160,7 @@ export function SpaceScreen({
   const [showBand, setShowBand] = useState(true);
   const [showZones, setShowZones] = useState(false);
   const [showObjects, setShowObjects] = useState(true);
+  const [bandFocus, setBandFocus] = useState(false);
   const [selObject, setSelObject] = useState("");
   const [selStar, setSelStar] = useState("");
   const [filter, setFilter] = useState<StarFilter>(NO_FILTER);
@@ -448,6 +449,7 @@ export function SpaceScreen({
                     showBand={showBand}
                     showZones={showZones}
                     showObjects={showObjects || stage === "objects"}
+                    bandFocus={bandFocus}
                     editable={stage === "galaxy" && !space.locks["galaxy"]}
                     onSelectObject={(id) => {
                       setSelObject(id);
@@ -480,8 +482,9 @@ export function SpaceScreen({
                   <Check label="Objects" checked={showObjects} onChange={setShowObjects} />
                 </div>
                 <p className="ws-hint">
-                  Press "You are here" to go down to the stars around home, or drag it to move home
-                  (on the galaxy stage). {galaxy.homeSentence}
+                  Press "You are here" to see the stars around home, or drag it to move home (on the
+                  galaxy stage). The dashed teal ring is the habitable band: the ring where stars
+                  have enough heavy elements for planets and little deadly radiation.
                 </p>
               </>
             )}
@@ -661,7 +664,7 @@ export function SpaceScreen({
               {heading.number}. {heading.title}
             </h2>
             {stage === "universe" && <UniversePanel {...panel} />}
-            {stage === "galaxy" && <GalaxyPanel {...panel} />}
+            {stage === "galaxy" && <GalaxyPanel {...panel} onHomeFocus={setBandFocus} />}
             {stage === "stars" && (
               <StarsPanel
                 {...panel}

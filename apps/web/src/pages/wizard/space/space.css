@@ -97,21 +97,28 @@
 .sp-dots-old {
   fill: none;
   stroke: #e8d9b5;
-  stroke-width: 0.55;
+  stroke-width: 0.45;
   stroke-linecap: round;
   opacity: 0.62;
 }
 .sp-dots-young {
   fill: none;
   stroke: #a9ccff;
-  stroke-width: 0.7;
+  stroke-width: 0.8;
   stroke-linecap: round;
   opacity: 0.85;
 }
+.sp-arm-glow {
+  fill: none;
+  stroke: rgb(159 216 255 / 0.1);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
 .sp-arm {
   fill: none;
-  stroke: rgb(159 216 255 / 0.08);
-  stroke-width: 2.4;
+  stroke: rgb(190 215 255 / 0.18);
+  stroke-width: 2.5;
+  stroke-linecap: round;
 }
 .sp-bar {
   fill: none;
@@ -120,9 +127,16 @@
   stroke-linecap: round;
 }
 .sp-band {
-  fill: rgb(80 200 170 / 0.16);
-  stroke: rgb(80 200 170 / 0.5);
-  stroke-width: 0.25;
+  fill: none;
+  stroke: rgb(80 200 170 / 0.75);
+  stroke-width: 0.35;
+  stroke-dasharray: 1.2 0.8;
+}
+.sp-band.is-filled {
+  fill: rgb(80 200 170 / 0.1);
+}
+.sp-label-band {
+  fill: #7fe0c4;
 }
 .sp-zone,
 .sp-ring,
@@ -650,4 +664,19 @@
   margin: 1rem 0 0;
   font-size: 0.85rem;
   color: rgb(233 230 223 / 0.75);
+}
+
+.sp-zone-core {
+  fill: rgb(255 217 138 / 0.1);
+  stroke: none;
+}
+.sp-zone-rim {
+  fill: rgb(120 120 140 / 0.1);
+  stroke: none;
+}
+.sp-zone-arm {
+  fill: none;
+  stroke: rgb(159 216 255 / 0.5);
+  stroke-width: 0.3;
+  stroke-dasharray: 1 0.8;
 }

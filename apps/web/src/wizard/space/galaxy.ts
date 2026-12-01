@@ -5,8 +5,8 @@
  *
  * It is a model with the right shape, not a simulation: the Milky Way's numbers are the anchor
  * (100,000 light-years across, a metal-rich centre fading outwards by about 0.06 dex per 3,300
- * light-years, the habitable band between about 0.4 and 0.65 of the radius, arms that wind at 10
- * to 25 degrees) and other galaxies scale from them.
+ * light-years, the habitable band between about 0.4 and 0.65 of the radius, arms that wind at 14
+ * to 28 degrees) and other galaxies scale from them.
  */
 import { makeRng } from "../core/util.ts";
 import type { Galaxy } from "./schema.ts";
@@ -20,8 +20,8 @@ const MILKY_WAY_DIAMETER_LY = 100000;
 
 export const radiusOf = (g: Galaxy): number => g.diameterLy / 2;
 
-/** The winding angle of the arms: tight arms wind at about 10 degrees, loose ones at 25. */
-export const pitchRad = (g: Galaxy): number => (25 - 15 * g.tightness) * DEG;
+/** The winding angle of the arms: tight arms wind at about 14 degrees, loose ones at 28 (the default about 20). */
+export const pitchRad = (g: Galaxy): number => (28 - 14 * g.tightness) * DEG;
 
 /** The bar of a barred spiral: its half-length as a share of the radius. */
 const barHalf = (g: Galaxy): number => Math.max(0.12, g.coreSize * 1.1);
@@ -52,9 +52,9 @@ export function armness(g: Galaxy, xLy: number, yLy: number): number {
   const th = Math.atan2(yLy, xLy);
   let best = Infinity;
   for (let k = 0; k < g.arms; k++) best = Math.min(best, Math.abs(wrapPi(th - armAngle(g, k, rn))));
-  // The arm is about 0.05 of the radius wide, whatever the radius.
+  // The arm is thin near the centre and widens outwards: 0.04 R plus 0.04 R times the radius.
   const along = best * r;
-  return Math.exp(-((along / (0.055 * R)) ** 2));
+  return Math.exp(-((along / ((0.04 + 0.04 * rn) * R)) ** 2));
 }
 
 /** A few seeded blobs: an irregular galaxy has no pattern but is not smooth. */
@@ -73,8 +73,12 @@ function blobsOf(g: Galaxy, seed: number): { x: number; y: number; s: number; w:
   });
 }
 
-/** Star density at a point, 1 at the centre of the core down to nearly 0 at the rim. */
-export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1): number {
+/**
+ * Star density at a point, 1 at the centre of the core down to nearly 0 at the rim. `sharp` is the
+ * density the map's dots follow (arms about eleven times as dense as the gaps); the facts about home
+ * (how crowded its sky is) use the softer one, since a neighbourhood is far smaller than an arm.
+ */
+export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1, sharp = false): number {
   const R = radiusOf(g);
   const r = Math.hypot(xLy, yLy);
   const rn = r / R;
@@ -90,7 +94,7 @@ export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1): number
       return Math.min(1, d);
     }
     default: {
-      const disc = Math.exp(-rn / 0.3) * (1 - Math.exp(-rn * 14));
+      const disc = Math.exp(-rn / (sharp ? 0.45 : 0.3)) * (1 - Math.exp(-rn * 14));
       const arm = armness(g, xLy, yLy);
       let bar = 0;
       if (g.shape === "barred") {
@@ -99,7 +103,7 @@ export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1): number
         bar =
           Math.exp(-((across / (0.05 * R)) ** 2)) * Math.exp(-((along / (barHalf(g) * R)) ** 4));
       }
-      return Math.min(1, core * 0.9 + disc * (0.28 + 0.85 * arm) + bar * 0.8);
+      return Math.min(1, core * 0.9 + disc * (sharp ? 0.1 + 1.0 * arm : 0.28 + 0.85 * arm) + bar * 0.8);
     }
   }
 }
@@ -271,7 +275,7 @@ export interface DotKit {
 }
 
 /** The dots the map draws: found by rejection against the density map, the same for a seed every time. */
-export function galaxyDots(g: Galaxy, seed: number, roll: number, n = 1600): DotKit {
+export function galaxyDots(g: Galaxy, seed: number, roll: number, n = 3000): DotKit {
   const R = radiusOf(g);
   const rng = makeRng(seed, "galaxy-dots", roll);
   const old: [number, number][] = [];
@@ -282,10 +286,10 @@ export function galaxyDots(g: Galaxy, seed: number, roll: number, n = 1600): Dot
     const x = rng.range(-R, R);
     const y = rng.range(-R, R);
     if (x * x + y * y > R * R) continue;
-    const d = densityAt(g, x, y, seed);
+    const d = densityAt(g, x, y, seed, true);
     if (rng.next() > d) continue;
     const arm = armness(g, x, y);
-    const isYoung = g.shape === "irregular" ? rng.next() < 0.6 : arm > 0.45 && rng.next() < 0.75;
+    const isYoung = g.shape === "irregular" ? rng.next() < 0.6 : arm > 0.35 && rng.next() < 0.75;
     (isYoung ? young : old).push([x, y]);
   }
   return { old, young };
