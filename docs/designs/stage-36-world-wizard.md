@@ -171,10 +171,108 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
 - One undo history per world; a coarse preview in about a second and full resolution in the
   background.
 
+## Region level, travel times and story constraints
+
+Built from the spec's region chapter (mock-up 5) and its notes on the story-constraint layer
+(a solver "tunes free parameters or suggests anomalies and reports what it bent"). Where the spec
+left a choice open, the simplest reading that fits the screen was taken; the choices are listed
+here. Code: `apps/web/src/wizard/travel/` (the tool and the statements), `apps/web/src/wizard/region/`
+(the region), the screen in `apps/web/src/pages/wizard/story/` and `.../region/`.
+
+### Travel-time tool (surface and region)
+
+- Two places (any settlement or fort, the author's own places, or a point clicked on the map), a
+  way of travelling (foot, horse, ship, magic) and a season. The route is drawn on the map (A and B
+  markers, a line in a colour and dash per way), and the panel gives the time, the distance along
+  the way and in a straight line, the breakdown (kind of ground: road, open ground, forest, desert,
+  marsh, mountains, ferry, river crossing; km and days, with a bar), what the season did in days and
+  words, and the places passed with their distance along the way.
+- It reuses the Civilisations stage's movement costs (`landEdgeCosts`: terrain, climb, big rivers as
+  barriers, lakes as ferries) and the road raster (`civilisations.road`). Costs are turned into days:
+  foot 24 km a day and horse 40 km on open ground; roads cut the effort (main 0.85 on foot, 0.7 by
+  horse) and half-shelter from the weather; a horse suffers rough ground more. Ships need both places
+  on the sea or one lake (a port, found as a water cell beside the place), sail 110 km a day, and the
+  wind of the season's month sets the speed (a following wind helps, a head wind costs, a calm is slow,
+  a gale is reefed); sea ice of 60% or more closes the way. Magic is a straight line at 500 km a day,
+  untouched by weather. Seasons are the months January, April, July and October in the north, six
+  months on in the south; they are the choices "Spring" to "Winter" and apply per cell, so a way across
+  the equator reads both. Snow, deep cold, heat, desert heat and mud slow a walker or rider.
+- Choices: one way of travelling for the whole trip (no "ship to the port, then walk"), no rest days or
+  supplies, time in whole travelling days, no timeline (roads as they are now). The surface route is
+  found on the grid the screen shows (210 km cells at full size, 620 km in the sketch), with the two
+  ends joined to the first and last cell at the pace of the way, so times on the surface are
+  approximate; a region measures finer.
+- Where it is not built: river boats, carts, caravans, rest days, supplies, the timeline, travel
+  between stars (a "Coming later" line on the panel).
+
+### Story constraints
+
+- A statement is saved with the world (`inputs.story` for the surface, `regions[].constraints` for a
+  region; the statement only, never the verdict). Two kinds are built: **travel** ("A to B takes at
+  most / about / at least N days by a way in a season"; "about" means within 15%) and **near** ("a place
+  is within N km of a kind of ground", which is the spec's "desert empire next to jungle" reduced to
+  one place and one biome). Places are named by stable feature id, so renaming or re-running keeps a
+  statement attached; a place that is gone makes it "cannot be checked" with the reason.
+- Each statement says Holds, Fails or Cannot be checked, with a one-line summary, and when open, why
+  it fails in numbers (the gap, the part of the way that costs most, what the season adds, how much
+  is on a road; for "near", the nearest such ground and which way it lies) and "What could change".
+  A fix that changes the statement (another way of travelling, another season, another place near the
+  end, the number the world gives, the other end of a "near") is checked to make it hold before it is
+  offered and is applied with a button; the statement then carries a line "Bent: went by horse instead
+  of on foot". A fix that changes the world (a main road along the way, checked to make it hold) is
+  shown as "Proposal only": nothing in the world changes, as the spec says changes go up as proposals.
+- Not built: the solver half (tuning the world's own parameters, adding an anomaly), statements about
+  borders, peoples and sizes, and a statement's proposals going up from a region to the surface. A
+  "Coming later" line says so.
+
+### Region level
+
+- Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"
+  (a click) or centre it on a place; size Province 200 km, Kingdom 500 km or Realm 1,000 km (the
+  spec says kingdom or province); detail Normal 96 by 96 cells or Fine 144 by 144. A dashed outline
+  with the name is drawn on the surface map for every region. "Open as a region" opens
+  `?level=region&region=<id>`. The breadcrumb is Space › System › world › Surface › region; the
+  phone's header link goes back to the Surface.
+- A region is only its inputs (`inputs.regions`: centre, size, detail, amounts, rolls, locks, edits,
+  statements); the map is rebuilt from the surface and the world seed each time it is opened or the
+  surface or the region changes (about 0.3 s at normal detail, in the browser's main thread after a
+  "Making the region…" note). It uses the full-size surface, and shows a sketch note while that is on
+  its way. Because it is so cheap a region follows the surface at once instead of going out of date and
+  waiting for Run: there is no "Out of date" status, and "Run again" is the "Roll again" of a stage.
+- **Stage 1, base from the surface**: heights are the surface's, smoothed, plus detail from noise that
+  depends on only the world seed and the position on the sphere (octaves by the cell size), with a
+  size set by the relief; the detail is then corrected to leave each surface cell's mean height as it
+  was. Coast, climate (with the cold of the added height), biomes (read through a small wobble so the
+  surface's square cells do not show), lakes, borders and the surface's roads and places come from the
+  surface; the surface's rivers are carved in as valleys, fed in where they enter and kept as rivers,
+  and smaller rivers come from draining the new heights. Tests guard: land and sea agree with the
+  surface away from the shore, the mean height per surface cell, the borders, the places and their
+  ids, the rivers, determinism and that two overlapping regions agree.
+- **Stage 2, small settlements**: villages where the land feeds them (the Life-free food model of the
+  Civilisations stage on the finer ground), near water, off steep ground, spaced, away from the
+  surface's towns; amount few, normal, many. **Stage 3, secondary roads**: the surface's roads laid
+  over the finer ground between their own bends, and a track from every village to the nearest road or
+  town (a stretch used by three ways is a secondary road). **Stage 4, forests and fields**: forests by
+  biome, rain and noise; fields and meadows round places as far as their people can work. **Stage 5,
+  fortresses**: forts and watchtowers on rises by borders, roads and rivers; amount none to many. Stage
+  6 is the travel tool; **Story constraints** is the cross layer.
+- The edit contract, as on the surface: rename (`featureMeta` by stable id), move, delete (with
+  "Bring back"), add a village or a fort at a click, lock a place (it stays as it was), lock a stage
+  (villages, roads or forts keep what they had; Roll again is off), roll a stage again (another
+  throw of the same dice), and undo or redo of every step. All are kept in the world's inputs.
+- Ids: a surface place keeps its surface id; a village, road or fort gets an id from the world seed and
+  its position, so it is the same on every build and in any region that contains it.
+- Not built: painting the heights or biomes of a region by hand, forests and fields as editable areas,
+  other local places (monasteries, bridges, passes), the site level below, a timeline in the region,
+  and changes in a region going up to the surface as proposals. Each has a "Coming later" line.
+- Seen while building and fixed: `neighbourKm` on the unit vectors gives 0 km between neighbours of a
+  cell a few kilometres wide (floats cannot hold the difference), which made a 200 km region
+  build run without end; regions use their own `localNeighbourKm`.
+
 ## Not built yet (the spec's later steps)
 
-- The levels above and below the surface: space, region and site. The breadcrumb shows space as
-  not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
+- The levels above and below the surface: space and site (the region level is built, see below). The
+  breadcrumb shows space as not built. In the solar system: the formation disc, moons and rings, small bodies (belts, comets),
   the celestial clock and sky view, a third star, orbital inclination, atmosphere and magnetic
   field on the card, and one world record per planet (one record holds one surface for now).
 - Stage 2 Tectonic plates. Of stage 11 Civilisations (the six sub-stages are views of the one
@@ -206,7 +304,8 @@ only (parameters, seed, edits, locks, names), and everything else is recomputed.
   caves from rock types, and a "glacial maximum" picture for land bridges.
 - The timeline with its three eras, the world-wide version selector and "split here". What is
   built of it is the History list and the time control of the Civilisations layer.
-- Anomalies, the story-constraint layer, travel times.
+- Anomalies, and the solver half of the story-constraint layer (see "Region level, travel times and
+  story constraints" below for what is built).
 - Advanced import and audit (fixing what the audit finds), SVG export.
 
 ## Differences from the spec

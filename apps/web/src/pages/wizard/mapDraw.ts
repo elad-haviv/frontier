@@ -248,3 +248,134 @@ export function drawOverlays(
   ctx.restore();
   return markers;
 }
+
+// ---- The travel tool and the regions, over the map ---------------------------------------------------
+
+/** What the map draws for the travel tool, the regions of the surface and the area being picked. */
+export interface TravelDraw {
+  /** The route, from the first point to the last. */
+  route: Vec3[] | null;
+  mode: "foot" | "horse" | "ship" | "magic";
+  a: Vec3 | null;
+  b: Vec3 | null;
+  /** Regions to outline on the surface, with their names. */
+  regions: { id: string; name: string; ring: Vec3[]; selected: boolean }[];
+  /** The area being picked for a new region, as a ring. */
+  draft: Vec3[] | null;
+}
+
+export const NO_TRAVEL: TravelDraw = {
+  route: null,
+  mode: "foot",
+  a: null,
+  b: null,
+  regions: [],
+  draft: null,
+};
+
+/** A click on the map that sets a point (an end of the travel tool, the middle of a new region). */
+export interface MapPick {
+  on: boolean;
+  onPick: (at: Vec3) => void;
+}
+
+function endMarker(
+  ctx: CanvasRenderingContext2D,
+  at: PixelPoint,
+  letter: string,
+  colour: string,
+  unit: number,
+): void {
+  ctx.beginPath();
+  ctx.arc(at.x, at.y, 9 * unit, 0, Math.PI * 2);
+  ctx.fillStyle = colour;
+  ctx.fill();
+  ctx.lineWidth = 2 * unit;
+  ctx.strokeStyle = "rgba(255,255,255,0.95)";
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.font = `700 ${11 * unit}px system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(letter, at.x, at.y + 0.5 * unit);
+}
+
+/** Draws the regions' outlines, the area being picked, the route and its two ends. */
+export function drawTravel(
+  ctx: CanvasRenderingContext2D,
+  mode: MapMode,
+  w: number,
+  h: number,
+  camera: Camera,
+  draw: TravelDraw,
+  unit: number,
+): void {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const r of draw.regions) {
+    const ring = [...r.ring, r.ring[0]!];
+    ctx.setLineDash([6 * unit, 4 * unit]);
+    ctx.strokeStyle = "rgba(10,14,20,0.8)";
+    ctx.lineWidth = 3.5 * unit;
+    trace(ctx, ring, mode, w, h, camera);
+    ctx.strokeStyle = r.selected ? "rgba(255,214,102,1)" : "rgba(255,255,255,0.92)";
+    ctx.lineWidth = 1.8 * unit;
+    trace(ctx, ring, mode, w, h, camera);
+    ctx.setLineDash([]);
+    const top = project(mode, r.ring[Math.floor(r.ring.length * 0.875)]!, w, h, camera);
+    if (top && top.x > 0 && top.y > 0 && top.x < w && top.y < h) {
+      ctx.font = `600 ${11 * unit}px system-ui, sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const tw = ctx.measureText(r.name).width;
+      ctx.fillStyle = "rgba(14,18,26,0.82)";
+      ctx.fillRect(top.x + 3 * unit, top.y + 3 * unit, tw + 8 * unit, 15 * unit);
+      ctx.fillStyle = r.selected ? "#ffd666" : "#fff";
+      ctx.fillText(r.name, top.x + 7 * unit, top.y + 5 * unit);
+    }
+  }
+  if (draw.draft) {
+    const ring = [...draw.draft, draw.draft[0]!];
+    ctx.setLineDash([5 * unit, 4 * unit]);
+    ctx.strokeStyle = "rgba(10,14,20,0.85)";
+    ctx.lineWidth = 4 * unit;
+    trace(ctx, ring, mode, w, h, camera);
+    ctx.strokeStyle = "rgba(120,220,255,1)";
+    ctx.lineWidth = 2.2 * unit;
+    trace(ctx, ring, mode, w, h, camera);
+    ctx.setLineDash([]);
+  }
+  if (draw.route && draw.route.length > 1) {
+    ctx.strokeStyle = "rgba(10,14,20,0.85)";
+    ctx.lineWidth = 6 * unit;
+    ctx.setLineDash([]);
+    trace(ctx, draw.route, mode, w, h, camera);
+    ctx.strokeStyle =
+      draw.mode === "ship"
+        ? "rgba(140,210,255,1)"
+        : draw.mode === "magic"
+          ? "rgba(224,170,255,1)"
+          : "rgba(255,226,120,1)";
+    ctx.lineWidth = 3 * unit;
+    ctx.setLineDash(
+      draw.mode === "ship"
+        ? [9 * unit, 5 * unit]
+        : draw.mode === "magic"
+          ? [2 * unit, 6 * unit]
+          : [],
+    );
+    trace(ctx, draw.route, mode, w, h, camera);
+    ctx.setLineDash([]);
+  }
+  for (const [p, letter, colour] of [
+    [draw.a, "A", "#2b8a57"],
+    [draw.b, "B", "#c2410c"],
+  ] as const) {
+    if (!p) continue;
+    const q = project(mode, p, w, h, camera);
+    if (q && q.x > -20 && q.y > -20 && q.x < w + 20 && q.y < h + 20)
+      endMarker(ctx, q, letter, colour, unit);
+  }
+  ctx.restore();
+}

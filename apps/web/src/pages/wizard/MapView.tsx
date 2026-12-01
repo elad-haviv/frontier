@@ -38,7 +38,10 @@ import {
   type MapMode,
   type Marker,
   type Overlays,
+  type MapPick,
+  type TravelDraw,
   drawOverlays,
+  drawTravel,
   paintCells,
   splitBuffers,
 } from "./mapDraw.ts";
@@ -120,6 +123,10 @@ export interface MapViewProps {
   lockMask?: LockMask | null | undefined;
   /** The places of the world: drawn over the map, picked by a click, moved by a drag. */
   pins?: MapPins | undefined;
+  /** The travel tool's route and ends, and the outlines of the regions, drawn over the map. */
+  travel?: TravelDraw | undefined;
+  /** While on, a click on the map (not a drag) sets a point instead of picking a place. */
+  pick?: MapPick | undefined;
   children?: ReactNode;
 }
 
@@ -162,6 +169,8 @@ export function MapView(props: MapViewProps) {
     paint,
     lockMask,
     pins,
+    travel,
+    pick,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -179,6 +188,7 @@ export function MapView(props: MapViewProps) {
   // A press on the map that may become a click on a pin, a click that places one, or a pin drag.
   const press = useRef<{ id: string | null; x: number; y: number; moved: boolean } | null>(null);
   const dragPin = useRef<{ id: string; position: Vec3 } | null>(null);
+  const pickPress = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   const monthArg = monthOf(month);
   const lifeLayer = life?.layer;
@@ -330,6 +340,7 @@ export function MapView(props: MapViewProps) {
               [...civBoxes, ...occupied],
             )
           : [];
+      if (travel && !compare) drawTravel(ctx, mode, w, h, cam, travel, scale);
       markers.current = [...overlay, ...placed].map((m) => ({
         ...m,
         x: m.x / scale,
@@ -377,6 +388,7 @@ export function MapView(props: MapViewProps) {
     pins?.selected,
     civ,
     civPair,
+    travel,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would
@@ -525,7 +537,11 @@ export function MapView(props: MapViewProps) {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pinch.current = 0;
     setHover(null);
-    if (pins && !paint?.on && pointers.current.size === 1 && e.button === 0) {
+    if (pick?.on && !paint?.on && pointers.current.size === 1 && e.button === 0) {
+      // A click that sets a point: it counts only if it does not become a drag.
+      pickPress.current = { x: e.clientX, y: e.clientY, moved: false };
+      press.current = null;
+    } else if (pins && !paint?.on && pointers.current.size === 1 && e.button === 0) {
       const rect = e.currentTarget.getBoundingClientRect();
       const hit = nearestPin(markers.current, e.clientX - rect.left, e.clientY - rect.top);
       // While a place is being added every click is for the map, a pin under it or not.
@@ -570,6 +586,9 @@ export function MapView(props: MapViewProps) {
     }
     const now = { x: e.clientX, y: e.clientY };
     pointers.current.set(e.pointerId, now);
+    const pp = pickPress.current;
+    if (pp && (pointers.current.size > 1 || Math.hypot(e.clientX - pp.x, e.clientY - pp.y) > 4))
+      pp.moved = true;
     const pr = press.current;
     if (pr && pointers.current.size === 1) {
       if (!pr.moved && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 4) pr.moved = true;
@@ -599,6 +618,14 @@ export function MapView(props: MapViewProps) {
     }
   };
   const up = (e: ReactPointer<HTMLDivElement>) => {
+    const pp = pickPress.current;
+    if (pp && pointers.current.has(e.pointerId)) {
+      pickPress.current = null;
+      if (!pp.moved && pick?.on) {
+        const at = pointAt(e);
+        if (at) pick.onPick(at);
+      }
+    }
     const pr = press.current;
     if (pr && pins && pointers.current.has(e.pointerId)) {
       press.current = null;
@@ -654,7 +681,7 @@ export function MapView(props: MapViewProps) {
   return (
     <div
       ref={box}
-      className={`ww-map${paint?.on ? " is-painting" : ""}${pins?.placing ? " is-placing" : ""}`}
+      className={`ww-map${paint?.on ? " is-painting" : ""}${pins?.placing || pick?.on ? " is-placing" : ""}`}
       data-sea={seaRoom ? undefined : "off"}
       role="group"
       aria-label="World map. Drag or use the arrow keys to turn it, the wheel or plus and minus to zoom."

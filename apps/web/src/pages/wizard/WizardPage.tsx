@@ -4,15 +4,7 @@
  * and docs/designs/stage-36-world-wizard-spec-v2.html (mock-up 4) for what it follows.
  */
 import { ChevronDown, Dices, LayoutGrid, Redo2, Undo2 } from "lucide-react";
-import {
-  Fragment,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useDialogs } from "../../components/Dialogs.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
@@ -22,10 +14,17 @@ import { Progress } from "../../components/ui/Progress.tsx";
 import { useScope, useShortcut } from "../../keys.ts";
 import { Link } from "../../nav.tsx";
 import { useProjectWork } from "../../projectWork.ts";
-import { type StageId, type ViewId, VIEW_IDS, makeGrid, worldOf } from "../../wizard/index.ts";
+import {
+  type StageId,
+  type Vec3,
+  type ViewId,
+  VIEW_IDS,
+  makeGrid,
+  worldOf,
+} from "../../wizard/index.ts";
 import { createEngine } from "../../wizard/engine/index.ts";
 import { PlanetCard } from "./PlanetCard.tsx";
-import { PipelinePanel } from "./PipelinePanel.tsx";
+import { type CrossRow, PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
 import {
@@ -84,7 +83,30 @@ import {
 } from "./features/index.tsx";
 import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
+import { useLayout } from "./useLayout.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
+import { RegionScreen } from "./region/RegionScreen.tsx";
+import { RegionsPanel } from "./region/RegionsPanel.tsx";
+import { resetRegionUi, setRegionUi, useRegionUi } from "./region/store.ts";
+import {
+  StoryPanel,
+  TravelPanel,
+  resetStoryUi,
+  setStoryUi,
+  useStory,
+  useStoryUi,
+} from "./story/index.ts";
+import { refAt } from "./story/refAt.ts";
+import { NO_TRAVEL, type TravelDraw } from "./mapDraw.ts";
+import {
+  addRegionIn,
+  editConstraints,
+  newConstraintId,
+  regionById,
+  regionOutline,
+  removeRegionIn,
+} from "../../wizard/region/index.ts";
+import { type Constraint, tally, travelWorldOfSurface } from "../../wizard/travel/index.ts";
 import {
   PICK_SHOWS_PLACES,
   PICK_VIEW,
@@ -140,27 +162,6 @@ export function WizardPage() {
 
   if (!session) return <Progress label="Opening the world" />;
   return <Wizard key={id} session={session} />;
-}
-
-type Layout = "phone" | "tablet" | "wide";
-
-const layoutOf = (px: number, rem: number): Layout =>
-  px < 40 * rem ? "phone" : px < 52 * rem ? "tablet" : "wide";
-
-/** Which of the screen's three layouts fits the room it has (not the window: a library pane may take some). */
-function useLayout(root: React.RefObject<HTMLDivElement | null>): Layout {
-  const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const [layout, setLayout] = useState<Layout>(() => layoutOf(window.innerWidth, rem()));
-  useLayoutEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const measure = () => setLayout(layoutOf(el.clientWidth, rem()));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [root]);
-  return layout;
 }
 
 /** A small menu opened by a button: closes on Escape, on a click elsewhere and on choosing. */
@@ -253,9 +254,15 @@ function Wizard({ session }: { session: WizardSession }) {
   const [selected, setSelected] = useState<StageId | "planet">("crust");
   // The level: the surface (the default) or the solar system above it (`?level=system`).
   const [params, setParams] = useSearchParams();
-  const level = params.get("level") === "system" ? "system" : "surface";
+  const levelParam = params.get("level");
+  const level = levelParam === "system" ? "system" : levelParam === "region" ? "region" : "surface";
+  const regionId = params.get("region") ?? "";
   const setLevel = (l: "surface" | "system") =>
     setParams(l === "system" ? { level: "system" } : {});
+  const openRegion = (id: string) => setParams({ level: "region", region: id });
+  // The tools across the stages (travel times, story constraints, regions) take the place of a
+  // stage's controls while one is open.
+  const [tool, setTool] = useState<"travel" | "story" | "regions" | null>(null);
   // A new world shows how the wizard works until a stage is chosen by hand.
   const [picked, setPicked] = useState(false);
   const [view, setView] = useState<ViewId>("satellite");
@@ -286,12 +293,15 @@ function Wizard({ session }: { session: WizardSession }) {
   const { paint, lockMask } = useMapPaint(session, state, selected, setView);
   const seaM = state.liveSeaM ?? inputs.planet.seaLevelM;
   const row = (id: StageId) => stages.find((s) => s.id === id);
-  const selectedRow = selected === "planet" ? undefined : row(selected);
+  const selectedRow = tool || selected === "planet" ? undefined : row(selected);
   const working = busy !== null;
 
   // Picking a stage shows the layer it made (a layer chosen by hand stays until the next pick).
   const pick = (s: StageId | "planet") => {
     setPicked(true);
+    setTool(null);
+    setStoryUi({ picking: null });
+    setRegionUi({ picking: false });
     setSelected(s);
     if (s === "planet") return;
     const v = PICK_VIEW[s];
@@ -578,6 +588,118 @@ function Wizard({ session }: { session: WizardSession }) {
   useShortcut("world.undo", () => void session.undo());
   useShortcut("world.redo", () => void session.redo());
 
+  // The travel tool, the story statements and the regions, on the surface.
+  useEffect(() => {
+    resetStoryUi();
+    resetRegionUi();
+  }, []);
+  const storyUi = useStoryUi();
+  const regionUiState = useRegionUi();
+  const surfaceWorld = useMemo(
+    () => (frame ? travelWorldOfSurface(frame, inputs) : null),
+    // The places read names and the author's own places; the costs read only the frame.
+    [
+      frame,
+      inputs.featureMeta,
+      inputs.userFeatures,
+      inputs.planet.seaLevelM,
+      inputs.planet.radiusEarth,
+    ],
+  );
+  const story = useStory(surfaceWorld, inputs.story, storyUi, tool === "travel");
+  const radiusKm = 6371 * inputs.planet.radiusEarth;
+  const travelDraw = useMemo<TravelDraw>(() => {
+    const d = regionUiState.draft;
+    const size = d ? { province: 200, kingdom: 500, realm: 1000 }[d.size] : 0;
+    return {
+      ...NO_TRAVEL,
+      ...story.shown,
+      regions: inputs.regions.map((r) => ({
+        id: r.id,
+        name: r.name,
+        ring: regionOutline(r, radiusKm),
+        selected: tool === "regions",
+      })),
+      draft: d ? regionOutline({ centre: d.centre, widthKm: size }, radiusKm) : null,
+    };
+  }, [story.shown, inputs.regions, regionUiState.draft, radiusKm, tool]);
+  const picking = tool === "travel" ? storyUi.picking : null;
+  const mapPick = useMemo(
+    () =>
+      picking && surfaceWorld
+        ? {
+            on: true,
+            onPick: (at: Vec3) =>
+              setStoryUi({
+                [picking]: refAt(
+                  surfaceWorld,
+                  at,
+                  0.5 * 6371 * inputs.planet.radiusEarth * makeGrid(frame?.n ?? 32).cellWidth,
+                ),
+                picking: null,
+                focus: null,
+              }),
+          }
+        : tool === "regions" && regionUiState.picking
+          ? {
+              on: true,
+              onPick: (at: Vec3) =>
+                setRegionUi({
+                  picking: false,
+                  draft: {
+                    centre: at,
+                    size: regionUiState.draft?.size ?? "kingdom",
+                    detail: regionUiState.draft?.detail ?? "normal",
+                  },
+                }),
+            }
+          : undefined,
+    [
+      picking,
+      surfaceWorld,
+      tool,
+      regionUiState.picking,
+      regionUiState.draft,
+      frame?.n,
+      inputs.planet.radiusEarth,
+    ],
+  );
+  const editStory = (label: string, fn: (list: Constraint[]) => Constraint[], key?: string) =>
+    void session.edit(label, (d) => editConstraints(d, "surface", fn), key);
+  const storyTally = tally(story.verdicts.values());
+  const cross: CrossRow[] = [
+    {
+      id: "travel",
+      title: "Travel times",
+      selected: tool === "travel",
+      onClick: () => openTool("travel"),
+    },
+    {
+      id: "story",
+      title: "Story constraints",
+      selected: tool === "story",
+      badge: inputs.story.length
+        ? storyTally.fails > 0
+          ? `${storyTally.fails} fail`
+          : `${storyTally.holds} hold`
+        : undefined,
+      onClick: () => openTool("story"),
+    },
+    {
+      id: "regions",
+      title: "Regions",
+      selected: tool === "regions",
+      badge: inputs.regions.length ? String(inputs.regions.length) : undefined,
+      onClick: () => openTool("regions"),
+    },
+  ];
+  function openTool(t: "travel" | "story" | "regions") {
+    setPicked(true);
+    setTool(t);
+    setStoryUi({ picking: null });
+    setRegionUi({ picking: false });
+  }
+
   if (state.phase === "loading") return <Progress label="Opening the world" />;
   if (state.phase === "failed") {
     return (
@@ -590,6 +712,23 @@ function Wizard({ session }: { session: WizardSession }) {
           <Link to="/worlds">Back to the worlds</Link>
         </p>
       </div>
+    );
+  }
+
+  if (level === "region" && regionById(inputs, regionId)) {
+    return (
+      <RegionScreen
+        key={regionId}
+        session={session}
+        state={state}
+        regionId={regionId}
+        onSurface={() => setParams({})}
+        onSystem={() => setLevel("system")}
+        onOpenCard={() => {
+          pick("planet");
+          setParams({});
+        }}
+      />
     );
   }
 
@@ -609,8 +748,16 @@ function Wizard({ session }: { session: WizardSession }) {
 
   const fresh = !stages.some((s) => s.built && s.hasOutputs);
   const stale = staleCount(stages);
-  const Controls = selected === "planet" ? null : CONTROLS[selected];
-  const ctx = { session, state, view, month, selected, setView, phone };
+  const Controls = tool || selected === "planet" ? null : CONTROLS[selected];
+  const ctx = {
+    session,
+    state,
+    view,
+    month,
+    selected: tool ? ("planet" as const) : selected,
+    setView,
+    phone,
+  };
   const extensions = wizardExtensions();
   const maps = makeMapsState(state);
 
@@ -630,11 +777,12 @@ function Wizard({ session }: { session: WizardSession }) {
   const pipeline = (
     <PipelinePanel
       stages={stages}
-      selected={selected}
+      selected={tool ? null : selected}
       busy={working}
       phone={phone}
       onSelect={pick}
       onPlanet={() => pick("planet")}
+      cross={cross}
       onToggleLock={(s) => void session.toggleLock(s)}
     />
   );
@@ -1043,6 +1191,8 @@ function Wizard({ session }: { session: WizardSession }) {
               paint={paint}
               lockMask={lockMask}
               pins={pins}
+              travel={travelDraw}
+              pick={mapPick}
             >
               {!compare && frame && (
                 <Legend
@@ -1226,15 +1376,70 @@ function Wizard({ session }: { session: WizardSession }) {
               onClick={() => setFoldRight((f) => !f)}
             >
               <span>
-                {selected === "planet"
-                  ? "Planet card"
-                  : selectedRow
-                    ? `${selectedRow.number}. ${selectedRow.title}`
-                    : "Controls"}
+                {tool
+                  ? { travel: "Travel times", story: "Story constraints", regions: "Regions" }[tool]
+                  : selected === "planet"
+                    ? "Planet card"
+                    : selectedRow
+                      ? `${selectedRow.number}. ${selectedRow.title}`
+                      : "Controls"}
               </span>
               <Icon icon={ChevronDown} size="sm" />
             </button>
-            {showHow && selected !== "planet" ? (
+            {tool === "travel" ? (
+              <TravelPanel
+                ui={storyUi}
+                places={surfaceWorld?.places ?? []}
+                result={story.tool}
+                ready={!!surfaceWorld}
+                onAddStatement={(a, b, days) => {
+                  const id = newConstraintId(inputs.story);
+                  editStory("Add a story statement", (list) => [
+                    ...list,
+                    {
+                      id,
+                      kind: "travel",
+                      from: a,
+                      to: b,
+                      mode: storyUi.mode,
+                      season: storyUi.season,
+                      cmp: "about",
+                      days,
+                    },
+                  ]);
+                  setStoryUi({ open: id, focus: id });
+                  openTool("story");
+                }}
+              />
+            ) : tool === "story" ? (
+              <StoryPanel
+                level="surface"
+                constraints={inputs.story}
+                world={surfaceWorld}
+                places={surfaceWorld?.places ?? []}
+                verdicts={story.verdicts}
+                detail={story.detail}
+                ui={storyUi}
+                edit={editStory}
+              />
+            ) : tool === "regions" ? (
+              <RegionsPanel
+                regions={inputs.regions}
+                places={surfaceWorld?.places ?? []}
+                ui={regionUiState}
+                ready={!!surfaceWorld && !!frame?.rasters["climate.temp.mean"]}
+                onOpen={openRegion}
+                onCreate={(centre, km, n) => {
+                  let id = "";
+                  void session
+                    .edit("Open a region", (d) => void (id = addRegionIn(d, centre, km, n).id))
+                    .then(() => openRegion(id));
+                }}
+                onRemove={(id) =>
+                  void session.edit("Remove a region", (d) => removeRegionIn(d, id))
+                }
+              />
+            ) : showHow && selected !== "planet" ? (
               <HowItWorks seed={inputs.seed} />
             ) : selected === "planet" ? (
               <section className="ww-controls" aria-labelledby="ww-ctl-h">

@@ -18,6 +18,8 @@ import { NOISE_PRESETS, noiseLayerSchema } from "./noise.ts";
 import { type Vec3, hashText } from "./util.ts";
 import { defaultSystemFor, normaliseSystem } from "../system/link.ts";
 import { systemSchema } from "../system/schema.ts";
+import { regionsSchema } from "../region/schema.ts";
+import { constraintSchema } from "../travel/schema.ts";
 
 // ---- Stages -----------------------------------------------------------------------------------------
 
@@ -533,6 +535,10 @@ export const worldInputsSchema = z.object({
   featureMeta: z.record(featureMetaSchema).catch({}),
   userFeatures: lenientArray(userFeatureSchema),
   events: lenientArray(worldEventSchema),
+  /** The story statements the surface must satisfy (see wizard/travel). */
+  story: lenientArray(constraintSchema),
+  /** The regions the author opened on the surface: where, how big, and what they did there. */
+  regions: regionsSchema,
 });
 export type WorldInputs = z.infer<typeof worldInputsSchema>;
 

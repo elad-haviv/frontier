@@ -47,6 +47,48 @@ function reasonOf(s: StageRow, stages: StageRow[], selected: boolean): string | 
   return selected || !downstream ? s.reason : null;
 }
 
+/** A tool that works across the stages (travel times, story constraints, regions). */
+export interface CrossRow {
+  id: string;
+  title: string;
+  /** A short count or state beside the title ("2 fail"). */
+  badge?: string | undefined;
+  selected: boolean;
+  onClick: () => void;
+}
+
+/** The tools across the stages: under the stages on a wide screen, in the foot row on a phone. */
+export function CrossLayers({ rows, phone }: { rows: readonly CrossRow[]; phone?: boolean }) {
+  if (rows.length === 0) return null;
+  return (
+    <div
+      className={`ww-cross${phone ? " is-phone" : ""}`}
+      role="group"
+      aria-label="Across the world"
+    >
+      {!phone && <h3>Across the world</h3>}
+      <ul onKeyDown={onRovingKey}>
+        {rows.map((r, i) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              data-roving=""
+              data-cross={r.id}
+              className={`ww-cross-pick${r.selected ? " is-selected" : ""}`}
+              aria-pressed={r.selected}
+              tabIndex={r.selected || (i === 0 && !rows.some((x) => x.selected)) ? 0 : -1}
+              onClick={r.onClick}
+            >
+              <span>{r.title}</span>
+              {r.badge && <span className="ww-cross-badge">{r.badge}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function PipelinePanel({
   stages,
   selected,
@@ -55,6 +97,7 @@ export function PipelinePanel({
   busy,
   phone,
   onPlanet,
+  cross,
 }: {
   stages: StageRow[];
   selected: StageId | "planet" | null;
@@ -64,6 +107,8 @@ export function PipelinePanel({
   phone: boolean;
   /** Opens the planet card (on a phone, where the breadcrumb that does it is not shown). */
   onPlanet: () => void;
+  /** Tools across the stages, listed under them. */
+  cross?: readonly CrossRow[];
 }) {
   const built = stages.filter((s) => s.built);
   const later = stages.filter((s) => !s.built);
@@ -155,6 +200,7 @@ export function PipelinePanel({
             Planet card
           </button>
         </div>
+        {cross && <CrossLayers rows={cross} phone />}
         {picked && (
           <div className="ww-picked">
             <p>
@@ -211,6 +257,7 @@ export function PipelinePanel({
           );
         })}
       </ol>
+      {cross && <CrossLayers rows={cross} />}
     </nav>
   );
 }

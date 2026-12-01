@@ -1,0 +1,527 @@
+/**
+ * The map of a region: the cells coloured by a layer, with the roads, the places, the travel
+ * route and its two ends drawn over them. Drag pans, the wheel and a pinch zoom, the arrow keys and
+ * plus and minus do the same from the keyboard, and a click picks the nearest place (or, while the
+ * screen asks for a point, sets that point). North is up.
+ */
+import {
+  type KeyboardEvent as ReactKey,
+  type PointerEvent as ReactPointer,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { Feature } from "../../../wizard/index.ts";
+import type { Vec3 } from "../../../wizard/index.ts";
+import { dot, normalise } from "../../../wizard/index.ts";
+import { type RegionBuild, type RegionLayer, regionColours } from "../../../wizard/region/index.ts";
+import type { MapPick } from "../mapDraw.ts";
+
+export interface RegionDraw {
+  route: Vec3[] | null;
+  mode: "foot" | "horse" | "ship" | "magic";
+  a: Vec3 | null;
+  b: Vec3 | null;
+}
+
+export interface RegionOverlays {
+  roads: boolean;
+  places: boolean;
+}
+
+interface View {
+  zoom: number;
+  /** The middle of the view in the region's own coordinates: 0 to 1 from the west and from the north. */
+  cx: number;
+  cy: number;
+}
+
+interface Marker {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+}
+
+const ZOOM_MAX = 12;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** A point of the sphere in the region's own coordinates (0..1 from the west, 0..1 from the north). */
+export function toNorm(b: RegionBuild, v: Vec3): { x: number; y: number } | null {
+  const g = b.grid;
+  const d = dot(v, g.centre);
+  if (d <= 1e-6) return null;
+  const u = dot(v, g.east) / d / g.reach;
+  const w = dot(v, g.north) / d / g.reach;
+  return { x: (u + 1) / 2, y: (1 - w) / 2 };
+}
+
+/** The point of the sphere at region coordinates. */
+export function fromNorm(b: RegionBuild, x: number, y: number): Vec3 {
+  const g = b.grid;
+  const u = (2 * x - 1) * g.reach;
+  const w = (1 - 2 * y) * g.reach;
+  return normalise([
+    g.centre[0] + u * g.east[0] + w * g.north[0],
+    g.centre[1] + u * g.east[1] + w * g.north[1],
+    g.centre[2] + u * g.east[2] + w * g.north[2],
+  ]);
+}
+
+const nice = (km: number): number => {
+  const p = Math.pow(10, Math.floor(Math.log10(km)));
+  const m = km / p;
+  return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+};
+
+const SIZE_RANK: Record<string, number> = {
+  capital: 0,
+  city: 1,
+  town: 2,
+  tower: 4,
+  keep: 3,
+  hamlet: 5,
+};
+
+export function RegionMap({
+  build,
+  layer,
+  overlays,
+  names,
+  selected,
+  onSelect,
+  draw,
+  pick,
+  children,
+  label,
+}: {
+  build: RegionBuild;
+  layer: RegionLayer;
+  overlays: RegionOverlays;
+  /** Display names by feature id (the author's names over the stage's). */
+  names: ReadonlyMap<string, string>;
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  draw: RegionDraw;
+  pick: MapPick | undefined;
+  children?: ReactNode;
+  label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<View>({ zoom: 1, cx: 0.5, cy: 0.5 });
+  const size = useRef({ w: 0, h: 0 });
+  const markers = useRef<Marker[]>([]);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const pinch = useRef(0);
+  const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
+  const raf = useRef(0);
+
+  // The picture: one pixel per cell, flipped so the north edge is the top row.
+  const picture = useMemo(() => {
+    const g = build.grid;
+    const colours = regionColours(build, layer);
+    const el = document.createElement("canvas");
+    el.width = g.side;
+    el.height = g.side;
+    const ctx = el.getContext("2d");
+    if (ctx) {
+      const img = ctx.createImageData(g.side, g.side);
+      for (let j = 0; j < g.side; j++) {
+        const from = j * g.side * 4;
+        const to = (g.side - 1 - j) * g.side * 4;
+        img.data.set(colours.subarray(from, from + g.side * 4), to);
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    return el;
+  }, [build, layer]);
+
+  const geometry = () => {
+    const { w, h } = size.current;
+    const fit = Math.min(w, h) * view.current.zoom;
+    return { w, h, fit, ox: w / 2 - view.current.cx * fit, oy: h / 2 - view.current.cy * fit };
+  };
+  const project = (v: Vec3): { x: number; y: number } | null => {
+    const n = toNorm(build, v);
+    if (!n) return null;
+    const { fit, ox, oy } = geometry();
+    return { x: ox + n.x * fit, y: oy + n.y * fit };
+  };
+
+  const paint = () => {
+    const cv = canvas.current;
+    if (!cv) return;
+    const { w: cssW, h: cssH } = size.current;
+    if (cssW < 4 || cssH < 4) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(cssW * dpr);
+    const h = Math.round(cssH * dpr);
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#11151c";
+    ctx.fillRect(0, 0, cssW, cssH);
+    const { fit, ox, oy } = geometry();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(picture, ox, oy, fit, fit);
+    const g = build.grid;
+    const kmPx = fit / g.widthKm;
+
+    // Roads.
+    if (overlays.roads) {
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const roads = build.features.filter(
+        (f): f is Extract<Feature, { geom: "path" }> => f.kind === "road" && f.geom === "path",
+      );
+      for (const pass of [0, 1] as const) {
+        for (const f of roads) {
+          const cls = f.props["class"] === "main" ? 3 : f.props["class"] === "secondary" ? 2 : 1;
+          ctx.beginPath();
+          let pen = false;
+          for (const p of f.points) {
+            const q = project(p as Vec3);
+            if (!q) {
+              pen = false;
+              continue;
+            }
+            if (pen) ctx.lineTo(q.x, q.y);
+            else ctx.moveTo(q.x, q.y);
+            pen = true;
+          }
+          if (pass === 0) {
+            ctx.strokeStyle = "rgba(34,24,14,0.78)";
+            ctx.lineWidth = 1.4 + cls * 1.1;
+            ctx.setLineDash([]);
+          } else {
+            ctx.strokeStyle = cls === 3 ? "#f1e2b0" : cls === 2 ? "#e2cf9a" : "#d6c394";
+            ctx.lineWidth = 0.6 + cls * 0.7;
+            ctx.setLineDash(cls === 1 ? [4, 3] : []);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+    }
+
+    // The route and its two ends.
+    if (draw.route && draw.route.length > 1) {
+      for (const pass of [0, 1] as const) {
+        ctx.beginPath();
+        let pen = false;
+        for (const p of draw.route) {
+          const q = project(p);
+          if (!q) {
+            pen = false;
+            continue;
+          }
+          if (pen) ctx.lineTo(q.x, q.y);
+          else ctx.moveTo(q.x, q.y);
+          pen = true;
+        }
+        if (pass === 0) {
+          ctx.strokeStyle = "rgba(10,14,20,0.9)";
+          ctx.lineWidth = 6;
+          ctx.setLineDash([]);
+        } else {
+          ctx.strokeStyle =
+            draw.mode === "ship" ? "#8cd2ff" : draw.mode === "magic" ? "#e0aaff" : "#ffe278";
+          ctx.lineWidth = 3;
+          ctx.setLineDash(draw.mode === "ship" ? [9, 5] : draw.mode === "magic" ? [2, 6] : []);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    // Places.
+    const list: Marker[] = [];
+    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    const feats = build.features
+      .filter(
+        (f): f is Extract<Feature, { geom: "point" }> => f.geom === "point" && overlays.places,
+      )
+      .map((f) => {
+        const size = String(f.props["size"] ?? "hamlet");
+        const rank = f.props["capital"] === true ? 0 : (SIZE_RANK[size] ?? 5);
+        return { f, size, rank };
+      })
+      .sort((a, b) => a.rank - b.rank);
+    const zoom = view.current.zoom;
+    const showName = (rank: number) =>
+      rank <= 2 ? true : rank === 3 || rank === 4 ? zoom >= 1.6 : zoom >= 2.4;
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    for (const { f, size, rank } of feats) {
+      const q = project(f.position as Vec3);
+      if (!q || q.x < -20 || q.y < -20 || q.x > cssW + 20 || q.y > cssH + 20) continue;
+      const isFort = f.kind === "fort";
+      const r = rank <= 2 ? 5.5 : isFort ? 4.5 : rank === 5 && size !== "village" ? 3.2 : 3.6;
+      const sel = f.id === selected;
+      ctx.beginPath();
+      if (isFort) ctx.rect(q.x - r, q.y - r, 2 * r, 2 * r);
+      else ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = isFort ? "#3b3f4a" : rank <= 2 ? "#fff6dc" : "#f3ede0";
+      ctx.fill();
+      ctx.lineWidth = rank === 0 ? 2.4 : 1.6;
+      ctx.strokeStyle = sel ? "#ffd666" : "rgba(14,18,26,0.95)";
+      if (sel) ctx.lineWidth = 3;
+      ctx.stroke();
+      if (isFort) {
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(q.x - r + 1.5, q.y - r + 1.5, 2 * r - 3, 2 * r - 3);
+      }
+      const name = names.get(f.id) ?? "";
+      list.push({ id: f.id, x: q.x, y: q.y, label: name || (isFort ? "Fort" : "Place") });
+      if (name && (sel || showName(rank))) {
+        const tw = ctx.measureText(name).width;
+        const bx = { x: q.x + r + 3, y: q.y - 7, w: tw + 4, h: 14 };
+        if (
+          !sel &&
+          boxes.some(
+            (o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y,
+          )
+        )
+          continue;
+        boxes.push(bx);
+        ctx.textAlign = "left";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(10,14,20,0.85)";
+        ctx.strokeText(name, bx.x + 2, q.y);
+        ctx.fillStyle = sel ? "#ffd666" : "#fff";
+        ctx.fillText(name, bx.x + 2, q.y);
+      }
+    }
+    markers.current = list;
+
+    // The two ends of the tool.
+    for (const [p, letter, colour] of [
+      [draw.a, "A", "#2b8a57"],
+      [draw.b, "B", "#c2410c"],
+    ] as const) {
+      if (!p) continue;
+      const q = project(p);
+      if (!q) continue;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = colour;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255,255,255,0.95)";
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(letter, q.x, q.y + 0.5);
+    }
+
+    // A scale bar.
+    const km = nice(110 / kmPx);
+    const bw = km * kmPx;
+    const bx = 12;
+    const by = cssH - 16;
+    ctx.fillStyle = "rgba(14,18,26,0.7)";
+    ctx.fillRect(bx - 6, by - 14, bw + 12 + 46, 26);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(bx, by, bw, 3);
+    ctx.fillRect(bx, by - 4, 2, 8);
+    ctx.fillRect(bx + bw - 2, by - 4, 2, 8);
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${km.toLocaleString("en")} km`, bx + bw + 8, by + 1);
+    ctx.fillText("N ↑", bx, by - 8);
+  };
+
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
+  const kick = () => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      paintRef.current();
+    });
+  };
+  useEffect(() => {
+    kick();
+  });
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const measure = () => {
+      size.current = { w: el.clientWidth, h: el.clientHeight };
+      paintRef.current();
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf.current);
+    };
+  }, []);
+
+  const keepIn = () => {
+    const v = view.current;
+    const half = 0.5 / v.zoom;
+    v.cx = clamp(v.cx, Math.min(0.5, half), Math.max(0.5, 1 - half));
+    v.cy = clamp(v.cy, Math.min(0.5, half), Math.max(0.5, 1 - half));
+  };
+  const zoomBy = (f: number, at?: { x: number; y: number }) => {
+    const v = view.current;
+    const before = at ? normAt(at.x, at.y) : null;
+    v.zoom = clamp(v.zoom * f, 1, ZOOM_MAX);
+    if (at && before) {
+      const { w, h } = size.current;
+      const fit = Math.min(w, h) * v.zoom;
+      v.cx = before.x - (at.x - w / 2) / fit;
+      v.cy = before.y - (at.y - h / 2) / fit;
+    }
+    keepIn();
+    kick();
+  };
+  const normAt = (px: number, py: number): { x: number; y: number } => {
+    const { fit, ox, oy } = geometry();
+    return { x: (px - ox) / fit, y: (py - oy) / fit };
+  };
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomRef.current(Math.exp(-e.deltaY * 0.0015), {
+        x: e.clientX - r.left,
+        y: e.clientY - r.top,
+      });
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  const pan = (dx: number, dy: number) => {
+    const { w, h } = size.current;
+    const fit = Math.min(w, h) * view.current.zoom;
+    view.current.cx -= dx / fit;
+    view.current.cy -= dy / fit;
+    keepIn();
+    kick();
+  };
+
+  const rectOf = (e: ReactPointer<HTMLDivElement>) => e.currentTarget.getBoundingClientRect();
+  const nearest = (x: number, y: number): Marker | null => {
+    let best: Marker | null = null;
+    let bd = 14 * 14;
+    for (const m of markers.current) {
+      const d = (m.x - x) ** 2 + (m.y - y) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = m;
+      }
+    }
+    return best;
+  };
+
+  const down = (e: ReactPointer<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("[data-nodrag]")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch.current = 0;
+    setHover(null);
+    press.current =
+      pointers.current.size === 1 && e.button === 0
+        ? { x: e.clientX, y: e.clientY, moved: false }
+        : null;
+  };
+  const move = (e: ReactPointer<HTMLDivElement>) => {
+    const was = pointers.current.get(e.pointerId);
+    const r = rectOf(e);
+    if (!was) {
+      const m = nearest(e.clientX - r.left, e.clientY - r.top);
+      setHover((old) => (m ? { x: m.x, y: m.y, text: m.label } : old ? null : old));
+      return;
+    }
+    const now = { x: e.clientX, y: e.clientY };
+    pointers.current.set(e.pointerId, now);
+    const pr = press.current;
+    if (pr && (pointers.current.size > 1 || Math.hypot(now.x - pr.x, now.y - pr.y) > 4))
+      pr.moved = true;
+    if (pointers.current.size === 1) pan(now.x - was.x, now.y - was.y);
+    else if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      if (pinch.current > 0)
+        zoomBy(d / pinch.current, { x: (a!.x + b!.x) / 2 - r.left, y: (a!.y + b!.y) / 2 - r.top });
+      pinch.current = d;
+    }
+  };
+  const up = (e: ReactPointer<HTMLDivElement>) => {
+    const pr = press.current;
+    if (pr && pointers.current.has(e.pointerId) && !pr.moved) {
+      const r = rectOf(e);
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      if (pick?.on) {
+        const n = normAt(x, y);
+        if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) pick?.onPick(fromNorm(build, n.x, n.y));
+      } else {
+        const m = nearest(x, y);
+        onSelect(m ? m.id : null);
+      }
+    }
+    press.current = null;
+    pointers.current.delete(e.pointerId);
+    pinch.current = 0;
+  };
+  const key = (e: ReactKey<HTMLDivElement>) => {
+    const step = 40;
+    const map: Record<string, [number, number]> = {
+      ArrowLeft: [step, 0],
+      ArrowRight: [-step, 0],
+      ArrowUp: [0, step],
+      ArrowDown: [0, -step],
+    };
+    const m = map[e.key];
+    if (m) {
+      e.preventDefault();
+      pan(m[0], m[1]);
+    } else if (e.key === "+" || e.key === "=") zoomBy(1.25);
+    else if (e.key === "-") zoomBy(0.8);
+  };
+
+  return (
+    <div
+      ref={box}
+      className={`ww-map rg-map${pick?.on ? " is-placing" : ""}`}
+      data-sea="off"
+      role="group"
+      aria-label={label}
+      tabIndex={0}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onPointerLeave={() => setHover(null)}
+      onKeyDown={key}
+    >
+      <canvas ref={canvas} className="ww-canvas" aria-hidden="true" data-testid="region-canvas" />
+      {hover && (
+        <div className="ww-hover" style={{ left: hover.x, top: hover.y }} role="status">
+          {hover.text}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
