@@ -4,9 +4,11 @@
  * kilometres of effort, taken from a precomputed per-edge array (`count * 8`, Infinity where an edge
  * cannot be crossed), so mountains, seas and rivers are all just numbers in that array.
  *
- * The costs are kept in Float32Arrays, so what goes on the heap is always the value read back from
- * the array: a heap key that is a full double compared with a stored float is "greater" about half
- * the time and the cell is then never searched from.
+ * The costs are kept in Float32Arrays, so every candidate cost is rounded to Float32 before it is
+ * compared, stored and pushed. A heap key left as a full double and compared with a stored float is
+ * "greater" about half the time, and the cell is then never searched from; a candidate compared
+ * unrounded can be "better" than the stored value yet store as the same number, and be pushed again
+ * for ever.
  */
 import { type Grid } from "../../core/grid.ts";
 
@@ -145,14 +147,14 @@ export function spreadFrom(
       if (e === Infinity) continue;
       const j = nbr[i * 8 + m]!;
       if (j === i) continue;
-      const cj = ci + e;
-      const kj = cj / reach;
+      // Round to what the arrays hold before comparing, so a better value is a different stored one.
+      const cj = Math.fround(ci + e);
+      const kj = Math.fround(cj / reach);
       if (kj > maxKey || kj >= key[j]!) continue;
       key[j] = kj;
       label[j] = lab;
       cost[j] = cj;
-      // Push what was stored (rounded to Float32), so the stale-entry test above compares equals.
-      heap.push(key[j]!, j);
+      heap.push(kj, j);
     }
   }
   return { key, label, cost };
@@ -190,11 +192,11 @@ export function shortestPath(
       if (e === Infinity) continue;
       const j = nbr[i * 8 + m]!;
       if (j === i) continue;
-      const c = k + e;
+      const c = Math.fround(k + e);
       if (c >= cost[j]! || c > maxCost) continue;
       cost[j] = c;
       prev[j] = i;
-      heap.push(cost[j]!, j);
+      heap.push(c, j);
     }
   }
   if (cost[to]! === Infinity) return null;
@@ -228,10 +230,10 @@ export function costFrom(
       if (e === Infinity) continue;
       const j = nbr[i * 8 + m]!;
       if (j === i) continue;
-      const c = k + e;
+      const c = Math.fround(k + e);
       if (c >= out[j]! || c > maxCost) continue;
       out[j] = c;
-      heap.push(out[j]!, j);
+      heap.push(c, j);
     }
   }
   return out;

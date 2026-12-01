@@ -40,8 +40,8 @@ export const COMPARISON_WORDS: Record<Comparison, string> = {
 
 /** A kind of ground as it reads in a sentence ("jungle", not "Rainforest / jungle"). */
 const BIOME_PROSE: Record<string, string> = {
-  ocean: "the sea",
-  coast: "a coast",
+  ocean: "sea",
+  coast: "coast",
   ice: "ice",
   tundra: "tundra",
   taiga: "taiga",
@@ -53,7 +53,7 @@ const BIOME_PROSE: Record<string, string> = {
   "desert-sand": "sand desert",
   "desert-rock": "rock desert",
   wetland: "marsh",
-  alpine: "high mountains",
+  alpine: "mountains",
   wasteland: "wasteland",
 };
 
@@ -115,11 +115,49 @@ export function satisfies(cmp: Comparison, actual: number, target: number): bool
 }
 
 /** How far off the number is, as a sentence part: "10 days too long". */
-function gapText(cmp: Comparison, actual: number, target: number, mode: TravelMode, approx: boolean): string {
+function gapText(
+  cmp: Comparison,
+  actual: number,
+  target: number,
+  mode: TravelMode,
+  approx: boolean,
+): string {
   const t = (d: number) => daysText(d, { mode, approx });
   if (cmp === "atMost") return `${t(actual - target)} too long`;
   if (cmp === "atLeast") return `${t(target - actual)} too short`;
   return actual > target ? `${t(actual - target)} too long` : `${t(target - actual)} too short`;
+}
+
+/** How many statements name a place (so deleting it would leave them unchecked). */
+export function statementsUsing(list: readonly Constraint[], placeId: string): number {
+  return list.filter((c) =>
+    c.kind === "travel" ? c.from.id === placeId || c.to.id === placeId : c.place.id === placeId,
+  ).length;
+}
+
+/** The place of the map nearest to where a place that is gone used to be, as a fix. */
+function nearestFix(
+  w: TravelWorld,
+  ref: PlaceRef,
+  which: "from" | "to" | "place",
+  skip: readonly string[],
+): Fix[] {
+  let best: { p: TravelPlace; km: number } | null = null;
+  for (const p of w.places) {
+    if (skip.includes(p.id)) continue;
+    const km = angleBetween(p.position, ref.position) * w.radiusKm;
+    if (!best || km < best.km) best = { p, km };
+  }
+  if (!best) return [];
+  const km = best.km < 10 ? Math.max(1, Math.round(best.km)) : Math.round(best.km / 5) * 5;
+  return [
+    {
+      id: `nearest:${best.p.id}`,
+      text: `Use the nearest place instead: ${best.p.name} (${km.toLocaleString("en")} km from where ${ref.label} was).`,
+      patch: { [which]: refOf(best.p) } as Partial<Constraint>,
+      bent: `Used ${best.p.name} instead of ${ref.label}.`,
+    },
+  ];
 }
 
 /** The statement in words. */
@@ -132,11 +170,7 @@ export function statementText(c: Constraint): string {
 
 // ---- Travel ----------------------------------------------------------------------------------------------------------------
 
-function whyTravel(
-  c: TravelConstraint,
-  r: Route,
-  seasonNote: string,
-): string[] {
+function whyTravel(c: TravelConstraint, r: Route, seasonNote: string): string[] {
   const out: string[] = [];
   const t = (d: number) => daysText(d, { mode: c.mode, approx: r.approx });
   out.push(
@@ -299,7 +333,12 @@ function evalTravel(c: TravelConstraint, w: TravelWorld, withFixes: boolean): Ve
       why: [
         `${gone} is not on this map any more (it was deleted or has fallen to ruin). Pick another place.`,
       ],
-      fixes: [],
+      fixes: withFixes
+        ? nearestFix(w, !a ? c.from : c.to, !a ? "from" : "to", [
+            c.from.id ?? "",
+            c.to.id ?? "",
+          ])
+        : [],
     };
   }
   const r = planRoute(w, {
@@ -410,7 +449,7 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
           ? `${c.place.label} is not on this map any more. Pick another place.`
           : "That kind of ground is not known.",
       ],
-      fixes: [],
+      fixes: withFixes && !p ? nearestFix(w, c.place, "place", [c.place.id ?? ""]) : [],
     };
   }
   const n = nearestBiome(w, p.position, bi);
@@ -418,8 +457,7 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
     return {
       id: c.id,
       status: "holds",
-      summary:
-        n.km < 1 ? `Stands in ${word}` : distanceFrom(n.km, cellKm, word),
+      summary: n.km < 1 ? `Stands in ${word}` : distanceFrom(n.km, cellKm, word),
       why: [],
       fixes: [],
       actual: n.km,
@@ -459,12 +497,13 @@ function evalNear(c: NearConstraint, w: TravelWorld, withFixes: boolean): Verdic
   return {
     id: c.id,
     status: "fails",
-    summary: n
-      ? distanceFrom(n.km, cellKm, word)
-      : `No ${word} on this map`,
+    summary: n ? distanceFrom(n.km, cellKm, word) : `No ${word} on this map`,
     why: [
       n
-        ? `The nearest ${word} is ${cellKm > COARSE_CELL_KM && n.km < cellKm ? "within about" : cellKm > COARSE_CELL_KM ? "about" : ""} ${kmRound(n.km, cellKm)} km to the ${compassWord(p.position, n.at)}, further than the ${c.km.toLocaleString("en")} km asked for.`.replace("  ", " ")
+        ? `The nearest ${word} is ${cellKm > COARSE_CELL_KM && n.km < cellKm ? "within about" : cellKm > COARSE_CELL_KM ? "about" : ""} ${kmRound(n.km, cellKm)} km to the ${compassWord(p.position, n.at)}, further than the ${c.km.toLocaleString("en")} km asked for.`.replace(
+            "  ",
+            " ",
+          )
         : `There is no ${word} anywhere on this map.`,
     ],
     fixes,

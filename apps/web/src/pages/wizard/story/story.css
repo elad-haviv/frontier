@@ -359,3 +359,57 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.st-breakdown td:nth-child(3) {
+  white-space: nowrap;
+  min-width: 7.5em;
+  font-variant-numeric: tabular-nums;
+}
+.st-strip {
+  margin: 0.4rem 0 0.1rem;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.st-strip .is-now {
+  font-weight: 700;
+  color: var(--ink);
+}
+.st-approx {
+  margin: 0.4rem 0;
+  padding: 0.4rem 0.55rem;
+  border-left: 3px solid var(--accent);
+  background: var(--paper-sunk, rgba(0, 0, 0, 0.04));
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+.st-link {
+  min-height: 2.2rem;
+  padding: 0 0.1rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.st-clickhint {
+  margin: 0.2rem 0;
+}
+.st-fielderr {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--danger, #b3261e);
+}
+.st-draft {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  padding: 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.st-draft h3 {
+  margin: 0;
+  font-size: 0.92rem;
+}

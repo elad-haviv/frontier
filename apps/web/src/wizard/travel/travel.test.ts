@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { type Grid, cellAt, makeGrid } from "../core/grid.ts";
 import { type Vec3, angleBetween } from "../core/util.ts";
-import { GRASSLAND, OCEAN } from "../stages/biomes.ts";
+import { FOREST, GRASSLAND, OCEAN, WETLAND } from "../stages/biomes.ts";
+import { localCellAt, localVec, makeLocalGrid } from "../region/local.ts";
 import {
   type TravelPlace,
   type TravelWorld,
   MODE_INFO,
+  COARSE_CELL_KM,
   daysText,
   planRoute,
+  roundDays,
   seasonMonth,
+  seasonReport,
 } from "./model.ts";
 import { applyFix, evaluate, refOf, satisfies, statementText } from "./constraints.ts";
 import type { Constraint, TravelConstraint } from "./schema.ts";
@@ -146,12 +150,30 @@ describe("travel times on a plain world", () => {
 });
 
 describe("days in words", () => {
-  it("rounds and names weeks", () => {
-    expect(daysText(0.1)).toBe("less than an hour");
+  it("rounds, and names weeks from two weeks and months from two", () => {
     expect(daysText(6.54)).toBe("6.5 days");
     expect(daysText(21.2)).toBe("21 days (about 3 weeks)");
-    expect(daysText(22.7)).toBe("23 days");
+    expect(daysText(22.7)).toBe("23 days (about 3 weeks)");
+    expect(daysText(52)).toBe("52 days (about 7 weeks)");
+    expect(daysText(13)).toBe("13 days");
+    expect(daysText(123)).toBe("123 days (about 4 months)");
     expect(daysText(1)).toBe("1 day");
+    expect(daysText(3.4, { approx: true })).toBe("3 days");
+    expect(daysText(2.96, { approx: true })).toBe("3 days");
+    expect(daysText(2.4, { approx: true })).toBe("2.4 days");
+  });
+
+  it("counts a day of walking as eight hours, not twenty-four", () => {
+    // 4 km of road on foot at 28 km a day is about an hour; 11 km of forest on foot is 5 to 6 hours.
+    expect(daysText(4 / 28)).toBe("about 1 hour");
+    expect(daysText(3 / 28)).toBe("under an hour");
+    expect(daysText(0.02)).toBe("under an hour");
+    expect(daysText(11 / 16 / 1)).toMatch(/hours/);
+    expect(daysText(0.5)).toBe("about 4 hours");
+    expect(daysText(0.25)).toBe("about 2 hours");
+    expect(daysText(0.2)).toBe("about 1.5 hours");
+    // Magic has no travelling day: it is the whole twenty-four.
+    expect(daysText(0.5, { mode: "magic" })).toBe("about 12 hours");
   });
 });
 
@@ -244,8 +266,195 @@ describe("story statements about travel", () => {
     };
     const v = evaluate(c, w, true);
     expect(v.status).toBe("fails");
-    expect(v.why[0]).toMatch(/nearest ocean/i);
+    expect(v.why[0]).toMatch(/nearest sea/i);
     const wide = evaluate({ ...c, km: 20000 }, w);
     expect(wide.status).toBe("holds");
+  });
+});
+
+// ---- Calibration: how fast a traveller goes on each kind of ground -------------------------------------------------------------
+
+/**
+ * A world that is one kind of ground everywhere (no weather, flat), on the surface's grid or on a
+ * region's: a speed measured here is the speed of the way of travelling, whatever the cell size.
+ */
+function uniform(
+  kind: "surface" | "region",
+  opts: {
+    biome?: number;
+    road?: number;
+    lake?: boolean;
+    rise?: number;
+    snow?: number;
+  } = {},
+): { w: TravelWorld; from: Vec3; to: Vec3 } {
+  const centre = at(0.6, 0.3);
+  const g = kind === "surface" ? makeGrid(24) : makeLocalGrid(centre, 200, 100, R);
+  const height = new Float32Array(g.count);
+  const biome = new Uint8Array(g.count).fill(opts.biome ?? GRASSLAND);
+  const lake = new Uint8Array(g.count);
+  const road = opts.road ? new Uint8Array(g.count).fill(opts.road) : null;
+  const snow = new Uint8Array(g.count).fill(opts.snow ?? 0);
+  const zero = new Float32Array(g.count);
+  for (let i = 0; i < g.count; i++) {
+    height[i] = 100 + (opts.rise ? opts.rise * (g.lat[i]! + 2) : 0);
+    if (opts.lake) lake[i] = 1;
+  }
+  const w: TravelWorld = {
+    grid: g,
+    radiusKm: R,
+    seaLevelM: 0,
+    height,
+    biome,
+    river: new Uint8Array(g.count),
+    lake,
+    road,
+    monthly: (name, m) => (name === "snow" ? (m === 0 ? snow : new Uint8Array(g.count)) : zero),
+    cellAt: (v) => (kind === "surface" ? cellAt(g, v[0], v[1], v[2]) : localCellAt(g as never, v)),
+    places: [],
+  };
+  if (kind === "surface") {
+    // Along a meridian, well inside the land of `plain`'s kind (everything is land here).
+    return { w, from: at(0.2, 0.3), to: at(1.0, 0.3) };
+  }
+  const a = localVec(g, 12 * 100 + 50);
+  const z = localVec(g, 88 * 100 + 50);
+  return { w, from: a, to: z };
+}
+
+/** Km a day over a straight trip (ends included: they are priced at the pace of the way). */
+function pace(
+  kind: "surface" | "region",
+  mode: "foot" | "horse",
+  opts: Parameters<typeof uniform>[1] = {},
+  season: "summer" | "winter" = "summer",
+): number {
+  const { w, from, to } = uniform(kind, opts);
+  const r = planRoute(w, { from, to, mode, season });
+  if (!r.ok) throw new Error(r.reason);
+  return r.km / r.days;
+}
+
+describe.each(["surface", "region"] as const)(
+  "calibration of the speeds, on the %s grid",
+  (kind) => {
+    it("walks open ground at 22 to 26 km a day and rides it at 35 to 45", () => {
+      expect(pace(kind, "foot")).toBeGreaterThan(22);
+      expect(pace(kind, "foot")).toBeLessThan(26);
+      expect(pace(kind, "horse")).toBeGreaterThan(35);
+      expect(pace(kind, "horse")).toBeLessThan(45);
+    });
+    it("is quicker on a main road: 28 to 32 on foot, 50 to 60 on a horse", () => {
+      expect(pace(kind, "foot", { road: 3 })).toBeGreaterThan(28);
+      expect(pace(kind, "foot", { road: 3 })).toBeLessThan(32);
+      expect(pace(kind, "horse", { road: 3 })).toBeGreaterThan(50);
+      expect(pace(kind, "horse", { road: 3 })).toBeLessThan(60);
+    });
+    it("is slower in forest (14 to 18 on foot) and in marsh (8 to 12)", () => {
+      expect(pace(kind, "foot", { biome: FOREST })).toBeGreaterThan(14);
+      expect(pace(kind, "foot", { biome: FOREST })).toBeLessThan(18);
+      expect(pace(kind, "foot", { biome: WETLAND })).toBeGreaterThan(8);
+      expect(pace(kind, "foot", { biome: WETLAND })).toBeLessThan(12);
+    });
+    it("crosses a lake by ferry at 40 to 80 km a day, the same on foot and by horse", () => {
+      const foot = pace(kind, "foot", { lake: true });
+      const horse = pace(kind, "horse", { lake: true });
+      expect(foot).toBeGreaterThan(40);
+      expect(foot).toBeLessThan(80);
+      expect(horse).toBeCloseTo(foot, 5);
+    });
+    it("does not count a gentle rise as rough ground: 250 m over the trip costs hours, not days", () => {
+      const flat = pace(kind, "foot");
+      const slope = pace(kind, "foot", { rise: 250 / 2.0 });
+      // The rise per km of the trip differs with the grid; what must hold is that the pace stays
+      // within a quarter of the flat pace on both.
+      expect(slope).toBeGreaterThan(0.75 * flat);
+    });
+    it("is slower in a snowy winter, by 20 to 60%, not faster", () => {
+      const summer = pace(kind, "foot", { snow: 40 }, "summer");
+      const winter = pace(kind, "foot", { snow: 40 }, "winter");
+      expect(summer / winter).toBeGreaterThan(1.2);
+      expect(summer / winter).toBeLessThan(1.6);
+    });
+  },
+);
+
+describe("a trip over a lake and across mountains", () => {
+  it("prices a ferry as a boat and says so, with a half-day to get on and off", () => {
+    const { w, from, to } = uniform("region", { lake: true });
+    const r = planRoute(w, { from, to, mode: "horse", season: "winter" });
+    if (!r.ok) throw new Error(r.reason);
+    const ferry = r.breakdown.find((x) => x.id === "ferry")!;
+    expect(ferry).toBeTruthy();
+    // Boat days plus nothing for snow or mud; it is not made dearer by a horse's dislike of rough ground.
+    expect(ferry.km / ferry.days).toBeGreaterThan(40);
+  });
+});
+
+describe("one number for one quantity", () => {
+  const w = { ...plain({ n: 24 }), places: [] as TravelPlace[] };
+  const a = at(0.8, 0);
+  const b = at(0.8, 0.25);
+  it("shows the time as the same figure in the line, the statement and its fix", () => {
+    const r = planRoute(w, { from: a, to: b, mode: "foot", season: "summer" });
+    if (!r.ok) throw new Error("no route");
+    expect(r.shownDays).toBe(roundDays(r.days, r.approx));
+    // A statement just short of what the world gives; the fix offers the number the card shows.
+    const place = (id: string, p: Vec3): TravelPlace => ({
+      id,
+      name: id,
+      kind: "settlement",
+      position: p,
+    });
+    const pa = place("a", a);
+    const pb = place("b", b);
+    const world: TravelWorld = { ...w, places: [pa, pb] };
+    for (const cmp of ["atMost", "atLeast", "about"] as const) {
+      const c: TravelConstraint = {
+        id: "x",
+        kind: "travel",
+        from: refOf(pa),
+        to: refOf(pb),
+        mode: "foot",
+        season: "summer",
+        cmp,
+        days: cmp === "atLeast" ? r.shownDays * 3 : r.shownDays / 3,
+      };
+      const v = evaluate(c, world, true);
+      expect(v.status).toBe("fails");
+      const fix = v.fixes.find((f) => f.id === "days")!;
+      expect(fix.text).toContain(daysText(r.shownDays, { mode: "foot", approx: r.approx }));
+      expect(evaluate(applyFix(c, fix), world).status).toBe("holds");
+      expect(v.summary).toBe(`Takes ${daysText(r.shownDays, { mode: "foot", approx: r.approx })}`);
+    }
+  });
+
+  it("says the surface is approximate, and counts whole days from three on", () => {
+    const r = planRoute(w, { from: a, to: b, mode: "foot", season: "summer" });
+    if (!r.ok) throw new Error("no route");
+    expect(r.approx).toBe(r.cellKm > COARSE_CELL_KM);
+    expect(r.cellKm).toBeGreaterThan(100);
+    expect(r.shownDays).toBe(Math.round(r.days));
+  });
+});
+
+describe("the four seasons", () => {
+  it("compares them in one sentence that agrees with the numbers", () => {
+    const w = plain({ n: 24, snowJan: 80 });
+    const a = at(0.8, 0);
+    const b = at(0.8, 0.25);
+    const r = planRoute(w, { from: a, to: b, mode: "foot", season: "winter" });
+    if (!r.ok) throw new Error("no route");
+    const rep = seasonReport(w, { from: a, to: b, mode: "foot", season: "winter" }, r);
+    expect(rep.shown.winter).toBe(r.shownDays);
+    expect(rep.shown.summer!).toBeLessThan(rep.shown.winter!);
+    expect(rep.note).toMatch(/Winter is the slowest season/);
+    expect(rep.note).toMatch(/snow/);
+    // The same trip in summer is not "slowest".
+    const s = planRoute(w, { from: a, to: b, mode: "foot", season: "summer" });
+    if (!s.ok) throw new Error("no route");
+    expect(seasonReport(w, { from: a, to: b, mode: "foot", season: "summer" }, s).note).not.toMatch(
+      /slowest/,
+    );
   });
 });

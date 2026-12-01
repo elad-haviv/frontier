@@ -30,6 +30,7 @@ import {
   FOREST,
   ICE,
   JUNGLE,
+  OCEAN,
   ROCK,
   SAND,
   TAIGA,
@@ -270,12 +271,7 @@ const WEATHER_WORDS: Record<keyof Weather, string> = {
   mud: "mud and rain",
 };
 
-function weatherParts(
-  w: TravelWorld,
-  c: CellClimate,
-  i: number,
-  mode: "foot" | "horse",
-): Weather {
+function weatherParts(w: TravelWorld, c: CellClimate, i: number, mode: "foot" | "horse"): Weather {
   const snow = c.snow ? c.snow[i]! / 100 : 0;
   const t = c.temp ? c.temp[i]! : 12;
   const b = w.biome[i]!;
@@ -476,10 +472,7 @@ export function roundDays(days: number, approx = false): number {
  * "6.5 days", "52 days (about 7 weeks)", "123 days (about 4 months)", "about 3 hours". A day of
  * travel is eight hours on the move (a magic day is the whole twenty-four).
  */
-export function daysText(
-  days: number,
-  opts: { mode?: TravelMode; approx?: boolean } = {},
-): string {
+export function daysText(days: number, opts: { mode?: TravelMode; approx?: boolean } = {}): string {
   if (!Number.isFinite(days)) return "no way through";
   if (days < 0.95) {
     const hours = days * (opts.mode === "magic" ? 24 : TRAVEL_HOURS_PER_DAY);
@@ -498,6 +491,12 @@ export function daysText(
     return `${base} (about ${weeks} ${weeks === 1 ? "week" : "weeks"})`;
   }
   return base;
+}
+
+/** The time of a route as the screen says it: "about" in front on a coarse map, where the figure is rough. */
+export function timeText(r: Pick<Route, "shownDays" | "mode" | "approx">): string {
+  const t = daysText(r.shownDays, { mode: r.mode, approx: r.approx });
+  return r.approx && !/^(about|under)/.test(t) ? `about ${t}` : t;
 }
 
 const BIOME_CLASS = (b: number): { id: string; label: string } => {
@@ -973,6 +972,48 @@ export function compassWord(from: Vec3, to: Vec3): string {
     "north-west",
   ];
   return names[Math.round(((a + 360) % 360) / 45) % 8]!;
+}
+
+/**
+ * Moves a point that was clicked in the sea to the nearest bit of land within two cells (for a
+ * walker or rider), so a click near the coast is not "in the sea". Returns the point and whether it moved.
+ */
+export function snapToShore(
+  w: TravelWorld,
+  at: Vec3,
+  mode: TravelMode,
+): { at: Vec3; moved: boolean } {
+  if (mode === "ship" || mode === "magic") return { at, moved: false };
+  const c = w.cellAt(at);
+  if (c < 0) return { at, moved: false };
+  const g = w.grid;
+  const isLand = (i: number): boolean =>
+    w.height[i]! > w.seaLevelM && !w.lake[i] && w.biome[i] !== OCEAN;
+  if (isLand(c) || w.lake[c]) return { at, moved: false };
+  let ring = [c];
+  const seen = new Set<number>(ring);
+  for (let depth = 0; depth < 2; depth++) {
+    const next: number[] = [];
+    let best = -1;
+    let bestD = Infinity;
+    for (const i of ring) {
+      for (let k = 0; k < 8; k++) {
+        const j = g.nbr8[i * 8 + k]!;
+        if (j === i || seen.has(j)) continue;
+        seen.add(j);
+        next.push(j);
+        if (!isLand(j)) continue;
+        const d = angleBetween([g.x[j]!, g.y[j]!, g.z[j]!], at);
+        if (d < bestD) {
+          bestD = d;
+          best = j;
+        }
+      }
+    }
+    if (best >= 0) return { at: [g.x[best]!, g.y[best]!, g.z[best]!], moved: true };
+    ring = next;
+  }
+  return { at, moved: false };
 }
 
 /** The width of a cell of a map in km (the mean on the surface). */

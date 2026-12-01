@@ -1,14 +1,18 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   type Constraint,
   type RouteResult,
+  type SeasonReport,
   type TravelWorld,
   type Verdict,
   evaluate,
   evaluateAll,
   planRoute,
   resolve,
+  seasonReport,
 } from "../../../wizard/travel/index.ts";
+import type { Vec3 } from "../../../wizard/index.ts";
+import { fitMap } from "../features/store.ts";
 import type { TravelDraw } from "../mapDraw.ts";
 import type { StoryUi } from "./store.ts";
 
@@ -22,6 +26,10 @@ export interface StoryData {
   detail: Verdict | null;
   /** What the map shows for the tool or the focused statement. */
   shown: Pick<TravelDraw, "route" | "mode" | "a" | "b">;
+  /** The four seasons of the tool's trip, compared. */
+  seasons: SeasonReport | null;
+  /** Changes when the map should turn to a new route (not for another season of the same one). */
+  fitKey: string;
 }
 
 export function useStory(
@@ -44,6 +52,23 @@ export function useStory(
           })
         : null,
     [world, aPos?.position, bPos?.position, aPos?.id, bPos?.id, ui.mode, ui.season],
+  );
+  const seasons = useMemo<SeasonReport | null>(
+    () =>
+      world && aPos && bPos && tool?.ok && tool.mode !== "magic"
+        ? seasonReport(
+            world,
+            {
+              from: aPos.position,
+              to: bPos.position,
+              mode: ui.mode,
+              season: ui.season,
+              ends: [aPos.id ?? "", bPos.id ?? ""],
+            },
+            tool,
+          )
+        : null,
+    [world, tool, aPos?.position, bPos?.position, aPos?.id, bPos?.id, ui.mode, ui.season],
   );
   const verdicts = useMemo(() => evaluateAll(constraints, world), [constraints, world]);
   const open = constraints.find((c) => c.id === ui.open) ?? null;
@@ -74,5 +99,18 @@ export function useStory(
       b: bPos?.position ?? null,
     };
   }, [focusC, focused, world, showTool, tool, ui.mode, aPos?.position, bPos?.position]);
-  return { tool, verdicts, detail, shown };
+  const pos = (v: Vec3 | null | undefined) => (v ? v.map((x) => x.toFixed(4)).join(",") : "-");
+  const fitKey = shown.route
+    ? `${ui.focus ?? "tool"}|${pos(shown.a)}|${pos(shown.b)}|${shown.mode}`
+    : "";
+  return { tool, verdicts, detail, shown, seasons, fitKey };
+}
+
+/** Turns the map to the route when a new one appears (new ends, a new way of travelling, or "Show the way"). */
+export function useFitRoute(route: Vec3[] | null, key: string): void {
+  useEffect(() => {
+    if (route && route.length > 1) fitMap(route);
+    // Only a new key is a new route; the same route in another season is not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 }

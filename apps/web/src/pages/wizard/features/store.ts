@@ -18,7 +18,7 @@ export interface FeaturesUi {
   /** The tab of the Places and History card the author chose last, for each stage. */
   tabs: Record<string, "places" | "history">;
   /** Says "go there" to the map: a new `seq` is a new request. */
-  fly: { seq: number; position: Vec3 } | null;
+  fly: { seq: number; position: Vec3; span?: number } | null;
   /** The Make maps dialog is open. */
   exporting: boolean;
   /** Files (entries, pictures, maps) this page made that wait among the unsaved changes. */
@@ -53,6 +53,33 @@ export function flyTo(id: string, position: Vec3): void {
 /** Turns the map to a place that is not a pick (an event of the history). */
 export function flyOnly(position: Vec3): void {
   setFeaturesUi({ fly: { seq: ++flights, position } });
+}
+
+/**
+ * Turns the map to a set of points (a route, the outline of a region) and zooms so they fill about
+ * 70% of the shorter side of the map, as far as the zoom limit allows.
+ */
+export function fitMap(points: readonly Vec3[]): void {
+  if (points.length === 0) return;
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (const p of points) {
+    x += p[0];
+    y += p[1];
+    z += p[2];
+  }
+  const len = Math.hypot(x, y, z);
+  // Points all round the world have no middle: leave the view alone.
+  if (len < 1e-6 * points.length) return;
+  const c: Vec3 = [x / len, y / len, z / len];
+  let span = 0;
+  for (const p of points)
+    span = Math.max(
+      span,
+      Math.acos(Math.max(-1, Math.min(1, c[0] * p[0] + c[1] * p[1] + c[2] * p[2]))),
+    );
+  setFeaturesUi({ fly: { seq: ++flights, position: c, span } });
 }
 
 /** Remembers which tab of the card a stage was left on. */

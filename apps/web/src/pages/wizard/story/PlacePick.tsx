@@ -17,6 +17,7 @@ export function PlacePick({
   onChange,
   picking,
   onPickMap,
+  field,
 }: {
   label: string;
   value: PlaceRef | null;
@@ -26,12 +27,14 @@ export function PlacePick({
   picking?: boolean;
   /** Absent where the map cannot be picked on (a statement being edited). */
   onPickMap?: () => void;
+  /** Names the field for the page to find ("a", "b"): it is scrolled to and lit when a point fills it. */
+  field?: string;
 }) {
   const id = useId();
   const known = value?.id !== undefined && places.some((p) => p.id === value.id);
   const current = !value ? "" : known ? value.id! : POINT;
   return (
-    <div className="st-place">
+    <div className="st-place" {...(field ? { "data-pickfield": field } : {})}>
       <div className="st-place-head">
         <label htmlFor={id}>{label}</label>
         {onPickMap && (
@@ -39,9 +42,12 @@ export function PlacePick({
             type="button"
             className="st-pickmap"
             aria-pressed={!!picking}
+            {...(field ? { "data-pickbtn": field } : {})}
             aria-label={`Pick ${label.toLowerCase()} on the map`}
             title={
-              picking ? "Click the map to set it (click here to stop)" : "Click the map to set it"
+              picking
+                ? "Click the map to set it (click here or press Esc to stop)"
+                : "Click the map to set it"
             }
             onClick={onPickMap}
           >

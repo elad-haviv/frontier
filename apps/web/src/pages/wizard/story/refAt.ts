@@ -13,7 +13,7 @@ export function pointLabel(at: Vec3): string {
  * What a click on the map means as a place: the nearest place of the map when one is close (within
  * `reachKm`), else a free point.
  */
-export function refAt(world: TravelWorld, at: Vec3, reachKm: number): PlaceRef {
+export function refAt(world: TravelWorld, at: Vec3, reachKm: number, moved = false): PlaceRef {
   let best: { id: string; name: string; position: Vec3; d: number } | null = null;
   for (const p of world.places) {
     const d = kmBetween(world, p.position, at);
@@ -22,5 +22,5 @@ export function refAt(world: TravelWorld, at: Vec3, reachKm: number): PlaceRef {
   }
   return best
     ? { id: best.id, label: best.name, position: best.position }
-    : { label: pointLabel(at), position: at };
+    : { label: moved ? `${pointLabel(at)} (moved to the shore)` : pointLabel(at), position: at };
 }

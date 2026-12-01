@@ -7,9 +7,16 @@ import { Crosshair } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import { useDialogs } from "../../../components/Dialogs.tsx";
 import type { Vec3 } from "../../../wizard/index.ts";
-import { DETAILS, REGION_SIZES, type RegionInput } from "../../../wizard/region/index.ts";
+import {
+  DETAILS,
+  REGION_SIZES,
+  type AreaSummary,
+  type RegionInput,
+  areaText,
+} from "../../../wizard/region/index.ts";
 import type { TravelPlace } from "../../../wizard/travel/index.ts";
 import { Seg } from "../Seg.tsx";
+import { showMap } from "../story/pickUi.ts";
 import { type RegionUi, setRegionUi } from "./store.ts";
 
 export function RegionsPanel({
@@ -17,11 +24,14 @@ export function RegionsPanel({
   places,
   ui,
   ready,
+  area,
   onOpen,
   onCreate,
   onRemove,
 }: {
   regions: readonly RegionInput[];
+  /** What the area picked holds (land, towns, roads, states), or null before it is known. */
+  area?: AreaSummary | null;
   places: readonly TravelPlace[];
   ui: RegionUi;
   ready: boolean;
@@ -55,7 +65,11 @@ export function RegionsPanel({
           className="ww-ghost"
           aria-pressed={ui.picking}
           disabled={!ready}
-          onClick={() => setRegionUi({ picking: !ui.picking })}
+          data-pickbtn="region"
+          onClick={() => {
+            setRegionUi({ picking: !ui.picking });
+            if (!ui.picking) showMap();
+          }}
         >
           <Icon icon={Crosshair} size="sm" />{" "}
           {ui.picking ? "Click the map…" : "Pick an area on the map"}
@@ -87,7 +101,11 @@ export function RegionsPanel({
           </select>
         </label>
       </div>
-      {ui.picking && <p className="ww-hint">Click or tap the middle of the area on the map.</p>}
+      {ui.picking && (
+        <p className="ww-hint">
+          Click or tap the middle of the area on the map. Escape or Cancel on the map stops.
+        </p>
+      )}
       {d && size && detail && (
         <div className="rg-draft" role="group" aria-label="The area picked">
           <h3>The area picked</h3>
@@ -116,6 +134,21 @@ export function RegionsPanel({
           <p className="ww-hint">
             {detail.n} by {detail.n} cells of about {Math.round((size.km / detail.n) * 10) / 10} km.
             Finer takes a little longer to make.
+          </p>
+          {area && (
+            <p className="rg-area" data-testid="region-area">
+              {areaText(area)}
+            </p>
+          )}
+          {area && area.land < 0.3 && (
+            <p className="ww-stale-note" data-testid="region-sea-warning">
+              Mostly sea: move it onto the coast?
+            </p>
+          )}
+          <p className="ww-hint rg-inherit">
+            Coast, heights, climate, rivers, borders, towns and main roads come from the world map
+            and follow it when it changes. Villages, small roads, fields and forts are made here.
+            Your edits in the region are kept.
           </p>
           <div className="rg-actions">
             <button
@@ -148,7 +181,8 @@ export function RegionsPanel({
                 <b>{r.name}</b>
                 <span>
                   {" "}
-                  {r.widthKm.toLocaleString("en")} km across, {r.n} cells
+                  {r.widthKm.toLocaleString("en")} km across, {r.n <= 96 ? "normal" : "fine"} detail
+                  ({Math.round((r.widthKm / r.n) * 10) / 10} km)
                 </span>
               </div>
               <button type="button" className="ww-ghost" onClick={() => onOpen(r.id)}>

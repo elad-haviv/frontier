@@ -72,7 +72,7 @@ import { type Overlays, type MapMode } from "./mapDraw.ts";
 import { wizardExtensions } from "./extensions.ts";
 import { useCounts } from "../../components/shell/LeftBar.tsx";
 import { useWords } from "../../components/Shell.tsx";
-import { flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
+import { fitMap, flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
 import { QuickStart, setTools, useMapPaint, useTools } from "./tools/index.tsx";
 import {
   MakeMaps,
@@ -93,6 +93,9 @@ import {
   TravelPanel,
   resetStoryUi,
   setStoryUi,
+  flashField,
+  focusPickButton,
+  useFitRoute,
   useStory,
   useStoryUi,
 } from "./story/index.ts";
@@ -103,10 +106,16 @@ import {
   editConstraints,
   newConstraintId,
   regionById,
+  describeArea,
   regionOutline,
   removeRegionIn,
 } from "../../wizard/region/index.ts";
-import { type Constraint, tally, travelWorldOfSurface } from "../../wizard/travel/index.ts";
+import {
+  type Constraint,
+  snapToShore,
+  tally,
+  travelWorldOfSurface,
+} from "../../wizard/travel/index.ts";
 import {
   PICK_SHOWS_PLACES,
   PICK_VIEW,
@@ -607,6 +616,8 @@ function Wizard({ session }: { session: WizardSession }) {
     ],
   );
   const story = useStory(surfaceWorld, inputs.story, storyUi, tool === "travel");
+  // A new route, or "Show the way", turns the map to it.
+  useFitRoute(story.shown.route, story.fitKey);
   const radiusKm = 6371 * inputs.planet.radiusEarth;
   const travelDraw = useMemo<TravelDraw>(() => {
     const d = regionUiState.draft;
@@ -629,20 +640,34 @@ function Wizard({ session }: { session: WizardSession }) {
       picking && surfaceWorld
         ? {
             on: true,
-            onPick: (at: Vec3) =>
+            label: `Tap the map to set ${picking === "a" ? "From" : "To"}`,
+            onCancel: () => {
+              setStoryUi({ picking: null });
+              focusPickButton(picking);
+            },
+            onPick: (at: Vec3) => {
+              const snapped = snapToShore(surfaceWorld, at, storyUi.mode);
               setStoryUi({
                 [picking]: refAt(
                   surfaceWorld,
-                  at,
+                  snapped.at,
                   0.5 * 6371 * inputs.planet.radiusEarth * makeGrid(frame?.n ?? 32).cellWidth,
+                  snapped.moved,
                 ),
                 picking: null,
                 focus: null,
-              }),
+              });
+              flashField(picking);
+            },
           }
         : tool === "regions" && regionUiState.picking
           ? {
               on: true,
+              label: "Tap the map to centre the region",
+              onCancel: () => {
+                setRegionUi({ picking: false });
+                focusPickButton("region");
+              },
               onPick: (at: Vec3) =>
                 setRegionUi({
                   picking: false,
@@ -658,12 +683,42 @@ function Wizard({ session }: { session: WizardSession }) {
       picking,
       surfaceWorld,
       tool,
+      storyUi.mode,
       regionUiState.picking,
       regionUiState.draft,
       frame?.n,
       inputs.planet.radiusEarth,
     ],
   );
+  // While the travel tool is open and nothing is being picked, a click on a place sets an end:
+  // the first empty one, else To.
+  const travelPins = useMemo(() => {
+    if (tool !== "travel" || !surfaceWorld || !pins || picking) return pins;
+    return {
+      ...pins,
+      onPick: (id: string | null) => {
+        const place = id ? surfaceWorld.places.find((p) => p.id === id) : undefined;
+        if (!place) return pins.onPick(id);
+        const ref = { id: place.id, label: place.name, position: place.position };
+        const end = !storyUi.a ? "a" : "b";
+        setStoryUi({ [end]: ref, focus: null });
+        flashField(end);
+      },
+    };
+  }, [tool, surfaceWorld, pins, picking, storyUi.a]);
+  const areaSummary = useMemo(() => {
+    const d = regionUiState.draft;
+    if (!d || !frame || tool !== "regions") return null;
+    const km = { province: 200, kingdom: 500, realm: 1000 }[d.size];
+    return describeArea(frame, inputs, d.centre, km);
+  }, [regionUiState.draft, frame, inputs, tool]);
+  // A region area picked turns the map to it, so the outline is not a few pixels on the globe.
+  const draftRing = travelDraw.draft;
+  useEffect(() => {
+    if (tool === "regions" && draftRing) fitMap(draftRing);
+    // The outline is a new array every render; its place and size are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, regionUiState.draft?.centre, regionUiState.draft?.size]);
   const editStory = (label: string, fn: (list: Constraint[]) => Constraint[], key?: string) =>
     void session.edit(label, (d) => editConstraints(d, "surface", fn), key);
   const storyTally = tally(story.verdicts.values());
@@ -1190,7 +1245,7 @@ function Wizard({ session }: { session: WizardSession }) {
               meta={{}}
               paint={paint}
               lockMask={lockMask}
-              pins={pins}
+              pins={travelPins}
               travel={travelDraw}
               pick={mapPick}
             >
@@ -1391,6 +1446,14 @@ function Wizard({ session }: { session: WizardSession }) {
                 ui={storyUi}
                 places={surfaceWorld?.places ?? []}
                 result={story.tool}
+                seasons={story.seasons}
+                onRegionNear={(centre) => {
+                  openTool("regions");
+                  setRegionUi({
+                    draft: { centre, size: "kingdom", detail: "normal" },
+                    picking: false,
+                  });
+                }}
                 ready={!!surfaceWorld}
                 onAddStatement={(a, b, days) => {
                   const id = newConstraintId(inputs.story);
@@ -1427,6 +1490,7 @@ function Wizard({ session }: { session: WizardSession }) {
                 regions={inputs.regions}
                 places={surfaceWorld?.places ?? []}
                 ui={regionUiState}
+                area={areaSummary}
                 ready={!!surfaceWorld && !!frame?.rasters["climate.temp.mean"]}
                 onOpen={openRegion}
                 onCreate={(centre, km, n) => {

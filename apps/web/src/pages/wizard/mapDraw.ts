@@ -277,6 +277,10 @@ export const NO_TRAVEL: TravelDraw = {
 export interface MapPick {
   on: boolean;
   onPick: (at: Vec3) => void;
+  /** What the bar over the map says while picking ("Tap the map to set From"). */
+  label?: string | undefined;
+  /** Ends picking (the bar's Cancel button and the Escape key). */
+  onCancel?: (() => void) | undefined;
 }
 
 function endMarker(
@@ -285,19 +289,22 @@ function endMarker(
   letter: string,
   colour: string,
   unit: number,
+  radius = 9,
 ): void {
   ctx.beginPath();
-  ctx.arc(at.x, at.y, 9 * unit, 0, Math.PI * 2);
+  ctx.arc(at.x, at.y, radius * unit, 0, Math.PI * 2);
   ctx.fillStyle = colour;
   ctx.fill();
   ctx.lineWidth = 2 * unit;
   ctx.strokeStyle = "rgba(255,255,255,0.95)";
   ctx.stroke();
   ctx.fillStyle = "#fff";
-  ctx.font = `700 ${11 * unit}px system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(letter, at.x, at.y + 0.5 * unit);
+  if (radius >= 7) {
+    ctx.font = `700 ${11 * unit}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(letter, at.x, at.y + 0.5 * unit);
+  }
 }
 
 /** Draws the regions' outlines, the area being picked, the route and its two ends. */
@@ -368,14 +375,17 @@ export function drawTravel(
     trace(ctx, draw.route, mode, w, h, camera);
     ctx.setLineDash([]);
   }
-  for (const [p, letter, colour] of [
-    [draw.a, "A", "#2b8a57"],
-    [draw.b, "B", "#c2410c"],
+  // The markers shrink when the ends are close on the screen, so they never hide the line between them.
+  const qa = draw.a ? project(mode, draw.a, w, h, camera) : null;
+  const qb = draw.b ? project(mode, draw.b, w, h, camera) : null;
+  const apart = qa && qb ? Math.hypot(qa.x - qb.x, qa.y - qb.y) / unit : Infinity;
+  const radius = Math.max(3.5, Math.min(9, apart / 4));
+  for (const [q, letter, colour] of [
+    [qa, "A", "#2b8a57"],
+    [qb, "B", "#c2410c"],
   ] as const) {
-    if (!p) continue;
-    const q = project(mode, p, w, h, camera);
     if (q && q.x > -20 && q.y > -20 && q.x < w + 20 && q.y < h + 20)
-      endMarker(ctx, q, letter, colour, unit);
+      endMarker(ctx, q, letter, colour, unit, radius);
   }
   ctx.restore();
 }

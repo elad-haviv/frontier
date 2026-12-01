@@ -1921,3 +1921,58 @@
     max-width: calc(100% - 1rem);
   }
 }
+
+/* While picking a point on the map: a bar over the map's top edge says what a click does, and ends it. */
+.ww-pickbar {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  top: 0.5rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  border-radius: 8px;
+  background: var(--map-panel);
+  color: var(--map-ink);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 0.88rem;
+  pointer-events: auto;
+}
+.ww-pickbar-cancel {
+  min-height: 2.25rem;
+  min-width: 4.5rem;
+  padding: 0 0.8rem;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ww-pickbar-cancel:focus-visible {
+  outline: 2px solid #ffd666;
+  outline-offset: 2px;
+}
+/* The field a picked point has just filled, for a moment. */
+.st-flash {
+  animation: st-flash 1.4s ease-out;
+}
+@keyframes st-flash {
+  0% {
+    box-shadow: 0 0 0 3px var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}

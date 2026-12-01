@@ -5,7 +5,8 @@
  * different number (those change the statement, and are written down as "bent"), and changes to
  * the world (a road), which are only proposals. Used on the surface and in a region.
  */
-import { BIOMES, BIOME_KINDS } from "@frontier/schema";
+import { useEffect, useId, useState } from "react";
+import { BIOME_KINDS } from "@frontier/schema";
 import { Check as CheckIcon, CircleHelp, X } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import {
@@ -21,11 +22,13 @@ import {
   SEASON_TITLES,
   TRAVEL_MODES,
   applyFix,
+  biomeProse,
   refOf,
   statementText,
   tally,
 } from "../../../wizard/travel/index.ts";
 import { newConstraintId } from "../../../wizard/region/edits.ts";
+import type { PlaceRef } from "../../../wizard/travel/index.ts";
 import { PlacePick } from "./PlacePick.tsx";
 import { type StoryUi, setStoryUi } from "./store.ts";
 
@@ -34,6 +37,12 @@ export type EditList = (
   fn: (list: Constraint[]) => Constraint[],
   key?: string,
 ) => void;
+
+/** A kind of ground for a list: its name, with the first letter in capitals. */
+const biomeLabel = (k: string): string => {
+  const w = biomeProse(k);
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
 
 const STATUS_WORD = { holds: "Holds", fails: "Fails", unknown: "Cannot be checked" } as const;
 
@@ -49,6 +58,78 @@ function StatusMark({ status }: { status: Verdict["status"] }) {
       )}
       <span>{STATUS_WORD[status]}</span>
     </span>
+  );
+}
+
+/**
+ * A number the author types: it keeps what is typed (so it can be cleared and typed again), commits
+ * a value that is in range at once, and on leaving the field puts the saved value back, with a line
+ * saying what is allowed, when what was typed is empty or out of range.
+ */
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  rule,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  /** What is allowed, in words: "Between half a day and 10 years". */
+  rule: string;
+  onCommit: (v: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [bad, setBad] = useState(false);
+  const note = useId();
+  const parse = (t: string): number | null => {
+    const v = Number(t);
+    return t.trim() !== "" && Number.isFinite(v) && v >= min && v <= max ? v : null;
+  };
+  // A change from outside (a fix applied, an undo) replaces what is shown.
+  useEffect(() => {
+    setText((t) => (parse(t) === value ? t : String(value)));
+    setBad(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={text}
+        aria-invalid={bad}
+        aria-describedby={bad ? note : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          const v = parse(e.target.value);
+          setBad(e.target.value.trim() !== "" && v === null);
+          if (v !== null && v !== value) onCommit(v);
+        }}
+        onBlur={() => {
+          if (parse(text) === null) {
+            setBad(true);
+            setText(String(value));
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+      />
+      {bad && (
+        <span id={note} className="st-fielderr" role="alert">
+          {rule}
+        </span>
+      )}
+    </label>
   );
 }
 
@@ -120,21 +201,15 @@ function Editor({
               ))}
             </select>
           </label>
-          <label>
-            Days
-            <input
-              type="number"
-              min={0.5}
-              max={3650}
-              step={0.5}
-              value={c.days}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0.5)
-                  set({ days: v }, "Change a story statement", `story:${c.id}:days`);
-              }}
-            />
-          </label>
+          <NumberField
+            label="Days"
+            value={c.days}
+            min={0.5}
+            max={3650}
+            step={0.5}
+            rule="Between half a day and 10 years (3,650 days)."
+            onCommit={(v) => set({ days: v }, "Change a story statement", `story:${c.id}:days`)}
+          />
         </div>
       </div>
     );
@@ -153,26 +228,20 @@ function Editor({
           <select value={c.biome} onChange={(e) => set({ biome: e.target.value })}>
             {BIOME_KINDS.filter((k) => k !== "ocean").map((k) => (
               <option key={k} value={k}>
-                {BIOMES[k].name}
+                {biomeLabel(k)}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          Within (km)
-          <input
-            type="number"
-            min={1}
-            max={20000}
-            step={10}
-            value={c.km}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v >= 1)
-                set({ km: v }, "Change a story statement", `story:${c.id}:km`);
-            }}
-          />
-        </label>
+        <NumberField
+          label="Within (km)"
+          value={c.km}
+          min={1}
+          max={20000}
+          step={10}
+          rule="Between 1 and 20,000 km."
+          onCommit={(v) => set({ km: v }, "Change a story statement", `story:${c.id}:km`)}
+        />
       </div>
     </div>
   );
@@ -199,10 +268,14 @@ export function StoryPanel({
   edit: EditList;
 }) {
   const t = tally(verdicts.values());
-  const addTravel = () => {
-    const a = ui.a ? ui.a : places[0] ? refOf(places[0]) : null;
-    const b = ui.b ? ui.b : places[1] ? refOf(places[1]) : null;
-    if (!a || !b) return;
+  // A new statement starts from what the author is looking at: the travel tool's two places, way of
+  // travelling and season. With no places chosen it asks for them first rather than guess.
+  const [draft, setDraft] = useState<
+    | { kind: "travel"; from: PlaceRef | null; to: PlaceRef | null }
+    | { kind: "near"; place: PlaceRef | null }
+    | null
+  >(null);
+  const addTravelWith = (a: PlaceRef, b: PlaceRef) => {
     const id = newConstraintId(constraints);
     edit("Add a story statement", (list) => [
       ...list,
@@ -217,17 +290,25 @@ export function StoryPanel({
         days: 10,
       },
     ]);
+    setDraft(null);
     setStoryUi({ open: id, focus: id });
   };
-  const addNear = () => {
-    const p = ui.a ? ui.a : places[0] ? refOf(places[0]) : null;
-    if (!p) return;
+  const addNearWith = (p: PlaceRef) => {
     const id = newConstraintId(constraints);
     edit("Add a story statement", (list) => [
       ...list,
       { id, kind: "near", place: p, biome: "jungle", km: 300 },
     ]);
+    setDraft(null);
     setStoryUi({ open: id, focus: id });
+  };
+  const addTravel = () => {
+    if (ui.a && ui.b) addTravelWith(ui.a, ui.b);
+    else setDraft({ kind: "travel", from: ui.a, to: ui.b });
+  };
+  const addNear = () => {
+    if (ui.a) addNearWith(ui.a);
+    else setDraft({ kind: "near", place: null });
   };
   const remove = (id: string) => {
     edit("Remove a story statement", (list) => list.filter((c) => c.id !== id));
@@ -264,6 +345,53 @@ export function StoryPanel({
           Add: near a kind of ground
         </button>
       </div>
+      {draft && (
+        <div className="st-draft" role="group" aria-label="A new statement">
+          <h3>
+            {draft.kind === "travel" ? "A new travel statement" : "A new statement about ground"}
+          </h3>
+          {draft.kind === "travel" ? (
+            <>
+              <PlacePick
+                label="From"
+                value={draft.from}
+                places={places}
+                onChange={(r) => setDraft({ ...draft, from: r })}
+              />
+              <PlacePick
+                label="To"
+                value={draft.to}
+                places={places}
+                onChange={(r) => setDraft({ ...draft, to: r })}
+              />
+            </>
+          ) : (
+            <PlacePick
+              label="Place"
+              value={draft.place}
+              places={places}
+              onChange={(r) => setDraft({ ...draft, place: r })}
+            />
+          )}
+          <div className="st-actions">
+            <button
+              type="button"
+              className="ww-ghost"
+              disabled={draft.kind === "travel" ? !draft.from || !draft.to : !draft.place}
+              onClick={() => {
+                if (draft.kind === "travel" && draft.from && draft.to)
+                  addTravelWith(draft.from, draft.to);
+                else if (draft.kind === "near" && draft.place) addNearWith(draft.place);
+              }}
+            >
+              Add the statement
+            </button>
+            <button type="button" className="ww-ghost" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {constraints.length === 0 ? (
         <p className="ww-hint st-empty">
           No statements yet. Add one, or make one from the travel tool.
@@ -271,8 +399,7 @@ export function StoryPanel({
       ) : (
         <>
           <p className="st-tally" role="status" data-testid="story-tally">
-            {t.holds} hold{t.holds === 1 ? "s" : ""} · {t.fails} fail{t.fails === 1 ? "s" : ""}
-            {t.unknown > 0 ? ` · ${t.unknown} cannot be checked` : ""}
+            Holds: {t.holds} · Fails: {t.fails} · Cannot be checked: {t.unknown}
           </p>
           <ul className="st-list" aria-label="Story statements">
             {constraints.map((c) => {

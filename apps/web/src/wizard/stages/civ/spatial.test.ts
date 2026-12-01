@@ -21,13 +21,13 @@ function chain(n: number): { grid: Grid; edge: Float32Array } {
 }
 
 /** Edge costs that are the same in both directions, with values a Float32 cannot hold exactly. */
-function symmetricGrid(n: number): { grid: Grid; edge: Float32Array } {
+function symmetricGrid(n: number, scale = 1): { grid: Grid; edge: Float32Array } {
   const grid = makeGrid(n);
   const edge = new Float32Array(grid.count * 8).fill(Infinity);
   const w = (a: number, b: number) => {
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
-    return 1 + ((((lo * 2654435761 + hi * 40503) >>> 0) % 9973) / 9973) * 3.3;
+    return scale * (1 + ((((lo * 2654435761 + hi * 40503) >>> 0) % 9973) / 9973) * 3.3);
   };
   for (let i = 0; i < grid.count; i++)
     for (let m = 0; m < 8; m++) {
@@ -44,7 +44,8 @@ function reference(grid: Grid, edge: Float32Array, from: number): Float64Array {
   d[from] = 0;
   for (;;) {
     let best = -1;
-    for (let i = 0; i < grid.count; i++) if (!done[i] && d[i]! < Infinity && (best < 0 || d[i]! < d[best]!)) best = i;
+    for (let i = 0; i < grid.count; i++)
+      if (!done[i] && d[i]! < Infinity && (best < 0 || d[i]! < d[best]!)) best = i;
     if (best < 0) break;
     done[best] = 1;
     for (let m = 0; m < 8; m++) {
@@ -78,29 +79,33 @@ describe("cost-distance searches", () => {
     }
   });
 
-  it("give the same cost in both directions on symmetric edges, and the true cost", () => {
-    const { grid, edge } = symmetricGrid(10);
-    const scratch = new Scratch(grid);
-    const from = 3;
-    const ref = reference(grid, edge, from);
-    const all = costFrom(grid, edge, from, scratch, Infinity);
-    let checked = 0;
-    for (let to = 0; to < grid.count; to += 7) {
-      if (to === from) continue;
-      const ab = shortestPath(grid, edge, from, to, scratch);
-      const ba = shortestPath(grid, edge, to, from, scratch);
-      expect(ab, `${from} to ${to}`).not.toBeNull();
-      expect(ba).not.toBeNull();
-      expect(Math.abs(ab!.cost - ba!.cost)).toBeLessThan(1e-3);
-      expect(Math.abs(ab!.cost - ref[to]!)).toBeLessThan(1e-3 + ref[to]! * 1e-5);
-      expect(Math.abs(all[to]! - ref[to]!)).toBeLessThan(1e-3 + ref[to]! * 1e-5);
-      checked++;
-    }
-    expect(checked).toBeGreaterThan(10);
-    const field = spreadFrom(grid, edge, [{ cell: from, reach: 2, label: 5 }], scratch, Infinity);
-    for (let i = 0; i < grid.count; i++) {
-      expect(field.label[i]).toBe(5);
-      expect(Math.abs(field.cost[i]! - ref[i]!)).toBeLessThan(1e-3 + ref[i]! * 1e-5);
-    }
-  });
+  it.each([1, 0.037, 211.3])(
+    "give the same cost in both directions on symmetric edges, and the true cost (scale %s)",
+    (scale) => {
+      const { grid, edge } = symmetricGrid(10, scale);
+      const scratch = new Scratch(grid);
+      const from = 3;
+      const ref = reference(grid, edge, from);
+      const all = costFrom(grid, edge, from, scratch, Infinity);
+      let checked = 0;
+      for (let to = 0; to < grid.count; to += 7) {
+        if (to === from) continue;
+        const ab = shortestPath(grid, edge, from, to, scratch);
+        const ba = shortestPath(grid, edge, to, from, scratch);
+        expect(ab, `${from} to ${to}`).not.toBeNull();
+        expect(ba).not.toBeNull();
+        const tol = 1e-6 + ref[to]! * 2e-6;
+        expect(Math.abs(ab!.cost - ba!.cost)).toBeLessThan(tol);
+        expect(Math.abs(ab!.cost - ref[to]!)).toBeLessThan(tol);
+        expect(Math.abs(all[to]! - ref[to]!)).toBeLessThan(tol);
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(10);
+      const field = spreadFrom(grid, edge, [{ cell: from, reach: 2, label: 5 }], scratch, Infinity);
+      for (let i = 0; i < grid.count; i++) {
+        expect(field.label[i]).toBe(5);
+        expect(Math.abs(field.cost[i]! - ref[i]!)).toBeLessThan(1e-6 + ref[i]! * 2e-6);
+      }
+    },
+  );
 });

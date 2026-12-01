@@ -447,6 +447,19 @@ export function MapView(props: MapViewProps) {
   useEffect(() => {
     if (!pins?.fly) return;
     lookAt(camera.current, pins.fly.position);
+    const span = pins.fly.span;
+    if (span !== undefined) {
+      // Zoom so that a cap of this angular radius fills about 70% of the shorter side.
+      const { w, h } = size.current;
+      const short = Math.min(w, h);
+      const a = Math.max(span, 0.002);
+      if (mode === "globe") {
+        camera.current.globe.zoom = clamp(0.35 / (0.48 * Math.sin(Math.min(a, 1.2))), 1, ZOOM_MAX);
+      } else {
+        const s1 = Math.min(w / (2 * Math.PI), h / Math.PI);
+        camera.current.flat.zoom = clamp((0.35 * short) / (a * s1), 1, ZOOM_MAX);
+      }
+    }
     kick();
   }, [flySeq]);
 
@@ -662,6 +675,17 @@ export function MapView(props: MapViewProps) {
     }
   }, [paint?.on]);
 
+  // Escape ends picking, wherever the focus is.
+  const cancelPick = pick?.on ? pick.onCancel : undefined;
+  useEffect(() => {
+    if (!cancelPick) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelPick();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cancelPick]);
+
   const key = (e: ReactKey<HTMLDivElement>) => {
     const step = 24;
     const map: Record<string, [number, number]> = {
@@ -698,6 +722,21 @@ export function MapView(props: MapViewProps) {
     >
       <canvas ref={canvas} className="ww-canvas" aria-hidden="true" />
       {paint?.on && <div ref={ring} className="ww-brush-ring" aria-hidden="true" />}
+      {pick?.on && pick.label && (
+        <div className="ww-pickbar" role="status">
+          <span>{pick.label}</span>
+          {pick.onCancel && (
+            <button
+              type="button"
+              className="ww-pickbar-cancel"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={pick.onCancel}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
       {hover && (
         <div className="ww-hover" style={{ left: hover.x, top: hover.y }} role="status">
           {hover.text}

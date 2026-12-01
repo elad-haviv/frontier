@@ -97,7 +97,7 @@ export interface MapPins {
   /** The next click on empty map adds a place. */
   placing: boolean;
   /** A request to turn the map to a place; a new `seq` is a new request. */
-  fly: { seq: number; position: Vec3 } | null;
+  fly: { seq: number; position: Vec3; span?: number } | null;
   /** A click: the pin under the pointer, or null on the bare map. */
   onPick: (id: string | null) => void;
   /** A click on the bare map while placing. */

@@ -8,6 +8,7 @@ import {
   type PlaceRef,
   type Route,
   type RouteResult,
+  type SeasonReport,
   type TravelPlace,
   MODE_INFO,
   SEASONS,
@@ -15,9 +16,12 @@ import {
   TRAVEL_MODES,
   daysText,
   roundDays,
+  timeText,
 } from "../../../wizard/travel/index.ts";
+import type { Vec3 } from "../../../wizard/index.ts";
 import { Seg } from "../Seg.tsx";
 import { PlacePick } from "./PlacePick.tsx";
+import { showMap } from "./pickUi.ts";
 import { type StoryUi, setStoryUi } from "./store.ts";
 
 const MODE_SHORT = { foot: "Foot", horse: "Horse", ship: "Ship", magic: "Magic" } as const;
@@ -48,7 +52,10 @@ export function Breakdown({ route }: { route: Route }) {
                   }}
                 />
               </span>
-              {daysText(r.days)}
+              {daysText(roundDays(r.days, route.approx), {
+                mode: route.mode,
+                approx: route.approx,
+              })}
             </td>
           </tr>
         ))}
@@ -57,14 +64,38 @@ export function Breakdown({ route }: { route: Route }) {
         <tr>
           <th scope="row">Whole way</th>
           <td>{km(route.km)}</td>
-          <td>{daysText(route.days)}</td>
+          <td>{daysText(route.shownDays, { mode: route.mode, approx: route.approx })}</td>
         </tr>
       </tfoot>
     </table>
   );
 }
 
-export function TravelResult({ result }: { result: RouteResult }) {
+/** The four seasons side by side, the one asked for in bold. */
+function SeasonStrip({ report, route }: { report: SeasonReport; route: Route }) {
+  return (
+    <p className="st-strip" data-testid="season-strip">
+      {SEASONS.map((s, i) => (
+        <span key={s} className={s === route.season ? "is-now" : undefined}>
+          {i > 0 ? " \u00b7 " : ""}
+          {SEASON_TITLES[s]} {report.shown[s] === null ? "no way" : report.shown[s]}
+        </span>
+      ))}
+      <span> days</span>
+    </p>
+  );
+}
+
+export function TravelResult({
+  result,
+  seasons,
+  onRegionNear,
+}: {
+  result: RouteResult;
+  seasons?: SeasonReport | null;
+  /** Opens the Regions tool with a draft centred on the middle of the way. Absent inside a region. */
+  onRegionNear?: (centre: Vec3) => void;
+}) {
   if (!result.ok) {
     return (
       <div className="st-result is-none" role="status">
@@ -75,10 +106,11 @@ export function TravelResult({ result }: { result: RouteResult }) {
     );
   }
   const r = result;
+  const middle = r.points[Math.floor(r.points.length / 2)]!;
   return (
     <div className="st-result" role="status" data-testid="travel-result">
       <p className="st-big">
-        <b data-testid="travel-days">{daysText(r.days)}</b>
+        <b data-testid="travel-days">{timeText(r)}</b>
         <span>
           {" "}
           {MODE_INFO[r.mode].short} in {r.season}
@@ -88,7 +120,22 @@ export function TravelResult({ result }: { result: RouteResult }) {
         {km(r.km)} along the way, {km(r.straightKm)} in a straight line.
       </p>
       <Breakdown route={r} />
-      <p className="st-season">{r.seasonNote}</p>
+      {seasons && <SeasonStrip report={seasons} route={r} />}
+      <p className="st-season">{seasons ? seasons.note : r.seasonNote}</p>
+      {r.approx && (
+        <p className="st-approx" data-testid="travel-approx">
+          Measured on the world map, where a cell is about {Math.round(r.cellKm / 10) * 10} km wide,
+          so expect it to be out by about a fifth either way.{" "}
+          {onRegionNear && (
+            <>
+              <button type="button" className="st-link" onClick={() => onRegionNear(middle)}>
+                Open a region here
+              </button>{" "}
+              for a closer figure.
+            </>
+          )}
+        </p>
+      )}
       {r.passes.length > 0 && (
         <p className="st-passes">
           <b>Passes:</b>{" "}
@@ -107,12 +154,16 @@ export function TravelPanel({
   ui,
   places,
   result,
+  seasons,
   ready,
   onAddStatement,
+  onRegionNear,
 }: {
   ui: StoryUi;
   places: readonly TravelPlace[];
   result: RouteResult | null;
+  seasons?: SeasonReport | null;
+  onRegionNear?: (centre: Vec3) => void;
   /** The map has what a route needs. */
   ready: boolean;
   /** Writes the route as a story statement. */
@@ -120,6 +171,18 @@ export function TravelPanel({
 }) {
   const setEnd = (which: "a" | "b") => (ref: PlaceRef | null) =>
     setStoryUi({ [which]: ref, picking: null, focus: null });
+  const pickMap = (which: "a" | "b") => () => {
+    const on = ui.picking !== which;
+    setStoryUi({ picking: on ? which : null, focus: null });
+    if (on) showMap();
+  };
+  const hint = ui.picking
+    ? null
+    : !ui.a
+      ? "Click a place on the map for From, or press \u201cOn the map\u201d to set any point."
+      : !ui.b
+        ? "Click a place on the map for To."
+        : "Click a place on the map to change To.";
   const swap = () => setStoryUi({ a: ui.b, b: ui.a });
   return (
     <section className="ww-controls st-panel" aria-labelledby="st-travel-h">
@@ -142,7 +205,8 @@ export function TravelPanel({
           places={places}
           onChange={setEnd("a")}
           picking={ui.picking === "a"}
-          onPickMap={() => setStoryUi({ picking: ui.picking === "a" ? null : "a", focus: null })}
+          onPickMap={pickMap("a")}
+          field="a"
         />
         <button
           type="button"
@@ -159,9 +223,15 @@ export function TravelPanel({
           places={places}
           onChange={setEnd("b")}
           picking={ui.picking === "b"}
-          onPickMap={() => setStoryUi({ picking: ui.picking === "b" ? null : "b", focus: null })}
+          onPickMap={pickMap("b")}
+          field="b"
         />
       </div>
+      {hint && (
+        <p className="ww-hint st-clickhint" data-testid="travel-hint">
+          {hint}
+        </p>
+      )}
       <Seg
         label="Way of travelling"
         className="ww-seg st-seg"
@@ -185,7 +255,11 @@ export function TravelPanel({
         }))}
       />
       {result ? (
-        <TravelResult result={result} />
+        <TravelResult
+          result={result}
+          seasons={seasons ?? null}
+          {...(onRegionNear ? { onRegionNear } : {})}
+        />
       ) : (
         <p className="ww-hint st-empty">
           Choose two places, or press &ldquo;On the map&rdquo; and click the map, to see the way and
@@ -196,7 +270,7 @@ export function TravelPanel({
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => onAddStatement(ui.a!, ui.b!, Math.max(0.5, roundDays(result.days)))}
+          onClick={() => onAddStatement(ui.a!, ui.b!, Math.max(0.5, result.shownDays))}
         >
           Make this a story statement
         </button>
