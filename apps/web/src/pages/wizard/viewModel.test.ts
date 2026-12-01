@@ -122,6 +122,13 @@ describe("running a stage whose upstream is out of date", () => {
     expect(staleChain(rows, "climate")).toEqual([]);
     expect(chainLabel([], rows[4]!)).toBe("Run Erosion");
   });
+  it("lists the stages above it that were never run: on an empty world they run first", () => {
+    const empty = rows.map((r) => ({ ...r, status: "empty" as const, hasOutputs: false }));
+    const chain = staleChain(empty, "climate");
+    expect(chain.map((r) => r.id)).toEqual(["crust", "height"]);
+    expect(chainLabel(chain, empty[2]!)).toBe("Run Crust \u2192 Climate (3)");
+    expect(staleChain(empty, "crust")).toEqual([]);
+  });
   it("leaves a locked stage alone", () => {
     const locked = rows.map((r) => (r.id === "climate" ? { ...r, locked: true } : r));
     expect(staleChain(locked, "erosion").map((r) => r.id)).toEqual(["water"]);

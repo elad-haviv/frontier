@@ -235,8 +235,9 @@ export function iceFigures(
 }
 
 /**
- * The stages above the picked one that are out of date, in order: what has to run first for the
- * picked stage to be made from the world as it is now. Locked stages are left alone.
+ * The stages above the picked one that are out of date or were never run, in order: what has to
+ * run first for the picked stage to be made from the world as it is now. Locked stages are left
+ * alone.
  */
 export function staleChain(stages: readonly StageRow[], selected: StageId): StageRow[] {
   const by = new Map(stages.map((s) => [s.id, s]));
@@ -249,7 +250,9 @@ export function staleChain(stages: readonly StageRow[], selected: StageId): Stag
     }
   };
   walk(selected);
-  return stages.filter((s) => above.has(s.id) && s.built && !s.locked && s.status === "stale");
+  return stages.filter(
+    (s) => above.has(s.id) && s.built && !s.locked && (s.status === "stale" || !s.hasOutputs),
+  );
 }
 
 /** "Run Climate → Erosion (3)": what the primary button says for a chain of out-of-date stages. */
