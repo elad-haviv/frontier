@@ -139,8 +139,8 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     expect(await list.count()).toBeGreaterThanOrEqual(3);
     await page.getByRole("button", { name: "Add a constellation" }).click();
     await expect(page.getByTestId("constellation-card")).toBeVisible();
-    const from = page.getByTestId("constellation-card").getByLabel("From");
-    const to = page.getByTestId("constellation-card").getByLabel("To");
+    const from = page.getByTestId("constellation-card").locator(".sp-join select").nth(0);
+    const to = page.getByTestId("constellation-card").locator(".sp-join select").nth(1);
     await from.selectOption({ index: 1 });
     await to.selectOption({ index: 2 });
     await page.getByTestId("join-stars").click();
@@ -164,8 +164,8 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await expect(page.getByTestId("portal-words")).toContainText("Always open");
     await page
       .getByTestId("portal-card")
-      .getByLabel("The other end")
-      .getByLabel("Plane")
+      .locator('.sp-end[data-end="The other end"] select')
+      .first()
       .selectOption({ label: "A new plane" });
     await page
       .getByTestId("portal-card")

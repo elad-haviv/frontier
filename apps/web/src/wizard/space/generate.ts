@@ -548,9 +548,16 @@ const MAKERS: Record<SpaceStageId, (s: SpaceInputs, c: MakeContext) => void> = {
 };
 
 /** Makes one stage and records what it was made against. A locked stage is left alone. */
-export function makeStage(space: SpaceInputs, stage: SpaceStageId, ctx: MakeContext): boolean {
+export function makeStage(
+  space: SpaceInputs,
+  stage: SpaceStageId,
+  ctx: MakeContext,
+  again = false,
+): boolean {
   if (space.locks[stage]) return false;
   ensurePrime(space);
+  // Pressing "Make again" on a stage that was made gives another roll, not the same result.
+  if (again && space.made[stage] !== undefined) space.roll += 1;
   MAKERS[stage](space, ctx);
   space.made[stage] = stampOf(space, stage, ctx);
   space.edited[stage] = false;
@@ -564,10 +571,9 @@ export function makeSpace(space: SpaceInputs, ctx: MakeContext): void {
   for (const stage of SPACE_STAGE_IDS) makeStage(space, stage, ctx);
 }
 
-/** Makes this stage and the ones after it that read it and were already made. */
+/** Runs again the stages after this one that were made and are out of date (this stage stays as it is). */
 export function makeFrom(space: SpaceInputs, stage: SpaceStageId, ctx: MakeContext): void {
   const at = SPACE_STAGE_IDS.indexOf(stage);
-  makeStage(space, stage, ctx);
   for (const s of SPACE_STAGE_IDS.slice(at + 1))
     if (space.made[s] !== undefined && isStale(space, s, ctx)) makeStage(space, s, ctx);
 }

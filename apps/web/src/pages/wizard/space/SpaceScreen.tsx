@@ -384,7 +384,6 @@ export function SpaceScreen({
                   <GalaxyMap
                     galaxy={space.galaxy}
                     seed={inputs.seed}
-                    roll={space.roll}
                     objects={space.objects}
                     selectedObject={selObject}
                     side={side}

@@ -300,6 +300,18 @@ describe("space level: locks, hand work and what is out of date", () => {
     );
   });
 
+  it("Make again on a made stage gives another roll; the first make does not move the roll", () => {
+    const w = made();
+    const first = updateInputs(defaultInputs(5, "A"), (d) =>
+      editSpace(d, (s) => void makeStage(s, "galaxy", makeContextOf(d), true)),
+    );
+    expect(first.space!.roll).toBe(0);
+    const again = updateInputs(w, (d) =>
+      editSpace(d, (s) => void makeStage(s, "galaxy", makeContextOf(d), true)),
+    );
+    expect(again.space!.roll).toBe(w.space!.roll + 1);
+  });
+
   it("has a status for every stage of a world with no space record: empty", () => {
     const w = defaultInputs(1);
     const rows = spaceStageRows(spaceOf(w), makeContextOf(w));

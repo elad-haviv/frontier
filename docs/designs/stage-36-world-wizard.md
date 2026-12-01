@@ -621,10 +621,99 @@ Ids are made from the world seed, the place and the position, so a locked or ren
 same one after the dice are thrown again.
 
 
+## Space and cosmology
+
+The top level, in `apps/web/src/wizard/space/` (pure, deterministic: `schema`, `galaxy`,
+`neighbourhood`, `sky`, `derive`, `generate`, `actions`, `link`) and `apps/web/src/pages/wizard/space/`
+(`SpaceScreen`, the maps and the panels). The breadcrumb's "Space" is a link now on the surface,
+system, region and site screens (a "Space ›" button in a phone's header row); the screen is
+`?level=space`.
+
+**Stages.** The spec's eight stages of the chapter, numbered as it numbers them: 1 The universe and
+its laws, 2 The galaxy, 3 Stars and the neighbourhood, 4 Special objects, 5 The sky and
+constellations, 6 Routes and travel, 7 Planes and parallel worlds, 8 Cosmic time and events. (The
+second mock-up lists six; the chapter's text is followed, since it names the constellations and the
+special objects the mock-up folds away.) Each has a status (Empty, Generated, Edited by hand, Out of
+date, Locked), a lock, "Make from the seed" (then "Make again", which takes another roll), and
+"Run again what follows" for the stages after it that are out of date. "Make space" makes every
+unlocked stage; the stage's own work by hand, and anything locked, is kept by every make.
+
+**Saving and compatibility.** One optional record, `inputs.space`, holds only inputs: the universe's
+age and forces, the galaxy's shape, size and home's place, the neighbourhood's reach and crowding and
+the stars the author added, changed or removed, objects, cultures and constellations, routes and
+lanes, planes and portals, events, the systems made for other stars, and for each stage the stamp of
+what it was made against (a stage whose stamp no longer matches what it reads shows "Out of date").
+A world saved before has no record: it reads as `defaultSpace()` (ordinary physics, 13.8 billion
+years, a Milky-Way-like galaxy with home in the middle of its habitable band, one plane), nothing is
+written until the author edits or makes something, every stage shows Empty, and a banner says the
+skeleton is automatic. Tests load a record without `space` and one with a damaged `space`.
+
+**What is derived, not saved.** The galaxy's dots, the stars round home (found cell by cell from the
+seed, so a star keeps its id when the reach grows and millions could be shown without being kept;
+ids carry the roll so a new roll never reuses one), and the sky's stars. A star the author changed or
+gave a system to is frozen as an added star before the stars are made again, so it survives.
+
+**Cosmology.** One switch: Physical or Mythological on stage 1 is `inputs.mythMode`, the same value
+every other stage already reads, not a second copy. Mixed cosmologies are the case of a physical
+world with a plane that follows no physics and a portal to it; the card says so in words. The
+universe's age (null = 13.8) limits the age slider of the home star (outside myth mode) and is
+warned about if the star is older. Fantasy forces (name, source, spread, strength) are listed and
+set per plane; in myth mode Make writes a creation story and a first force.
+
+**Galaxy.** Spiral, barred spiral, elliptical, irregular; size, arms, winding, core, home's distance
+and angle (the marker can be dragged). From the Milky Way's numbers: iron falls with radius, star
+formation peaks on arms, the habitable band is 0.4 to 0.62 of the radius for a 0.25 core. The home
+star's iron can be set from the galaxy with one button. The sky's crowding follows the local density.
+
+**Neighbourhood.** A bubble of 5 to 60 light-years (20 by default) with a mass function that gives
+mostly red dwarfs; filters by type, age and "could hold life"; place, move (drag) and remove stars;
+"Make this star's system" makes a full solar-system record under the star's id from its mass and age
+and the iron of home's place. Opening that system to edit it is Coming later, because a world record
+holds one solar system.
+
+**Sky.** Once stage 5 has been made, the sky view's stars come from the space level: the neighbours at
+their true brightness and direction, distant stars crowding towards the galaxy's plane and centre by
+home's place, the band of the galaxy, and each people's constellations (a "Constellations" box and a
+people chooser appear in the sky view). Until it is made (and for every world saved before) the old
+field of 420 random stars is used, unchanged: tests compare the two. Constellations are made from the
+seed, drawn by pressing two bright stars on the chart (or with the two lists), named, given a myth,
+locked and linked to an entry.
+
+**Routes.** Slower than light, jump lanes, fixed gates or magic; the tool gives distance, trip time and
+the delay of a message (always the light-travel time). Lanes are made between home, the stars with a
+system or a name and likely worlds.
+
+**Planes.** A diagram with this universe in the middle, plane cards (kind, how fast time runs, laws,
+the strength of each force, note, entry) and portals (two ends each: a plane and a level: galaxy,
+star, planet, or a named place of the surface; always open, opens again and again at every eclipse, full
+moon or so many years, or opens once; first and last year; the next openings by the celestial clock). A
+plane no portal reaches is flagged.
+
+**Events.** A log-scale timeline and list; for each event the distance, when its light reaches home
+and what it means (a supernova inside 25 light-years is dangerous).
+
+**Entries.** Stars, objects, constellations, planes, portals and events can be linked to an entry:
+none, a skeleton, or an AI draft the author accepts, as on the surface (the path is `Space/<name>.md`).
+
+**Choices where the spec was open.** Zones are rings, not hand-shaped polygons. Constants of nature
+are not offered. The neighbourhood is a bubble round home, not a cut of a whole-galaxy density map.
+"Make again" on a stage gives another roll for the stages made after it. Events do not travel down.
+
+**Not built, shown as "Coming later" on the screens.** Changing the constants of nature, fantasy
+forces reaching the lower levels, a creation story linked to the gods of the religions stage, more than
+one galaxy, noise layers, density brushes, arm handles and a picture as the density map, zones as
+polygons; brown and white dwarfs and double stars, opening another star's system to edit it; the real
+effect of objects on near systems, objects as polygons; an AI that suggests constellations from myths,
+the sky from other worlds, the calendar's use of constellations; interstellar civilisations and their
+areas, routes changing over time; species from another dimension linked to a plane, portals drawn as
+points on the galaxy, system and surface maps, an AI proposal for a multiverse, plane laws changing
+the surface's physics; stars that live and die on a time slider, the galaxy's state at a chosen time,
+cosmic events appearing in a world's sky and passing down as "out of date".
+
 ## Not built yet (the spec's later steps)
 
-- The level above the surface: space (the region and site levels are built, see below). The
-  breadcrumb shows space as not built. In the solar system: the formation disc, a third star,
+- The level above the surface: space is built (see "Space and cosmology"; what it leaves for later is
+  listed there). In the solar system: the formation disc, a third star,
   orbital inclination of planets, atmosphere and magnetic field on the card, and one world record
   per planet (one record holds one surface for now). What the full solar system still lacks is
   listed in its own section.

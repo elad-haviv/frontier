@@ -32,7 +32,6 @@ const KIND_COLOUR: Record<SpaceObject["kind"], string> = {
 export function GalaxyMap({
   galaxy,
   seed,
-  roll,
   objects,
   selectedObject,
   side,
@@ -46,7 +45,6 @@ export function GalaxyMap({
 }: {
   galaxy: Galaxy;
   seed: number;
-  roll: number;
   objects: readonly SpaceObject[];
   selectedObject: string;
   side: boolean;
@@ -62,7 +60,7 @@ export function GalaxyMap({
   const R = radiusOf(galaxy);
   const k = HALF / R;
   const facts = useMemo(() => galaxyFacts(galaxy, seed), [galaxy, seed]);
-  const dots = useMemo(() => galaxyDots(galaxy, seed, roll), [galaxy, seed, roll]);
+  const dots = useMemo(() => galaxyDots(galaxy, seed, 0), [galaxy, seed]);
   const arms = useMemo(
     () =>
       galaxy.shape === "spiral" || galaxy.shape === "barred"

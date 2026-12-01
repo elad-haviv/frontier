@@ -94,7 +94,7 @@ export function StageActions({
           onClick={() =>
             change(
               `${made ? "Make again" : "Make"}: ${row.short}`,
-              (s, d) => void makeStage(s, stage, makeContextFor(d, s)),
+              (s, d) => void makeStage(s, stage, makeContextFor(d, s), made),
             )
           }
         >
