@@ -87,7 +87,10 @@ export function makeRouter(ctx: PlanCtx): Router {
     base[i] =
       g.water[i] === 1
         ? Infinity
-        : 1 + Math.min(7, g.slope[i]! * 16) + (g.water[i] === 2 ? river : 0);
+        : 1 +
+          Math.min(7, g.slope[i]! * 16) +
+          (g.water[i] === 2 ? river : 0) +
+          (g.water[i] === 3 ? 7 : 0);
   }
   const dist2 = new Float64Array(n * n);
   const prev = new Int32Array(n * n);
@@ -541,7 +544,7 @@ function growLane(
     dir = [Math.cos(ang), Math.sin(ang)];
     pos = [pos[0] + dir[0] * step, pos[1] + dir[1] * step];
     const c = cellOf(g, pos);
-    if (c < 0 || g.water[c] === 1 || g.slope[c]! > 0.3) break;
+    if (c < 0 || g.water[c] === 1 || g.water[c] === 3 || g.slope[c]! > 0.3) break;
     if (ctx.dp(pos) > limit) break;
     if (ctx.hasWall) {
       const d = ctx.dp(pos);

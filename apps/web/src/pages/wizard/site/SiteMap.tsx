@@ -26,6 +26,7 @@ export interface SiteOverlays {
   streets: boolean;
   buildings: boolean;
   labels: boolean;
+  ruins: boolean;
 }
 
 interface Cam {

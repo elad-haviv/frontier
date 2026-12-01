@@ -6,6 +6,10 @@ import {
   updateInputs,
 } from "../core/worldState.ts";
 import { builtSurface } from "../region/testSurface.ts";
+import { addRegionIn, regionById } from "../region/edits.ts";
+import { buildRegion } from "../region/generate.ts";
+import { cellOf, settleHollows } from "./ground.ts";
+import { buildingKind } from "./kinds.ts";
 import { resample, simplify } from "./geom.ts";
 import {
   type SiteBuild,
@@ -124,17 +128,213 @@ describe("growth patterns", () => {
   });
 });
 
+/** A port village of a region round a port town: the sea is within the map's reach, as the region draws it. */
+async function portVillage() {
+  const { inputs, surface, towns } = await world();
+  const t = towns.find((x) => x.props["name"] === "Zoukyu") ?? towns.find((x) => x.props["port"])!;
+  let rid = "";
+  const d0 = updateInputs(
+    inputs,
+    (x) => void (rid = addRegionIn(x, t.position as never, 200, 96).id),
+  );
+  const reg = buildRegion(surface, d0, regionById(d0, rid)!)!;
+  const v = reg.features.find(
+    (f): f is PointFeature =>
+      f.kind === "settlement" &&
+      f.geom === "point" &&
+      f.props["port"] === true &&
+      (f.props["pop"] as number) < 1000,
+  )!;
+  let id = "";
+  const d = updateInputs(d0, (x) => void (id = addSiteIn(x, v.id, rid, "Port").id));
+  const r = buildSite(
+    surface,
+    d,
+    d.sites.find((q) => q.id === id)!,
+  );
+  if (!r.ok) throw new Error(r.message);
+  return { b: r.build };
+}
+
+/** Every body of sea or lake on the map touches the map's edge or is a lake of the region itself. */
+function seaIsConnected(b: SiteBuild): boolean {
+  const g = b.ground;
+  const n = g.n;
+  const seen = new Uint8Array(n * n);
+  for (let s0 = 0; s0 < n * n; s0++) {
+    if (g.water[s0] !== 1 || seen[s0]) continue;
+    const stack = [s0];
+    seen[s0] = 1;
+    let ok = false;
+    while (stack.length) {
+      const k = stack.pop()!;
+      const i = k % n;
+      const j = Math.floor(k / n);
+      if (i === 0 || j === 0 || i === n - 1 || j === n - 1 || g.lake[k]) ok = true;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const x = i + dx;
+        const y = j + dy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const q = y * n + x;
+        if (g.water[q] === 1 && !seen[q]) {
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+    if (!ok) return false;
+  }
+  return true;
+}
+
 describe("terrain awareness", () => {
   it("gives a port a harbour, and keeps buildings out of the water", async () => {
-    const { towns } = await world();
-    const i = towns.findIndex((t) => t.props["port"] === true && (t.props["pop"] as number) > 3000);
-    const { b } = await make(i);
+    const { b } = await portVillage();
     expect(b.ground.coast).not.toBeNull();
     expect(kinds(b, "quay").length).toBe(1);
+    expect(kinds(b, "quay")[0]!.props["name"]).toBe("The quay");
     expect(kinds(b, "pier").length).toBeGreaterThan(0);
-    const { cellOf } = await import("./ground.ts");
+    // The sea takes at most a quarter of the map, and it joins the sea the region draws.
+    expect(b.ground.waterShare).toBeLessThanOrEqual(0.27);
+    expect(seaIsConnected(b)).toBe(true);
     for (const o of b.objects)
       if (o.stage === "buildings" && o.at) expect(b.ground.water[cellOf(b.ground, o.at)]).toBe(0);
+  });
+
+  it(
+    "brings the sea in only when the region has it just off the map, not far away",
+    { timeout: 90_000 },
+    async () => {
+      const { towns } = await world();
+      let checked = 0;
+      for (let i = 0; i < Math.min(towns.length, 12); i++) {
+        const { b } = await make(i);
+        expect(seaIsConnected(b)).toBe(true);
+        if (b.ground.coast?.synthetic) continue;
+        // A port whose coast is far off the map gets no sea, no harbour and no piers.
+        if (!b.ground.coast) {
+          expect(b.ground.waterShare).toBeLessThan(0.05);
+          expect(kinds(b, "pier")).toHaveLength(0);
+          if (b.intake.port) {
+            expect(b.ground.seaOffMap === null || b.ground.seaOffMap > b.ground.half).toBe(true);
+            checked++;
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
+    },
+  );
+
+  it("gives a river town with no sea a landing on the bank, not piers", async () => {
+    const { b } = await make(0);
+    expect(b.ground.river).not.toBeNull();
+    expect(b.ground.coast).toBeNull();
+    expect(kinds(b, "pier")).toHaveLength(0);
+    const quays = kinds(b, "quay");
+    expect(quays).toHaveLength(1);
+    expect(quays[0]!.props["name"]).toBe("The landing");
+    // It is on the bank, not in the water.
+    const at = quays[0]!.points![0]!;
+    expect(b.ground.water[cellOf(b.ground, at)]).not.toBe(1);
+  });
+
+  it("draws a river that is one unbroken line", { timeout: 90_000 }, async () => {
+    let seen = 0;
+    const { towns } = await world();
+    for (let i = 0; i < Math.min(14, towns.length); i++) {
+      const { b } = await make(i);
+      const r = b.ground.river;
+      if (!r) continue;
+      seen++;
+      for (let k = 0; k + 1 < r.points.length; k++) {
+        const a = r.points[k]!;
+        const c = r.points[k + 1]!;
+        expect(Math.hypot(a[0] - c[0], a[1] - c[1])).toBeLessThanOrEqual(3 * b.ground.cell);
+      }
+    }
+    expect(seen).toBeGreaterThan(2);
+  });
+
+  it("turns closed hollows into marsh (at most 8%), backwaters of the river, or dry land", () => {
+    const n = 100;
+    const rel = new Float32Array(n * n).fill(5);
+    const water = new Uint8Array(n * n);
+    const block = (x0: number, y0: number, w: number, h: number, v: number) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) rel[y * n + x] = v;
+    };
+    block(5, 5, 4, 4, -1); // a puddle: 16 cells of 10000 (0.16%)
+    block(20, 20, 20, 20, -2); // 400 cells (4%): marsh
+    block(60, 60, 20, 20, -0.5); // 400 cells: marsh, but only lowest first up to 8%
+    block(10, 70, 30, 20, -1); // 600 cells (6%): too much marsh, so it is raised
+    // A hollow the river runs into.
+    block(70, 10, 10, 10, -1);
+    water[12 * n + 70] = 2;
+    settleHollows(water, rel, n);
+    let marsh = 0;
+    for (let k = 0; k < n * n; k++) if (water[k] === 3) marsh++;
+    expect(marsh).toBeLessThanOrEqual(0.08 * n * n);
+    expect(water[25 * n + 25]).toBe(3);
+    expect(water[65 * n + 65]).toBe(3);
+    expect(water[75 * n + 20]).toBe(0); // raised
+    expect(rel[75 * n + 20]).toBeGreaterThanOrEqual(0.4);
+    expect(water[6 * n + 6]).toBe(0);
+    expect(rel[6 * n + 6]).toBeGreaterThanOrEqual(0.4);
+    expect(water[15 * n + 75]).toBe(2); // the backwater
+    // No marsh is sea: the sea is never the result of a hollow.
+    for (let k = 0; k < n * n; k++) expect(water[k]).not.toBe(1);
+  });
+
+  it("keeps the district names on dry land", async () => {
+    const { towns } = await world();
+    let seen = 0;
+    for (let i = 0; i < Math.min(towns.length, 8); i++) {
+      const { b } = await make(i);
+      for (const o of b.objects)
+        if (o.kind === "district") {
+          seen++;
+          const lab = o.props["label"] as [number, number];
+          expect(lab).toBeDefined();
+          expect(b.ground.water[cellOf(b.ground, lab)]).toBe(0);
+        }
+    }
+    expect(seen).toBeGreaterThan(10);
+  });
+
+  it("gives a hamlet facts that agree: no keep or barracks, and no more people now than at its largest", async () => {
+    const { towns } = await world();
+    const cap = towns.findIndex(
+      (t) => t.props["capital"] === true || t.props["size"] === "capital",
+    );
+    expect(cap).toBeGreaterThanOrEqual(0);
+    const { b } = await make(cap, (x, s) => setSiteIn(x as never, s.id, { popOverride: 120 }));
+    expect(b.sz.classId).toBe("hamlet");
+    expect(b.intake.capital).toBe(true);
+    expect(kinds(b, "keep")).toHaveLength(0);
+    expect(kinds(b, "barracks")).toHaveLength(0);
+    expect(kinds(b, "town-hall").some((o) => o.props["name"] === "The headman's hall")).toBe(true);
+    expect(b.timeline.popAt(0)).toBeLessThanOrEqual(b.intake.peak);
+    expect(b.intake.peak).toBe(120);
+  });
+
+  it("stands a few homes in the founding year", async () => {
+    for (const idx of [0, 8]) {
+      const { b } = await make(idx);
+      const tl = b.timeline;
+      const want = Math.max(3, Math.round(tl.popAt(tl.founded) / 5));
+      const homes = viewAt(b, tl.founded).objects.filter(
+        (v) =>
+          v.o.stage === "buildings" &&
+          buildingKind(v.o.kind).home === true &&
+          v.state === "standing",
+      );
+      expect(homes.length).toBeGreaterThanOrEqual(want);
+      expect(homes.length).toBeLessThan(60);
+    }
   });
 
   it("gives a river town its river, bridges where the road crosses and mills on the bank", async () => {
@@ -145,7 +345,6 @@ describe("terrain awareness", () => {
       if (!b.ground.river || b.sz.classId === "hamlet") continue;
       found = true;
       expect(b.objects.some((o) => o.kind === "bridge" || o.kind === "ford")).toBe(true);
-      const { cellOf } = await import("./ground.ts");
       for (const o of b.objects)
         if (o.stage === "buildings" && o.at) expect(b.ground.water[cellOf(b.ground, o.at)]).toBe(0);
     }
@@ -164,6 +363,14 @@ describe("terrain awareness", () => {
     for (const g of gates) {
       const entry = g.props["entry"] as number;
       expect(b.ground.entries[entry] ?? b.plan.ctx.entries[entry]).toBeDefined();
+    }
+  });
+
+  it("gives every road that enters the site a gate, in every pattern, when a wall stands", async () => {
+    for (const p of ["organic", "grid", "fortified"] as const) {
+      const { b } = await make(0, (_, s) => void (s.pattern = p));
+      expect(b.hasWall).toBe(true);
+      expect(kinds(b, "gate").length).toBeGreaterThanOrEqual(b.ground.entries.length);
     }
   });
 

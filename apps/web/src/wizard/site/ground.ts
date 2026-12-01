@@ -97,14 +97,18 @@ export interface SiteGround {
   cell: number;
   /** Height above the sea in metres (negative under water). */
   rel: Float32Array;
-  /** 0 land, 1 sea or lake, 2 river. */
+  /** 0 land, 1 sea or lake (always joined to the region's own water), 2 river or its backwater, 3 marsh (a closed hollow: wet ground you can walk but not build on). */
   water: Uint8Array;
+  /** 1 where the region itself puts a lake. */
+  lake: Uint8Array;
   /** The steepest slope round a cell, metres per metre. */
   slope: Float32Array;
   /** How far each cell is from the river's line, in metres (large where there is none). */
   riverDist: Float32Array;
   /** The sea or lake on one side: which way it lies, as a unit vector, or null. */
   coast: { dir: P; synthetic: boolean } | null;
+  /** The region has a sea or lake close by but off this map (metres from the middle), or null. */
+  seaOffMap: number | null;
   river: SiteRiver | null;
   roads: SiteRoad[];
   entries: SiteEntry[];
@@ -112,8 +116,10 @@ export interface SiteGround {
   biome: number;
   tempC: number;
   rainMm: number;
-  /** The share of the map that is under water. */
+  /** The share of the map that is under water (sea, lakes, river). */
   waterShare: number;
+  /** The share of the map that is marsh. */
+  marshShare: number;
   /** How wooded the ground is, 0 to 1 (from the region's forests and biome). */
   wood: Float32Array;
   /** How well the ground grows crops, 0 to 1. */
@@ -208,6 +214,7 @@ export function buildGround(a: GroundArgs): SiteGround {
 
   // The ground: the region's heights, smooth, with finer relief on top.
   const rel = new Float32Array(n * n);
+  const baseArr = new Float32Array(n * n);
   const lakeMask = new Float32Array(n * n);
   const amp = Math.min(30, 2 + 0.012 * Math.max(0, baseRel) + widthM * 0.003);
   const wave = Math.max(220, widthM * 0.4);
@@ -217,29 +224,103 @@ export function buildGround(a: GroundArgs): SiteGround {
       const { fx, fy } = regionXY(p);
       const k = j * n + i;
       const base = bil(b.height, fx, fy) - sea;
-      let h = base;
+      baseArr[k] = base;
       const detail = fnoise(p[0] / wave, p[1] / wave, seed ^ 0x51e, 4) * amp;
-      // The shore bends: relief of its own at the waterline, so a coast is not the straight line the region's coarse cells give.
-      const shoreAmp = Math.min(26, 6 + widthM * 0.003);
-      const bend =
-        fnoise(
-          p[0] / Math.max(60, widthM * 0.07),
-          p[1] / Math.max(60, widthM * 0.07),
-          seed ^ 0x5ea,
-          4,
-        ) * shoreAmp;
-      h += bend * Math.exp(-((base / (shoreAmp * 2)) ** 2));
       // Inland the detail is full; near the sea it fades so a flat shore stays a shore, not a swamp of puddles.
-      h += detail * Math.min(1, Math.max(0, Math.abs(base) / 20));
-      // Ground the region holds above the sea stays above it (a river valley is not the sea).
-      if (base > 3 && h < 0.4) h = 0.4;
-      rel[k] = h;
+      rel[k] = base + detail * Math.min(1, Math.max(0, Math.abs(base) / 20));
       lakeMask[k] = bil(b.lake, fx, fy);
     }
   }
 
+  // The region's own water: its sea and its lakes. Only this, and what joins it, is water on the map.
+  const lake = new Uint8Array(n * n);
+  const regionWater = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    if (lakeMask[k]! > 0.5) lake[k] = 1;
+    if (baseArr[k]! <= 0 || lake[k]) regionWater[k] = 1;
+  }
+  // How far each cell is from it, in metres (two passes of a chamfer).
+  const toWater = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) toWater[k] = regionWater[k] ? 0 : 1e9;
+  const D2 = Math.SQRT2;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      let m = toWater[k]!;
+      if (i > 0) m = Math.min(m, toWater[k - 1]! + 1);
+      if (j > 0) m = Math.min(m, toWater[k - n]! + 1);
+      if (i > 0 && j > 0) m = Math.min(m, toWater[k - n - 1]! + D2);
+      if (i < n - 1 && j > 0) m = Math.min(m, toWater[k - n + 1]! + D2);
+      toWater[k] = m;
+    }
+  for (let j = n - 1; j >= 0; j--)
+    for (let i = n - 1; i >= 0; i--) {
+      const k = j * n + i;
+      let m = toWater[k]!;
+      if (i < n - 1) m = Math.min(m, toWater[k + 1]! + 1);
+      if (j < n - 1) m = Math.min(m, toWater[k + n]! + 1);
+      if (i < n - 1 && j < n - 1) m = Math.min(m, toWater[k + n + 1]! + D2);
+      if (i > 0 && j < n - 1) m = Math.min(m, toWater[k + n - 1]! + D2);
+      toWater[k] = m;
+    }
+  // The shore bends: relief of its own at the waterline, so a coast is not the straight line the region's coarse cells give.
+  // It reaches only as far as the real shore does (full within 0.15 of the map's width, none beyond 0.3).
+  const shoreAmp = Math.min(26, 6 + widthM * 0.003);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const dM = toWater[k]! * cell;
+      const wgt = Math.max(0, Math.min(1, (0.3 * widthM - dM) / (0.15 * widthM)));
+      const base = baseArr[k]!;
+      let h = rel[k]!;
+      if (wgt > 0) {
+        const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+        const bend =
+          fnoise(
+            p[0] / Math.max(60, widthM * 0.07),
+            p[1] / Math.max(60, widthM * 0.07),
+            seed ^ 0x5ea,
+            4,
+          ) * shoreAmp;
+        h += bend * wgt * Math.exp(-((base / (shoreAmp * 2)) ** 2));
+      }
+      // Ground the region holds above the sea stays above it (a river valley is not the sea).
+      if (base > 3 && h < 0.4) h = 0.4;
+      rel[k] = h;
+    }
+
+  // The sea: low ground that joins the region's own water. A lake of the region is water as it stands.
   const water = new Uint8Array(n * n);
-  for (let k = 0; k < n * n; k++) if (rel[k]! <= 0 || lakeMask[k]! > 0.5) water[k] = 1;
+  {
+    const stack: number[] = [];
+    for (let k = 0; k < n * n; k++)
+      if (lake[k] || (regionWater[k] && rel[k]! <= 0)) {
+        water[k] = 1;
+        stack.push(k);
+      }
+    while (stack.length) {
+      const k = stack.pop()!;
+      const i = k % n;
+      const j = Math.floor(k / n);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const x = i + dx;
+        const y = j + dy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const q = y * n + x;
+        if (!water[q] && rel[q]! <= 0) {
+          water[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+  }
+  // Water that touches nothing and is tiny is land again.
+  dropPuddles(water, rel, n, 0.004);
 
   // Roads, in metres from the middle, and where they cross the edge of the map.
   const roads: SiteRoad[] = [];
@@ -251,16 +332,18 @@ export function buildGround(a: GroundArgs): SiteGround {
   }
   const entries = entriesOf(roads, half);
 
-  // A coast the region puts beside the place but the coarse cells keep off the map.
+  // A coast the region puts just off the edge of the map but its coarse cells keep off it.
   let coast: SiteGround["coast"] = null;
+  let seaOffMap: number | null = null;
   let water0 = 0;
-  for (let k = 0; k < n * n; k++) water0 += water[k]!;
+  for (let k = 0; k < n * n; k++) water0 += water[k] === 1 ? 1 : 0;
+  const cellM0 = b.grid.cellKm * 1000;
   if (water0 > 0.015 * n * n) {
     // The share of water on each side tells which way it lies.
     let sx = 0;
     let sy = 0;
     for (let k = 0; k < n * n; k++)
-      if (water[k]) {
+      if (water[k] === 1) {
         const c = cellCentre({ half, cell, n } as SiteGround, k);
         sx += c[0];
         sy += c[1];
@@ -288,17 +371,30 @@ export function buildGround(a: GroundArgs): SiteGround {
           best = p;
         }
       }
-    if (best) {
+    if (best && bd <= half + 1.5 * cellM0) {
       const dir = unit(best);
       coast = { dir, synthetic: true };
-      const reach = half * 0.5;
+      // The sea takes at most a quarter of the map: the shore is pushed out until it does.
+      const shoreAt = (reach: number, p: P): number => {
+        const bend = fnoise(p[0] / (widthM * 0.22) + 3, p[1] / (widthM * 0.22), seed ^ 0xc0a5, 3);
+        return reach + bend * half * 0.14 + (perp(dir)[0] * p[0] + perp(dir)[1] * p[1]) * -0.05;
+      };
+      let reach = half * 0.5;
+      for (let tries = 0; tries < 8; tries++) {
+        let cnt = 0;
+        for (let j = 0; j < n; j++)
+          for (let i = 0; i < n; i++) {
+            const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
+            if (p[0] * dir[0] + p[1] * dir[1] > shoreAt(reach, p)) cnt++;
+          }
+        if (cnt <= 0.25 * n * n) break;
+        reach += half * 0.06;
+      }
       for (let j = 0; j < n; j++)
         for (let i = 0; i < n; i++) {
           const p: P = [-half + (i + 0.5) * cell, -half + (j + 0.5) * cell];
           const along = p[0] * dir[0] + p[1] * dir[1];
-          const bend = fnoise(p[0] / (widthM * 0.22) + 3, p[1] / (widthM * 0.22), seed ^ 0xc0a5, 3);
-          const shore =
-            reach + bend * half * 0.18 + (perp(dir)[0] * p[0] + perp(dir)[1] * p[1]) * -0.05;
+          const shore = shoreAt(reach, p);
           const k = j * n + i;
           if (along > shore) {
             water[k] = 1;
@@ -309,18 +405,16 @@ export function buildGround(a: GroundArgs): SiteGround {
             rel[k] = Math.min(rel[k]!, 1.2 + (1 - t) * Math.max(0, rel[k]! - 1.2));
           }
         }
-    }
+    } else if (best) seaOffMap = Math.hypot(best[0], best[1]);
   }
-
-  // Puddles of water that touch nothing are land again: only the sea, lakes and the edge count.
-  dropPuddles(water, rel, n, 0.004);
 
   // The river: the region's river cells near the place, as one wandering line through the map.
   let river: SiteRiver | null = null;
   const riverDist = new Float32Array(n * n).fill(1e6);
   const rcells: { p: P; w: number }[] = [];
   const cellM = b.grid.cellKm * 1000;
-  const reachCells = a.wantRiver ? 14 : 3;
+  // Only a river that runs by the place counts: within a few cells, not across the province.
+  const reachCells = 3;
   for (let dy = -reachCells; dy <= reachCells; dy++)
     for (let dx = -reachCells; dx <= reachCells; dx++) {
       const x = Math.round(here.fx) + dx;
@@ -393,11 +487,35 @@ export function buildGround(a: GroundArgs): SiteGround {
       const m = fnoise(s / wave2, 7.5, seed ^ 0x7a1e, 3) * half * (0.12 + 0.02 * top);
       pts.push([axis[0] * s + nrm[0] * (off + m), axis[1] * s + nrm[1] * (off + m)]);
     }
-    // The river ends at the sea: only the part on land is kept.
-    const dry = pts.filter((q) => {
-      const c = cellOf({ half, widthM, n } as SiteGround, q);
-      return c >= 0 && water[c] !== 1;
+    // The river runs to the sea and is never cut by anything else: the longest run on land, carried a
+    // little way into the sea so its mouth opens into it.
+    const stepLen = Math.max(12, cell * 0.8);
+    const cg = { half, widthM, n } as SiteGround;
+    const state = pts.map((q) => {
+      const c = cellOf(cg, q);
+      return c < 0 ? -1 : water[c] === 1 ? 1 : 0;
     });
+    let bestA = 0;
+    let bestB = -1;
+    for (let i = 0; i < pts.length;) {
+      if (state[i] !== 0) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < pts.length && state[j + 1] === 0) j++;
+      if (j - i > bestB - bestA) {
+        bestA = i;
+        bestB = j;
+      }
+      i = j + 1;
+    }
+    let lo = bestA;
+    let hi = bestB;
+    const into = Math.ceil((wRiver * 1.2) / stepLen) + 1;
+    while (hi >= 0 && hi + 1 < pts.length && state[hi + 1] === 1 && hi - bestB < into) hi++;
+    while (lo > 0 && state[lo - 1] === 1 && bestA - lo < into) lo--;
+    const dry = hi - lo >= 1 ? pts.slice(lo, hi + 1) : pts.filter((_, i) => state[i] !== -1);
     river = { points: dry.length >= 2 ? dry : pts, width: wRiver, cls: top, flow };
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
@@ -412,6 +530,8 @@ export function buildGround(a: GroundArgs): SiteGround {
         }
       }
   }
+
+  settleHollows(water, rel, n);
 
   // The slope: the steepest drop to a neighbour, over its distance.
   const slope = new Float32Array(n * n);
@@ -433,7 +553,11 @@ export function buildGround(a: GroundArgs): SiteGround {
       slope[k] = m;
     }
   let wsum = 0;
-  for (let k = 0; k < n * n; k++) wsum += water[k] ? 1 : 0;
+  let msum = 0;
+  for (let k = 0; k < n * n; k++) {
+    if (water[k] === 1 || water[k] === 2) wsum++;
+    else if (water[k] === 3) msum++;
+  }
 
   const wood = new Float32Array(n * n);
   const arable = new Float32Array(n * n);
@@ -469,7 +593,10 @@ export function buildGround(a: GroundArgs): SiteGround {
       const clump =
         0.5 + 0.5 * fnoise(p[0] / (widthM * 0.12) + 9, p[1] / (widthM * 0.12), seed ^ 0xf0, 3);
       wood[k] = Math.max(0, Math.min(1, bil(forestish, q.fx, q.fy) * (0.35 + clump * 0.9)));
-      arable[k] = Math.max(0, Math.min(1, bil(farmish, q.fx, q.fy) * (1 - slope[k]! * 3.5)));
+      arable[k] =
+        water[k] === 3
+          ? 0
+          : Math.max(0, Math.min(1, bil(farmish, q.fx, q.fy) * (1 - slope[k]! * 3.5)));
     }
 
   return {
@@ -482,9 +609,11 @@ export function buildGround(a: GroundArgs): SiteGround {
     cell,
     rel,
     water,
+    lake,
     slope,
     riverDist,
     coast,
+    seaOffMap,
     river,
     roads,
     entries,
@@ -492,7 +621,60 @@ export function buildGround(a: GroundArgs): SiteGround {
     tempC: b.tempMean[hc]!,
     rainMm: b.precip[hc]!,
     waterShare: wsum / (n * n),
+    marshShare: msum / (n * n),
   };
+}
+
+/**
+ * Closed hollows: low ground (height 0 or less) that joins no sea. The river takes the ones it touches
+ * (a backwater, water 2); the small ones (0.4% of the map or less) are raised to dry land; the rest are
+ * marsh (water 3), at most 8% of the map in all, lowest first, and what does not fit is raised too.
+ */
+export function settleHollows(water: Uint8Array, rel: Float32Array, n: number): void {
+  const seen = new Uint8Array(n * n);
+  const hollows: { cells: number[]; mean: number }[] = [];
+  const stack: number[] = [];
+  for (let s0 = 0; s0 < n * n; s0++) {
+    if (seen[s0] || water[s0] === 1 || rel[s0]! > 0) continue;
+    const cells: number[] = [];
+    let wet = false;
+    let sum = 0;
+    stack.push(s0);
+    seen[s0] = 1;
+    while (stack.length) {
+      const k = stack.pop()!;
+      cells.push(k);
+      sum += rel[k]!;
+      if (water[k] === 2) wet = true;
+      const i = k % n;
+      const j = Math.floor(k / n);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const x = i + dx;
+        const y = j + dy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const q = y * n + x;
+        if (seen[q] || water[q] === 1 || rel[q]! > 0) continue;
+        seen[q] = 1;
+        stack.push(q);
+      }
+    }
+    if (wet) for (const k of cells) water[k] = 2;
+    else if (cells.length <= 0.004 * n * n) for (const k of cells) rel[k] = Math.max(rel[k]!, 0.4);
+    else hollows.push({ cells, mean: sum / cells.length });
+  }
+  hollows.sort((x, y) => x.mean - y.mean);
+  let marsh = 0;
+  for (const h of hollows) {
+    if (marsh + h.cells.length <= 0.08 * n * n) {
+      marsh += h.cells.length;
+      for (const k of h.cells) water[k] = 3;
+    } else for (const k of h.cells) rel[k] = Math.max(rel[k]!, 0.4);
+  }
 }
 
 /** Water that is not the sea, a lake or the edge of the map, and is tiny, is a puddle: land again. */

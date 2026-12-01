@@ -58,6 +58,7 @@ import {
   siteStageStatus,
   viewAt,
   drawSite,
+  GROUP_COLOUR,
 } from "../../../wizard/site/index.ts";
 import { addRegionIn, regionById } from "../../../wizard/region/index.ts";
 import { updateKeyframeIn } from "../../../wizard/site/edits.ts";
@@ -73,6 +74,9 @@ import "./site.css";
 
 type Stage = SiteStageId;
 const SPEED_STEPS = 400;
+
+const plural = (n: number, one: string, many = `${one}s`): string =>
+  `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 const WALL_ABOUT =
   "Walls are raised where the people have enemies, or the means and the size to hold off any.";
@@ -108,6 +112,7 @@ export function SiteScreen({
     streets: true,
     buildings: true,
     labels: true,
+    ruins: false,
   });
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedKf, setSelectedKf] = useState<string | null>(null);
@@ -319,23 +324,39 @@ export function SiteScreen({
         landmarks: "",
         time: "",
       };
+    // Every count is for the year on the map.
     const streets = view.objects.filter((v) => v.o.kind === "street").length;
     const ds = view.objects.filter((v) => v.o.kind === "district").length;
     const bs = view.objects.filter((v) => v.o.stage === "buildings").length;
+    const gates = view.objects.filter((v) => v.o.kind === "gate").length;
+    const wallYear = build.timeline.wallYear;
     return {
       ground: `${Math.round(build.ground.widthM).toLocaleString("en")} m across`,
-      streets: `${streets} streets`,
-      districts: build.sz.pop < 1500 ? "none (too small)" : `${ds} districts`,
-      walls: build.hasWall ? `${build.plan.gates.length} gates` : "no walls",
-      buildings: `${bs.toLocaleString("en")} buildings`,
-      landmarks: `${view.objects.filter((v) => v.o.stage === "landmarks" && v.o.props["landmark"] === true).length} landmarks`,
-      time: `${build.timeline.keyframes.length} keyframes`,
+      streets: plural(streets, "street"),
+      districts: build.sz.pop < 1500 ? "none (too small)" : plural(ds, "district"),
+      walls: !build.hasWall
+        ? "no walls"
+        : wallYear !== null && view.year < wallYear
+          ? `no wall yet (raised ${yearWords(wallYear).toLowerCase()})`
+          : plural(gates, "gate"),
+      buildings: plural(bs, "building"),
+      landmarks: plural(
+        view.objects.filter((v) => v.o.stage === "landmarks" && v.o.props["landmark"] === true)
+          .length,
+        "landmark",
+      ),
+      time: plural(build.timeline.keyframes.length, "event"),
     };
   }, [build, view]);
 
   const pipeline = (
     <nav className="ww-pipeline rg-pipeline" aria-label="Site pipeline">
-      <h2>Site stages</h2>
+      <h2>
+        Site stages
+        {view && view.year < 0 ? (
+          <span className="si-asof"> · as of {yearWords(view.year).toLowerCase()}</span>
+        ) : null}
+      </h2>
       <ol>
         {SITE_STAGES.map((s) => {
           const status = build ? siteStageStatus(spec, s.id) : "empty";
@@ -913,15 +934,23 @@ export function SiteScreen({
 
   const legend = build
     ? [
-        { colour: "#6f9462", label: "Trees (cleared as the town grows)" },
-        { colour: "#e2d28a", label: "Fields" },
+        { colour: GROUP_COLOUR.home, label: "Homes" },
+        { colour: GROUP_COLOUR.trade, label: "Trades and stores" },
+        { colour: GROUP_COLOUR.faith, label: "Temple or chapel" },
+        { colour: GROUP_COLOUR.rule, label: "Keep, hall or barracks" },
+        { colour: GROUP_COLOUR.market, label: "Market" },
         { colour: "#eadfc2", label: "Street" },
         { colour: "#b6b0a6", label: "Wall, with towers and gates" },
-        { colour: "#a98bd0", label: "Temple or chapel" },
-        { colour: "#d9a441", label: "Market" },
-        { colour: "#b9b1a2", label: "Ruin" },
-        { colour: "#3a2f2c", label: "Burnt" },
+        { colour: "#a98c5e", label: "Bridge" },
+        { colour: "#cdbf9a", label: "Ford" },
+        { colour: "#b79f78", label: "Quay and pier" },
+        { colour: "#e2d28a", label: "Fields" },
+        { colour: "#b7cf8f", label: "Meadow" },
+        { colour: "#6f9462", label: "Trees (cleared as the town grows)" },
+        { colour: "#a9c8bc", label: "Marsh" },
         { colour: "#5f9cc0", label: "Water" },
+        { colour: "#b9b1a2", label: "Ruin (outline)" },
+        { colour: "#3a2f2c", label: "Burnt" },
       ]
     : [];
 
@@ -1117,6 +1146,7 @@ export function SiteScreen({
                     ["streets", "Streets"],
                     ["buildings", "Buildings"],
                     ["labels", "Names"],
+                    ["ruins", "Ruins"],
                   ] as const
                 ).map(([k, text]) => ({
                   id: k,
@@ -1306,12 +1336,20 @@ function IntakeCard({ b }: { b: SiteBuild }) {
   const i = b.intake;
   const g = b.ground;
   const water: string[] = [];
-  if (g.coast)
-    water.push(
-      g.coast.synthetic ? "the sea (brought to the map's edge from the region)" : "the sea",
-    );
+  if (g.coast) water.push(g.coast.synthetic ? "the sea (just off the map's edge)" : "the sea");
   if (g.river) water.push(`a river about ${Math.round(g.river.width)} m wide`);
   if (water.length === 0) water.push("no sea or river on this map");
+  const wantsSea = i.port || /coast|shore|mouth|sheltered/.test(i.reasons.join(" "));
+  const waterText =
+    wantsSea && !g.coast
+      ? `${water.join(" and ")} (the region puts the coast ${
+          g.seaOffMap !== null
+            ? `about ${Math.max(1, Math.round(g.seaOffMap / 1000)).toLocaleString("en")} km away`
+            : "far away"
+        }, off this map)`
+      : water.join(" and ");
+  const nowPop = Math.round(b.timeline.popAt(0));
+  const setSize = b.spec.popOverride !== null;
   const rows: [string, string][] = [
     [
       "Place",
@@ -1319,14 +1357,17 @@ function IntakeCard({ b }: { b: SiteBuild }) {
     ],
     [
       "Size",
-      `${b.sz.cls.title}: about ${i.pop.toLocaleString("en")} people${i.ended !== null ? " (it was given up)" : ""}, ${i.peak.toLocaleString("en")} at its largest`,
+      `${b.sz.cls.title}: about ${nowPop.toLocaleString("en")} people now${i.ended !== null ? " (it was given up)" : ""}, ${i.peak.toLocaleString("en")} at its largest${setSize ? ` (you set it; the world says ${i.pop.toLocaleString("en")})` : ""}`,
     ],
     ["Founded", yearWords(i.founded)],
-    ["People", [i.race, i.peopleName, i.cultureName].filter(Boolean).join(", ") || "Unnamed"],
+    [
+      "People",
+      [...new Set([i.race, i.peopleName, i.cultureName].filter(Boolean))].join(", ") || "Unnamed",
+    ],
     ["Faith", i.religionName || "None recorded"],
     ["Technology", i.era],
     ["Why here", i.reasons.length ? i.reasons.join(", ") : "No reason recorded"],
-    ["Water", water.join(" and ")],
+    ["Water", waterText],
     [
       "Ways in",
       g.entries.length === 0
@@ -1662,6 +1703,7 @@ function TimeStage({
           streets: true,
           buildings: true,
           labels: true,
+          ruins: false,
           selected: null,
           names,
           frame: { title: b.spec.name },

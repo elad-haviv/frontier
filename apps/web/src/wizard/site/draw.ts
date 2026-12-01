@@ -5,18 +5,19 @@
  */
 import { clamp as clampN } from "../core/util.ts";
 import { footprint, pointInPoly, toPath } from "./geom.ts";
+import { cellOf } from "./ground.ts";
 import { type SiteBuild, type SiteView, type ViewObject } from "./build.ts";
-import { DISTRICT_KIND, STYLES } from "./kinds.ts";
+import { DISTRICT_KIND, STYLES, buildingKind } from "./kinds.ts";
 import type { LiveState } from "./time.ts";
 import type { P, SiteObject } from "./schema.ts";
 import { BIOME_RGB } from "../render/palettes.ts";
 
 export type SiteLayer = "plan" | "ground" | "districts" | "landuse";
 export const SITE_LAYERS: readonly { id: SiteLayer; title: string }[] = [
-  { id: "plan", title: "Town plan" },
+  { id: "plan", title: "Plan" },
   { id: "ground", title: "Ground" },
   { id: "districts", title: "Districts" },
-  { id: "landuse", title: "Land use" },
+  { id: "landuse", title: "Farmland" },
 ];
 
 export interface SiteViewport {
@@ -34,6 +35,8 @@ export interface DrawOptions {
   streets: boolean;
   buildings: boolean;
   labels: boolean;
+  /** Show the overgrown remains of ordinary buildings too (landmarks that fell are always shown). */
+  ruins?: boolean;
   selected: string | null;
   names: ReadonlyMap<string, string>;
   /** Draw the scale bar, north mark and year (the export wants them on the picture). */
@@ -61,6 +64,11 @@ const mixc = (a: readonly number[], b: readonly number[], t: number): [number, n
   a[2]! + (b[2]! - a[2]!) * t,
 ];
 
+/** Open water that is not the river's own line: the sea, lakes, and the backwaters the river fills. */
+const stillWater = (g: SiteBuild["ground"], k: number): boolean =>
+  g.water[k] === 1 ||
+  (g.water[k] === 2 && g.riverDist[k]! > (g.river?.width ?? 0) / 2 + g.cell * 2);
+
 const masks = new WeakMap<SiteBuild, HTMLCanvasElement>();
 /** Opaque where there is sea or lake, clear on land (the river is not cut out). */
 function waterMask(b: SiteBuild): HTMLCanvasElement {
@@ -77,7 +85,7 @@ function waterMask(b: SiteBuild): HTMLCanvasElement {
     for (let px = 0; px < N; px++) {
       const gx = Math.min(g.n - 1, Math.floor(((px + 0.5) / N) * g.n));
       const gy = Math.min(g.n - 1, Math.floor(((N - 1 - py + 0.5) / N) * g.n));
-      img.data[(py * N + px) * 4 + 3] = g.water[gy * g.n + gx] === 1 ? 255 : 0;
+      img.data[(py * N + px) * 4 + 3] = stillWater(g, gy * g.n + gx) ? 255 : 0;
     }
   c.putImageData(img, 0, 0);
   masks.set(b, el);
@@ -109,7 +117,7 @@ function groundPicture(b: SiteBuild, kind: "plan" | "ground"): HTMLCanvasElement
     g.rel[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))]!;
   // The sea as a soft field (the mask blurred twice), so its edge is a curve and not a staircase.
   const soft = new Float32Array(n * n);
-  for (let k = 0; k < n * n; k++) soft[k] = g.water[k] === 1 ? 1 : 0;
+  for (let k = 0; k < n * n; k++) soft[k] = stillWater(g, k) ? 1 : 0;
   for (let pass = 0; pass < 2; pass++) {
     const copy = soft.slice();
     for (let y = 0; y < n; y++)
@@ -167,6 +175,9 @@ function groundPicture(b: SiteBuild, kind: "plan" | "ground"): HTMLCanvasElement
         if (kind === "ground") c = mixc(c, [150, 130, 100], clampN(h / 120, 0, 0.6));
         c = [c[0] * shade, c[1] * shade, c[2] * shade];
         if (w > 0.3) c = mixc(c, [214, 204, 170], (w - 0.3) / 0.2);
+        // Marsh: wet ground, greener and cooler than the dry.
+        if (g.water[Math.min(n - 1, Math.floor(gy)) * n + Math.min(n - 1, Math.floor(gx))] === 3)
+          c = mixc(c, [150, 184, 168], 0.45);
       }
       const o = (py * N + px) * 4;
       img.data[o] = c[0];
@@ -182,30 +193,29 @@ function groundPicture(b: SiteBuild, kind: "plan" | "ground"): HTMLCanvasElement
 
 // ---- Colours ----------------------------------------------------------------------------------------------------------
 
-const KIND_ROOF: Record<string, string> = {
-  temple: "#a98bd0",
-  chapel: "#a98bd0",
-  shrine: "#b99bd8",
-  keep: "#80858f",
-  palace: "#d1b25e",
-  "market-hall": "#d9a441",
-  "town-hall": "#c9a56b",
-  guildhall: "#c08a5a",
-  "mine-head": "#6d5a48",
-  smelter: "#8a5a40",
-  lighthouse: "#ede6d4",
-  watchtower: "#80858f",
-  mill: "#a88c62",
-  barracks: "#7e848f",
-  warehouse: "#9b8260",
-  barn: "#c4a76d",
-  granary: "#c9b27c",
-  stable: "#b09468",
-  inn: "#a35f46",
-  smithy: "#7a6a5e",
-  workshop: "#9a7d5a",
-  manor: "#8d6d4c",
+/** The five kinds of building the plan tells apart, one flat colour each. */
+export const GROUP_COLOUR = {
+  home: "#b98a5e",
+  trade: "#7a5a44",
+  faith: "#8f6fc0",
+  rule: "#5f6672",
+  market: "#d9a441",
+} as const;
+type Group = keyof typeof GROUP_COLOUR;
+const KIND_GROUP: Record<string, Group> = {
+  temple: "faith",
+  chapel: "faith",
+  shrine: "faith",
+  keep: "rule",
+  palace: "rule",
+  barracks: "rule",
+  "town-hall": "rule",
+  guildhall: "rule",
+  watchtower: "rule",
+  "market-hall": "market",
 };
+const groupOf = (kind: string): Group =>
+  KIND_GROUP[kind] ?? (buildingKind(kind).home === true ? "home" : "trade");
 
 const shadeHex = (hex: string, k: number): string => {
   const n = parseInt(hex.slice(1), 16);
@@ -215,43 +225,35 @@ const shadeHex = (hex: string, k: number): string => {
   return `rgb(${r},${g},${b})`;
 };
 
-const hashOf = (id: string): number => {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
-  return ((h >>> 0) % 1000) / 1000;
-};
-
 function buildingColours(
   b: SiteBuild,
   o: SiteObject,
   state: LiveState,
-): { fill: string; edge: string; dash: boolean } {
+): { fill: string; edge: string; dash: boolean; outline: boolean } {
   const style = STYLES.find((s) => s.id === b.intake.style) ?? STYLES[0]!;
-  const roof = KIND_ROOF[o.kind] ?? style.roof;
-  const k = 0.9 + 0.2 * hashOf(o.id);
-  const fill = shadeHex(roof, k);
+  const roof = o.kind === "lighthouse" ? "#ede6d4" : GROUP_COLOUR[groupOf(o.kind)];
+  const fill = roof;
   const edge = style.edge;
   switch (state) {
     case "burnt":
-      return { fill: "#3a2f2c", edge: "#c2551c", dash: false };
+      return { fill: "#3a2f2c", edge: "#c2551c", dash: false, outline: false };
     case "damaged":
-      return { fill, edge: "#b32d1f", dash: true };
+      return { fill, edge: "#b32d1f", dash: true, outline: false };
     case "empty":
-      return { fill: shadeHex(roof, 1.28), edge: "#8a7f6c", dash: true };
+      return { fill: shadeHex(roof, 1.28), edge: "#8a7f6c", dash: true, outline: false };
     case "abandoned":
-      return { fill: "#a39a88", edge: "#6e675b", dash: true };
     case "ruined":
-      return { fill: "#b9b1a2", edge: "#7b7466", dash: true };
     case "overgrown":
-      return { fill: "#92a77c", edge: "#6a7e58", dash: true };
+      // Given up: an outline only, no fill.
+      return { fill: "none", edge: "#8a7f6c", dash: true, outline: true };
     default:
-      return { fill, edge, dash: false };
+      return { fill, edge, dash: false, outline: false };
   }
 }
 
 const CROP: Record<string, [string, string]> = {
   grain: ["#e2d28a", "#c8b565"],
-  meadow: ["#a9c47e", "#8fae62"],
+  meadow: ["#b7cf8f", "#9db873"],
   orchard: ["#9db572", "#6f9a4e"],
   garden: ["#b6cf8c", "#7fa65a"],
 };
@@ -296,18 +298,45 @@ export function drawSite(
   const objs = view.objects;
   const byKind = (k: string): ViewObject[] => objs.filter((v) => v.o.kind === k);
 
-  // River (a stroke, so it is crisp at every zoom), then the quay and piers beside the water.
+  // Marsh: short blue dashes over the wet ground, which buildings keep out of.
+  if (g.marshShare > 0) {
+    ctx.strokeStyle = "rgba(95,156,192,0.5)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const stepY = 8;
+    for (let y = 4; y < vp.h; y += stepY)
+      for (let x = ((Math.floor(y / stepY) * 5) % 8) + 2; x < vp.w; x += 8) {
+        const m = toMetres(vp, x, y);
+        const c = cellOf(g, m);
+        if (c < 0 || g.water[c] !== 3) continue;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 6, y);
+      }
+    ctx.stroke();
+  }
+
+  // River (a stroke, so it is crisp at every zoom): drawn on a layer of its own, with the sea cut out
+  // of it so its mouth opens into the sea instead of ending in a round cap.
   if (g.river) {
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    poly(ctx, vp, g.river.points, false);
-    ctx.strokeStyle = "#9ac2d8";
-    ctx.lineWidth = widthPx(g.river.width + 5, vp, 3);
-    ctx.stroke();
-    poly(ctx, vp, g.river.points, false);
-    ctx.strokeStyle = "#5f9cc0";
-    ctx.lineWidth = widthPx(g.river.width, vp, 2);
-    ctx.stroke();
+    const lay = document.createElement("canvas");
+    lay.width = Math.max(1, Math.round(vp.w));
+    lay.height = Math.max(1, Math.round(vp.h));
+    const lc = lay.getContext("2d");
+    if (lc) {
+      lc.lineCap = "butt";
+      lc.lineJoin = "round";
+      poly(lc, vp, g.river.points, false);
+      lc.strokeStyle = "#9ac2d8";
+      lc.lineWidth = widthPx(g.river.width + 5, vp, 3);
+      lc.stroke();
+      poly(lc, vp, g.river.points, false);
+      lc.strokeStyle = "#5f9cc0";
+      lc.lineWidth = widthPx(g.river.width, vp, 2);
+      lc.stroke();
+      lc.globalCompositeOperation = "destination-out";
+      lc.drawImage(waterMask(b), tl[0], tl[1], side, side);
+      ctx.drawImage(lay, 0, 0, vp.w, vp.h);
+    }
   }
 
   const showAll = o.layer === "plan" || o.layer === "landuse" || o.layer === "districts";
@@ -377,6 +406,13 @@ export function drawSite(
     lay.height = Math.max(1, Math.round(vp.h));
     const lc = lay.getContext("2d");
     if (lc) {
+      // Only the town as it is in the shown year: no shading out in the fields beyond it.
+      const reach = districtReach(b, view);
+      const cs = toScreen(vp, b.plan.ctx.core);
+      lc.save();
+      lc.beginPath();
+      lc.arc(cs[0], cs[1], reach * vp.ppm, 0, Math.PI * 2);
+      lc.clip();
       for (const v of objs) {
         if (v.o.kind !== "district" || !v.o.points) continue;
         const kind = DISTRICT_KIND.get(String(v.o.props["district"]));
@@ -391,6 +427,7 @@ export function drawSite(
         lc.stroke();
         lc.setLineDash([]);
       }
+      lc.restore();
       lc.globalAlpha = 1;
       lc.globalCompositeOperation = "destination-out";
       lc.drawImage(waterMask(b), tl[0], tl[1], side, side);
@@ -398,34 +435,73 @@ export function drawSite(
     }
   }
 
-  // Streets: a wider line in the colour of the road, over a darker one.
+  // Buildings seen from far off: single plots are too small to read, so each block of them is one patch
+  // of the colour that most of its plots have, cut by the streets. The pattern shows in the street network.
+  const farOff = vp.ppm < 0.35;
+  const streetList = objs.filter((v) => v.o.kind === "street" && v.o.points);
+  const streetPx = (cls: string, w0: number, grown: number): number => {
+    const min = cls === "main" ? 3 : cls === "lane" ? 1 : 2;
+    return Math.max(min, w0 * grown * vp.ppm);
+  };
+  const growOf = (cls: string): number =>
+    cls === "main" ? 1 : clampN(0.45 + view.extent * 1.4, 0.45, 1);
+  if (o.buildings && showAll && farOff) {
+    const lay = document.createElement("canvas");
+    lay.width = Math.max(1, Math.round(vp.w));
+    lay.height = Math.max(1, Math.round(vp.h));
+    const lc = lay.getContext("2d");
+    if (lc) {
+      for (const v of objs) {
+        const ob = v.o;
+        if (ob.geom !== "point" || !ob.size || !ob.at || ob.stage !== "buildings") continue;
+        if (v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown") continue;
+        const col = buildingColours(b, ob, v.state);
+        rect(lc, vp, ob, 12);
+        lc.fillStyle = col.fill;
+        lc.fill();
+      }
+      lc.globalCompositeOperation = "destination-out";
+      lc.lineCap = "butt";
+      lc.lineJoin = "round";
+      for (const v of streetList) {
+        const cls = String(v.o.props["class"]);
+        poly(lc, vp, v.o.points!, false);
+        lc.lineWidth =
+          streetPx(cls, Number(v.o.props["width"] ?? 5), growOf(cls)) + (cls === "lane" ? 4 : 3);
+        lc.stroke();
+      }
+      ctx.globalAlpha = (o.layer === "districts" ? 0.55 : 1) * 0.85;
+      ctx.drawImage(lay, 0, 0, vp.w, vp.h);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Streets: a pale line over a darker casing, never thinner on the screen than 3, 2 and 1 pixels.
   if (o.streets && showAll) {
-    const e = view.extent;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    const streets = objs.filter((v) => v.o.kind === "street" && v.o.points);
     for (const pass of [0, 1] as const) {
-      for (const v of streets) {
+      for (const v of streetList) {
         const cls = String(v.o.props["class"]);
         const w0 = Number(v.o.props["width"] ?? 5);
         // A path becomes a street as the town grows.
-        const grown = cls === "main" ? 1 : clampN(0.45 + e * 1.4, 0.45, 1);
+        const grown = growOf(cls);
         const old = v.state === "abandoned" || v.state === "ruined" || v.state === "overgrown";
         poly(ctx, vp, v.o.points!, false);
         ctx.globalAlpha = old ? 0.5 : 1;
         if (old) ctx.setLineDash([5, 5]);
         if (pass === 0) {
-          ctx.strokeStyle = "#7d6e50";
-          ctx.lineWidth = widthPx(w0 * grown + 1.6, vp, 1.8);
+          ctx.strokeStyle = "#9c8f73";
+          ctx.lineWidth = streetPx(cls, w0, grown) + 2;
         } else {
           ctx.strokeStyle = old
             ? v.state === "overgrown"
               ? "#9bb084"
               : "#c9bfa6"
-            : cls === "main" || e > 0.4
+            : cls === "main" || view.extent > 0.4
               ? "#eadfc2"
               : "#d6c79d";
-          ctx.lineWidth = widthPx(w0 * grown, vp, 1);
+          ctx.lineWidth = streetPx(cls, w0, grown);
         }
         ctx.stroke();
         ctx.setLineDash([]);
@@ -522,6 +598,7 @@ export function drawSite(
   // Buildings.
   const sel = o.selected;
   if (o.buildings && showAll) {
+    const landmarks: ViewObject[] = [];
     for (const v of objs) {
       const ob = v.o;
       if (ob.geom !== "point" || !ob.size || !ob.at) continue;
@@ -535,13 +612,24 @@ export function drawSite(
         ob.kind === "tower"
       )
         continue;
+      const isLandmark = ob.props["landmark"] === true;
+      const fallen = v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown";
+      // Ordinary buildings that fell are shown (as outlines) from the near view; the overgrown ones only
+      // when the Ruins overlay is on. Landmarks that fell always are.
+      if (fallen && !isLandmark && (v.state === "overgrown" ? !o.ruins : farOff)) continue;
+      if (farOff && !isLandmark && !fallen) continue;
       const col = buildingColours(b, ob, v.state);
       ctx.globalAlpha = o.layer === "districts" ? 0.55 : 1;
-      rect(ctx, vp, ob);
-      ctx.fillStyle = col.fill;
-      ctx.fill();
-      ctx.strokeStyle = col.edge;
-      ctx.lineWidth = ob.props["landmark"] === true ? 1.5 : 0.9;
+      // A landmark is at least 6 pixels on the screen at every zoom.
+      const grow = isLandmark ? Math.max(0, 6 / Math.max(vp.ppm, 0.001) - Math.min(...ob.size)) : 0;
+      rect(ctx, vp, ob, grow);
+      if (!col.outline) {
+        ctx.fillStyle = col.fill;
+        ctx.fill();
+      }
+      ctx.strokeStyle = isLandmark && !fallen ? "#2d2a24" : col.edge;
+      ctx.lineWidth = isLandmark && !fallen ? 2 : 0.9;
+      if (col.outline) ctx.globalAlpha = 0.7 * (o.layer === "districts" ? 0.55 : 1);
       if (col.dash) ctx.setLineDash([3, 2]);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -566,7 +654,20 @@ export function drawSite(
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
+      if (isLandmark && !fallen) landmarks.push(v);
     }
+    // From far off, each landmark gets a white disc so it stands out from the mass.
+    if (vp.ppm < 0.5)
+      for (const v of landmarks) {
+        const p = toScreen(vp, v.o.at!);
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = "#2d2a24";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     for (const v of byKind("well")) {
       const p = toScreen(vp, v.o.at!);
       ctx.fillStyle = "#6fa3c4";
@@ -631,31 +732,35 @@ export function drawSite(
     }
   }
 
-  // The picked object.
+  // The picked object: a soft halo, then a 2 pixel outline in the accent.
   if (sel) {
     const v = objs.find((x) => x.o.id === sel);
     if (v) {
-      ctx.strokeStyle = "#e8590c";
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([]);
       const ob = v.o;
-      if (ob.geom === "point" && ob.at && ob.size) {
-        if (ob.kind === "square" && ob.props["round"] === true) {
+      ctx.setLineDash([]);
+      const trace = (grow: number): void => {
+        if (ob.geom === "point" && ob.at && ob.size) {
+          if (ob.kind === "square" && ob.props["round"] === true) {
+            const p = toScreen(vp, ob.at);
+            ctx.beginPath();
+            ctx.arc(p[0], p[1], (ob.size[0] / 2) * vp.ppm + 3 + grow, 0, Math.PI * 2);
+          } else rect(ctx, vp, ob, (3 + grow) / Math.max(vp.ppm, 0.01));
+        } else if (ob.geom === "point" && ob.at) {
           const p = toScreen(vp, ob.at);
           ctx.beginPath();
-          ctx.arc(p[0], p[1], (ob.size[0] / 2) * vp.ppm + 3, 0, Math.PI * 2);
-        } else rect(ctx, vp, ob, 3 / Math.max(vp.ppm, 0.01));
-        ctx.stroke();
-      } else if (ob.geom === "point" && ob.at) {
-        const p = toScreen(vp, ob.at);
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], Math.max(8, 6 * vp.ppm), 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (ob.points) {
-        poly(ctx, vp, ob.points, ob.geom === "polygon");
-        ctx.lineWidth = 3.2;
-        ctx.stroke();
-      }
+          ctx.arc(p[0], p[1], Math.max(10, 6 * vp.ppm) + grow, 0, Math.PI * 2);
+        } else if (ob.points) poly(ctx, vp, ob.points, ob.geom === "polygon");
+        else return;
+      };
+      ctx.lineJoin = "round";
+      trace(3);
+      ctx.strokeStyle = "rgba(194,85,28,0.25)";
+      ctx.lineWidth = 6 + (ob.points && ob.geom !== "polygon" ? 4 : 0);
+      ctx.stroke();
+      trace(0);
+      ctx.strokeStyle = "#c2551c";
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
   }
 
@@ -720,6 +825,11 @@ function drawContours(ctx: Ctx, b: SiteBuild, vp: SiteViewport): void {
   ctx.stroke();
 }
 
+/** How far from the middle the town reaches in the shown year, in metres (a little roomy). */
+export function districtReach(b: SiteBuild, view: SiteView): number {
+  return b.sz.rPeak * 1.1 * Math.sqrt(Math.max(0, Math.min(1, view.extent))) + 40;
+}
+
 function drawLabels(
   ctx: Ctx,
   b: SiteBuild,
@@ -738,20 +848,40 @@ function drawLabels(
     ctx.fillText(text, p[0], p[1]);
   };
   if (o.layer === "districts") {
-    const dplaced: P[] = [];
+    const g = b.ground;
+    const reach = districtReach(b, view);
+    const core = b.plan.ctx.core;
+    const dplaced: { x: number; y: number; w: number }[] = [];
+    const onLand = (x: number, y: number): boolean => {
+      const m = toMetres(vp, x, y);
+      const c = cellOf(g, m);
+      return c >= 0 && g.water[c] === 0;
+    };
+    const small = vp.w < 640;
+    const clash = (x: number, y: number, w: number): boolean =>
+      dplaced.some((r) => Math.abs(r.x - x) < (r.w + w) / 2 + 4 && Math.abs(r.y - y) < 15);
     for (const v of view.objects) {
       if (v.o.kind !== "district" || !v.o.at) continue;
+      const lab = v.o.props["label"] as P | undefined;
+      const at = lab ?? v.o.at;
+      if (Math.hypot(at[0] - core[0], at[1] - core[1]) > reach) continue;
       const nm = o.names.get(v.o.id) ?? String(v.o.props["name"] ?? "");
-      const q = toScreen(vp, v.o.at);
-      let y = q[1];
-      for (
-        let k = 0;
-        k < 6 && dplaced.some((r) => Math.abs(r[0] - q[0]) < 110 && Math.abs(r[1] - y) < 15);
-        k++
-      )
-        y += 15;
-      dplaced.push([q[0], y]);
-      label(nm, [q[0], y], 13, "#2d2a24");
+      const q = toScreen(vp, at);
+      if (q[0] < -40 || q[1] < -20 || q[0] > vp.w + 40 || q[1] > vp.h + 20) continue;
+      for (const size of small ? [12, 11] : [13, 11]) {
+        ctx.font = `600 ${size}px system-ui, sans-serif`;
+        const w = ctx.measureText(nm).width;
+        const spots: [number, number][] = [[0, 0]];
+        for (let k = 0; k < 8; k++)
+          spots.push([Math.cos((k / 8) * Math.PI * 2) * 18, Math.sin((k / 8) * Math.PI * 2) * 18]);
+        const hit = spots.find(
+          ([dx, dy]) => onLand(q[0] + dx, q[1] + dy) && !clash(q[0] + dx, q[1] + dy, w),
+        );
+        if (!hit) continue;
+        dplaced.push({ x: q[0] + hit[0], y: q[1] + hit[1], w });
+        label(nm, [q[0] + hit[0], q[1] + hit[1]], size, "#2d2a24");
+        break;
+      }
     }
     return;
   }
@@ -785,8 +915,17 @@ function drawLabels(
     if (!free(p)) continue;
     placed.push(p);
     let nm = o.names.get(ob.id) ?? String(ob.props["name"] ?? "");
-    if (v.state === "ruined" || v.state === "overgrown") nm = `${nm} (ruin)`;
-    if (nm) label(nm, p, 11);
+    if (v.state === "ruined" || v.state === "overgrown") {
+      nm = `ruins of ${nm.replace(/^The /, "the ")}`;
+      ctx.save();
+      ctx.font = "italic 400 10px system-ui, sans-serif";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(247,243,232,0.9)";
+      ctx.strokeText(nm, p[0], p[1]);
+      ctx.fillStyle = "#6e675b";
+      ctx.fillText(nm, p[0], p[1]);
+      ctx.restore();
+    } else if (nm) label(nm, p, 11);
   }
 }
 

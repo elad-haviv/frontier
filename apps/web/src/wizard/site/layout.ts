@@ -252,27 +252,28 @@ function wallOf(
     rank: 0,
     props: { name: "The town wall", closed: true, thickness: thick, ring: "outer" },
   });
-  // Gates where the main streets cross.
+  // Gates where the ways in cross: every road the region brings to the place, in every pattern. The
+  // street that carries it, or failing that the road's own line, or at last the line from the edge to the middle.
   const gates: P[] = [];
   const names = new Set<string>();
-  for (const s of streets) {
-    if (s.entry === undefined) continue;
-    let hit: { p: P; t: P } | null = null;
-    for (let i = 0; i + 1 < s.pts.length && !hit; i++) {
+  const crossRing = (pts: readonly P[]): { p: P; t: P } | null => {
+    for (let i = 0; i + 1 < pts.length; i++) {
       for (let j = 0; j + 1 < closed.length; j++) {
-        const x = segCross(s.pts[i]!, s.pts[i + 1]!, closed[j]!, closed[j + 1]!);
+        const x = segCross(pts[i]!, pts[i + 1]!, closed[j]!, closed[j + 1]!);
         if (x) {
-          const a = s.pts[i]!;
-          const b = s.pts[i + 1]!;
-          hit = {
+          const a = pts[i]!;
+          const b = pts[i + 1]!;
+          return {
             p: [a[0] + (b[0] - a[0]) * x.t, a[1] + (b[1] - a[1]) * x.t],
             t: unit([b[0] - a[0], b[1] - a[1]]),
           };
-          break;
         }
       }
     }
-    if (!hit) continue;
+    return null;
+  };
+  const gateAt = (hit: { p: P; t: P }, entry: number): void => {
+    if (gates.some((q) => dist(q, hit.p) < 12)) return;
     let nm = `${compassWord(ctx.core, hit.p)} Gate`;
     for (let k = 2; names.has(nm); k++) nm = `${compassWord(ctx.core, hit.p)} Gate ${k}`;
     names.add(nm);
@@ -285,9 +286,19 @@ function wallOf(
       at: hit.p,
       angle: Math.atan2(hit.t[1], hit.t[0]),
       rank: 0,
-      props: { name: nm, entry: s.entry },
+      props: { name: nm, entry },
     });
+  };
+  for (const s of streets) {
+    if (s.entry === undefined) continue;
+    const hit = crossRing(s.pts);
+    if (hit) gateAt(hit, s.entry);
   }
+  ctx.entries.forEach((e, k) => {
+    if (objs.some((o) => o.kind === "gate" && o.props["entry"] === k)) return;
+    const hit = crossRing([...e.inside, ctx.core]) ?? crossRing([e.at, ctx.core]);
+    if (hit) gateAt(hit, k);
+  });
   // Towers: at the gates and along the wall.
   const towerAt = (p: P, why: string): void => {
     objs.push({
@@ -497,6 +508,58 @@ function districtsOf(ctx: PlanCtx, ids: Ids, edits: readonly SiteEdit[]): SiteOb
   }
   const bound = hull(area);
   const out: SiteObject[] = [];
+  // How far each cell of land is from the water, for putting a name where it reads on dry ground.
+  const landDist = new Float32Array(g.n * g.n);
+  for (let k = 0; k < g.n * g.n; k++) landDist[k] = g.water[k] === 0 ? 1e9 : 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const rev = pass === 1;
+    for (let jj = 0; jj < g.n; jj++)
+      for (let ii = 0; ii < g.n; ii++) {
+        const j = rev ? g.n - 1 - jj : jj;
+        const i = rev ? g.n - 1 - ii : ii;
+        const k = j * g.n + i;
+        let m = landDist[k]!;
+        const sg = rev ? 1 : -1;
+        const xi = i + sg;
+        const yj = j + sg;
+        if (xi >= 0 && xi < g.n) m = Math.min(m, landDist[j * g.n + xi]! + 1);
+        if (yj >= 0 && yj < g.n) m = Math.min(m, landDist[yj * g.n + i]! + 1);
+        if (xi >= 0 && xi < g.n && yj >= 0 && yj < g.n)
+          m = Math.min(m, landDist[yj * g.n + xi]! + 1.41);
+        const xo = i - sg;
+        if (xo >= 0 && xo < g.n && yj >= 0 && yj < g.n)
+          m = Math.min(m, landDist[yj * g.n + xo]! + 1.41);
+        landDist[k] = m;
+      }
+  }
+  const poleOf = (ring: readonly P[], fallback: P): P => {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const q of ring) {
+      x0 = Math.min(x0, q[0]);
+      y0 = Math.min(y0, q[1]);
+      x1 = Math.max(x1, q[0]);
+      y1 = Math.max(y1, q[1]);
+    }
+    let best = fallback;
+    let bv = -Infinity;
+    const lim = R * 1.1;
+    for (let a = 0; a < 24; a++)
+      for (let c = 0; c < 24; c++) {
+        const q: P = [x0 + ((a + 0.5) / 24) * (x1 - x0), y0 + ((c + 0.5) / 24) * (y1 - y0)];
+        if (!pointInPoly(q, ring) || ctx.dp(q) > lim) continue;
+        const cc = cellOf(g, q);
+        if (cc < 0 || g.water[cc] !== 0) continue;
+        const v = Math.min(toPath(q, [...ring, ring[0]!]), landDist[cc]! * g.cell, lim - ctx.dp(q));
+        if (v > bv) {
+          bv = v;
+          best = q;
+        }
+      }
+    return best;
+  };
   seeds.forEach((s, i) => {
     let cell: P[] = bound;
     for (let j = 0; j < seeds.length && cell.length >= 3; j++) {
@@ -521,7 +584,7 @@ function districtsOf(ctx: PlanCtx, ids: Ids, edits: readonly SiteEdit[]): SiteOb
       points: cell,
       at: s.at,
       rank,
-      props: { district: kind, name: s.name, made: s.kind },
+      props: { district: kind, name: s.name, made: s.kind, label: poleOf(cell, s.at) },
     });
   });
   void intake;
@@ -531,63 +594,137 @@ function districtsOf(ctx: PlanCtx, ids: Ids, edits: readonly SiteEdit[]): SiteOb
 
 // ---- Land use ------------------------------------------------------------------------------------------------------
 
-function landUseOf(ctx: PlanCtx, ways: Spots, ids: Ids): SiteObject[] {
+/** Whether two rotated rectangles (centre, long-axis angle, half length, half width) overlap. */
+function rectsOverlap(
+  a: { c: P; ang: number; hl: number; hw: number },
+  b: { c: P; ang: number; hl: number; hw: number },
+): boolean {
+  const axes: P[] = [
+    [Math.cos(a.ang), Math.sin(a.ang)],
+    [-Math.sin(a.ang), Math.cos(a.ang)],
+    [Math.cos(b.ang), Math.sin(b.ang)],
+    [-Math.sin(b.ang), Math.cos(b.ang)],
+  ];
+  const rad = (r: typeof a, ax: P): number =>
+    r.hl * Math.abs(Math.cos(r.ang) * ax[0] + Math.sin(r.ang) * ax[1]) +
+    r.hw * Math.abs(-Math.sin(r.ang) * ax[0] + Math.cos(r.ang) * ax[1]);
+  for (const ax of axes) {
+    const d = Math.abs((a.c[0] - b.c[0]) * ax[0] + (a.c[1] - b.c[1]) * ax[1]);
+    if (d > rad(a, ax) + rad(b, ax)) return false;
+  }
+  return true;
+}
+
+function landUseOf(ctx: PlanCtx, ways: Spots, ids: Ids, streets: readonly Street[]): SiteObject[] {
   const { g, sz } = ctx;
   const out: SiteObject[] = [];
   const R = sz.rPeak;
-  const fs = clamp(Math.sqrt(sz.areaPer) * 1.9, 26, 90);
+  // Fields are strips: long narrow plots laid side by side along a road, their long side at right
+  // angles to it, sharing their edges. They start beyond the town's edge and run out to 2.5 times its
+  // largest radius, and never cross a road, the water or marshy ground.
+  const sw = clamp(Math.sqrt(sz.areaPer) * 0.9, 20, 40);
   const farm = Math.min(sz.pop * 3400, Math.PI * (g.half * 0.95) ** 2 * 0.5);
-  const maxParcels = Math.min(520, Math.round(farm / (fs * fs)));
-  const cands: { p: P; d: number }[] = [];
-  const m = Math.floor(g.widthM / fs);
-  for (let j = 0; j < m; j++)
-    for (let i = 0; i < m; i++) {
-      const p: P = [
-        -g.half + (i + 0.5 + 0.2 * (roll(ctx.seed, i, j) - 0.5)) * fs,
-        -g.half + (j + 0.5 + 0.2 * (roll(ctx.seed, j, i + 99) - 0.5)) * fs,
-      ];
-      const c = cellOf(g, p);
-      if (c < 0 || g.water[c] !== 0 || g.slope[c]! > 0.14 || g.arable[c]! < 0.3) continue;
-      if (g.river && g.riverDist[c]! < g.river.width / 2 + 10) continue;
-      const d = ctx.dp(p);
-      if (d < R * 0.1) continue;
-      if (fnoise(p[0] / 140 + 5, p[1] / 140, ctx.seed ^ 0xfe1d, 2) < -0.35) continue;
-      cands.push({ p, d: d + (roll(ctx.seed, i * 3, j * 5) - 0.5) * fs * 1.5 });
-    }
-  cands.sort((a, b) => a.d - b.d);
+  const maxParcels = Math.min(520, Math.round(farm / (sw * 150)));
   const rf = Math.max(R * 1.05, 1);
+  const placed: { c: P; ang: number; hl: number; hw: number }[] = [];
+  const roads = streets
+    .filter((s) => s.cls !== "lane")
+    .sort((x, y) => (y.cls === "main" ? 1 : 0) - (x.cls === "main" ? 1 : 0));
+  const cand: { c: P; ang: number; len: number; near: number; p0: P; i: number }[] = [];
+  let seq = 0;
+  for (const r of roads) {
+    const pts = resample(r.pts, sw);
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k]!;
+      const q = pts[Math.min(pts.length - 1, k + 1)]!;
+      const o = pts[Math.max(0, k - 1)]!;
+      const t = unit([q[0] - o[0], q[1] - o[1]]);
+      const d = ctx.dp(p);
+      if (d < R * 0.15 || d > R * 2.5 + 60) continue;
+      for (const side of [-1, 1] as const) {
+        const nrm: P = [-t[1] * side, t[0] * side];
+        const len = clamp(100 + 150 * roll(ctx.seed, seq, 7), 100, 250);
+        cand.push({
+          c: [0, 0],
+          ang: Math.atan2(nrm[1], nrm[0]),
+          len,
+          near: d,
+          p0: [
+            p[0] + nrm[0] * (widthOf(r.cls, sz.k) / 2 + 3),
+            p[1] + nrm[1] * (widthOf(r.cls, sz.k) / 2 + 3),
+          ],
+          i: seq,
+        });
+        seq++;
+      }
+    }
+  }
+  cand.sort((a, c) => a.near - c.near || a.i - c.i);
   let n = 0;
-  for (const c of cands) {
+  for (const c of cand) {
     if (n >= maxParcels) break;
-    if (ways.hit(c.p[0], c.p[1], fs * 0.18)) continue;
-    const ang =
-      fnoise(c.p[0] / 220, c.p[1] / 220, ctx.seed ^ 0x77, 2) * 1.2 +
-      Math.round(roll(ctx.seed, n, 3) * 2) * 0.08;
-    const cell = cellOf(g, c.p);
-    const near = c.d < R * 1.4;
-    const crop =
-      g.arable[cell]! < 0.55
-        ? "meadow"
-        : near && roll(ctx.seed, n, 9) < 0.14
-          ? "orchard"
-          : near && roll(ctx.seed, n, 9) < 0.3
-            ? "garden"
-            : "grain";
+    const dir: P = [Math.cos(c.ang), Math.sin(c.ang)];
+    // How far it can run before a road, the water, wet or steep ground, or the edge of the map.
+    let usable = 0;
+    let wetNear = false;
+    for (let s = 0; s <= c.len; s += 10) {
+      const q: P = [c.p0[0] + dir[0] * s, c.p0[1] + dir[1] * s];
+      const cc = cellOf(g, q);
+      if (
+        cc < 0 ||
+        g.water[cc] !== 0 ||
+        g.slope[cc]! > 0.14 ||
+        g.arable[cc]! < 0.25 ||
+        (s > 0 && ways.hit(q[0], q[1], sw * 0.45)) ||
+        Math.abs(q[0]) > g.half - 4 ||
+        Math.abs(q[1]) > g.half - 4
+      )
+        break;
+      if (g.slope[cc]! > 0.08 || (g.river && g.riverDist[cc]! < 60)) wetNear = true;
+      usable = s;
+    }
+    if (usable < 60) continue;
+    const len = Math.min(c.len, usable);
+    const mid: P = [c.p0[0] + (dir[0] * len) / 2, c.p0[1] + (dir[1] * len) / 2];
+    const rect = { c: mid, ang: c.ang, hl: len / 2, hw: sw / 2 - 0.2 };
+    if (
+      placed.some(
+        (o2) =>
+          Math.hypot(o2.c[0] - mid[0], o2.c[1] - mid[1]) < o2.hl + len / 2 + sw &&
+          rectsOverlap(rect, o2),
+      )
+    )
+      continue;
+    placed.push(rect);
+    const ang = c.ang;
+    const crop = wetNear ? "meadow" : "grain";
+    const dN = Math.max(0, c.near - 25);
     out.push({
-      id: ids.of("field", c.p),
+      id: ids.of("field", mid),
       kind: "field",
       geom: "point",
       stage: "districts",
-      at: c.p,
-      size: [fs * (0.78 + 0.2 * roll(ctx.seed, n, 4)), fs * (0.78 + 0.2 * roll(ctx.seed, n, 5))],
+      at: mid,
+      size: [len, sw - 0.4],
       angle: ang,
-      rank: clamp(0.01 + 0.45 * (c.d / (rf * 2.2)), 0.01, 0.6),
-      props: { crop, coverRank: c.d < rf ? clamp(Math.pow(c.d / R, 2) * 0.92, 0.02, 1) : 2 },
+      rank: clamp(0.01 + 0.45 * (c.near / (rf * 2.2)), 0.01, 0.6),
+      props: {
+        crop,
+        strip: true,
+        coverRank: dN < rf ? clamp(Math.pow(dN / R, 2) * 0.92, 0.02, 1) : 2,
+      },
     });
     n++;
   }
   const fieldSpots = new Spots(40);
-  for (const f of out) if (f.at && f.size) fieldSpots.add(f.at[0], f.at[1], f.size[0] * 0.55);
+  for (const f of out)
+    if (f.at && f.size)
+      for (let s = -f.size[0] / 2; s <= f.size[0] / 2; s += 20)
+        fieldSpots.add(
+          f.at[0] + Math.cos(f.angle ?? 0) * s,
+          f.at[1] + Math.sin(f.angle ?? 0) * s,
+          f.size[1] * 0.6,
+        );
   // Trees: where the ground is wooded, in clumps, cleared as the town grows over them.
   const rt = clamp(g.widthM * 0.007, 3.5, 11);
   let want = 0;
@@ -1030,20 +1167,28 @@ export function landmarksOf(
     });
   }
   // The citadel, or the lord's keep.
-  if (fort || (sz.pop > 6000 && ctx.hasWall && intake.tech >= 0.4) || intake.capital) {
+  const bigCapital = intake.capital && sz.pop >= 2000;
+  if (fort || (sz.pop > 6000 && ctx.hasWall && intake.tech >= 0.4) || bigCapital) {
     place("keep", fort ? ctx.core : polarT(R * 0.2, roam + 3), {
       rank: fort ? 0.01 : 0.12,
       name: fort ? "The citadel keep" : "The keep",
       maxR: R * 0.35,
       props: { about: "The strongest place in the town, and the last refuge in a siege." },
     });
-    if (fort || intake.capital)
+    if (fort || bigCapital)
       place("barracks", polarT(R * 0.16, roam + 4.2), {
         rank: 0.1,
         name: "Barracks",
         maxR: R * 0.4,
       });
   }
+  // A capital that has shrunk to a few hundred people keeps a hall, not a keep and barracks.
+  if (intake.capital && !bigCapital && !fort)
+    place("town-hall", polarT(sqR + 16, roam + 4), {
+      rank: 0.2,
+      name: "The headman's hall",
+      maxR: R * 0.3,
+    });
   if (intake.capital && sz.pop > 4000)
     place("palace", polarT(R * 0.24, roam + 1.4), {
       rank: 0.3,
@@ -1154,8 +1299,9 @@ export function landmarksOf(
         { rank: 0.1, name: "The smelter", maxR: 70 },
       );
   }
-  // The harbour.
-  if (g.coast) {
+  // The harbour: only where the sea is really at this place and the place is a port or by the sea.
+  const seaTown = intake.port || /coast|shore|mouth|sheltered/.test(intake.reasons.join(" "));
+  if (g.coast && seaTown) {
     const shore = shoreLine(ctx, R * 1.25);
     if (shore.length >= 3) {
       const len = Math.min(
@@ -1236,6 +1382,34 @@ export function landmarksOf(
           });
         }
       }
+    }
+  }
+  // A river town with no sea at its doorstep gets a landing on the bank, not piers.
+  const riverTown = intake.port || /river|confluence/.test(intake.reasons.join(" "));
+  if (g.river && riverTown && !(g.coast && seaTown) && cls !== "hamlet") {
+    const near = resample(g.river.points, 10)
+      .filter((p) => ctx.dp(p) < R * 1.2)
+      .sort((p, q) => ctx.dp(p) - ctx.dp(q))[0];
+    if (near) {
+      const nrm = perp(g.river.flow);
+      const toward =
+        Math.sign((ctx.core[0] - near[0]) * nrm[0] + (ctx.core[1] - near[1]) * nrm[1]) || 1;
+      const off = g.river.width / 2 + 2;
+      const a0: P = [near[0] + nrm[0] * toward * off, near[1] + nrm[1] * toward * off];
+      const fl = g.river.flow;
+      const stage: P[] = [
+        [a0[0] - fl[0] * 10, a0[1] - fl[1] * 10],
+        [a0[0] + fl[0] * 10, a0[1] + fl[1] * 10],
+      ];
+      out.push({
+        id: ids.of("quay", a0),
+        kind: "quay",
+        geom: "path",
+        stage: "landmarks",
+        points: stage,
+        rank: 0.02,
+        props: { name: "The landing", landmark: true, landing: true },
+      });
     }
   }
   void wall;
@@ -1339,7 +1513,7 @@ export function makePlan(a: PlanArgs): SitePlan {
 
   // 3. Districts and land use.
   const districtObjs = districtsOf(ctx, ids, site.edits);
-  const landUse = landUseOf(ctx, ways, ids);
+  const landUse = landUseOf(ctx, ways, ids, flat);
   const districtsMade = settle("districts", [...districtObjs, ...landUse]);
 
   // 6. Landmarks, then 5. buildings round them.

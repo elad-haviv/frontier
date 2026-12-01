@@ -192,6 +192,25 @@ export function buildSite(
     if (fate) fates.set(o.id, fate);
     else if (!decays(o)) fates.set(o.id, "removed");
   }
+  // A town is never an empty map in the year it is founded: a few homes stand round the square.
+  {
+    const founded = timeline.founded;
+    const want = Math.max(3, Math.round(timeline.popAt(founded) / 5));
+    const homes = objects
+      .filter((o) => o.stage === "buildings" && buildingKind(o.kind).home === true)
+      .filter((o) => !periods.has(o.id))
+      .sort((a, c) => a.rank - c.rank || a.id.localeCompare(c.id));
+    const standsAt = (sp: readonly Span[]): boolean =>
+      sp.some((q) => founded >= q.from && (q.to === null || founded < q.to));
+    let have = homes.filter((o) => standsAt(spans.get(o.id) ?? [])).length;
+    for (const o of homes) {
+      if (have >= want) break;
+      const sp = spans.get(o.id) ?? [];
+      if (sp.length === 0 || standsAt(sp)) continue;
+      spans.set(o.id, [{ from: founded, to: sp[0]!.to }, ...sp.slice(1)]);
+      have++;
+    }
+  }
   const subjects = new Map<string, Subject>();
   for (const o of objects) {
     const isWall = o.kind === "wall" && o.props["ring"] === "outer";
