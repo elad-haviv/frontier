@@ -489,7 +489,8 @@ test("the layers are in three groups where the map is wide, and one list where i
     .getByRole("group", { name: "Ground" })
     .getByRole("button")
     .allTextContents();
-  expect(ground).toEqual(["Satellite", "Land and sea", "Height", "Erosion"]);
+  // Plates (tectonics, optional) is the fourteenth layer, in the Ground group.
+  expect(ground).toEqual(["Satellite", "Land and sea", "Plates", "Height", "Erosion"]);
   await expect(row.getByRole("button", { name: "Resources" })).toHaveAttribute("title", /Shift\+1/);
   // Narrower: one button and a list.
   await page.setViewportSize({ width: 1100, height: 800 });
