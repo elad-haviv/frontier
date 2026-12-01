@@ -574,10 +574,9 @@ describe("stage status", () => {
     const s = d.sites.find((q) => q.id === id)!;
     expect(siteStageStatus(s, "streets")).toBe("settings");
     expect(siteStageStatus(s, "ground")).toBe("settings");
-    const house = b.objects.find((o) => o.stage === "buildings")!;
-    const d2 = updateInputs(d, (x) =>
-      moveObjectIn(x, id, house.id, [house.at![0] + 5, house.at![1]]),
-    );
+    const d2 = updateInputs(d, (x) => {
+      addObjectIn(x, id, "inn", [b.plan.ctx.core[0] + 60, b.plan.ctx.core[1] + 60], -100);
+    });
     expect(
       siteStageStatus(
         d2.sites.find((q) => q.id === id)!,

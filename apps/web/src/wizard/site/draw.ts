@@ -437,7 +437,8 @@ export function drawSite(
 
   // Buildings seen from far off: single plots are too small to read, so each block of them is one patch
   // of the colour that most of its plots have, cut by the streets. The pattern shows in the street network.
-  const farOff = vp.ppm < 0.35;
+  // (A handful of buildings, as in a founding year, are still drawn one by one.)
+  const farOff = vp.ppm < 0.35 && objs.length > 0 && view.standing.size > 0 && standingTotal(view) > 150;
   // Streets that lead nowhere yet are not drawn: a main street always, any other only where a building
   // stands within 30 m of it in the shown year.
   const stands = new Map<string, number>();
@@ -862,6 +863,12 @@ function drawContours(ctx: Ctx, b: SiteBuild, vp: SiteViewport): void {
   }
   ctx.stroke();
 }
+
+const standingTotal = (view: SiteView): number => {
+  let n = 0;
+  for (const c of view.standing.values()) n += c;
+  return n;
+};
 
 /** How far from the middle the town reaches in the shown year, in metres (a little roomy). */
 export function districtReach(b: SiteBuild, view: SiteView): number {

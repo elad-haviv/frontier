@@ -267,6 +267,27 @@ its place with a line that offers "Move my land". Volcanoes are red triangles dr
 pins. Stored data is unchanged except that a world that never set a history length now gets 100
 million years instead of 200.
 
+### Seventh review (see `stage-36-world-wizard-review-7.md`)
+
+Changed since (the site level): the ground follows the region. Sea water is only the region's own
+sea (three cells thick, so a river valley below the sea's level is not a sea) and what joins it;
+the shore bends only near that shore; closed hollows are raised or become marsh (at most 8%) or a
+backwater of the river; the river is one unbroken line to the sea, with a butt end that opens into it.
+A sea is brought in only when it lies just off the map and covers at most a quarter of it; a river
+town without a sea gets "The landing" instead of piers; the intake row says how far away the coast
+is. Districts are clipped to the town of the shown year and named on dry land; a capital that has
+shrunk to under 2,000 people has a headman's hall, not a keep and barracks; the Size row says "about
+N people now, M at its largest" (and "you set it" with the world's count); the founding year has at
+least `max(3, pop / 5)` homes standing; every road that enters gets a gate when a wall stands, in
+every pattern; the stage cards and the "as of" note count the shown year. The plan has five building
+colours (homes, trades, faith, rule, market) and a longer Key; streets keep at least 3, 2 and 1
+pixels and from far off the buildings are soft blocks cut by the streets; farmland is strips along
+the roads; the fallen are dashed outlines (overgrown ones only with the Ruins overlay). The time
+bar's track has a row of its own, the marks are one tab stop after the slider, close events are one
+mark with a count, there is one way to add an "event" (the bar's button opens the add row in "Time
+and events"), every year field is "years ago", and on a phone a picked object is a sheet over the
+map. Layer and stage names: Plan, Ground, Districts, Farmland. Stored data is unchanged.
+
 ### Region level
 
 - Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"
@@ -555,10 +576,14 @@ from before and checks the sites come out empty and nothing else changes.
   citadel. "By place" takes the culture's technology (grid needs iron or better, flat land and a
   planner), the attacks the place has known (two make it fortified) and the lie of the land.
 - The region knows ground to a cell (2 km on a province). The site uses its heights as the base and
-  adds finer relief and a bending shore from the world seed. When the surface says a place is a
-  port, or sited on a river, and the region's cells put the water just off the map, the site brings
-  the sea or the river in from the nearest region cell on that side, so a port has its harbour and
-  a river town its river. The roads of the region come in at the edge of the map and become the
+  adds finer relief and a bending shore from the world seed, near the real shore only. Water on the
+  map is the region's own sea or lake and what joins it: low ground that joins nothing becomes
+  marsh (dashes, at most 8% of the map) or, if the river runs through it, a backwater. Where the
+  surface says a place is a port and the region's sea (real sea, three cells thick, not a river
+  valley) lies just off the map (within two region cells of its edge), the site brings the sea in
+  (at most a quarter of the map); further away, the map has no sea and the intake says how far the
+  coast is. A harbour (quay, piers, boats) is built only with that sea; a river town gets a landing
+  on the bank. The roads of the region come in at the edge of the map and become the
   main streets, found by the cheapest way over the ground; a bridge stands where one crosses a
   river, and a gate where one meets the wall. With no road the site makes tracks of its own.
 - Mines: a deposit of the surface (ore, coal, stone, salt) within 40 km, or metal or coal among the

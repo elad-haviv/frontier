@@ -97,7 +97,7 @@
   display: grid;
   gap: 0.1rem;
   font-size: 0.8rem;
-  flex: 1 1 6rem;
+  flex: 1 1 10rem;
 }
 .si-life ol {
   margin: 0.2rem 0 0;
@@ -462,8 +462,18 @@
   border: 0;
   padding: 0;
 }
+.si-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.si-card h3 input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .si-card-x {
-  float: right;
+  order: 2;
+  flex: none;
   min-width: 2.4rem;
   min-height: 2.4rem;
   font-size: 1.3rem;

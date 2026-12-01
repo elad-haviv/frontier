@@ -271,11 +271,15 @@ export function SiteScreen({
   }, []);
 
   useEffect(() => {
-    if (selected && !phone)
-      window.setTimeout(
-        () => document.getElementById("si-card")?.scrollIntoView({ block: "nearest" }),
-        0,
-      );
+    if (!selected) return;
+    // The card is at the top of the panel (desktop) or a sheet over the map (phone): bring it into view.
+    window.setTimeout(
+      () =>
+        phone
+          ? document.querySelector(".si-map")?.scrollIntoView({ block: "nearest" })
+          : document.getElementById("si-card")?.scrollIntoView({ block: "nearest" }),
+      0,
+    );
   }, [selected, phone]);
 
   const first = useRef(true);
