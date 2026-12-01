@@ -925,7 +925,7 @@ function Wizard({ session }: { session: WizardSession }) {
         {selectedRow?.built && (
           <button
             type="button"
-            className="ww-run-first"
+            className="primary ww-run-first"
             disabled={working || selectedRow.locked}
             title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
             onClick={() => void session.runChain(selectedRow.id)}

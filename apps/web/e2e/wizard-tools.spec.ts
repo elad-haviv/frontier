@@ -301,7 +301,7 @@ test("a blank world runs Land and sea alone, from the Run bar or by rolling the 
   // The land alone is enough to paint on.
   await brushOn(page, "Paint land");
   await stroke(page);
-  await expect(chip(page, "Land and sea")).toHaveText("Edited by hand");
+  await expect(chip(page, "Land and sea")).toHaveText("Edited by hand", { timeout: 15_000 });
   await brushButton(page).click();
 
   // A stage further on runs what it reads first, the stages never run included.

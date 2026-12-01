@@ -184,6 +184,11 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
           {empty ? "Roll the land" : "Roll the land again"}
         </button>
       </div>
+      {empty && (
+        <p className="ww-hint">
+          Nothing is made yet. Roll the land to see what these settings give.
+        </p>
+      )}
       <Advanced>
         {s.source === "stack" ? (
           <NoiseStackEditor
@@ -202,7 +207,7 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
   );
 }
 
-export function HeightControls({ inputs, edit }: ControlsProps) {
+export function HeightControls({ inputs, edit, empty, run }: ControlsProps) {
   const s = inputs.stages.height;
   return (
     <>
@@ -235,9 +240,12 @@ export function HeightControls({ inputs, edit }: ControlsProps) {
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => edit("Roll again", (d) => void (d.stages.height.seedOffset = roll()))}
+          onClick={() => {
+            edit("Roll again", (d) => void (d.stages.height.seedOffset = roll()));
+            if (empty) run?.();
+          }}
         >
-          Roll the relief again
+          {empty ? "Roll the relief" : "Roll the relief again"}
         </button>
         <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
           {s.import ? "Replace the imported height map…" : "Import a height map…"}

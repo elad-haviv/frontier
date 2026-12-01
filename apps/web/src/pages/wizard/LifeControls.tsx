@@ -109,7 +109,15 @@ function counts(frame: ControlsProps["frame"]) {
   };
 }
 
-export function LifeControls({ inputs, edit, openPlanet, frame, sketch }: ControlsProps) {
+export function LifeControls({
+  inputs,
+  edit,
+  openPlanet,
+  frame,
+  sketch,
+  empty: unrun,
+  run,
+}: ControlsProps) {
   const s = inputs.stages.life;
   const p = inputs.planet;
   const complex = hasComplexLife(p.biosphere, inputs.mythMode);
@@ -178,12 +186,13 @@ export function LifeControls({ inputs, edit, openPlanet, frame, sketch }: Contro
         <button
           type="button"
           className="ww-ghost"
-          onClick={() =>
-            edit("Roll the species again", (d) => void (d.stages.life.seedOffset += 1))
-          }
+          onClick={() => {
+            edit("Roll the species again", (d) => void (d.stages.life.seedOffset += 1));
+            if (unrun) run?.();
+          }}
           title="Makes a different set of species from the same world. The made ones get new names; yours stay."
         >
-          Roll the species again
+          {unrun ? "Roll the species" : "Roll the species again"}
         </button>
         <p className="ww-hint">
           A different set of species from the same world. The ones the wizard made get new names;
