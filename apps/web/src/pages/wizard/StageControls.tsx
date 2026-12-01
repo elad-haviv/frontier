@@ -106,7 +106,7 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
         label="Land share"
         disabled={wholeGlobe}
         value={s.landFraction}
-        min={0.05}
+        min={0}
         max={0.8}
         step={0.01}
         format={pct}
@@ -187,6 +187,12 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
       {empty && (
         <p className="ww-hint">
           Nothing is made yet. Roll the land to see what these settings give.
+        </p>
+      )}
+      {!empty && s.landFraction === 0 && s.source !== "import" && (
+        <p className="ww-hint">
+          Land share is 0%, so the world is all sea. Paint land with the brush, or raise Land share
+          (or pick a preset) and roll the land again.
         </p>
       )}
       <Advanced>

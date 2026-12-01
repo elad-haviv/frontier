@@ -198,7 +198,13 @@ export function QuickStart({ session, state }: { session: WizardSession; state: 
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => setTools({ quickDismissed: true })}
+          title="A world that is all sea, to paint land on or to run stage by stage."
+          onClick={() => {
+            setTools({ quickDismissed: true });
+            // A blank world is all sea: something to paint land on at once.
+            void session.edit("Blank world", (d) => void (d.stages.crust.landFraction = 0));
+            void session.runStage("crust");
+          }}
         >
           Start from a blank world
         </button>

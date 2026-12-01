@@ -260,8 +260,9 @@ test("quick start can be set aside for a blank world, and the gallery comes back
   await open(page, project, id);
   await page.getByRole("button", { name: "Start from a blank world" }).click();
   await expect(page.getByRole("region", { name: "Quick start" })).toHaveCount(0);
-  await expect(page.getByText("An empty world.")).toBeVisible();
-  await build(page);
+  // A blank world is all sea, made at once, with the rest of the stages left empty.
+  await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(chip(page, "Heights")).toHaveText("Empty");
   await settled(page);
 
   await page.getByRole("button", { name: "Browse seeds…" }).click();
@@ -278,13 +279,12 @@ test("quick start can be set aside for a blank world, and the gallery comes back
   await expect(chip(page, "Biomes")).toHaveText("Generated", { timeout: 30_000 });
 });
 
-test("a blank world runs Land and sea alone, from the Run bar or by rolling the land, and the brush then paints", async ({
+test("an empty world runs Land and sea alone, from the Run bar or by rolling the land", async ({
   page,
 }, info) => {
-  const project = await ownProject(page, "Tools blank land", info.project.name);
+  const project = await ownProject(page, "Tools one stage", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await pickStage(page, "Land and sea");
 
   // Nothing is made yet, so there is nothing to paint on; the Run bar offers the stage beside the
@@ -296,13 +296,8 @@ test("a blank world runs Land and sea alone, from the Run bar or by rolling the 
   await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
   await expect(chip(page, "Heights")).toHaveText("Empty");
   await expect(bar.getByRole("button", { name: /Build from seed/ })).toHaveCount(0);
-  await settled(page);
-
-  // The land alone is enough to paint on.
-  await brushOn(page, "Paint land");
-  await stroke(page);
-  await expect(chip(page, "Land and sea")).toHaveText("Edited by hand", { timeout: 15_000 });
-  await brushButton(page).click();
+  await expect(page.getByRole("region", { name: "Quick start" })).toHaveCount(0);
+  await expect(brushButton(page)).toBeEnabled();
 
   // A stage further on runs what it reads first, the stages never run included.
   await pickStage(page, "Climate");
@@ -312,15 +307,50 @@ test("a blank world runs Land and sea alone, from the Run bar or by rolling the 
   await expect(chip(page, "Water")).toHaveText("Empty");
   await noSidewaysScroll(page);
 
-  // On another blank world, rolling the land makes it.
+  // On another empty world, rolling the land makes it.
   const other = await makeWorld(page, project, "Tools rolled");
   await open(page, project, other);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await pickStage(page, "Land and sea");
   await page.getByRole("button", { name: "Roll the land", exact: true }).click();
   await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Roll the land again" })).toBeVisible();
   await expect(brushButton(page)).toBeEnabled();
+});
+
+test("a blank world is all sea, and land can be painted on it at once", async ({ page }, info) => {
+  const project = await ownProject(page, "Tools blank sea", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await page.getByRole("button", { name: "Start from a blank world" }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(chip(page, "Heights")).toHaveText("Empty");
+  await settled(page);
+  await pickStage(page, "Land and sea");
+  await expect(page.getByText("Land share is 0%")).toBeVisible();
+
+  // All sea: more blue than red where the stroke will go.
+  const [r0, , b0] = await colourAt(page, 0.48, 0.5);
+  expect(b0).toBeGreaterThan(r0);
+
+  await brushOn(page, "Paint land");
+  await stroke(page);
+  await expect(chip(page, "Land and sea")).toHaveText("Edited by hand", { timeout: 15_000 });
+  await settled(page);
+  const [r, , b] = await colourAt(page, 0.48, 0.5);
+  expect(r).toBeGreaterThan(b);
+  await noSidewaysScroll(page);
+
+  // The world is saved as all sea with the stroke on it.
+  await expect
+    .poll(async () => {
+      // Until the first save the stored world holds only its seed.
+      const inputs = (await saved(page, project, id)) as unknown as {
+        stages?: { crust: { landFraction: number } };
+        edits?: unknown[];
+      };
+      return [inputs.stages?.crust.landFraction, (inputs.edits?.length ?? 0) > 0];
+    })
+    .toEqual([0, true]);
 });
 
 // ---- Brush ---------------------------------------------------------------------------------------
@@ -331,7 +361,6 @@ test("painting sea over land changes the map, marks the stage edited and downstr
   const project = await ownProject(page, "Tools crust", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await settled(page);
 
@@ -385,7 +414,6 @@ test("Alt does the opposite, and the brush follows the stage and says why it is 
   const project = await ownProject(page, "Tools modes", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
 
   // Before anything is built there is nothing to paint on.
   await brushButton(page).click({ force: true });
@@ -448,7 +476,6 @@ test("the raise brush changes the heights, the keys work, and Clear my edits ask
   const project = await ownProject(page, "Tools heights", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await pickStage(page, "Heights");
   await settled(page);
@@ -512,7 +539,6 @@ test("painting a biome changes the biomes and marks only that stage edited", asy
   const project = await ownProject(page, "Tools biomes", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await pickStage(page, "Biomes");
   await pickLayer(page, "Biomes");
@@ -543,7 +569,6 @@ test("a locked area is hatched, can be hidden and unlocked, and keeps its land w
   const project = await ownProject(page, "Tools lock", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await pickLayer(page, "Land and sea");
   await settled(page);
@@ -596,7 +621,6 @@ test("on a phone one finger paints and two fingers still pan and zoom", async ({
   const project = await ownProject(page, "Tools touch", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await settled(page);
   await brushOn(page, "Paint sea", 800);
@@ -640,7 +664,6 @@ test("import a land mask: the dialog previews it and audits it, and the world fo
   const project = await ownProject(page, "Tools mask", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await settled(page);
 
@@ -729,7 +752,6 @@ test("import a height map: black and white in metres, a detected sea grey, the a
   const project = await ownProject(page, "Tools heightmap", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await pickStage(page, "Heights");
   await settled(page);
@@ -798,7 +820,6 @@ test("a picture that is gone says so, and the stage can be picked again or made 
   const project = await ownProject(page, "Tools missing", info.project.name);
   const id = await makeWorld(page, project);
   await open(page, project, id);
-  await page.getByRole("button", { name: "Start from a blank world" }).click();
   await build(page);
   await page.getByRole("button", { name: "Import a mask…" }).click();
   await importDialog(page).getByLabel("Picture file").setInputFiles({
