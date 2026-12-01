@@ -486,6 +486,18 @@ export function drawSite(
         lc.fillStyle = col.fill;
         lc.fill();
       }
+      // Soften the patches into blocks, then cut the streets out of them (the cuts stay sharp).
+      const soft = document.createElement("canvas");
+      soft.width = lay.width;
+      soft.height = lay.height;
+      const sc = soft.getContext("2d");
+      if (sc) {
+        sc.filter = "blur(2.5px)";
+        sc.drawImage(lay, 0, 0);
+        sc.filter = "none";
+        lc.clearRect(0, 0, lay.width, lay.height);
+        lc.drawImage(soft, 0, 0);
+      }
       lc.globalCompositeOperation = "destination-out";
       lc.lineCap = "butt";
       lc.lineJoin = "round";

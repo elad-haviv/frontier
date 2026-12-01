@@ -1833,9 +1833,13 @@ function TimeStage({
   const addSelect = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     if (!addFocus) return;
-    addRow.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-    addSelect.current?.focus({ preventScroll: true });
-    onAddFocused();
+    // After the stage's own heading has taken focus on opening.
+    const t = window.setTimeout(() => {
+      addRow.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      addSelect.current?.focus({ preventScroll: true });
+      onAddFocused();
+    }, 60);
+    return () => window.clearTimeout(t);
   }, [addFocus]);
   const when = (y: number): string => (phone ? yearShort(y) : yearWords(y));
 
