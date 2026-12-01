@@ -9,6 +9,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../../nav.tsx";
 import { entryUrl } from "../../../api.ts";
 import { Icon } from "../../../components/ui/Icon.tsx";
+import { useDialogs } from "../../../components/Dialogs.tsx";
+import { statementsUsing } from "../../../wizard/travel/index.ts";
 import { ActionButton } from "../../../components/ui/ActionButton.tsx";
 import { useDeviceKeys } from "../../../aiKeys.ts";
 import { useProjectWork } from "../../../projectWork.ts";
@@ -302,6 +304,7 @@ function FeatureDetail({
   data: FeatureData;
 }) {
   const { session, state } = ctx;
+  const dialogs = useDialogs();
   const [name, setName] = useState(row.name ?? "");
   const [note, setNote] = useState(row.note);
   useEffect(() => setName(row.name ?? ""), [row.name]);
@@ -387,7 +390,18 @@ function FeatureDetail({
               ? "Removes the place for good (undo brings it back)"
               : "Hides it from now on, even when the stage runs again. It can be restored from Hidden."
           }
-          onClick={() => {
+          onClick={async () => {
+            // Story statements that name this place can no longer be checked once it is gone.
+            const used = statementsUsing(state.inputs.story, row.id);
+            if (used > 0) {
+              const ok = await dialogs.confirm({
+                title: `${row.user ? "Delete" : "Hide"} ${placeHeading(row)}?`,
+                body: `${used} story ${used === 1 ? "statement uses" : "statements use"} it and will not be checked. You can undo this.`,
+                action: row.user ? "Delete" : "Hide",
+                danger: true,
+              });
+              if (!ok) return;
+            }
             setFeaturesUi({ selected: null });
             void session.edit(row.user ? "Delete a place" : "Hide a place", (d) =>
               deleteIn(d, row),

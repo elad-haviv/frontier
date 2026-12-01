@@ -458,3 +458,18 @@ describe("the four seasons", () => {
     );
   });
 });
+
+describe("calibration of ships", () => {
+  it("sails 90 to 150 km a day with a fair wind", () => {
+    const w = plain();
+    const x = planRoute(w, {
+      from: at(0.18, -0.6),
+      to: at(0.18, 0.6),
+      mode: "ship",
+      season: "summer",
+    });
+    if (!x.ok) throw new Error(x.reason);
+    expect(x.km / x.days).toBeGreaterThan(90);
+    expect(x.km / x.days).toBeLessThan(150);
+  });
+});

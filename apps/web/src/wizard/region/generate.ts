@@ -739,13 +739,29 @@ function cellsToVecs(g: LocalGrid, cells: readonly number[]): Vec3[] {
   return cells.map((c) => localVec(g, c));
 }
 
-/** Cells of a way, thinned for saving and drawing (every cell is kept at the ends and the bends). */
-function thin(cells: readonly number[], keep: number): number[] {
-  if (cells.length <= keep) return [...cells];
-  const out: number[] = [];
-  for (let k = 0; k < keep; k++)
-    out.push(cells[Math.round((k * (cells.length - 1)) / (keep - 1))]!);
-  return out;
+/**
+ * Cells of a way, thinned for saving and drawing: the ends and every bend are kept, and a straight
+ * run (the same step from cell to cell) is left to the line between its two ends, which crosses
+ * exactly the cells the way did. So the road laid down from these points is the way itself, and a
+ * walker on it is on a road. Over `cap` points the way is thinned evenly (and is then only close).
+ */
+function thin(cells: readonly number[], cap: number, side: number): number[] {
+  if (cells.length <= 2) return [...cells];
+  const out: number[] = [cells[0]!];
+  let dx = (cells[1]! % side) - (cells[0]! % side);
+  let dy = Math.floor(cells[1]! / side) - Math.floor(cells[0]! / side);
+  for (let k = 1; k + 1 < cells.length; k++) {
+    const ndx = (cells[k + 1]! % side) - (cells[k]! % side);
+    const ndy = Math.floor(cells[k + 1]! / side) - Math.floor(cells[k]! / side);
+    if (ndx !== dx || ndy !== dy) out.push(cells[k]!);
+    dx = ndx;
+    dy = ndy;
+  }
+  out.push(cells[cells.length - 1]!);
+  if (out.length <= cap) return out;
+  const even: number[] = [];
+  for (let k = 0; k < cap; k++) even.push(out[Math.round((k * (out.length - 1)) / (cap - 1))]!);
+  return even;
 }
 
 // ---- Applying the author's edits ------------------------------------------------------------------------------------------
@@ -1115,7 +1131,7 @@ function makeRoads(
         }
         if (way.length < 2) continue;
         mark(way, road.cls);
-        const pts2 = cellsToVecs(g, thin(way, 80));
+        const pts2 = cellsToVecs(g, thin(way, 300, g.side));
         features.push({
           id: `${road.id}@${spec.id}`,
           kind: "road",
@@ -1179,7 +1195,7 @@ function makeRoads(
         use[c] = Math.min(255, use[c]! + 1);
       }
       mark(p.path, 1);
-      const pts2 = cellsToVecs(g, thin(p.path, 40));
+      const pts2 = cellsToVecs(g, thin(p.path, 300, g.side));
       const mid = pts2[Math.floor(pts2.length / 2)]!;
       features.push({
         id: idFor(seed, "road", mid),

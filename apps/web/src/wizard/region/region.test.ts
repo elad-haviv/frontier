@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellAt, makeGrid } from "../core/grid.ts";
+import { cellAt, makeGrid, sample } from "../core/grid.ts";
 import { type Feature, type PointFeature, updateInputs } from "../core/worldState.ts";
 import { type Vec3, angleBetween, latLonToVec, normalise } from "../core/util.ts";
 import { planRoute } from "../travel/model.ts";
@@ -456,3 +456,176 @@ describe("travel in a region", () => {
 });
 
 void ({} as Feature);
+
+describe("a region is a country, not a handful of dots", () => {
+  it("holds about the people the surface says live there, in towns, named villages and hamlets", async () => {
+    const { inputs, surface, id } = await setup(200);
+    const r = buildRegion(surface, inputs, regionById(inputs, id)!)!;
+    // The surface's own people over the patch, summed on a grid of its own (not the build's).
+    const sg = makeGrid(surface.n);
+    const pop = surface.rasters["civilisations.population"] as Float32Array;
+    const probe = makeLocalGrid(
+      regionById(inputs, id)!.centre as Vec3,
+      200,
+      48,
+      6371 * inputs.planet.radiusEarth,
+    );
+    let surfacePeople = 0;
+    for (let i = 0; i < probe.count; i++)
+      surfacePeople +=
+        sample(sg, pop, [probe.x[i]!, probe.y[i]!, probe.z[i]!]) * probe.cellKm * probe.cellKm;
+    expect(surfacePeople).toBeGreaterThan(100000);
+    const named = (r.made.villages as PointFeature[]).reduce(
+      (s, f) => s + Number(f.props["pop"]),
+      0,
+    );
+    const towns = r.features
+      .filter((f): f is PointFeature => f.kind === "settlement" && f.props["scale"] === "surface")
+      .reduce((s, f) => s + Number(f.props["pop"] ?? 0), 0);
+    const total = towns + named + r.hamlets.count * r.hamlets.each;
+    expect(total / surfacePeople).toBeGreaterThan(0.75);
+    expect(total / surfacePeople).toBeLessThan(1.25);
+    expect(r.people.total / r.people.surface).toBeGreaterThan(0.75);
+    expect(r.people.total / r.people.surface).toBeLessThan(1.25);
+  });
+
+  it("has a village every few km on farmland, spaced, with a market town to a few hundred km2", async () => {
+    const { inputs, surface, id } = await setup(200);
+    const r = buildRegion(surface, inputs, regionById(inputs, id)!)!;
+    const km2 = 200 * 200;
+    // Many unnamed villages, and named ones at the rate of one to a few hundred km2 of good land.
+    expect(r.hamlets.count).toBeGreaterThan(km2 / 60);
+    expect(r.hamlets.positions.length / 3).toBeGreaterThan(km2 / 90);
+    expect(r.made.villages.length).toBeGreaterThanOrEqual(30);
+    expect(r.made.villages.length).toBeLessThanOrEqual(100);
+    // No two unnamed villages are closer than 2.5 km.
+    const p = r.hamlets.positions;
+    for (let a = 0; a < Math.min(300, p.length / 3); a++)
+      for (let b = a + 1; b < Math.min(300, p.length / 3); b++) {
+        const d =
+          angleBetween(
+            [p[a * 3]!, p[a * 3 + 1]!, p[a * 3 + 2]!],
+            [p[b * 3]!, p[b * 3 + 1]!, p[b * 3 + 2]!],
+          ) * r.radiusKm;
+        expect(d).toBeGreaterThan(2.4);
+      }
+  });
+
+  it("builds a province and a kingdom at normal and fine detail in a few seconds", async () => {
+    const { inputs, surface } = await builtSurface(48213, 96);
+    const town = surface.features.find((f) => f.kind === "settlement" && f.geom === "point")!;
+    const centre = (town as PointFeature).position as Vec3;
+    const times: string[] = [];
+    for (const [km, n] of [
+      [200, 96],
+      [200, 144],
+      [500, 96],
+      [500, 144],
+      [1000, 144],
+    ] as const) {
+      const d = updateInputs(inputs, (x) => void addRegionIn(x, centre, km, n));
+      const t0 = performance.now();
+      const r = buildRegion(surface, d, d.regions[0]!)!;
+      const ms = performance.now() - t0;
+      times.push(
+        `${km} km at ${n}: ${Math.round(ms)} ms (${r.made.villages.length} named, ${r.hamlets.count} hamlets)`,
+      );
+      expect(ms).toBeLessThan(n === 144 ? 4000 : 2500);
+    }
+    console.info(`region build times: ${times.join("; ")}`);
+  }, 120000);
+});
+
+describe("names and edges of a region", () => {
+  it("never reuses a name from the surface or from another region", async () => {
+    const { inputs, surface, id, centre } = await setup(500);
+    // A second region that overlaps the first and reaches beyond it.
+    const east = normalise([centre[0] + 0.02, centre[1], centre[2]]);
+    let id2 = "";
+    const two = updateInputs(inputs, (x) => void (id2 = addRegionIn(x, east, 400).id));
+    const a = buildRegion(surface, two, regionById(two, id)!)!;
+    const b = buildRegion(surface, two, regionById(two, id2)!)!;
+    const surfaceNames = new Set(
+      surface.features.flatMap((f) =>
+        typeof f.props["name"] === "string" ? [f.props["name"].toLowerCase()] : [],
+      ),
+    );
+    const own = (r: typeof a) =>
+      r.features.filter(
+        (f): f is PointFeature => f.geom === "point" && f.props["scale"] !== "surface",
+      );
+    const namesA = new Map(own(a).map((f) => [f.id, String(f.props["name"]).toLowerCase()]));
+    const namesB = new Map(own(b).map((f) => [f.id, String(f.props["name"]).toLowerCase()]));
+    expect(namesA.size).toBeGreaterThan(20);
+    for (const name of [...namesA.values(), ...namesB.values()])
+      expect(surfaceNames.has(name), name).toBe(false);
+    // Within a region, and between two, a name belongs to one place.
+    expect(new Set(namesA.values()).size).toBe(namesA.size);
+    expect(new Set(namesB.values()).size).toBe(namesB.size);
+    const byName = new Map<string, string>();
+    for (const [pid, name] of namesA) byName.set(name, pid);
+    for (const [pid, name] of namesB) {
+      const other = byName.get(name);
+      if (other !== undefined) expect(other, name).toBe(pid);
+    }
+    // The same place (the same id, where villages of the two happen to stand together) keeps its name.
+    for (const [pid, name] of namesA) if (namesB.has(pid)) expect(namesB.get(pid)).toBe(name);
+  });
+
+  it("gives a village the author adds a name at once", async () => {
+    const { inputs, surface, id, centre } = await setup(500);
+    let added = "";
+    const d = updateInputs(inputs, (x) => void (added = addInRegion(x, id, "villages", centre)));
+    const r = buildRegion(surface, d, regionById(d, id)!)!;
+    const f = r.features.find((x) => x.id === added) as PointFeature;
+    expect(String(f.props["name"]).length).toBeGreaterThan(1);
+  });
+
+  it("does not draw a biome edge as a straight line along a surface cell", async () => {
+    const { inputs, surface, id } = await setup(200);
+    const r = buildRegion(surface, inputs, regionById(inputs, id)!)!;
+    const s = r.grid.side;
+    let longest = 0;
+    // Runs of boundary between two kinds of ground along a row or a column of cells.
+    for (const vertical of [false, true]) {
+      for (let line = 0; line < s - 1; line++) {
+        let run = 0;
+        for (let k = 0; k < s; k++) {
+          const a = vertical ? k * s + line : line * s + k;
+          const b = vertical ? k * s + line + 1 : (line + 1) * s + k;
+          const edge =
+            r.height[a]! > r.seaLevelM && r.height[b]! > r.seaLevelM && r.biome[a] !== r.biome[b];
+          run = edge ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+      }
+    }
+    // A surface cell is about 48 cells wide here: a straight edge would run most of that.
+    expect(longest).toBeLessThan(s / 5);
+  });
+});
+
+describe("the way drawn and the way measured agree", () => {
+  it("counts a walk along a village track as a walk on a road, in its own words", async () => {
+    const { inputs, surface, id } = await setup(200);
+    const r = buildRegion(surface, inputs, regionById(inputs, id)!)!;
+    const tracks = r.made.roads.filter(
+      (f) => f.geom === "path" && f.props["scale"] === "village" && f.points.length >= 4,
+    );
+    expect(tracks.length).toBeGreaterThan(2);
+    let checked = 0;
+    for (const f of tracks.slice(0, 12)) {
+      if (f.geom !== "path") continue;
+      const a = f.points[0] as Vec3;
+      const z = f.points[f.points.length - 1] as Vec3;
+      const route = planRoute(r.travel, { from: a, to: z, mode: "foot", season: "summer" });
+      if (!route.ok || route.km < 6) continue;
+      checked++;
+      expect(route.roadKm / route.km, String(f.props["name"])).toBeGreaterThan(0.6);
+      // The breakdown names the kinds of road, not one "On a road".
+      expect(route.breakdown.some((x) => /road|track/i.test(x.label))).toBe(true);
+      expect(route.breakdown.some((x) => x.label === "On a road")).toBe(false);
+    }
+    expect(checked).toBeGreaterThan(1);
+  });
+});

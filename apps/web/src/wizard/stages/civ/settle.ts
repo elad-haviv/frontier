@@ -19,11 +19,8 @@ import { religionForNew } from "./culture.ts";
 import { type Sim, aliveSettlements, emit, keyed, kmBetween, techOf } from "./world.ts";
 
 const MIN_SCORE = 0.12;
-/**
- * The chance a small, old place is given up in 60 years (more in a warlike world). Was 0.01 while
- * the shortest-path search skipped half the cells; 0.022 gives the same 2.5 ruins a world on average.
- */
-const ABANDON_PER_60_YEARS = 0.022;
+/** The chance a small, old place is given up in 60 years (more in a warlike world). */
+const ABANDON_PER_60_YEARS = 0.01;
 /** The biggest place holds this share of what its catchment would give it... */
 const RANK_TOP = 0.4;
 /** ...and the k-th place is that divided by k to the power of this (1 is Zipf's law). */

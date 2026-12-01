@@ -1064,7 +1064,18 @@ export function RegionScreen({
                 overlays={overlays}
                 names={names}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={(id) => {
+                  // With the travel tool open, a click on a place sets an end: the first empty one, else To.
+                  const place =
+                    id && stage === "travel" ? world?.places.find((p) => p.id === id) : undefined;
+                  if (!place) return setSelected(id);
+                  const end = !storyUi.a ? "a" : "b";
+                  setStoryUi({
+                    [end]: { id: place.id, label: place.name, position: place.position },
+                    focus: null,
+                  });
+                  flashField(end);
+                }}
                 draw={story.shown}
                 pick={pick}
                 fit={fit}

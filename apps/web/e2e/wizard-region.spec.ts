@@ -33,8 +33,25 @@ async function chooseRoute(page: Page, from = 1): Promise<void> {
   throw new Error("no two places with a way between them");
 }
 
-const daysOf = async (page: Page): Promise<number> =>
-  parseFloat(((await page.getByTestId("travel-days").textContent()) ?? "").replace(/,/g, ""));
+/** The days in the big line ("about 52 days (about 7 weeks)", "6.5 days"): the first number. */
+const daysOf = async (page: Page): Promise<number> => {
+  const text = ((await page.getByTestId("travel-days").textContent()) ?? "").replace(/,/g, "");
+  return parseFloat(/[\d.]+/.exec(text)?.[0] ?? "NaN");
+};
+
+/** How many pixels of the surface map are the yellow of a route on foot or horse. */
+const routePixels = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>(".ww-canvas");
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return 0;
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4)
+      if (d[i]! > 245 && d[i + 1]! > 215 && d[i + 1]! < 240 && d[i + 2]! > 100 && d[i + 2]! < 140)
+        n++;
+    return n;
+  });
 
 test("travel times, story constraints and regions", async ({ page }, info) => {
   test.setTimeout(420_000);
@@ -54,6 +71,26 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     await chooseRoute(page);
     const foot = await daysOf(page);
     expect(foot).toBeGreaterThan(0);
+    // The surface's times are rough, and the screen says so; the four seasons are side by side.
+    await expect(page.getByTestId("travel-approx")).toContainText("about a fifth");
+    await expect(page.getByTestId("season-strip")).toContainText("Summer");
+    // The map has turned to the route, so the line is on the screen, not round the back.
+    await expect.poll(() => routePixels(page), { timeout: 10_000 }).toBeGreaterThan(20);
+    // Picking an end on the map: the map is brought into view, a bar says what a click does, and
+    // Escape (or Cancel) ends it with the focus back on the button.
+    const pickFrom = page.getByRole("button", { name: "Pick from on the map" });
+    await pickFrom.click();
+    await expect(page.locator(".ww-pickbar")).toContainText("Tap the map to set From");
+    const mapBox = (await page.locator(".ww-map").boundingBox())!;
+    const view = page.viewportSize()!;
+    expect(mapBox.y).toBeGreaterThanOrEqual(-4);
+    expect(mapBox.y + Math.min(mapBox.height, 200)).toBeLessThanOrEqual(view.height);
+    await page.keyboard.press("Escape");
+    await expect(pickFrom).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".ww-pickbar")).toHaveCount(0);
+    await pickFrom.click();
+    await page.locator(".ww-pickbar").getByRole("button", { name: "Cancel" }).click();
+    await expect(pickFrom).toHaveAttribute("aria-pressed", "false");
     const table = page.locator(".st-breakdown");
     await expect(table).toBeVisible();
     await expect(table.locator("tbody tr").first()).toBeVisible();
@@ -83,11 +120,16 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     await page.getByRole("button", { name: "Add: travel time" }).click();
     // Too tight for any way: half a day.
     await page.getByText("Edit the statement").last().click();
-    await page.getByLabel("Days").last().fill("0.5");
+    // The field can be cleared and typed again: no digits stay behind, and no number is glued on.
+    const days = page.getByLabel("Days").last();
+    await days.fill("");
+    await days.pressSequentially("30");
+    await expect(days).toHaveValue("30");
+    await days.fill("0.5");
     const fails = page.locator(".st-item.is-fails");
     await expect(fails).toHaveCount(1);
-    await expect(page.getByTestId("story-tally")).toContainText("1 holds");
-    await expect(page.getByTestId("story-tally")).toContainText("1 fails");
+    await expect(page.getByTestId("story-tally")).toContainText("Holds: 1");
+    await expect(page.getByTestId("story-tally")).toContainText("Fails: 1");
     await expect(fails.locator(".st-why li").first()).toContainText("too long");
     await expect(fails.locator(".st-fixes")).toContainText("What could change");
     await noSidewaysScroll(page);
@@ -110,6 +152,9 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     const box = (await canvas.boundingBox())!;
     await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(page.getByRole("group", { name: "The area picked" })).toBeVisible();
+    // Before opening it, the area says what it holds, and what a region keeps from the surface.
+    await expect(page.getByTestId("region-area")).toContainText("land");
+    await expect(page.locator(".rg-inherit")).toContainText("follow it when it changes");
     await page.getByRole("button", { name: "Province", exact: true }).click();
     await noSidewaysScroll(page);
     // Centre it on a place instead, so it has something in it.
@@ -119,8 +164,12 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     regionUrl = page.url();
     expect(regionUrl).toContain("level=region");
     await expect(page.getByTestId("region-canvas")).toBeVisible();
+    // Opening a region lands at the top, with its name and its map in view.
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(8);
+    await expect(page.getByRole("textbox", { name: "Region name" })).toBeInViewport();
+    await expect(page.getByTestId("region-canvas")).toBeInViewport({ ratio: 0.3 });
     await expect(page.locator(".rg-pipeline .ww-stage")).toHaveCount(6);
-    await expect(page.locator(".ww-crumbs, .ww-head-links")).toContainText(/Surface/);
+    await expect(page.locator(".ww-crumbs, .ww-head-links")).toContainText(/Surface/i);
     await expect(page.locator(".rg-place-list li").first()).toBeVisible({ timeout: 30_000 });
     await noSidewaysScroll(page);
   });
@@ -128,6 +177,13 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
   await test.step("the region has its stages, layers and places", async () => {
     for (const l of ["Heights", "Biomes", "Land use", "States", "Terrain"]) {
       await page.getByRole("button", { name: l, exact: true }).click();
+      // The key says what each layer's colours mean.
+      await page.getByTestId("region-canvas").scrollIntoViewIfNeeded();
+      const key = page.locator(".rg-legend");
+      if (!(await key.evaluate((el) => (el as HTMLDetailsElement).open)))
+        await key.locator("summary").click();
+      await expect(page.getByTestId("region-key").locator("li")).not.toHaveCount(0);
+      if (l === "Heights") await expect(page.getByTestId("region-key")).toContainText("(highest)");
     }
     await page.locator(".rg-pipeline .ww-stage-pick").nth(1).click();
     await expect(page.getByRole("heading", { name: "2. Small settlements" })).toBeVisible();
@@ -179,7 +235,7 @@ test("travel times, story constraints and regions", async ({ page }, info) => {
     await expect(page.locator(".st-item")).toHaveCount(1);
     // Back to the surface through the breadcrumb (or the phone's link).
     await page
-      .getByRole("button", { name: /Surface/ })
+      .getByRole("button", { name: /surface/i })
       .first()
       .click();
     await expect(page.locator(".ww-map")).toBeVisible();

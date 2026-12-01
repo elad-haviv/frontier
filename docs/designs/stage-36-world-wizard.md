@@ -225,6 +225,16 @@ here. Code: `apps/web/src/wizard/travel/` (the tool and the statements), `apps/w
   borders, peoples and sizes, and a statement's proposals going up from a region to the surface. A
   "Coming later" line says so.
 
+### Fourth review (see `stage-36-world-wizard-review-4.md`)
+
+Changed since: the shortest-path search stores and compares in one precision (state reach, settling
+and routes of Civilisations moved; `OUTER_PER_TECH` 12 to 1.35); the travel tool has its own ground
+costs (`travel/ground.ts`: lakes are boats, climb is time by the metre, rivers are delays) and a
+travelling day of eight hours; surface times are rounded to whole days from three, say "about" and
+carry a plain footnote; the four seasons are compared; a region has named market towns plus unnamed
+villages and hamlets drawn as dots whose people add up to the surface's, names are unique across the
+world, biomes and fields have curved edges, the Key works, and the map turns to a route or an area.
+
 ### Region level
 
 - Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"
