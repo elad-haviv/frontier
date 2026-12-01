@@ -595,7 +595,7 @@ function districtsOf(ctx: PlanCtx, ids: Ids, edits: readonly SiteEdit[]): SiteOb
 // ---- Land use ------------------------------------------------------------------------------------------------------
 
 /** Whether two rotated rectangles (centre, long-axis angle, half length, half width) overlap. */
-function rectsOverlap(
+export function rectsOverlap(
   a: { c: P; ang: number; hl: number; hw: number },
   b: { c: P; ang: number; hl: number; hw: number },
 ): boolean {

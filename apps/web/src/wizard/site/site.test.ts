@@ -10,6 +10,7 @@ import { addRegionIn, regionById } from "../region/edits.ts";
 import { buildRegion } from "../region/generate.ts";
 import { cellOf, settleHollows } from "./ground.ts";
 import { buildingKind } from "./kinds.ts";
+import { rectsOverlap } from "./layout.ts";
 import { resample, simplify } from "./geom.ts";
 import {
   type SiteBuild,
@@ -28,6 +29,7 @@ import {
   setSiteIn,
   setStageLock,
   siteGeoJson,
+  siteStageStatus,
   viewAt,
 } from "./index.ts";
 
@@ -303,6 +305,26 @@ describe("terrain awareness", () => {
     expect(seen).toBeGreaterThan(10);
   });
 
+  it("lays the fields as strips that share edges and never overlap", async () => {
+    const { b } = await make(4);
+    const fields = b.objects.filter((o) => o.kind === "field");
+    expect(fields.length).toBeGreaterThan(20);
+    for (const f of fields) {
+      expect(f.size![0]).toBeGreaterThanOrEqual(60);
+      expect(f.size![1]).toBeLessThanOrEqual(41);
+      expect(f.size![0]).toBeGreaterThan(f.size![1] * 1.8);
+      expect(b.ground.water[cellOf(b.ground, f.at!)]).toBe(0);
+    }
+    const r = fields.slice(0, 150).map((f) => ({
+      c: f.at!,
+      ang: f.angle ?? 0,
+      hl: f.size![0] / 2,
+      hw: f.size![1] / 2,
+    }));
+    for (let i = 0; i < r.length; i++)
+      for (let j = i + 1; j < r.length; j++) expect(rectsOverlap(r[i]!, r[j]!)).toBe(false);
+  });
+
   it("gives a hamlet facts that agree: no keep or barracks, and no more people now than at its largest", async () => {
     const { towns } = await world();
     const cap = towns.findIndex(
@@ -539,6 +561,29 @@ describe("keyframes and edits", () => {
     expect(["standing", "damaged", "burnt", "empty", "abandoned", "ruined", "overgrown"]).toContain(
       f.properties["state"],
     );
+  });
+});
+
+describe("stage status", () => {
+  it("calls a pattern or a width 'your settings' and keeps 'edited' for edits on the map", async () => {
+    const { b, inputs, id } = await make(0);
+    expect(siteStageStatus(b.spec, "streets")).toBe("generated");
+    const d = updateInputs(inputs, (x) => {
+      setSiteIn(x, id, { pattern: "grid", widthM: 1500 });
+    });
+    const s = d.sites.find((q) => q.id === id)!;
+    expect(siteStageStatus(s, "streets")).toBe("settings");
+    expect(siteStageStatus(s, "ground")).toBe("settings");
+    const house = b.objects.find((o) => o.stage === "buildings")!;
+    const d2 = updateInputs(d, (x) =>
+      moveObjectIn(x, id, house.id, [house.at![0] + 5, house.at![1]]),
+    );
+    expect(
+      siteStageStatus(
+        d2.sites.find((q) => q.id === id)!,
+        "buildings",
+      ),
+    ).toBe("edited");
   });
 });
 
