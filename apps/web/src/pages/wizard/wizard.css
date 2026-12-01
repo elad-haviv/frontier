@@ -976,6 +976,9 @@
   background: var(--accent);
   color: var(--paper-raised);
 }
+.ww-segment label {
+  position: relative;
+}
 .ww-segment input {
   position: absolute;
   opacity: 0;
