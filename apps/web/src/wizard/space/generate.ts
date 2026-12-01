@@ -4,7 +4,7 @@
  * clock or the screen; the same seed and inputs give the same result.
  *
  * Each call also records what the stage was made against (a stamp of the stages it reads), so
- * that a later change upstream shows the stage as "not up to date" and offers to run it again.
+ * that a later change upstream shows the stage as "out of date" and offers to run it again.
  */
 import { type Vec3, hashString, makeRng, stableHash } from "../core/util.ts";
 import { deriveSources } from "../system/derive.ts";

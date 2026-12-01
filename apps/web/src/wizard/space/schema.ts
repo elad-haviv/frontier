@@ -457,7 +457,7 @@ export const spaceSchema = z.object({
   systems: systemsRecord,
   /**
    * Which stages were run, and what they were run against: a stage whose stamp no longer matches
-   * what it reads is "not up to date".
+   * what it reads is "out of date".
    */
   made: z.record(z.string()).catch(() => ({})),
   /** Which stages were changed by hand since they were last made. */

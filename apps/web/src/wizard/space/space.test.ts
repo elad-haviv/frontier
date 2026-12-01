@@ -276,7 +276,7 @@ describe("space level: locks, hand work and what is out of date", () => {
     void ctx;
   });
 
-  it("marks what follows as not up to date when the galaxy changes, and runs it again from there", () => {
+  it("marks what follows as out of date when the galaxy changes, and runs it again from there", () => {
     const w = made();
     const rows0 = spaceStageRows(w.space!, makeContextOf(w));
     expect(rows0.every((r) => r.status === "generated")).toBe(true);

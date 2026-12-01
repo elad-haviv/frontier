@@ -447,7 +447,7 @@ export interface SpaceStageRow {
   short: string;
   status: StageStatus;
   locked: boolean;
-  /** The reason it is not up to date, in words. */
+  /** The reason it is out of date, in words. */
   why?: string;
 }
 
@@ -462,7 +462,7 @@ const WHY: Record<SpaceStageId, string> = {
   events: "The stars or the objects changed.",
 };
 
-/** The status of every stage: locked, not up to date, edited by hand, made or empty. */
+/** The status of every stage: locked, out of date, edited by hand, made or empty. */
 export function spaceStageRows(s: SpaceInputs, ctx: MakeContext): SpaceStageRow[] {
   return SPACE_STAGES.map((d) => {
     const locked = s.locks[d.id] === true;

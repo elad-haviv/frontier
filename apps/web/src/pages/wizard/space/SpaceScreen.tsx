@@ -321,7 +321,7 @@ export function SpaceScreen({
             <ol onKeyDown={onRovingKey}>{rows.map(stageButton)}</ol>
             <p className="ws-hint">
               Each stage reads the ones above it: change the galaxy and the stars, the sky and the
-              routes become "not up to date" until you make them again.
+              routes become "out of date" until you make them again.
             </p>
           </nav>
 

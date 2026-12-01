@@ -78,7 +78,7 @@ export function StageActions({
       )}
       {row.status === "stale" && (
         <p className="sp-stale" role="status" data-testid="stale-note">
-          Not up to date. {row.why}
+          Out of date. {row.why}
         </p>
       )}
       <div className="sp-buttons">
