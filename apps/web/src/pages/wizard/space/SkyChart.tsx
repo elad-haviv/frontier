@@ -5,11 +5,18 @@
  * The list under the chart does the same for a keyboard.
  */
 import { useMemo } from "react";
-import { type Constellation, type SkyField, type SkyStar } from "../../../wizard/space/index.ts";
+import {
+  type Constellation,
+  type SkyField,
+  type SkyStar,
+  wrapPi,
+} from "../../../wizard/space/index.ts";
 
 const W = 360;
 const H = 180;
-const x = (l: number): number => ((l / Math.PI + 1) / 2) * W;
+/** Longitude (−π…π, 0 at the galaxy's centre once shifted) to the chart's width. */
+export const chartX = (l: number, centreL: number): number =>
+  ((wrapPi(l - centreL) / Math.PI + 1) / 2) * W;
 const y = (b: number): number => (0.5 - b / Math.PI) * H;
 
 export function SkyChart({
@@ -28,6 +35,8 @@ export function SkyChart({
   drawing: boolean;
   onPickStar: (id: string) => void;
 }) {
+  const centreL = field.band?.centreL ?? 0;
+  const x = (l: number): number => chartX(l, centreL);
   const byId = useMemo(() => new Map(field.stars.map((s) => [s.id, s])), [field]);
   const strength = field.band?.strength ?? 0.1;
   const half = ((field.band?.halfWidth ?? 0.25) / Math.PI) * H;
@@ -54,7 +63,7 @@ export function SkyChart({
         c.lines.map(([a, b], i) => {
           const sa = byId.get(a);
           const sb = byId.get(b);
-          if (!sa || !sb || Math.abs(sa.l - sb.l) > Math.PI) return null;
+          if (!sa || !sb || Math.abs(x(sa.l) - x(sb.l)) > W / 2) return null;
           return (
             <line
               key={`${c.id}-${i}`}
@@ -90,7 +99,9 @@ export function SkyChart({
       {constellations.map((c) => {
         const used = c.stars.map((id) => byId.get(id)).filter((s): s is SkyStar => !!s);
         if (!used.length) return null;
-        const lx = used.reduce((p, s) => p + x(s.l), 0) / used.length;
+        // Average the places relative to the first star, so a figure across the chart's edge keeps its label together.
+        const x0 = x(used[0]!.l);
+        const lx = x0 + used.reduce((p, s) => p + wrapPi(s.l - used[0]!.l), 0) / used.length / Math.PI * (W / 2);
         const ly = Math.min(...used.map((s) => y(s.b))) - 4;
         return (
           <text key={c.id} x={lx} y={ly} textAnchor="middle" className="sp-label sp-label-chart">

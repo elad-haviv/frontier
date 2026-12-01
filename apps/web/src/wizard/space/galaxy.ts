@@ -34,7 +34,8 @@ export function armAngle(g: Galaxy, k: number, rn: number): number {
   return base + (k * TAU) / g.arms + Math.log(Math.max(rn, start) / start) / Math.tan(pitchRad(g));
 }
 
-const wrapPi = (a: number): number => {
+/** An angle brought into (-π, π]. */
+export const wrapPi = (a: number): number => {
   let x = a % TAU;
   if (x > Math.PI) x -= TAU;
   if (x < -Math.PI) x += TAU;

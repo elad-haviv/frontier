@@ -41,6 +41,7 @@ import {
   stampOf,
   toggleLine,
   toggleSpaceLock,
+  wrapPi,
   travelBetween,
   unreachablePlanes,
 } from "./index.ts";
@@ -460,5 +461,53 @@ describe("space level: worlds saved before it existed", () => {
     const back = parseInputs(serialiseInputs(w));
     expect(serialiseInputs(back)).toBe(serialiseInputs(w));
     expect(defaultSpace().planes.length).toBe(1);
+  });
+});
+
+describe("space level: review 8, the sky chart's longitudes", () => {
+  it("every star's longitude is inside -π…π, spread over both halves of the chart centred on the galaxy", () => {
+    const field = skyFieldFor(made())!;
+    const c = field.band!.centreL;
+    const xs = field.stars.map((s) => (wrapPi(s.l - c) / Math.PI + 1) / 2);
+    for (const s of field.stars) {
+      expect(s.l).toBeGreaterThanOrEqual(-Math.PI - 1e-9);
+      expect(s.l).toBeLessThanOrEqual(Math.PI + 1e-9);
+    }
+    for (const x of xs) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1);
+    }
+    expect(xs.filter((x) => x < 0.5).length / xs.length).toBeGreaterThan(0.3);
+    expect(xs.filter((x) => x >= 0.5).length / xs.length).toBeGreaterThan(0.3);
+  });
+
+  it("the sky view reads directions, which agree with the wrapped longitudes (so it was never drawn wrong)", () => {
+    const field = skyFieldFor(made())!;
+    const unit = (s: { l: number; b: number }) => [
+      Math.cos(s.b) * Math.cos(s.l),
+      Math.cos(s.b) * Math.sin(s.l),
+      Math.sin(s.b),
+    ];
+    const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    const st = field.stars.slice(0, 40);
+    // The angle between two stars is the same from their directions (what the view uses) and from their wrapped chart longitudes.
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1]!;
+      const b = st[i]!;
+      expect(dot(a.dir, b.dir)).toBeCloseTo(dot(unit(a), unit(b)), 6);
+    }
+  });
+
+  it("the constellations spread over the sky: no half of the chart is empty of figures", () => {
+    const w = made();
+    const field = skyFieldFor(w)!;
+    const c = field.band!.centreL;
+    const byId = new Map(field.stars.map((s) => [s.id, s]));
+    const xsOf = (ids: string[]) =>
+      ids.map((id) => (wrapPi(byId.get(id)!.l - c) / Math.PI + 1) / 2);
+    const all = w.space!.sky.constellations.flatMap((k) => xsOf(k.stars));
+    expect(all.length).toBeGreaterThan(10);
+    const span = Math.max(...all) - Math.min(...all);
+    expect(span).toBeGreaterThan(0.4);
   });
 });

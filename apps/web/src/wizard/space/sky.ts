@@ -14,8 +14,7 @@ import {
   HOME_STAR_ID,
   neighbourhoodOf,
 } from "./neighbourhood.ts";
-import { homePosition } from "./galaxy.ts";
-import { galaxyFacts } from "./galaxy.ts";
+import { galaxyFacts, homePosition, wrapPi } from "./galaxy.ts";
 import { HOME_CULTURE, type SpaceInputs } from "./schema.ts";
 
 export interface SkyStar {
@@ -44,8 +43,8 @@ export interface SkyConstellation {
 
 export interface SkyField {
   stars: SkyStar[];
-  /** The band of the galaxy: the plane's normal, its half-width in radians and how bright it is, 0 to 1. */
-  band: { normal: Vec3; halfWidth: number; strength: number; centre: Vec3 } | null;
+  /** The band of the galaxy: the plane's normal, its half-width in radians and how bright it is, 0 to 1; `centreL` is the longitude of the galaxy's centre (the chart is centred on it). */
+  band: { normal: Vec3; halfWidth: number; strength: number; centre: Vec3; centreL: number } | null;
   constellations: SkyConstellation[];
 }
 
@@ -117,7 +116,8 @@ export function skyFieldOf(
     const colour = COLOURS[rng.int(COLOURS.length)]!;
     if (i >= count) continue;
     const b = inBand ? bandB : isoB;
-    const l = inBand && toCentre ? lc : l0;
+    // The chart reads longitude as -π…π; `dir` does not care, so wrapping changes no star's place in the sky.
+    const l = wrapPi(inBand && toCentre ? lc : l0);
     out.push({
       id: `b${i}`,
       dir: toDir(f, Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)),
@@ -174,6 +174,7 @@ export function skyFieldOf(
       halfWidth: 0.2 + 0.1 * Math.min(1, dens / 3),
       strength,
       centre: toDir(f, Math.cos(centreL), Math.sin(centreL), 0),
+      centreL,
     },
     constellations,
   };
