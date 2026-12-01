@@ -680,3 +680,48 @@
   stroke-width: 0.3;
   stroke-dasharray: 1 0.8;
 }
+
+.sp-ring-fill {
+  fill: rgb(255 255 255 / 0.04);
+  stroke: none;
+}
+.sp-label-ring {
+  font-size: calc(var(--sp-fs, 2.6px) * 1.05);
+}
+.sp-label-dist {
+  fill: #f5b544;
+}
+.sp-tohome {
+  stroke: rgb(245 181 68 / 0.6);
+  stroke-width: 0.3;
+}
+.sp-foot {
+  fill: rgb(233 230 223 / 0.35);
+}
+.sp-stem.is-above {
+  stroke: rgb(159 208 255 / 0.5);
+  stroke-width: 0.3;
+}
+.sp-stem.is-below {
+  stroke: rgb(255 176 138 / 0.5);
+  stroke-width: 0.3;
+  stroke-dasharray: 0.6 0.5;
+}
+.sp-key-above,
+.sp-key-below {
+  display: inline-block;
+  width: 0;
+  height: 0.9rem;
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}
+.sp-key-above {
+  border-left: 2px solid rgb(159 208 255 / 0.8);
+}
+.sp-key-below {
+  border-left: 2px dashed rgb(255 176 138 / 0.8);
+}
+
+.sp-key-right {
+  margin-left: auto;
+}

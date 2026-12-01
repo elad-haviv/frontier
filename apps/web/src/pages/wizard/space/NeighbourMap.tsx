@@ -5,8 +5,8 @@
  * "place a star" mode a press puts a new star there.
  */
 import { useRef } from "react";
-import { type Lane, type NeighbourStar } from "../../../wizard/space/index.ts";
-import { Compass, svgPoint } from "./Parts.tsx";
+import { type Lane, type NeighbourStar, lyWords } from "../../../wizard/space/index.ts";
+import { Compass, FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import { modelY, screenY } from "./mapMath.ts";
 
 const HALF = 46;
@@ -39,6 +39,7 @@ export function NeighbourMap({
   trip,
   placing,
   draggable,
+  showHeights,
   onSelect,
   onPlace,
   onMove,
@@ -52,26 +53,38 @@ export function NeighbourMap({
   trip: { a: string; b: string; path: readonly string[] } | null;
   placing: boolean;
   draggable: boolean;
+  /** Draw a stem for every star clear of the galaxy's plane (the selected star always has one). */
+  showHeights: boolean;
   onSelect: (id: string) => void;
   onPlace: (x: number, y: number) => void;
   onMove: (id: string, x: number, y: number) => void;
 }) {
   const k = HALF / radiusLy;
   const svg = useRef<SVGSVGElement>(null);
+  const { style } = useLabelSize(svg, 110, 110, 13);
+  const nav = useMapNav();
   const drag = useRef<{ id: string; sx: number; sy: number; moved: boolean } | null>(null);
   const byId = new Map(stars.map((s) => [s.id, s]));
   const step = radiusLy > 40 ? 20 : radiusLy > 18 ? 10 : 5;
   const rings = Array.from({ length: Math.floor(radiusLy / step) }, (_, i) => (i + 1) * step);
+  // Far stars first, so the near ones (and their labels) are on top.
+  const order = [...stars].sort((a, b) => b.distLy - a.distLy);
+  const home = stars.find((s) => s.home);
+  const sel = stars.find((s) => s.id === selected && !s.home);
+  const stemOf = (s: NeighbourStar): boolean =>
+    !s.home && s.z !== 0 && (s.id === selected || (showHeights && Math.abs(s.z) > 0.5));
 
   return (
     <svg
       ref={svg}
       className={`sp-map${placing ? " is-placing" : ""}`}
+      style={style}
       viewBox="-55 -55 110 110"
-      role="img"
-      aria-label={`The ${stars.length} stars within ${radiusLy} light-years of home, seen from above`}
+      role="group"
+      aria-label={`The ${stars.length} stars within ${radiusLy} light-years of home, seen from above, north up. Use the arrow keys to move between stars and Enter to read one.`}
       data-testid="neighbour-map"
       data-count={stars.length}
+      {...nav.props}
       onPointerDown={(e) => {
         if (!placing || !svg.current) return;
         const [x, y] = svgPoint(svg.current, e);
@@ -92,15 +105,37 @@ export function NeighbourMap({
         if (d && !d.moved) onSelect(d.id);
       }}
     >
+      {rings[0] !== undefined && <circle r={rings[0] * k} className="sp-ring-fill" />}
       {rings.map((r) => (
         <g key={r}>
           <circle r={r * k} className="sp-ring" />
-          <text x="0.8" y={-r * k + 2.6} className="sp-label sp-label-scale">
+          <text
+            x={r * k * Math.SQRT1_2 + 0.8}
+            y={-r * k * Math.SQRT1_2}
+            className="sp-label sp-label-scale sp-label-ring"
+          >
             {r} light-years
           </text>
         </g>
       ))}
       <circle r={HALF} className="sp-edge" />
+      {order.filter(stemOf).map((s) => {
+        const x = s.x * k;
+        const y = screenY(s.y) * k;
+        const up = s.z > 0;
+        return (
+          <g key={`stem-${s.id}`} className="sp-stemgroup" data-height={up ? "above" : "below"}>
+            <ellipse cx={x} cy={y} rx="0.6" ry="0.3" className="sp-foot" />
+            <line
+              x1={x}
+              y1={y}
+              x2={x}
+              y2={y - s.z * k * 0.5}
+              className={`sp-stem ${up ? "is-above" : "is-below"}`}
+            />
+          </g>
+        );
+      })}
       {lanes.map((l) => {
         const a = byId.get(l.a);
         const b = byId.get(l.b);
@@ -127,20 +162,40 @@ export function NeighbourMap({
             .join(" ")}
         />
       )}
-      {stars.map((s) => {
+      {home && sel && (
+        <line
+          x1={home.x * k}
+          y1={screenY(home.y) * k}
+          x2={sel.x * k}
+          y2={screenY(sel.y) * k}
+          className="sp-tohome"
+          data-testid="line-to-home"
+        />
+      )}
+      {order.map((s) => {
         const on = matchesFilter(s, filter);
-        const sel = s.id === selected;
+        const isSel = s.id === selected;
         const x = s.x * k;
         const y = screenY(s.y) * k;
         const r = radiusOfStar(s);
         return (
           <g
             key={s.id}
-            className={`sp-star${on ? "" : " is-dim"}${sel ? " is-selected" : ""}`}
+            className={`sp-star${on ? "" : " is-dim"}${isSel ? " is-selected" : ""}`}
             data-star={s.id}
+            data-nav={s.id}
             data-defined={s.defined ? "true" : undefined}
             data-class={s.cls}
-            aria-hidden="true"
+            role="button"
+            tabIndex={nav.tab(s.id, !!s.home)}
+            aria-label={`${s.home ? "You are here, the home star" : s.name}, ${lyWords(s.distLy)} from home`}
+            aria-pressed={isSel}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(s.id);
+              }
+            }}
             onPointerDown={(e) => {
               if (placing) return;
               e.stopPropagation();
@@ -149,9 +204,6 @@ export function NeighbourMap({
             }}
           >
             <circle cx={x} cy={y} r={Math.max(r, 2.4)} fill="transparent" />
-            {s.z !== 0 && !s.home && (
-              <line x1={x} y1={y} x2={x} y2={y - s.z * k * 0.3} className="sp-stem" />
-            )}
             <circle
               cx={x}
               cy={y}
@@ -160,14 +212,7 @@ export function NeighbourMap({
               stroke="rgb(0 0 0 / 0.5)"
               strokeWidth="0.2"
             />
-            {s.home && (
-              <>
-                <circle cx={x} cy={y} r={r + 1.5} className="sp-home-ring" />
-                <text x={x} y={y - r - 2.4} textAnchor="middle" className="sp-label sp-label-home">
-                  You are here
-                </text>
-              </>
-            )}
+            {s.home && <circle cx={x} cy={y} r={r + 1.5} className="sp-home-ring" />}
             {s.defined && !s.home && (
               <rect
                 x={x - r - 1}
@@ -177,17 +222,43 @@ export function NeighbourMap({
                 className="sp-defined"
               />
             )}
-            {sel && !s.home && (
-              <>
-                <circle cx={x} cy={y} r={r + 2} className="sp-select" />
-                <text x={x} y={y - r - 2.6} textAnchor="middle" className="sp-label">
-                  {s.name}
-                </text>
-              </>
-            )}
+            {isSel && !s.home && <circle cx={x} cy={y} r={r + 2} className="sp-select" />}
+            <FocusRing x={x} y={y} r={Math.max(r, 2.4) + 1.2} />
           </g>
         );
       })}
+      <g className="sp-labels">
+        {home && (
+          <text
+            x={home.x * k}
+            y={screenY(home.y) * k - radiusOfStar(home) - 2.4}
+            textAnchor="middle"
+            className="sp-label sp-label-home"
+          >
+            You are here
+          </text>
+        )}
+        {home && sel && (
+          <text
+            x={((home.x + sel.x) / 2) * k}
+            y={screenY((home.y + sel.y) / 2) * k - 0.8}
+            textAnchor="middle"
+            className="sp-label sp-label-dist"
+          >
+            {lyWords(sel.distLy)}
+          </text>
+        )}
+        {sel && (
+          <text
+            x={sel.x * k}
+            y={screenY(sel.y) * k - radiusOfStar(sel) - 2.6}
+            textAnchor="middle"
+            className="sp-label"
+          >
+            {sel.name}
+          </text>
+        )}
+      </g>
       <Compass x={49} y={-47} />
     </svg>
   );

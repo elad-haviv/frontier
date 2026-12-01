@@ -161,6 +161,7 @@ export function SpaceScreen({
   const [showZones, setShowZones] = useState(false);
   const [showObjects, setShowObjects] = useState(true);
   const [bandFocus, setBandFocus] = useState(false);
+  const [showHeights, setShowHeights] = useState(false);
   const [selObject, setSelObject] = useState("");
   const [selStar, setSelStar] = useState("");
   const [filter, setFilter] = useState<StarFilter>(NO_FILTER);
@@ -502,6 +503,7 @@ export function SpaceScreen({
                     trip={trip}
                     placing={placing}
                     draggable={stage === "stars" && !space.locks["stars"]}
+                    showHeights={showHeights}
                     onSelect={(id) => {
                       setSelStar(id);
                       if (stage === "routes") setTripTo(id);
@@ -532,10 +534,31 @@ export function SpaceScreen({
                   <li>
                     <i className="sp-key-lane" aria-hidden="true" /> A lane or gate
                   </li>
+                  {showHeights && (
+                    <>
+                      <li>
+                        <i className="sp-key-above" aria-hidden="true" /> blue: above the galaxy's
+                        plane
+                      </li>
+                      <li>
+                        <i className="sp-key-below" aria-hidden="true" /> orange: below
+                      </li>
+                    </>
+                  )}
+                  <li className="sp-key-right">
+                    <button type="button" className="ws-link" onClick={onSystem}>
+                      Open home's solar system &rsaquo;
+                    </button>
+                  </li>
                 </ul>
+                <div className="sp-strip" role="group" aria-label="Neighbourhood options">
+                  <Check label="Show heights" checked={showHeights} onChange={setShowHeights} />
+                </div>
                 <p className="ws-hint">
-                  Colour is the star's type: blue is hot and rare, red is cool and common. A short
-                  line above a star shows how far it lies above or below the galaxy's plane.
+                  Dots are seen from above, north up. Colour is the star's type: blue is hot and
+                  rare, orange-red is cool and common. Bigger dots are brighter stars, not nearer
+                  ones. With "Show heights" ticked, a line from a dot shows how far the star lies
+                  above (blue) or below (orange, dashed) the galaxy's flat disc.
                 </p>
               </>
             )}
