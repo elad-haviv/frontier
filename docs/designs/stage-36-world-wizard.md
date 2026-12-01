@@ -235,6 +235,17 @@ carry a plain footnote; the four seasons are compared; a region has named market
 villages and hamlets drawn as dots whose people add up to the surface's, names are unique across the
 world, biomes and fields have curved edges, the Key works, and the map turns to a route or an area.
 
+### Fifth review (see `stage-36-world-wizard-review-5.md`)
+
+Changed since: the moons diagram draws two Roche limits (solid moons, ring material); the sky draws
+rings by light (pale by day, dark where the planet's shadow falls, gaps, running down to the
+horizon, a thin line at the equator), eclipses show in the whole sky and planets are named,
+placed beside their dots and hidden by day unless very bright. Events and the calendar sit under
+the sky as two tabs; the calendar is grouped by the twelve months, every day is a button, and the
+year is written as days plus hours with a short last day. Eclipse wording follows the moon's tilt;
+gas giants get no tide box. The step buttons are two rows of four, and the picture, time control
+and list come in that order. Stored data is unchanged.
+
 ### Region level
 
 - Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"

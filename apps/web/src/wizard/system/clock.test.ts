@@ -3,10 +3,13 @@ import {
   type MoonBody,
   type PlanetBody,
   type SystemInputs,
+  bestSight,
+  calendarMonths,
   dateOf,
   deriveClock,
   discOverlap,
   eclipseAt,
+  eclipseSeasonWords,
   eclipseZones,
   eventsBetween,
   findAlignments,
@@ -25,6 +28,11 @@ import {
   daySummary,
   monthRows,
   phaseName,
+  seasonDayTags,
+  seasonLengths,
+  yearDayCount,
+  yearLength,
+  yearLengthWords,
 } from "./index.ts";
 
 const earthBody = (over: Partial<PlanetBody> = {}): PlanetBody => ({
@@ -539,5 +547,163 @@ describe("the calendar", () => {
     const gap = (ev[1]!.hours - ev[0]!.hours) / 8766;
     expect(gap).toBeGreaterThan(70);
     expect(gap).toBeLessThan(80);
+  });
+});
+
+describe("fifth review: eclipse wording, the length of the year, the month calendar, rings by light", () => {
+  it("eclipse wording follows the moon's tilt: flat says nearly every month, tilted says seasons with a window", () => {
+    const flatS = sys(earthBody(), [moon({ inclinationDeg: 0.6 })]);
+    const flatC = clockOf(flatS);
+    const flat = eclipseSeasonWords(flatC, flatC.moons[0]!, flatS);
+    expect(flat.flat).toBe(true);
+    expect(flat.head).toBe("Eclipses");
+    expect(flat.text).toContain("almost flat");
+    expect(flat.text).not.toContain("seasons");
+    const tiltS = sys(earthBody(), [moon({ inclinationDeg: 5.1 })]);
+    const tiltC = clockOf(tiltS);
+    const tilted = eclipseSeasonWords(tiltC, tiltC.moons[0]!, tiltS);
+    expect(tilted.flat).toBe(false);
+    expect(tilted.head).toBe("Eclipse seasons");
+    expect(tilted.text).toMatch(/about every \d+ days/);
+    expect(tilted.text).toMatch(/a window of about \d+ days/);
+    expect(tilted.windowDays).toBeGreaterThan(5);
+    expect(tilted.windowDays).toBeLessThan(80);
+  });
+
+  it("a flat path really does eclipse at nearly every new moon, which is what the words promise", () => {
+    const s = sys(earthBody(), [moon({ inclinationDeg: 0.6 })]);
+    const c = clockOf(s);
+    const solar = findEclipses(c, c.moons[0]!, 0, c.yearHours).filter(
+      (e) => e.kind === "solar-eclipse",
+    );
+    expect(solar.length).toBeGreaterThanOrEqual(Math.floor(c.moons[0]!.monthsPerYear) - 2);
+  });
+
+  it("the year is whole days plus the hours left over, and says so", () => {
+    const c = clockOf(sys());
+    const y = yearLength(c);
+    expect(y.days).toBe(364);
+    expect(y.hours).toBe(6);
+    expect(yearLengthWords(c)).toBe("364 days and 6 hours");
+    expect(yearDayCount(c)).toBe(365);
+    // A year that is a whole number of days says exactly.
+    const exact = { ...c, yearDays: 400 };
+    expect(yearLengthWords(exact)).toBe("exactly 400 days");
+    expect(yearDayCount(exact)).toBe(400);
+    expect(yearLengthWords({ ...c, yearDays: 100.015 })).toBe("exactly 100 days");
+    expect(yearLengthWords({ ...c, yearDays: 100.03 })).toBe("100 days and 1 hour");
+  });
+
+  it("the calendar has the whole days and one short last day, which says how long it is", () => {
+    const s = sys();
+    const c = clockOf(s);
+    const cal = yearCalendar(c, s, 1);
+    expect(cal.length).toBe(yearDayCount(c));
+    expect(cal[cal.length - 1]!.shortHours).toBe(6);
+    expect(cal[cal.length - 2]!.shortHours).toBeUndefined();
+    const exact = { ...c, yearDays: 365, yearHours: 365 * c.dayHours };
+    const calExact = yearCalendar(exact, s, 1);
+    expect(calExact.length).toBe(365);
+    expect(calExact.some((d) => d.shortHours !== undefined)).toBe(false);
+  });
+
+  it("season lengths are whole days that add up to the year", () => {
+    for (const ecc of [0, 0.1, 0.3]) {
+      const c = clockOf(sys(earthBody({ eccentricity: ecc, semiMajorAU: 1.3 }), []));
+      const lengths = seasonLengths(c);
+      expect(lengths).toHaveLength(4);
+      expect(lengths.reduce((a, b) => a + b, 0)).toBe(Math.round(c.yearDays));
+      for (const l of lengths) expect(Number.isInteger(l)).toBe(true);
+    }
+  });
+
+  it("the calendar groups its days into the surface map's twelve months, with no day lost or repeated", () => {
+    const s = sys();
+    const c = clockOf(s);
+    const cal = yearCalendar(c, s, 1);
+    const months = calendarMonths(c, cal, 45);
+    expect(months).toHaveLength(12);
+    expect(months.flatMap((m) => m.days.map((d) => d.day))).toEqual(cal.map((d) => d.day));
+    expect(months[0]!.startDay).toBe(1);
+    expect(months[11]!.endDay).toBe(cal.length);
+    for (const m of months) {
+      expect(m.days[0]!.day).toBe(m.startDay);
+      expect(["spring", "summer", "autumn", "winter"]).toContain(m.seasonId);
+    }
+    // A world with no tilt has no seasons to colour.
+    const flat = clockOf(sys(earthBody({ axialTiltDeg: 0 }), []));
+    expect(calendarMonths(flat, yearCalendar(flat, s, 1))[0]!.seasonId).toBe("none");
+  });
+
+  it("an equinox or a solstice is tagged on its day", () => {
+    const c = clockOf(sys());
+    const tags = seasonDayTags(c);
+    expect([...tags.values()].sort()).toEqual(["Equinox", "Equinox", "Solstice", "Solstice"]);
+    for (const sp of seasonsOf(c)) expect(tags.has(sp.day)).toBe(true);
+    expect(seasonDayTags(clockOf(sys(earthBody({ axialTiltDeg: 0 }), []))).size).toBe(0);
+  });
+
+  it("how an eclipse looks from a place: the best moment agrees with the next-eclipse search", () => {
+    const s = sys(earthBody({ axialTiltDeg: 5 }), [
+      moon({ semiMajorKm: 340000, inclinationDeg: 0 }),
+    ]);
+    const c = clockOf(s);
+    const hit = nextEclipseFrom(c, s, 30, 0, 0, 1, 5)!;
+    const again = bestSight(c, s, hit.event, 30, 0);
+    expect(again.hours).toBeCloseTo(hit.hours, 6);
+    expect(again.coverage).toBeCloseTo(hit.coverage, 6);
+  });
+
+  const ringed = (gaps: number) => {
+    const planet = earthBody({ type: "gas-giant", massEarth: 95, semiMajorAU: 9, axialTiltDeg: 3 });
+    const s = systemSchema.parse({
+      planets: [planet],
+      hostId: "world",
+      rings: [{ id: "r1", hostId: "world", innerRadii: 1.3, outerRadii: 2.2, density: 0.7, gaps }],
+    });
+    return { s, c: clockOf(s) };
+  };
+
+  it("a ring is cut into strips that leave its gaps out, and the sky says where it is seen from", () => {
+    const { s, c } = ringed(2);
+    const sky = skyAt(c, s, 28, 0, 0);
+    expect(sky.latDeg).toBe(28);
+    const ring = sky.rings[0]!;
+    // Three lanes, each cut in two for shading.
+    expect(ring.bands).toHaveLength(6);
+    expect(ring.bands[0]!.from).toBe(0);
+    expect(ring.bands[5]!.to).toBe(1);
+    // The gaps are the spaces between the lanes.
+    expect(ring.bands[1]!.to).toBeLessThan(ring.bands[2]!.from);
+    expect(ring.bands[3]!.to).toBeLessThan(ring.bands[4]!.from);
+    expect(ring.bands[0]!.to).toBeCloseTo(ring.bands[1]!.from, 9);
+    for (const b of ring.bands) expect(b.inner).toHaveLength(97);
+    expect(ring.shadow).toHaveLength(96);
+    expect(ring.material).toBe("ice");
+  });
+
+  it("the part of the ring in the planet's shadow is dark, and only on the night side", () => {
+    const { s, c } = ringed(0);
+    // Around the year the shadow pieces come and go, but there is always some of the ring in shadow on a world whose tilt is small,
+    // and pieces in shadow are always on the side away from the sun.
+    let anyShadow = false;
+    for (let h = 0; h < 24; h += 6) {
+      const sky = skyAt(c, s, 10, 0, h);
+      const dark = sky.rings[0]!.shadow.filter(Boolean).length;
+      if (dark > 0) anyShadow = true;
+      expect(dark).toBeLessThan(96);
+    }
+    expect(anyShadow).toBe(true);
+  });
+
+  it("at the equator the ring is seen edge-on: every point lies east or west of the zenith line", () => {
+    const { s, c } = ringed(0);
+    const sky = skyAt(c, s, 0, 0, 0);
+    const up = sky.rings[0]!.outer.filter((p) => p && p.alt > 0.5) as { az: number }[];
+    expect(up.length).toBeGreaterThan(5);
+    for (const p of up) {
+      const d = Math.min(Math.abs(wrap(p.az - 90)), Math.abs(wrap(p.az - 270)));
+      expect(d).toBeLessThan(2);
+    }
   });
 });

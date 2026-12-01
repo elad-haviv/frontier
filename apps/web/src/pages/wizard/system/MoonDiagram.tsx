@@ -1,7 +1,7 @@
 /**
- * The moons of one planet seen from above: the planet at the middle, its rings as bands, the
- * Roche limit (inside it a moon is torn apart) and the edge of where moons can stay, each moon on
- * its orbit. Distances are drawn on a log scale (the first moon and the last must both show), so
+ * The moons of one planet seen from above: the planet at the middle, its rings as bands, the two
+ * Roche limits (inside the inner one a solid moon is torn apart; inside the outer one ring material
+ * stays a ring) and the edge of where moons can stay, each moon on its orbit. Distances are drawn on a log scale (the first moon and the last must both show), so
  * the picture says so. A moon can be dragged toward or away from the planet; the list and the
  * sliders do the same by keyboard.
  */
@@ -18,6 +18,7 @@ import {
   moonLabel,
   planetColor,
   ringColor,
+  rocheLimits,
 } from "../../../wizard/system/index.ts";
 
 const SIZE = 100;
@@ -71,7 +72,9 @@ export function MoonDiagram({
     const q = pt.matrixTransform(m.inverse());
     return [q.x, q.y];
   };
-  const roche = 1.26 * R * Math.cbrt(host.densityGcc / 3.3);
+  const limits = rocheLimits(system, planet.id, selected, sources);
+  const solidR = toR(limits?.solidKm ?? R);
+  const ringR = toR(limits?.ringKm ?? R);
   const stable = host.hillKm * 0.5;
   const annulus = (a: number, b: number) => {
     const c = (r: number) => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
@@ -120,9 +123,23 @@ export function MoonDiagram({
           data-ring={r.id}
         />
       ))}
-      <circle className="ws-frost" r={toR(roche)} />
-      <text className="ws-label ws-label-frost" x={0} y={-toR(roche) - 2} textAnchor="middle">
-        Roche limit
+      <circle className="ws-frost" r={ringR} data-roche="rings" />
+      <text
+        className="ws-label ws-label-frost ws-halo"
+        x={ringR * 0.71 + 2}
+        y={-ringR * 0.71}
+        textAnchor="start"
+      >
+        Rings stay rings inside here
+      </text>
+      <circle className="ws-frost" r={solidR} data-roche="solid" />
+      <text
+        className="ws-label ws-label-frost ws-halo"
+        x={solidR * 0.71 + 2}
+        y={-solidR * 0.71}
+        textAnchor="start"
+      >
+        Solid moons break up inside here
       </text>
       {stable <= maxKm * 1.1 && (
         <>
@@ -132,7 +149,17 @@ export function MoonDiagram({
           </text>
         </>
       )}
-      <circle r={R0 * 0.8} fill={planetColor(planet)} />
+      <circle r={R0} fill={planetColor(planet)} />
+      {moons.length === 0 && rings.length === 0 && (
+        <g data-testid="moon-diagram-empty">
+          <text className="ws-label ws-empty-title" x={0} y={R0 + 20} textAnchor="middle">
+            No moons yet
+          </text>
+          <text className="ws-label" x={0} y={R0 + 30} textAnchor="middle">
+            Make moons from the seed, or add one by hand
+          </text>
+        </g>
+      )}
       {moons.map((m) => {
         const r = toR(m.semiMajorKm);
         const a = angleOf(m);
@@ -140,7 +167,9 @@ export function MoonDiagram({
         const y = -r * Math.sin(a);
         const dot = Math.max(1.8, Math.min(5, 1.2 + Math.log10(Math.max(m.radiusKm, 1)) * 0.9));
         const sel = selected === m.id;
-        const warn = (deriveMoon(system, m, sources)?.warnings.length ?? 0) > 0;
+        const facts = deriveMoon(system, m, sources);
+        const warn = (facts?.warnings.length ?? 0) > 0;
+        const crash = facts?.warnings.some((w) => w.code === "inside-planet") ?? false;
         return (
           <g key={m.id}>
             <circle
@@ -154,7 +183,7 @@ export function MoonDiagram({
               transform={`translate(${x.toFixed(2)} ${y.toFixed(2)})`}
             >
               <circle className="ws-hit" r={8} />
-              <circle className="ws-dot" r={dot} fill={moonColor(m)} />
+              <circle className={`ws-dot${crash ? " is-crash" : ""}`} r={dot} fill={moonColor(m)} />
               {sel && <circle className="ws-select-ring" r={dot + 3.5} />}
               {warn && (
                 <text className="ws-warn-mark" x={dot + 2} y={-dot - 1}>
@@ -169,7 +198,7 @@ export function MoonDiagram({
         );
       })}
       <text className="ws-label ws-label-scale" x={-SIZE + 3} y={SIZE - 12}>
-        Distances on a log scale
+        Distances on a log scale; the planet is drawn to scale with them
       </text>
       <text className="ws-label ws-label-scale" x={SIZE - 3} y={SIZE - 12} textAnchor="end">
         {`edge ${Math.round(maxKm).toLocaleString("en-US")} km`}

@@ -27,6 +27,7 @@ import {
   patchMoon,
   patchPlanet,
   planetColor,
+  planetSkyName,
   spacingWarnings,
   systemOf,
   systemStageRows,
@@ -36,6 +37,7 @@ import type { WizardSession, SessionState } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS, staleCount } from "../viewModel.ts";
+import { ClockLists } from "./ClockLists.tsx";
 import { ClockPanel } from "./ClockPanel.tsx";
 import { MoonDiagram } from "./MoonDiagram.tsx";
 import { MoonsPanel } from "./MoonsPanel.tsx";
@@ -114,6 +116,9 @@ export function SystemScreen({
   const heading = useRef<HTMLHeadingElement>(null);
 
   const labelOf = (p: PlanetBody) => (p.id === system.hostId ? inputs.name : p.name || p.id);
+  /** What a planet is called in a heading or a list: its name, or "planet g" while it is only a letter. */
+  const nameOf = (p: PlanetBody) =>
+    p.id === system.hostId ? inputs.name : planetSkyName(p.name || p.id);
   const clock = useMemo(
     () => deriveClock(system, system.hostId, inputs.seed, inputs.name),
     [system, inputs.seed, inputs.name],
@@ -465,14 +470,28 @@ export function SystemScreen({
                 },
                 {
                   id: "small",
-                  text: "Belts and comets",
+                  text: (
+                    <>
+                      <span className="ws-tab-long">Small bodies</span>
+                      <span className="ws-tab-short" aria-hidden="true">
+                        Belts
+                      </span>
+                    </>
+                  ),
                   on: stage === "small",
                   onClick: () => pickStage("small"),
-                  title: "Asteroid belts and comets, drawn in the orbit view",
+                  title: "Small bodies: asteroid belts and comets, drawn in the orbit view",
                 },
                 {
                   id: "sky",
-                  text: "Sky and calendar",
+                  text: (
+                    <>
+                      <span className="ws-tab-long">Sky and calendar</span>
+                      <span className="ws-tab-short" aria-hidden="true">
+                        Sky
+                      </span>
+                    </>
+                  ),
                   on: stage === "clock",
                   onClick: () => pickStage("clock"),
                   title: "The sky from a place on this world, and its clock",
@@ -486,7 +505,9 @@ export function SystemScreen({
                 st={sky}
                 reduced={reduced}
                 hostLabel={inputs.name}
-              />
+              >
+                <ClockLists clock={clock} system={system} st={sky} hostLabel={inputs.name} />
+              </SkyBlock>
             ) : stage === "moons" ? (
               <>
                 <div className="ws-view">
@@ -714,9 +735,13 @@ export function SystemScreen({
                 sources={sources}
                 hostId={moonHost.id}
                 planetLabel={labelOf(moonHost)}
+                planetName={nameOf(moonHost)}
                 selId={moonShown}
                 onSelect={setMoonSel}
-                planetChoices={system.planets.map((p) => ({ id: p.id, label: labelOf(p) }))}
+                planetChoices={system.planets.map((p) => ({
+                  id: p.id,
+                  label: `${nameOf(p)} (${PLANET_TYPE_NAMES[p.type].toLowerCase()}, ${Number(p.semiMajorAU.toPrecision(3))} AU)`,
+                }))}
                 onPickPlanet={(id) => {
                   setSelected(id);
                   setMoonSel("");
@@ -737,7 +762,16 @@ export function SystemScreen({
                 hostLabel={inputs.name}
               />
             ) : stage === "clock" && clock ? (
-              <ClockPanel system={system} clock={clock} st={sky} hostLabel={inputs.name} />
+              <ClockPanel
+                system={system}
+                clock={clock}
+                st={sky}
+                hostLabel={inputs.name}
+                onAddMoons={() => {
+                  setSelected(host.id);
+                  pickStage("moons");
+                }}
+              />
             ) : isStarSel ? (
               <StarPanel
                 inputs={inputs}

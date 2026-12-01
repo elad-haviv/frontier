@@ -5,7 +5,15 @@
  * picture is for the eye; the list under it says the same in words, and the time control moves it.
  */
 import { useMemo } from "react";
-import { type SkyMoon, type SkyPoint, type SkyView as Sky } from "../../../wizard/system/index.ts";
+import {
+  type SkyDisc,
+  type SkyMoon,
+  type SkyPoint,
+  type SkyRing,
+  type SkyView as Sky,
+  planetSight,
+  planetSkyName,
+} from "../../../wizard/system/index.ts";
 
 export const W = 360;
 export const H = 200;
@@ -19,7 +27,10 @@ const mix = (a: number[], b: number[], t: number) =>
 const rgb = (c: number[]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 /** The sky's two colours (top and horizon) for how high the sun is. */
-export function skyColours(sunAlt: number, hidden = 0): { top: string; low: string; glow: number } {
+export function skyColours(
+  sunAlt: number,
+  hidden = 0,
+): { top: string; low: string; glow: number; lowRgb: number[] } {
   const day = Math.max(0, Math.min(1, (sunAlt + 6) / 12));
   const dim = 1 - 0.9 * Math.min(1, hidden);
   const topDay = [64, 130, 205];
@@ -30,7 +41,62 @@ export function skyColours(sunAlt: number, hidden = 0): { top: string; low: stri
   const top = mix(topNight, topDay, k);
   const low = mix(lowNight, lowDay, k);
   const glow = Math.max(0, 1 - Math.abs(sunAlt) / 9) * dim;
-  return { top: rgb(top), low: rgb(low), glow };
+  return { top: rgb(top), low: rgb(low), glow, lowRgb: low };
+}
+
+const hexRgb = (h: string): number[] => {
+  const v = h.replace("#", "");
+  const n = parseInt(v.length === 3 ? v.replace(/(.)/g, "$1$1") : v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+type Pt = [number, number];
+
+/** A polygon cut at the horizon line: what is below it is dropped and the edge runs along the line. */
+export function clipAboveHorizon(poly: Pt[], horizonY: number): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const ain = a[1] <= horizonY;
+    const bin = b[1] <= horizonY;
+    if (ain) out.push(a);
+    if (ain !== bin) {
+      const t = (horizonY - a[1]) / (b[1] - a[1]);
+      out.push([a[0] + (b[0] - a[0]) * t, horizonY]);
+    }
+  }
+  return out;
+}
+
+/** The ring as screen paths, split into lit and shadowed pieces for each strip; ends run down to the horizon. */
+export function ringShapes(
+  ring: SkyRing,
+  az0: number,
+): { from: number; to: number; lit: string; dark: string }[] {
+  const inView = (p: SkyPoint) => Math.abs(wrap180(p.az - az0)) < 100;
+  const fmt = (poly: Pt[]) =>
+    poly.length < 3
+      ? ""
+      : `M${poly.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z`;
+  return ring.bands.map((band) => {
+    let lit = "";
+    let dark = "";
+    for (let i = 0; i < band.inner.length - 1; i++) {
+      const ps = [band.outer[i], band.outer[i + 1], band.inner[i + 1], band.inner[i]] as SkyPoint[];
+      if (ps.some((p) => Math.abs(wrap180(p.az - ps[0]!.az)) > 45)) continue;
+      if (!ps.some(inView)) continue;
+      const [x0] = project(ps[0]!, az0);
+      const poly: Pt[] = ps.map((p) => [
+        x0 + wrap180(p.az - ps[0]!.az) * PER_DEG,
+        (ALT_TOP - p.alt) * PER_DEG,
+      ]);
+      const d = fmt(clipAboveHorizon(poly, HORIZON_Y));
+      if (ring.shadow[i]) dark += d;
+      else lit += d;
+    }
+    return { from: band.from, to: band.to, lit, dark };
+  });
 }
 
 /** A moon's lit shape: the lit side faces up before it is turned by `limbDeg`. */
@@ -46,12 +112,15 @@ export function MoonDisc({
   limbDeg,
   color,
   shadowed = 0,
+  outline = false,
 }: {
   r: number;
   illuminated: number;
   limbDeg: number;
   color: string;
   shadowed?: number;
+  /** A thin light edge, so a new moon still reads as a disc. */
+  outline?: boolean;
 }) {
   const full = illuminated > 0.995;
   return (
@@ -68,6 +137,7 @@ export function MoonDisc({
           />
         ))}
       {shadowed > 0 && <circle r={r} fill="#7a1f12" opacity={0.75 * shadowed} />}
+      {outline && <circle r={r} fill="none" stroke="#9aa3b5" strokeWidth={0.8} />}
     </g>
   );
 }
@@ -80,42 +150,66 @@ const FACES = { north: 0, east: 90, south: 180, west: 270 } as const;
 export type Face = keyof typeof FACES;
 export const faceAz = (f: Face): number => FACES[f];
 
+/** Labels for the planets, to the right of each dot; a label that would sit on another moves down and gets a short leader line. */
+export function placeLabels<T extends { x: number; y: number; w: number }>(
+  items: T[],
+): (T & { lx: number; ly: number; moved: boolean })[] {
+  const sorted = [...items].sort((p, q) => p.y - q.y || p.x - q.x);
+  const out: (T & { lx: number; ly: number; moved: boolean })[] = [];
+  for (const it of sorted) {
+    let ly = it.y + 2.5;
+    let moved = false;
+    for (let guard = 0; guard < 12; guard++) {
+      const hit = out.find((o) => Math.abs(o.ly - ly) < 9 && Math.abs(o.lx - (it.x + it.w)) < 46);
+      if (!hit) break;
+      ly = hit.ly + 9;
+      moved = true;
+    }
+    out.push({ ...it, lx: it.x + it.w, ly, moved });
+  }
+  return out;
+}
+
 /** The picture of the whole sky in front of you. */
-export function SkyPanorama({ sky, face }: { sky: Sky; face: Face }) {
+export function SkyPanorama({
+  sky,
+  face,
+  describedBy,
+}: {
+  sky: Sky;
+  face: Face;
+  describedBy?: string;
+}) {
   const az0 = FACES[face];
   const colours = skyColours(sky.sunAlt, sky.sunHidden);
   const night = sky.daylight < 0.95;
   const total = sky.sunHidden > 0.98;
   const inView = (p: SkyPoint) => Math.abs(wrap180(p.az - az0)) < 100;
-  const ringPaths = useMemo(() => {
-    const out: { id: string; d: string; color: string; opacity: number }[] = [];
-    for (const r of sky.rings) {
-      let d = "";
-      for (let i = 0; i < r.inner.length - 1; i++) {
-        const pts = [r.outer[i], r.outer[i + 1], r.inner[i + 1], r.inner[i]];
-        if (pts.some((p) => !p)) continue;
-        const ps = pts as SkyPoint[];
-        if (ps.some((p) => Math.abs(wrap180(p.az - ps[0]!.az)) > 20)) continue;
-        if (!ps.some(inView)) continue;
-        d += `M${ps
-          .map((p) =>
-            project(p, az0)
-              .map((v) => v.toFixed(1))
-              .join(" "),
-          )
-          .join("L")}Z`;
-      }
-      if (d) out.push({ id: r.id, d, color: r.color, opacity: r.opacity });
-    }
-    return out;
-  }, [sky.rings, az0]);
+  const shapes = useMemo(
+    () =>
+      sky.rings.map((r) => ({
+        ring: r,
+        shapes: Math.abs(sky.latDeg) < 1 ? [] : ringShapes(r, az0),
+      })),
+    [sky.rings, sky.latDeg, az0],
+  );
+  const edgeOn = Math.abs(sky.latDeg) < 1;
   const scaleSun = 6;
+  const planets = sky.planets
+    .filter((p) => ["visible", "daylight"].includes(planetSight(sky, p)) && inView(p))
+    .map((p) => {
+      const [x, y] = project(p, az0);
+      const r = Math.max(0.9, 3.2 - p.magnitude * 0.6);
+      return { p, x, y, r, w: r + 2.5 };
+    });
+  const labelled = placeLabels(planets);
   return (
     <svg
       className="ws-sky"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label={`Sky facing ${face}`}
+      {...(describedBy ? { "aria-describedby": describedBy } : {})}
       data-testid="sky-view"
       data-night={night ? "true" : "false"}
     >
@@ -139,29 +233,71 @@ export function SkyPanorama({ sky, face }: { sky: Sky; face: Face }) {
             <circle key={i} cx={x} cy={y} r={s.mag < 2.2 ? 0.9 : 0.55} fill={s.color} opacity={a} />
           );
         })}
-      {ringPaths.map((r) => (
-        <path key={r.id} d={r.d} fill={r.color} opacity={r.opacity} />
+      {shapes.map(({ ring, shapes: bands }) => {
+        // By day the ring is pale and thin against the blue; by night the lit part is bright and the part
+        // in the planet's shadow goes dark.
+        const k = sky.daylight;
+        const base = hexRgb(ring.color);
+        const mixed = rgb(mix(base, colours.lowRgb, 0.6 * k));
+        const lit = (0.45 + 0.45 * ring.density) * (1 - k) + (0.25 + 0.35 * ring.density) * k;
+        const dark = 0.08 + (lit - 0.08) * k;
+        return (
+          <g
+            key={ring.id}
+            data-sky="ring"
+            data-id={ring.id}
+            data-edge-on={edgeOn ? "true" : undefined}
+          >
+            {bands.map((b, i) => {
+              const depth = 0.7 + 0.3 * ((b.from + b.to) / 2);
+              return (
+                <g key={i}>
+                  {b.lit && <path d={b.lit} fill={mixed} opacity={lit * depth} />}
+                  {b.dark && <path d={b.dark} fill={mixed} opacity={dark * depth} />}
+                </g>
+              );
+            })}
+            {edgeOn &&
+              ([90, 270] as const).map((az) =>
+                Math.abs(wrap180(az - az0)) < 100 ? (
+                  <line
+                    key={az}
+                    x1={W / 2 + wrap180(az - az0) * PER_DEG}
+                    x2={W / 2 + wrap180(az - az0) * PER_DEG}
+                    y1={0}
+                    y2={HORIZON_Y}
+                    stroke={mixed}
+                    strokeWidth={0.8}
+                    opacity={Math.min(1, lit + 0.3)}
+                  />
+                ) : null,
+              )}
+            {edgeOn && (
+              <line
+                x1={0}
+                x2={W}
+                y1={0.4}
+                y2={0.4}
+                stroke={mixed}
+                strokeWidth={0.8}
+                opacity={Math.min(1, lit + 0.3)}
+              />
+            )}
+          </g>
+        );
+      })}
+      {labelled.map(({ p, x, y, r, lx, ly, moved }) => (
+        <g key={p.id} data-sky="planet" data-id={p.id}>
+          <circle cx={x} cy={y} r={r + 1.8} fill={p.color} opacity={0.25} />
+          <circle cx={x} cy={y} r={r} fill={p.color} />
+          {moved && (
+            <line x1={x + r} y1={y} x2={lx} y2={ly - 2.5} stroke="#e9e6df" strokeWidth={0.4} />
+          )}
+          <text className="ws-sky-label" x={lx} y={ly} textAnchor="start">
+            {planetSkyName(p.label)}
+          </text>
+        </g>
       ))}
-      {sky.planets
-        .filter((p) => p.alt > -1 && p.magnitude < 3 && inView(p))
-        .map((p) => {
-          const [x, y] = project(p, az0);
-          const r = Math.max(0.9, 3.2 - p.magnitude * 0.6);
-          return (
-            <g
-              key={p.id}
-              data-sky="planet"
-              data-id={p.id}
-              opacity={Math.max(0.2, 1 - sky.daylight * 0.9)}
-            >
-              <circle cx={x} cy={y} r={r + 1.8} fill={p.color} opacity={0.25} />
-              <circle cx={x} cy={y} r={r} fill={p.color} />
-              <text className="ws-sky-label" x={x} y={y + r + 8} textAnchor="middle">
-                {p.label}
-              </text>
-            </g>
-          );
-        })}
       {sky.comets
         .filter((c) => c.alt > -1 && inView(c))
         .map((c) => {
@@ -180,31 +316,6 @@ export function SkyPanorama({ sky, face }: { sky: Sky; face: Face }) {
                 opacity={0.7}
               />
               <circle cx={x} cy={y} r={1.6} fill="#ffffff" />
-            </g>
-          );
-        })}
-      {sky.moons
-        .filter((m) => inView(m))
-        .map((m) => {
-          const [x, y] = project(m, az0);
-          const r = Math.max(4.2, (m.diameterDeg / 2) * PER_DEG * scaleSun);
-          return (
-            <g
-              key={m.id}
-              data-sky="moon"
-              data-id={m.id}
-              transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}
-            >
-              <MoonDisc
-                r={r}
-                illuminated={m.illuminated}
-                limbDeg={m.limbDeg}
-                color={m.color}
-                shadowed={m.shadowed}
-              />
-              <text className="ws-sky-label" y={r + 7} textAnchor="middle">
-                {m.label}
-              </text>
             </g>
           );
         })}
@@ -237,11 +348,42 @@ export function SkyPanorama({ sky, face }: { sky: Sky; face: Face }) {
             </g>
           );
         })}
+      {sky.moons
+        .filter((m) => inView(m))
+        .map((m) => {
+          const [x, y] = project(m, az0);
+          const r = Math.max(4.2, (m.diameterDeg / 2) * PER_DEG * scaleSun);
+          // Over the sun a moon is a black disc (its dark side faces us), so the bite shows.
+          const onSun = m.coversSun > 0;
+          return (
+            <g
+              key={m.id}
+              data-sky="moon"
+              data-id={m.id}
+              transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}
+            >
+              {onSun ? (
+                <circle r={r} fill="#05060a" />
+              ) : (
+                <MoonDisc
+                  r={r}
+                  illuminated={m.illuminated}
+                  limbDeg={m.limbDeg}
+                  color={m.color}
+                  shadowed={m.shadowed}
+                />
+              )}
+              <text className="ws-sky-label" y={r + 9} textAnchor="middle">
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
       <rect y={HORIZON_Y} width={W} height={H - HORIZON_Y} fill="#1d231b" />
       <line x1={0} x2={W} y1={HORIZON_Y} y2={HORIZON_Y} stroke="#3c4a36" strokeWidth={0.8} />
       {([0, 45, 90, 135, 180, 225, 270, 315] as const).map((a) => {
         const off = wrap180(a - az0);
-        if (Math.abs(off) > 92) return null;
+        if (Math.abs(off) > 84) return null;
         const names: Record<number, string> = {
           0: "N",
           45: "NE",
@@ -273,12 +415,14 @@ export function SkyCloseUp({
   sky,
   targetId,
   fovDeg,
+  describedBy,
 }: {
   sky: Sky;
   targetId: string;
   fovDeg?: number;
+  describedBy?: string;
 }) {
-  const target: SkyPoint | undefined =
+  const target: SkyDisc | undefined =
     targetId === "star" || targetId === "companion"
       ? sky.suns.find((s) => s.id === targetId)
       : sky.moons.find((m) => m.id === targetId);
@@ -301,7 +445,12 @@ export function SkyCloseUp({
       className="ws-sky"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label="Close-up of the sky at true size"
+      aria-label={`Close-up at true size on ${centre.label.toLowerCase()}${
+        hidden > 0.01
+          ? `: ${Math.round(hidden * 100)}% covered by ${sky.moons.find((m) => m.coversSun > 0)?.label ?? "a moon"}`
+          : ""
+      }`}
+      {...(describedBy ? { "aria-describedby": describedBy } : {})}
       data-testid="sky-closeup"
     >
       <rect width={W} height={H} fill={sky.daylight > 0.2 ? colours.low : "#04070f"} />

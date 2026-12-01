@@ -61,6 +61,14 @@ export function SmallPanel({
   const comet = belt ? null : (system.comets.find((c) => c.id === selId) ?? null);
   const bf = belt ? deriveBelt(system, belt, sources) : null;
   const cf = comet ? deriveComet(system, comet, sources) : null;
+  const firstBack =
+    comet && cf && clock
+      ? cometReturns(system, comet, 0, cf.periodYears * 3 + 1, sources)[0]
+      : undefined;
+  const nextBack =
+    firstBack !== undefined && clock
+      ? ` Next back in year ${dateOf(clock, firstBack * 8766).year}.`
+      : "";
   const setBelt = (id: string, label: string, patch: Partial<Belt>, key?: string) =>
     change(label, (s) => patchBelt(s, id, patch), key ? `${key}.${id}` : undefined);
   const setComet = (id: string, label: string, patch: Partial<Comet>, key?: string) =>
@@ -119,8 +127,10 @@ export function SmallPanel({
       </div>
       {nothing && (
         <p className="ws-hint" data-testid="no-small">
-          No belts or comets{" "}
-          {system.made.small ? ". That is a result too." : "yet. Make some, or add one by hand."}
+          No belts or comets
+          {system.made.small
+            ? ". That is a result too."
+            : " yet. Many systems have them; Make picks them from the seed, or add one by hand."}
         </p>
       )}
       {!nothing && (
@@ -319,7 +329,7 @@ export function SmallPanel({
             onChange={(v) =>
               setComet(comet.id, "Comet timing", { sincePerihelionYears: v }, "comet.since")
             }
-            hint="Where it is on its orbit when the clock starts: this sets when it comes back."
+            hint={`Where it is on its orbit when the clock starts: this sets when it comes back.${nextBack}`}
           />
           {!simple && (
             <Advanced>
