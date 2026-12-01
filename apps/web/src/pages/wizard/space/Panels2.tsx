@@ -76,7 +76,6 @@ export function StarsPanel({
   onFilter,
   placing,
   onPlacing,
-  ctx,
 }: PanelProps & {
   selected: string;
   onSelect: (id: string) => void;

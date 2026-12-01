@@ -66,8 +66,8 @@ export function upstreamOf(space: SpaceInputs, stage: SpaceStageId, ctx: MakeCon
     space.stars.removed,
     space.stars.edits,
     space.stars.added,
-    Object.keys(space.systems).sort(),
   ];
+  const withSystems = [starsKey, Object.keys(space.systems).sort()];
   switch (stage) {
     case "universe":
       return null;
@@ -80,7 +80,7 @@ export function upstreamOf(space: SpaceInputs, stage: SpaceStageId, ctx: MakeCon
     case "sky":
       return [space.galaxy, starsKey, homeStar];
     case "routes":
-      return [starsKey, homeStar];
+      return [withSystems, homeStar];
     case "planes":
       return [space.universe.forces.map((f) => f.id)];
     case "events":

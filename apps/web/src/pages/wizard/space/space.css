@@ -519,3 +519,7 @@
   display: grid;
   gap: 0.2rem;
 }
+.sp .ws-keys {
+  position: static;
+  border-radius: 8px;
+}

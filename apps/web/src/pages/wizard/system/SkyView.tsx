@@ -266,7 +266,7 @@ export function SkyPanorama({
                   stroke="#cdd8ff"
                   strokeLinecap="round"
                   strokeWidth={sky.band!.halfWidthDeg * 2 * PER_DEG}
-                  opacity={0.05 + 0.1 * k}
+                  opacity={0.03 + 0.07 * k}
                 />
                 <path
                   d={d}
@@ -274,7 +274,7 @@ export function SkyPanorama({
                   stroke="#e9eeff"
                   strokeLinecap="round"
                   strokeWidth={sky.band!.halfWidthDeg * 0.9 * PER_DEG}
-                  opacity={0.04 + 0.16 * k}
+                  opacity={0.02 + 0.1 * k}
                 />
               </g>
             );

@@ -33,9 +33,6 @@ async function openSpace(page: Page): Promise<void> {
 
 const stagePick = (page: Page, title: string): Locator =>
   page.getByRole("button", { name: new RegExp(`^\\d ${title}`) });
-const show = (page: Page, name: string): Locator =>
-  page.getByRole("group", { name: "Show" }).getByRole("button", { name, exact: true });
-
 test("the space level: skeleton, making it, the galaxy, stars, constellations, planes, entries and saving", async ({
   page,
 }, info) => {
@@ -188,10 +185,8 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await page.getByRole("button", { name: "Add a force" }).click();
     await expect(page.getByTestId("empty-forces")).toHaveCount(0);
     await stagePick(page, "Cosmic time and events").click();
-    for (const _ of await page
-      .getByRole("list", { name: "Cosmic events" })
-      .locator("button")
-      .all()) {
+    const events = page.getByRole("list", { name: "Cosmic events" }).locator("button");
+    for (let left = await events.count(); left > 0; left--) {
       await page.getByRole("list", { name: "Cosmic events" }).locator("button").first().click();
       await page.getByRole("button", { name: "Remove", exact: true }).click();
     }
