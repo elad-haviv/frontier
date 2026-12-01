@@ -20,6 +20,7 @@ import { defaultSystemFor, normaliseSystem } from "../system/link.ts";
 import { systemSchema } from "../system/schema.ts";
 import { regionsSchema } from "../region/schema.ts";
 import { sitesSchema } from "../site/schema.ts";
+import { spaceSchema } from "../space/schema.ts";
 import { constraintSchema } from "../travel/schema.ts";
 
 // ---- Stages -----------------------------------------------------------------------------------------
@@ -599,6 +600,12 @@ export const worldInputsSchema = z.object({
   regions: regionsSchema,
   /** The sites the author opened from places on the map: each a town, village or hamlet with its years. */
   sites: sitesSchema,
+  /**
+   * The space level: the universe, the galaxy, the stars around home, the sky, routes, planes and
+   * events (see wizard/space). Absent in a world saved before it existed: it is then read as the
+   * skeleton (`spaceOf`), which changes nothing.
+   */
+  space: spaceSchema.optional().catch(undefined),
 });
 export type WorldInputs = z.infer<typeof worldInputsSchema>;
 

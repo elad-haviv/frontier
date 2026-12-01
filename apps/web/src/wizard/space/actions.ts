@@ -1,0 +1,398 @@
+/**
+ * Small, pure changes to a world's space record. The screen calls them inside
+ * `session.edit(label, (d) => editSpace(d, (s) => ...))`: one undo step each, saved with the world.
+ * Each marks the stage it belongs to as "edited by hand".
+ */
+import type { WorldInputs } from "../core/worldState.ts";
+import type { StageStatus } from "../core/pipeline.ts";
+import { type MakeContext, isStale, nextId, systemForStar } from "./generate.ts";
+import { defaultSpace, ensurePrime } from "./link.ts";
+import { metallicityAtRadius } from "./galaxy.ts";
+import { type NeighbourStar, HOME_STAR_ID } from "./neighbourhood.ts";
+import {
+  PRIME_PLANE,
+  SPACE_STAGES,
+  type Constellation,
+  type CosmicEvent,
+  type Force,
+  type Galaxy,
+  type Lane,
+  type NbStar,
+  type Plane,
+  type Portal,
+  type SpaceInputs,
+  type SpaceObject,
+  type SpaceStageId,
+  type StarsSettings,
+  constellationSchema,
+  eventSchema,
+  forceSchema,
+  laneSchema,
+  nbStarSchema,
+  objectSchema,
+  planeSchema,
+  portalSchema,
+} from "./schema.ts";
+
+/** Runs `fn` on the world's space record, making the skeleton real first if the world has none. */
+export function editSpace(d: WorldInputs, fn: (s: SpaceInputs) => void): void {
+  d.space ??= defaultSpace();
+  ensurePrime(d.space);
+  fn(d.space);
+}
+
+const touch = (s: SpaceInputs, stage: SpaceStageId): void => {
+  s.edited[stage] = true;
+};
+
+export const toggleSpaceLock = (s: SpaceInputs, stage: SpaceStageId): void => {
+  s.locks[stage] = !s.locks[stage];
+};
+
+// ---- 1. Universe ---------------------------------------------------------------------------------------------------------
+
+export function setUniverse(s: SpaceInputs, patch: Partial<SpaceInputs["universe"]>): void {
+  Object.assign(s.universe, patch);
+  touch(s, "universe");
+}
+
+export function addForce(s: SpaceInputs, patch: Partial<Force> = {}): string {
+  const id = nextId(s.universe.forces, "f");
+  s.universe.forces.push(forceSchema.parse({ id, name: s.universe.forces.length === 0 ? "Magic" : "A new force", ...patch }));
+  touch(s, "universe");
+  return id;
+}
+
+export function patchForce(s: SpaceInputs, id: string, patch: Partial<Force>): void {
+  const f = s.universe.forces.find((x) => x.id === id);
+  if (f) Object.assign(f, patch);
+  touch(s, "universe");
+}
+
+export function removeForce(s: SpaceInputs, id: string): void {
+  s.universe.forces = s.universe.forces.filter((f) => f.id !== id);
+  for (const p of s.planes) delete p.forces[id];
+  for (const o of s.objects) if (o.force === id) o.force = "";
+  touch(s, "universe");
+}
+
+// ---- 2. Galaxy ---------------------------------------------------------------------------------------------------------------
+
+export function patchGalaxy(s: SpaceInputs, patch: Partial<Galaxy>): void {
+  Object.assign(s.galaxy, patch);
+  touch(s, "galaxy");
+}
+
+// ---- 3. Stars ----------------------------------------------------------------------------------------------------------------
+
+export function patchStarsSettings(s: SpaceInputs, patch: Partial<StarsSettings>): void {
+  Object.assign(s.stars, patch);
+  touch(s, "stars");
+}
+
+/** Changes a star of the neighbourhood: one the author added, or one the seed made (the change is remembered by id). */
+export function patchNeighbour(s: SpaceInputs, id: string, patch: Partial<Omit<NbStar, "id">>): void {
+  const added = s.stars.added.find((x) => x.id === id);
+  if (added) Object.assign(added, patch);
+  else s.stars.edits[id] = { ...s.stars.edits[id], ...patch };
+  touch(s, "stars");
+}
+
+export function addNeighbour(s: SpaceInputs, at: { x: number; y: number; z?: number }, patch: Partial<NbStar> = {}): string {
+  const id = nextId(s.stars.added, "n");
+  s.stars.added.push(nbStarSchema.parse({ id, name: patch.name ?? `Star ${s.stars.added.length + 1}`, x: at.x, y: at.y, z: at.z ?? 0, ...patch }));
+  touch(s, "stars");
+  return id;
+}
+
+/** Removes a star: one the author added disappears; one the seed made is remembered as removed. Home cannot go. */
+export function removeNeighbour(s: SpaceInputs, id: string): void {
+  if (id === HOME_STAR_ID) return;
+  if (s.stars.added.some((x) => x.id === id)) s.stars.added = s.stars.added.filter((x) => x.id !== id);
+  else {
+    s.stars.removed.push(id);
+    delete s.stars.edits[id];
+  }
+  delete s.systems[id];
+  s.sky.constellations = s.sky.constellations.map((c) => dropStar(c, id));
+  s.routes.lanes = s.routes.lanes.filter((l) => l.a !== id && l.b !== id);
+  touch(s, "stars");
+}
+
+const dropStar = (c: Constellation, id: string): Constellation => ({
+  ...c,
+  stars: c.stars.filter((x) => x !== id),
+  lines: c.lines.filter(([a, b]) => a !== id && b !== id),
+});
+
+/** Makes the system of a star (its mass, age and the iron of home's place go in) and keeps it. */
+export function defineSystem(s: SpaceInputs, star: NeighbourStar, seed: number, mythMode: boolean): void {
+  if (star.home) return;
+  const metal = metallicityAtRadius(s.galaxy, s.galaxy.homeRadius);
+  s.systems[star.id] = systemForStar(seed, { massSolar: star.massSolar, ageGyr: star.ageGyr, colour: star.colour } as never, metal, star.id, mythMode);
+  touch(s, "stars");
+}
+
+export function forgetSystem(s: SpaceInputs, id: string): void {
+  delete s.systems[id];
+  touch(s, "stars");
+}
+
+// ---- 4. Objects ---------------------------------------------------------------------------------------------------------------
+
+export function addObject(s: SpaceInputs, patch: Partial<SpaceObject> = {}): string {
+  const id = nextId(s.objects, "o");
+  s.objects.push(objectSchema.parse({ id, name: `Object ${s.objects.length + 1}`, by: "hand", ...patch }));
+  touch(s, "objects");
+  return id;
+}
+
+export function patchObject(s: SpaceInputs, id: string, patch: Partial<SpaceObject>): void {
+  const o = s.objects.find((x) => x.id === id);
+  if (!o) return;
+  Object.assign(o, patch);
+  // A seed-made object the author changed is theirs now: "make again" leaves it.
+  if (!("locked" in patch)) o.by = "hand";
+  touch(s, "objects");
+}
+
+export function removeObject(s: SpaceInputs, id: string): void {
+  s.objects = s.objects.filter((o) => o.id !== id);
+  touch(s, "objects");
+}
+
+// ---- 5. Sky ----------------------------------------------------------------------------------------------------------------------
+
+export function addCulture(s: SpaceInputs, name: string): string {
+  const id = nextId(s.sky.cultures, "c");
+  s.sky.cultures.push({ id, name });
+  touch(s, "sky");
+  return id;
+}
+
+export function addConstellation(s: SpaceInputs, cultureId: string, patch: Partial<Constellation> = {}): string {
+  const id = nextId(s.sky.constellations, "k");
+  s.sky.constellations.push(constellationSchema.parse({ id, cultureId, name: `Figure ${s.sky.constellations.length + 1}`, by: "hand", ...patch }));
+  touch(s, "sky");
+  return id;
+}
+
+export function patchConstellation(s: SpaceInputs, id: string, patch: Partial<Constellation>): void {
+  const c = s.sky.constellations.find((x) => x.id === id);
+  if (!c) return;
+  Object.assign(c, patch);
+  if (!("locked" in patch)) c.by = "hand";
+  touch(s, "sky");
+}
+
+/** Joins two stars of a constellation with a line (or takes the line away if it is there). */
+export function toggleLine(s: SpaceInputs, id: string, a: string, b: string): void {
+  const c = s.sky.constellations.find((x) => x.id === id);
+  if (!c || a === b) return;
+  const at = c.lines.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  if (at >= 0) c.lines.splice(at, 1);
+  else {
+    c.lines.push([a, b]);
+    for (const n of [a, b]) if (!c.stars.includes(n)) c.stars.push(n);
+  }
+  // A star with no line left is no longer part of it.
+  c.stars = c.stars.filter((n) => c.lines.some(([x, y]) => x === n || y === n));
+  c.by = "hand";
+  touch(s, "sky");
+}
+
+export function removeConstellation(s: SpaceInputs, id: string): void {
+  s.sky.constellations = s.sky.constellations.filter((c) => c.id !== id);
+  touch(s, "sky");
+}
+
+// ---- 6. Routes ---------------------------------------------------------------------------------------------------------------------
+
+export function setRoutes(s: SpaceInputs, patch: Partial<Omit<SpaceInputs["routes"], "lanes">>): void {
+  Object.assign(s.routes, patch);
+  touch(s, "routes");
+}
+
+export function addLane(s: SpaceInputs, a: string, b: string, kind: Lane["kind"] = "lane"): string | null {
+  if (a === b || s.routes.lanes.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return null;
+  const id = nextId(s.routes.lanes, "l");
+  s.routes.lanes.push(laneSchema.parse({ id, a, b, kind, by: "hand" }));
+  touch(s, "routes");
+  return id;
+}
+
+export function patchLane(s: SpaceInputs, id: string, patch: Partial<Lane>): void {
+  const l = s.routes.lanes.find((x) => x.id === id);
+  if (!l) return;
+  Object.assign(l, patch);
+  if (!("locked" in patch)) l.by = "hand";
+  touch(s, "routes");
+}
+
+export function removeLane(s: SpaceInputs, id: string): void {
+  s.routes.lanes = s.routes.lanes.filter((l) => l.id !== id);
+  touch(s, "routes");
+}
+
+// ---- 7. Planes and portals -------------------------------------------------------------------------------------------------------
+
+export function addPlane(s: SpaceInputs, patch: Partial<Plane> = {}): string {
+  const id = nextId(s.planes, "p");
+  const n = s.planes.length;
+  s.planes.push(
+    planeSchema.parse({ id, name: `Plane ${n}`, x: 0.5 + 0.3 * Math.cos(n * 2.4), y: 0.5 + 0.28 * Math.sin(n * 2.4), by: "hand", ...patch }),
+  );
+  touch(s, "planes");
+  return id;
+}
+
+export function patchPlane(s: SpaceInputs, id: string, patch: Partial<Plane>): void {
+  const p = s.planes.find((x) => x.id === id);
+  if (!p) return;
+  Object.assign(p, patch);
+  if (!("locked" in patch) && id !== PRIME_PLANE) p.by = "hand";
+  touch(s, "planes");
+}
+
+/** Removes a plane and the portals that led to it. This universe cannot be removed. */
+export function removePlane(s: SpaceInputs, id: string): boolean {
+  if (id === PRIME_PLANE) return false;
+  s.planes = s.planes.filter((p) => p.id !== id);
+  s.portals = s.portals.filter((q) => q.a.plane !== id && q.b.plane !== id);
+  touch(s, "planes");
+  return true;
+}
+
+export function addPortal(s: SpaceInputs, a: string, b: string, patch: Partial<Portal> = {}): string {
+  const id = nextId(s.portals, "q");
+  const name = (pid: string) => s.planes.find((p) => p.id === pid)?.name ?? pid;
+  s.portals.push(
+    portalSchema.parse({
+      id,
+      name: `Way from ${name(a)} to ${name(b)}`,
+      a: { plane: a, level: a === PRIME_PLANE ? "galaxy" : "place", label: "" },
+      b: { plane: b, level: b === PRIME_PLANE ? "galaxy" : "place", label: "" },
+      by: "hand",
+      ...patch,
+    }),
+  );
+  touch(s, "planes");
+  return id;
+}
+
+export function patchPortal(s: SpaceInputs, id: string, patch: Partial<Portal>): void {
+  const q = s.portals.find((x) => x.id === id);
+  if (!q) return;
+  Object.assign(q, patch);
+  if (!("locked" in patch)) q.by = "hand";
+  touch(s, "planes");
+}
+
+export function removePortal(s: SpaceInputs, id: string): void {
+  s.portals = s.portals.filter((q) => q.id !== id);
+  touch(s, "planes");
+}
+
+// ---- 8. Events ----------------------------------------------------------------------------------------------------------------------
+
+export function addEvent(s: SpaceInputs, patch: Partial<CosmicEvent> = {}): string {
+  const id = nextId(s.events, "e");
+  s.events.push(eventSchema.parse({ id, name: `Event ${s.events.length + 1}`, by: "hand", ...patch }));
+  touch(s, "events");
+  return id;
+}
+
+export function patchEvent(s: SpaceInputs, id: string, patch: Partial<CosmicEvent>): void {
+  const e = s.events.find((x) => x.id === id);
+  if (!e) return;
+  Object.assign(e, patch);
+  if (!("locked" in patch)) e.by = "hand";
+  touch(s, "events");
+}
+
+export function removeEvent(s: SpaceInputs, id: string): void {
+  s.events = s.events.filter((e) => e.id !== id);
+  touch(s, "events");
+}
+
+// ---- Entries ---------------------------------------------------------------------------------------------------------------------------
+
+/** What kinds of thing can be linked to an encyclopedia entry. */
+export type EntryTarget =
+  | { kind: "star"; id: string }
+  | { kind: "object"; id: string }
+  | { kind: "constellation"; id: string }
+  | { kind: "plane"; id: string }
+  | { kind: "portal"; id: string }
+  | { kind: "event"; id: string };
+
+/** Links an item to the entry at `path` (or unlinks it, with null). */
+export function setEntry(s: SpaceInputs, t: EntryTarget, path: string | null): void {
+  const v = path ?? undefined;
+  const set = <T extends { entry?: string | undefined }>(x: T | undefined) => {
+    if (!x) return;
+    if (v === undefined) delete x.entry;
+    else x.entry = v;
+  };
+  switch (t.kind) {
+    case "star": {
+      const a = s.stars.added.find((x) => x.id === t.id);
+      if (a) set(a);
+      else {
+        const e = (s.stars.edits[t.id] ??= {});
+        set(e);
+      }
+      break;
+    }
+    case "object":
+      set(s.objects.find((x) => x.id === t.id));
+      break;
+    case "constellation":
+      set(s.sky.constellations.find((x) => x.id === t.id));
+      break;
+    case "plane":
+      set(s.planes.find((x) => x.id === t.id));
+      break;
+    case "portal":
+      set(s.portals.find((x) => x.id === t.id));
+      break;
+    case "event":
+      set(s.events.find((x) => x.id === t.id));
+      break;
+  }
+}
+
+// ---- Stage rows ----------------------------------------------------------------------------------------------------------------------
+
+export interface SpaceStageRow {
+  id: SpaceStageId;
+  number: number;
+  title: string;
+  short: string;
+  status: StageStatus;
+  locked: boolean;
+  /** The reason it is not up to date, in words. */
+  why?: string;
+}
+
+const WHY: Record<SpaceStageId, string> = {
+  universe: "",
+  galaxy: "The age of the universe changed.",
+  stars: "The galaxy, home's star or the universe's age changed.",
+  objects: "The galaxy changed.",
+  sky: "The stars or the galaxy changed.",
+  routes: "The stars changed.",
+  planes: "The universe's forces changed.",
+  events: "The stars or the objects changed.",
+};
+
+/** The status of every stage: locked, not up to date, edited by hand, made or empty. */
+export function spaceStageRows(s: SpaceInputs, ctx: MakeContext): SpaceStageRow[] {
+  return SPACE_STAGES.map((d) => {
+    const locked = s.locks[d.id] === true;
+    const made = s.made[d.id] !== undefined;
+    const stale = made && isStale(s, d.id, ctx);
+    const status: StageStatus = locked ? "locked" : stale ? "stale" : s.edited[d.id] ? "edited" : made ? "generated" : "empty";
+    return { id: d.id, number: d.number, title: d.title, short: d.short, status, locked, ...(stale ? { why: WHY[d.id] } : {}) };
+  });
+}

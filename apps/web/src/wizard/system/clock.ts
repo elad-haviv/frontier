@@ -51,6 +51,7 @@ import { hostFacts, deriveMoon, eclipseRegime, moonLabel } from "./moons.ts";
 import { type MoonFacts } from "./moons.ts";
 import type { MoonBody, PlanetBody, SystemInputs } from "./schema.ts";
 import type { SystemSources } from "./derive.ts";
+import type { SkyField } from "../space/sky.ts";
 import { cometReturns, deriveComet } from "./smallBodies.ts";
 
 /** Fraction of the year (from 1 January) at which the planet is closest to its star. */
@@ -866,6 +867,24 @@ export interface SkyRing {
   shadow: boolean[];
 }
 
+/** The band of the galaxy as a line along the sky, with how wide and how bright it is. */
+export interface SkyBand {
+  points: SkyPoint[];
+  /** Half the width, degrees. */
+  halfWidthDeg: number;
+  /** 0 (almost invisible: a world at the rim) to 1 (a blaze). */
+  strength: number;
+  /** Where the galaxy's centre lies in the band. */
+  centre: SkyPoint;
+}
+
+export interface SkyConstellationView {
+  id: string;
+  name: string;
+  lines: { a: SkyPoint; b: SkyPoint }[];
+  label: SkyPoint;
+}
+
 export interface SkyView {
   suns: SkyDisc[];
   moons: SkyMoon[];
@@ -879,7 +898,11 @@ export interface SkyView {
     tailLength: number;
     magnitude: number;
   }[];
-  stars: { alt: number; az: number; mag: number; color: string }[];
+  stars: { alt: number; az: number; mag: number; color: string; id?: string }[];
+  /** The galaxy's own band across the sky; null while the old field of random stars is used. */
+  band: SkyBand | null;
+  /** The constellations of the chosen people, as lines between stars. */
+  constellations: SkyConstellationView[];
   rings: SkyRing[];
   /** Height of the sun, and the daylight it gives, 0 (night) to 1. */
   sunAlt: number;
@@ -974,7 +997,14 @@ export function skyAt(
   latDeg: number,
   lonDeg: number,
   hours: number,
-  opts: { starsAlways?: boolean; light?: boolean } = {},
+  opts: {
+    starsAlways?: boolean;
+    light?: boolean;
+    /** The star field of the space level; without it the old field of random stars. */
+    field?: SkyField | null;
+    /** Draw the constellations of this people (the field's). */
+    cultureId?: string | null;
+  } = {},
 ): SkyView {
   const o = observerAt(c, latDeg, lonDeg, hours);
   const sun = sunAt(c, hours);
@@ -1221,10 +1251,52 @@ export function skyAt(
   const alt = mainSun.alt;
   const daylight = Math.max(0, Math.min(1, (alt + 6) / 12));
   const stars: SkyView["stars"] = [];
-  if (!opts.light && (daylight < 0.95 || opts.starsAlways)) {
+  let band: SkyBand | null = null;
+  const constellations: SkyConstellationView[] = [];
+  const night = !opts.light && (daylight < 0.95 || opts.starsAlways);
+  const field = opts.field ?? null;
+  if (night && !field) {
     for (const s of starsFor(c.seed)) {
       const hp = horizon(o, s.dir);
       if (hp.alt > -1) stars.push({ alt: hp.alt, az: hp.az, mag: s.mag, color: s.color });
+    }
+  }
+  if (night && field) {
+    for (const s of field.stars) {
+      const hp = horizon(o, s.dir);
+      if (hp.alt > -1) stars.push({ alt: hp.alt, az: hp.az, mag: s.mag, color: s.color, id: s.id });
+    }
+    if (field.band) {
+      const n = field.band.normal as Vec3;
+      const u = unit(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+      const v = cross(n, u);
+      const points: SkyPoint[] = [];
+      for (let i = 0; i <= 120; i++) {
+        const t = (i / 120) * 2 * Math.PI;
+        points.push(
+          horizon(o, [
+            Math.cos(t) * u[0] + Math.sin(t) * v[0],
+            Math.cos(t) * u[1] + Math.sin(t) * v[1],
+            Math.cos(t) * u[2] + Math.sin(t) * v[2],
+          ]),
+        );
+      }
+      band = {
+        points,
+        halfWidthDeg: (field.band.halfWidth * 180) / Math.PI,
+        strength: field.band.strength,
+        centre: horizon(o, field.band.centre as Vec3),
+      };
+    }
+    if (opts.cultureId) {
+      for (const k of field.constellations) {
+        if (k.cultureId !== opts.cultureId) continue;
+        const lines = k.lines
+          .map(([a, b]) => ({ a: horizon(o, a as Vec3), b: horizon(o, b as Vec3) }))
+          .filter((l) => l.a.alt > -1 || l.b.alt > -1);
+        if (lines.length === 0) continue;
+        constellations.push({ id: k.id, name: k.name, lines, label: horizon(o, k.centre as Vec3) });
+      }
     }
   }
   const sunHour = (() => {
@@ -1240,6 +1312,8 @@ export function skyAt(
     planets,
     comets,
     stars,
+    band,
+    constellations,
     rings,
     sunAlt: alt,
     daylight,
