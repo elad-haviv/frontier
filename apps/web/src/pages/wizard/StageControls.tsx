@@ -57,6 +57,10 @@ export interface ControlsProps {
   undo?: () => void;
   /** The full-size run is still on its way: what depends on the peoples and species is a sketch. */
   sketch?: boolean;
+  /** The stage was never run: a button that makes a new result runs the stage (see `run`). */
+  empty?: boolean;
+  /** Runs this stage, after whatever it reads that is not made yet. */
+  run?: () => void;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */
@@ -87,7 +91,7 @@ export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
 
 const roll = () => Math.floor(Math.random() * 100000);
 
-export function CrustControls({ inputs, edit }: ControlsProps) {
+export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
   const s = inputs.stages.crust;
   const imp = s.source === "import" ? s.import : undefined;
   const wholeGlobe =
@@ -171,11 +175,20 @@ export function CrustControls({ inputs, edit }: ControlsProps) {
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => edit("Roll again", (d) => void (d.stages.crust.seedOffset = roll()))}
+          onClick={() => {
+            edit("Roll again", (d) => void (d.stages.crust.seedOffset = roll()));
+            // On an empty world a new roll has nothing to show: it makes the land.
+            if (empty) run?.();
+          }}
         >
-          Roll the land again
+          {empty ? "Roll the land" : "Roll the land again"}
         </button>
       </div>
+      {empty && (
+        <p className="ww-hint">
+          Nothing is made yet. Roll the land to see what these settings give.
+        </p>
+      )}
       <Advanced>
         {s.source === "stack" ? (
           <NoiseStackEditor
@@ -194,7 +207,7 @@ export function CrustControls({ inputs, edit }: ControlsProps) {
   );
 }
 
-export function HeightControls({ inputs, edit }: ControlsProps) {
+export function HeightControls({ inputs, edit, empty, run }: ControlsProps) {
   const s = inputs.stages.height;
   return (
     <>
@@ -227,9 +240,12 @@ export function HeightControls({ inputs, edit }: ControlsProps) {
         <button
           type="button"
           className="ww-ghost"
-          onClick={() => edit("Roll again", (d) => void (d.stages.height.seedOffset = roll()))}
+          onClick={() => {
+            edit("Roll again", (d) => void (d.stages.height.seedOffset = roll()));
+            if (empty) run?.();
+          }}
         >
-          Roll the relief again
+          {empty ? "Roll the relief" : "Roll the relief again"}
         </button>
         <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
           {s.import ? "Replace the imported height map…" : "Import a height map…"}

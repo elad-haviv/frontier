@@ -1388,6 +1388,10 @@
   .ww-actions > .ww-more {
     flex: none;
   }
+  /* An empty world has two actions side by side: the same height when one label wraps. */
+  .ww-actions:has(> .ww-run-first) {
+    align-items: stretch;
+  }
   .ww-actions:has(.ww-brushbar) > button,
   .ww-actions:has(.ww-brushbar) > .ww-more {
     display: none;

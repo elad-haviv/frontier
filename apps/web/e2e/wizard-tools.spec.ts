@@ -278,6 +278,51 @@ test("quick start can be set aside for a blank world, and the gallery comes back
   await expect(chip(page, "Biomes")).toHaveText("Generated", { timeout: 30_000 });
 });
 
+test("a blank world runs Land and sea alone, from the Run bar or by rolling the land, and the brush then paints", async ({
+  page,
+}, info) => {
+  const project = await ownProject(page, "Tools blank land", info.project.name);
+  const id = await makeWorld(page, project);
+  await open(page, project, id);
+  await page.getByRole("button", { name: "Start from a blank world" }).click();
+  await pickStage(page, "Land and sea");
+
+  // Nothing is made yet, so there is nothing to paint on; the Run bar offers the stage beside the
+  // whole build.
+  await expect(brushButton(page)).toBeDisabled();
+  const bar = page.getByRole("group", { name: "Run" });
+  await expect(bar.getByRole("button", { name: /Build from seed/ })).toBeVisible();
+  await bar.getByRole("button", { name: "Run Land and sea", exact: true }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(chip(page, "Heights")).toHaveText("Empty");
+  await expect(bar.getByRole("button", { name: /Build from seed/ })).toHaveCount(0);
+  await settled(page);
+
+  // The land alone is enough to paint on.
+  await brushOn(page, "Paint land");
+  await stroke(page);
+  await expect(chip(page, "Land and sea")).toHaveText("Edited by hand", { timeout: 15_000 });
+  await brushButton(page).click();
+
+  // A stage further on runs what it reads first, the stages never run included.
+  await pickStage(page, "Climate");
+  await (await runBar(page, "Run Heights \u2192 Climate (2)")).click();
+  await expect(chip(page, "Climate")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(chip(page, "Heights")).toHaveText("Generated");
+  await expect(chip(page, "Water")).toHaveText("Empty");
+  await noSidewaysScroll(page);
+
+  // On another blank world, rolling the land makes it.
+  const other = await makeWorld(page, project, "Tools rolled");
+  await open(page, project, other);
+  await page.getByRole("button", { name: "Start from a blank world" }).click();
+  await pickStage(page, "Land and sea");
+  await page.getByRole("button", { name: "Roll the land", exact: true }).click();
+  await expect(chip(page, "Land and sea")).toHaveText("Generated", { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Roll the land again" })).toBeVisible();
+  await expect(brushButton(page)).toBeEnabled();
+});
+
 // ---- Brush ---------------------------------------------------------------------------------------
 
 test("painting sea over land changes the map, marks the stage edited and downstream stale, survives a re-run, and undo removes it", async ({

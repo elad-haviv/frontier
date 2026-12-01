@@ -872,7 +872,12 @@ function Wizard({ session }: { session: WizardSession }) {
       {runTitle}
     </button>
   );
-  const onlyTitle = chain.length > 0 && selectedRow ? `Run ${selectedRow.title} only` : null;
+  // "Run this stage only" uses the old results of what it reads: there are none where one of those
+  // was never run.
+  const onlyTitle =
+    chain.length > 0 && selectedRow && chain.every((r) => r.hasOutputs)
+      ? `Run ${selectedRow.title} only`
+      : null;
   const onlyHint = `uses the old ${chain.map((r) => r.title).join(" and ")}`;
   const runOnly = onlyTitle && (
     <button
@@ -912,8 +917,25 @@ function Wizard({ session }: { session: WizardSession }) {
 
   let actionButtons: React.ReactNode;
   if (compare) actionButtons = wide ? null : compareButtons;
-  else if (fresh) actionButtons = buildButton;
-  else if (phone) {
+  else if (fresh) {
+    // An empty world: everything in one go, or the picked stage alone (with what it reads).
+    actionButtons = (
+      <>
+        {buildButton}
+        {selectedRow?.built && (
+          <button
+            type="button"
+            className="primary ww-run-first"
+            disabled={working || selectedRow.locked}
+            title={selectedRow.locked ? "Unlock the stage to run it." : undefined}
+            onClick={() => void session.runChain(selectedRow.id)}
+          >
+            {runTitle}
+          </button>
+        )}
+      </>
+    );
+  } else if (phone) {
     const primary = chain.length > 0 ? runOne : stale > 0 ? rerun : runOne || rerun;
     actionButtons = (
       <>
@@ -921,7 +943,7 @@ function Wizard({ session }: { session: WizardSession }) {
         <Menu label="More" direction="up" className="ww-more">
           {(close) => (
             <>
-              {chain.length > 0 ? (
+              {onlyTitle ? (
                 <button
                   type="button"
                   role="menuitem"
@@ -935,6 +957,7 @@ function Wizard({ session }: { session: WizardSession }) {
                   {onlyTitle} ({onlyHint})
                 </button>
               ) : (
+                chain.length === 0 &&
                 stale > 0 &&
                 runOne && (
                   <button
@@ -1536,6 +1559,8 @@ function Wizard({ session }: { session: WizardSession }) {
                       frame={frame}
                       undo={() => void session.undo()}
                       sketch={sketch}
+                      empty={!selectedRow?.hasOutputs}
+                      run={() => selectedRow && void session.runChain(selectedRow.id)}
                     />
                   )}
                   <Check

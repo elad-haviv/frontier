@@ -261,6 +261,7 @@ export function HandWorkPanel({ ctx }: { ctx: ExtensionContext }) {
   if (selected === "planet" || !STAGE_BRUSHES[selected]) return null;
   const stage = selected;
   const title = state.stages.find((s) => s.id === stage)?.title ?? stage;
+  const made = !!state.stages.find((s) => s.id === stage)?.hasOutputs;
   const work = handWork(state.inputs, stage);
   const nothing = work.strokes + work.areas + work.other === 0;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -280,7 +281,9 @@ export function HandWorkPanel({ ctx }: { ctx: ExtensionContext }) {
       <h3>By hand</h3>
       <p className="ww-hint">
         {nothing
-          ? `Nothing on ${title} was done by hand. Turn on the brush to paint on it.`
+          ? made
+            ? `Nothing on ${title} was done by hand. Turn on the brush to paint on it.`
+            : `Nothing is made yet. Run ${title} first, then turn on the brush to paint on it.`
           : `${plural(work.strokes, "brush stroke")}, ${plural(work.areas, "locked area")}${work.other ? `, ${plural(work.other, "other edit")}` : ""}. These stay when ${title} is run again.`}
       </p>
       <div className="ww-row">
