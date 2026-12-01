@@ -141,8 +141,12 @@
   color: var(--ink-faint);
   white-space: nowrap;
 }
+.si-kf-list button {
+  flex-wrap: wrap;
+}
 .si-kf-list .si-kf-year {
-  min-width: 5.2rem;
+  white-space: nowrap;
+  min-width: 8.5rem;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }

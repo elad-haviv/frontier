@@ -4,7 +4,7 @@
  * says where the middle is and how many pixels make a metre.
  */
 import { clamp as clampN } from "../core/util.ts";
-import { footprint, pointInPoly, toPath } from "./geom.ts";
+import { footprint, pointInPoly, resample, toPath } from "./geom.ts";
 import { cellOf } from "./ground.ts";
 import { type SiteBuild, type SiteView, type ViewObject } from "./build.ts";
 import { DISTRICT_KIND, STYLES, buildingKind } from "./kinds.ts";
@@ -438,33 +438,40 @@ export function drawSite(
   // Buildings seen from far off: single plots are too small to read, so each block of them is one patch
   // of the colour that most of its plots have, cut by the streets. The pattern shows in the street network.
   // (A handful of buildings, as in a founding year, are still drawn one by one.)
-  const farOff = vp.ppm < 0.35 && objs.length > 0 && view.standing.size > 0 && standingTotal(view) > 150;
+  const farOff =
+    vp.ppm < 0.35 && objs.length > 0 && view.standing.size > 0 && standingTotal(view) > 150;
   // Streets that lead nowhere yet are not drawn: a main street always, any other only where a building
-  // stands within 30 m of it in the shown year.
-  const stands = new Map<string, number>();
-  const key30 = (x: number, y: number): string => `${Math.floor(x / 30)},${Math.floor(y / 30)}`;
-  for (const v of objs) {
-    const ob = v.o;
-    if (ob.stage !== "buildings" || !ob.at) continue;
-    if (v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown") continue;
-    const k = key30(ob.at[0], ob.at[1]);
-    stands.set(k, (stands.get(k) ?? 0) + 1);
-  }
-  const served = (pts: readonly P[]): boolean => {
-    for (let i = 0; i < pts.length; i += 2) {
-      const q = pts[i]!;
-      const cx = Math.floor(q[0] / 30);
-      const cy = Math.floor(q[1] / 30);
-      for (let dx = -1; dx <= 1; dx++)
-        for (let dy = -1; dy <= 1; dy++) if (stands.has(`${cx + dx},${cy + dy}`)) return true;
+  // stands within 30 m of it in the shown year (worked out once for each view, not each frame).
+  let served = servedCache.get(view);
+  if (!served) {
+    served = new Set<string>();
+    const stands = new Set<string>();
+    for (const v of objs) {
+      const ob = v.o;
+      if (ob.stage !== "buildings" || !ob.at) continue;
+      if (v.state === "ruined" || v.state === "abandoned" || v.state === "overgrown") continue;
+      stands.add(`${Math.floor(ob.at[0] / 30)},${Math.floor(ob.at[1] / 30)}`);
     }
-    return false;
-  };
+    if (stands.size > 0)
+      for (const v of objs) {
+        if (v.o.kind !== "street" || !v.o.points || v.o.props["class"] === "main") continue;
+        scan: for (const q of resample(v.o.points, 20)) {
+          const cx = Math.floor(q[0] / 30);
+          const cy = Math.floor(q[1] / 30);
+          for (let dx = -1; dx <= 1; dx++)
+            for (let dy = -1; dy <= 1; dy++)
+              if (stands.has(`${cx + dx},${cy + dy}`)) {
+                served.add(v.o.id);
+                break scan;
+              }
+        }
+      }
+    else for (const v of objs) served.add(v.o.id);
+    servedCache.set(view, served);
+  }
   const streetList = objs.filter(
     (v) =>
-      v.o.kind === "street" &&
-      v.o.points &&
-      (v.o.props["class"] === "main" || stands.size === 0 || served(v.o.points)),
+      v.o.kind === "street" && v.o.points && (v.o.props["class"] === "main" || served.has(v.o.id)),
   );
   const streetPx = (cls: string, w0: number, grown: number): number => {
     const min = cls === "main" ? 3 : cls === "lane" ? 1 : 2;
@@ -656,7 +663,7 @@ export function drawSite(
       // Ordinary buildings that fell are shown (as outlines) from the near view; the overgrown ones only
       // when the Ruins overlay is on. Landmarks that fell always are.
       if (fallen && !isLandmark && (v.state === "overgrown" ? !o.ruins : farOff)) continue;
-      if (farOff && !isLandmark && !fallen) continue;
+      if (farOff && !isLandmark && !fallen && v.state !== "burnt") continue;
       const col = buildingColours(b, ob, v.state);
       ctx.globalAlpha = o.layer === "districts" ? 0.55 : 1;
       // A landmark is at least 6 pixels on the screen at every zoom.
@@ -864,6 +871,7 @@ function drawContours(ctx: Ctx, b: SiteBuild, vp: SiteViewport): void {
   ctx.stroke();
 }
 
+const servedCache = new WeakMap<SiteView, Set<string>>();
 const standingTotal = (view: SiteView): number => {
   let n = 0;
   for (const c of view.standing.values()) n += c;
