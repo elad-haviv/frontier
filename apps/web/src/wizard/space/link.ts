@@ -12,11 +12,24 @@ import { systemOf } from "../system/link.ts";
 import type { MakeContext } from "./generate.ts";
 import { type NeighbourContext, neighbourhoodOf } from "./neighbourhood.ts";
 import { type SkyField, skyFieldOf } from "./sky.ts";
-import { PRIME_PLANE, type SpaceInputs, USUAL_UNIVERSE_AGE_GYR, planeSchema, spaceSchema } from "./schema.ts";
+import {
+  PRIME_PLANE,
+  type SpaceInputs,
+  USUAL_UNIVERSE_AGE_GYR,
+  planeSchema,
+  spaceSchema,
+} from "./schema.ts";
 
 /** The plane every world has: the universe the world is in. */
 export function primePlane(): SpaceInputs["planes"][number] {
-  return planeSchema.parse({ id: PRIME_PLANE, name: "This universe", kind: "universe", x: 0.5, y: 0.5, by: "seed" });
+  return planeSchema.parse({
+    id: PRIME_PLANE,
+    name: "This universe",
+    kind: "universe",
+    x: 0.5,
+    y: 0.5,
+    by: "seed",
+  });
 }
 
 /** The skeleton: what a world has before the author does anything at this level. */
@@ -76,5 +89,10 @@ export function universeAgeLimit(inputs: Pick<WorldInputs, "space">): number | u
 
 /** Everything the stages need to be made: the neighbourhood's context, the myth switch and the system. */
 export function makeContextOf(inputs: SpaceSource): MakeContext {
-  return { ...contextOf(inputs), mythMode: inputs.mythMode, system: systemOf(inputs), worldName: inputs.name };
+  return {
+    ...contextOf(inputs),
+    mythMode: inputs.mythMode,
+    system: systemOf(inputs),
+    worldName: inputs.name,
+  };
 }

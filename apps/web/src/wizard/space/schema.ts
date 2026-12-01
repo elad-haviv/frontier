@@ -98,7 +98,11 @@ export const USUAL_UNIVERSE_AGE_GYR = 13.8;
 
 export const GALAXY_SHAPES = [
   { id: "spiral", title: "Spiral", about: "A bright core, a flat disc and curving arms." },
-  { id: "barred", title: "Barred spiral", about: "The arms start from the ends of a bar of stars." },
+  {
+    id: "barred",
+    title: "Barred spiral",
+    about: "The arms start from the ends of a bar of stars.",
+  },
   { id: "elliptical", title: "Elliptical", about: "A smooth, old ball of stars with no arms." },
   { id: "irregular", title: "Irregular", about: "Clumps of young stars with no pattern." },
 ] as const;
@@ -123,9 +127,9 @@ export type Galaxy = z.infer<typeof galaxySchema>;
 // ---- 3. Stars and the neighbourhood ---------------------------------------------------------------------------
 
 export const CROWDS = [
-  { id: "sparse", title: "Sparse", perLy3: 0.001 },
-  { id: "normal", title: "Normal", perLy3: 0.002 },
-  { id: "dense", title: "Dense", perLy3: 0.004 },
+  { id: "sparse", title: "Sparse", perLy3: 0.0006 },
+  { id: "normal", title: "Normal", perLy3: 0.0012 },
+  { id: "dense", title: "Dense", perLy3: 0.0024 },
 ] as const;
 export type Crowd = (typeof CROWDS)[number]["id"];
 
@@ -178,7 +182,11 @@ export const OBJECT_KINDS = [
   { id: "nebula", title: "Nebula", about: "A cloud of glowing gas where stars are born." },
   { id: "open-cluster", title: "Star cluster", about: "A young group of stars in an arm." },
   { id: "globular", title: "Old cluster", about: "A ball of ancient stars circling the core." },
-  { id: "black-hole", title: "Black hole", about: "Matter squeezed so tightly that light cannot leave." },
+  {
+    id: "black-hole",
+    title: "Black hole",
+    about: "Matter squeezed so tightly that light cannot leave.",
+  },
   { id: "remnant", title: "Supernova remnant", about: "The shell of a star that blew up." },
   { id: "pulsar", title: "Pulsar", about: "A spinning dead star that sweeps a beam of light." },
   { id: "dust", title: "Dark cloud", about: "A cloud of dust that hides the stars behind it." },
@@ -237,9 +245,21 @@ export const HOME_CULTURE: SkyCulture = { id: "home", name: "The people of this 
 // ---- 6. Routes and travel ---------------------------------------------------------------------------------------------
 
 export const TRAVEL_MODES = [
-  { id: "sublight", title: "Slower than light", about: "Ships crawl between the stars at a fraction of light speed." },
-  { id: "jump", title: "Jump lanes", about: "Ships jump along lanes between stars, a fixed distance at a time." },
-  { id: "gates", title: "Fixed gates", about: "Only places with a gate are joined; the gate does the work." },
+  {
+    id: "sublight",
+    title: "Slower than light",
+    about: "Ships crawl between the stars at a fraction of light speed.",
+  },
+  {
+    id: "jump",
+    title: "Jump lanes",
+    about: "Ships jump along lanes between stars, a fixed distance at a time.",
+  },
+  {
+    id: "gates",
+    title: "Fixed gates",
+    about: "Only places with a gate are joined; the gate does the work.",
+  },
   { id: "magic", title: "Magic", about: "A ritual takes you; distance hardly matters." },
 ] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number]["id"];
@@ -299,9 +319,7 @@ export const planeSchema = z.object({
   timeFlow: num(1, 0.0001, 10000),
   physics: z.enum(["same", "own", "myth"]).catch("same"),
   /** The strength of each fantasy force there (by force id), 0 to 1. */
-  forces: z
-    .record(z.number().min(0).max(1))
-    .catch(() => ({})),
+  forces: z.record(z.number().min(0).max(1)).catch(() => ({})),
   note: text(),
   by: z.enum(["seed", "hand"]).catch("hand"),
   locked: z.boolean().catch(false),
@@ -371,10 +389,18 @@ export type Portal = z.infer<typeof portalSchema>;
 export const EVENT_KINDS = [
   { id: "supernova", title: "Supernova", about: "A massive star ends in an explosion." },
   { id: "collision", title: "Galaxy collision", about: "Another galaxy passes through this one." },
-  { id: "cloud", title: "Crossing a cloud", about: "The home system passes through a dense cloud." },
+  {
+    id: "cloud",
+    title: "Crossing a cloud",
+    about: "The home system passes through a dense cloud.",
+  },
   { id: "burst", title: "Burst of radiation", about: "A gamma-ray burst sweeps across space." },
   { id: "portal", title: "A portal opens", about: "A plane touches this universe." },
-  { id: "god-dies", title: "A god dies", about: "Something happens to the powers that run the world." },
+  {
+    id: "god-dies",
+    title: "A god dies",
+    about: "Something happens to the powers that run the world.",
+  },
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number]["id"];
 const EVENT_KIND_IDS = EVENT_KINDS.map((e) => e.id) as [EventKind, ...EventKind[]];

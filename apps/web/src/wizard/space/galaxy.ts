@@ -31,11 +31,7 @@ const BAR_ANGLE = 0.6;
 export function armAngle(g: Galaxy, k: number, rn: number): number {
   const start = g.shape === "barred" ? barHalf(g) : Math.max(0.08, g.coreSize * 0.7);
   const base = g.shape === "barred" ? BAR_ANGLE : 0;
-  return (
-    base +
-    (k * TAU) / g.arms +
-    Math.log(Math.max(rn, start) / start) / Math.tan(pitchRad(g))
-  );
+  return base + (k * TAU) / g.arms + Math.log(Math.max(rn, start) / start) / Math.tan(pitchRad(g));
 }
 
 const wrapPi = (a: number): number => {
@@ -67,7 +63,12 @@ function blobsOf(g: Galaxy, seed: number): { x: number; y: number; s: number; w:
   return Array.from({ length: 9 }, () => {
     const a = rng.range(0, TAU);
     const d = Math.sqrt(rng.next()) * 0.75 * R;
-    return { x: Math.cos(a) * d, y: Math.sin(a) * d, s: rng.range(0.1, 0.22) * R, w: rng.range(0.5, 1) };
+    return {
+      x: Math.cos(a) * d,
+      y: Math.sin(a) * d,
+      s: rng.range(0.1, 0.22) * R,
+      w: rng.range(0.5, 1),
+    };
   });
 }
 
@@ -83,7 +84,8 @@ export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1): number
       return Math.min(1, Math.exp(-((rn / 0.38) ** 0.9)) * 1.1);
     case "irregular": {
       let d = 0.12 * Math.exp(-rn * 2.5);
-      for (const b of blobsOf(g, seed)) d += b.w * Math.exp(-(((xLy - b.x) ** 2 + (yLy - b.y) ** 2) / (b.s * b.s)));
+      for (const b of blobsOf(g, seed))
+        d += b.w * Math.exp(-(((xLy - b.x) ** 2 + (yLy - b.y) ** 2) / (b.s * b.s)));
       return Math.min(1, d);
     }
     default: {
@@ -93,7 +95,8 @@ export function densityAt(g: Galaxy, xLy: number, yLy: number, seed = 1): number
       if (g.shape === "barred") {
         const along = xLy * Math.cos(BAR_ANGLE) + yLy * Math.sin(BAR_ANGLE);
         const across = -xLy * Math.sin(BAR_ANGLE) + yLy * Math.cos(BAR_ANGLE);
-        bar = Math.exp(-((across / (0.05 * R)) ** 2)) * Math.exp(-((along / (barHalf(g) * R)) ** 4));
+        bar =
+          Math.exp(-((across / (0.05 * R)) ** 2)) * Math.exp(-((along / (barHalf(g) * R)) ** 4));
       }
       return Math.min(1, core * 0.9 + disc * (0.28 + 0.85 * arm) + bar * 0.8);
     }
@@ -127,7 +130,10 @@ export function starFormationAt(g: Galaxy, xLy: number, yLy: number, seed = 1): 
       v = 0.4 + 1.8 * densityAt(g, xLy, yLy, seed);
       break;
     default:
-      v = (0.25 + 1.6 * armness(g, xLy, yLy)) * Math.exp(-(rn - 0.51) / 0.45) * (rn < g.coreSize * 0.6 ? 0.15 : 1);
+      v =
+        (0.25 + 1.6 * armness(g, xLy, yLy)) *
+        Math.exp(-(rn - 0.51) / 0.45) *
+        (rn < g.coreSize * 0.6 ? 0.15 : 1);
   }
   return Math.round(Math.max(0, v) * 100) / 100;
 }
@@ -175,13 +181,19 @@ function densityRelative(g: Galaxy, seed: number): number {
     sum += densityAt(g, ref * Math.cos(a), ref * Math.sin(a), seed);
   }
   const mean = Math.max(0.02, sum / 12);
-  return Math.round(Math.max(0.05, Math.min(8, densityAt(g, home.x, home.y, seed) / mean)) * 100) / 100;
+  return (
+    Math.round(Math.max(0.05, Math.min(8, densityAt(g, home.x, home.y, seed) / mean)) * 100) / 100
+  );
 }
 
 export function galaxyFacts(g: Galaxy, seed = 1): GalaxyFacts {
   const R = radiusOf(g);
   const scale = (g.diameterLy / MILKY_WAY_DIAMETER_LY) ** 2;
-  const starsBillion = Math.round(MILKY_WAY_STARS_BN * scale * (g.shape === "elliptical" ? 2.2 : g.shape === "irregular" ? 0.15 : 1));
+  const starsBillion = Math.round(
+    MILKY_WAY_STARS_BN *
+      scale *
+      (g.shape === "elliptical" ? 2.2 : g.shape === "irregular" ? 0.15 : 1),
+  );
   const innerN = Math.max(0.3, g.coreSize * 1.6);
   const outerN = Math.min(0.95, innerN + 0.24);
   const habitable =
@@ -201,7 +213,7 @@ export function galaxyFacts(g: Galaxy, seed = 1): GalaxyFacts {
         ? "far out on the rim"
         : "in the disc";
   const sky =
-    homeDensity > 2
+    homeDensity > 2.5
       ? "The sky is crowded and bright."
       : homeDensity < 0.4
         ? "The sky is nearly empty."
@@ -214,9 +226,27 @@ export function galaxyFacts(g: Galaxy, seed = 1): GalaxyFacts {
         : "That is outside the habitable band: too few heavy elements to build rocky planets."
   } ${sky}`;
   const zones: Zone[] = [
-    { id: "core", name: "The Core", from: 0, to: Math.round(g.coreSize * R), about: "Old, dense and bright, with a huge black hole at the middle." },
-    { id: "disc", name: "The Disc", from: Math.round(g.coreSize * R), to: Math.round(0.8 * R), about: "Where the arms are and where stars are being born." },
-    { id: "edge", name: "The Rim", from: Math.round(0.8 * R), to: Math.round(R), about: "Thin, old and poor in heavy elements." },
+    {
+      id: "core",
+      name: "The Core",
+      from: 0,
+      to: Math.round(g.coreSize * R),
+      about: "Old, dense and bright, with a huge black hole at the middle.",
+    },
+    {
+      id: "disc",
+      name: "The Disc",
+      from: Math.round(g.coreSize * R),
+      to: Math.round(0.8 * R),
+      about: "Where the arms are and where stars are being born.",
+    },
+    {
+      id: "edge",
+      name: "The Rim",
+      from: Math.round(0.8 * R),
+      to: Math.round(R),
+      about: "Thin, old and poor in heavy elements.",
+    },
   ];
   return {
     radiusLy: R,

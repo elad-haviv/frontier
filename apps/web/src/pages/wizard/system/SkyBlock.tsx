@@ -28,6 +28,8 @@ import {
   yearDayCount,
   yearLength,
 } from "../../../wizard/system/index.ts";
+import type { SkyField } from "../../../wizard/space/index.ts";
+import { Check } from "../Fields.tsx";
 import { Seg } from "../Seg.tsx";
 import { NumberField } from "./Parts.tsx";
 import { type Face, MoonDisc, SkyCloseUp, SkyPanorama } from "./SkyView.tsx";
@@ -418,6 +420,8 @@ export function SkyBlock({
   st,
   reduced,
   hostLabel,
+  field = null,
+  cultures = [],
   children,
 }: {
   clock: Clock;
@@ -425,12 +429,23 @@ export function SkyBlock({
   st: SkyState;
   reduced: boolean;
   hostLabel: string;
+  /** The space level's star field; without one the sky has the old field of random stars. */
+  field?: SkyField | null;
+  /** The peoples whose constellations the field carries. */
+  cultures?: { id: string; name: string }[];
   /** More under the sky (the events and the calendar), inside the same scroll so the picture stays put. */
   children?: ReactNode;
 }) {
+  const [lines, setLines] = useState(true);
+  const [cultureId, setCultureId] = useState("home");
+  const withLines = field?.constellations.some((k) => k.cultureId === cultureId) ?? false;
   const sky = useMemo(
-    () => skyAt(clock, system, st.lat, st.lon, st.hours),
-    [clock, system, st.lat, st.lon, st.hours],
+    () =>
+      skyAt(clock, system, st.lat, st.lon, st.hours, {
+        field,
+        cultureId: lines ? cultureId : null,
+      }),
+    [clock, system, st.lat, st.lon, st.hours, field, lines, cultureId],
   );
   const targets = [
     ...sky.suns.map((s) => ({ id: s.id, text: s.label })),
@@ -488,6 +503,24 @@ export function SkyBlock({
             </label>
           )}
         </div>
+        {field && field.constellations.length > 0 && st.mode === "sky" && (
+          <div className="ws-sky-tools sp-sky-lines" data-testid="sky-lines">
+            <Check label="Constellations" checked={lines} onChange={setLines} />
+            {cultures.length > 1 && (
+              <label className="ws-speed">
+                <span>Of</span>
+                <select value={cultureId} onChange={(e) => setCultureId(e.target.value)}>
+                  {cultures.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {lines && !withLines && <span className="ws-hint">This people has drawn none.</span>}
+          </div>
+        )}
         <div className="ws-sky-frame">
           {st.mode === "sky" ? (
             <SkyPanorama sky={sky} face={st.face} describedBy="ws-sky-list" />

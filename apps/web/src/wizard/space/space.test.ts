@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { defaultInputs, parseInputs, serialiseInputs, updateInputs, type WorldInputs } from "../core/worldState.ts";
+import {
+  defaultInputs,
+  parseInputs,
+  serialiseInputs,
+  updateInputs,
+  type WorldInputs,
+} from "../core/worldState.ts";
 import { deriveClock, skyAt, starField } from "../system/clock.ts";
 import {
   HOME_STAR_ID,
@@ -61,7 +67,8 @@ describe("space level: determinism", () => {
     expect(one).toEqual(two);
     expect(one[0]!.id).toBe(HOME_STAR_ID);
     expect(one.length).toBeGreaterThan(15);
-    for (let i = 2; i < one.length; i++) expect(one[i]!.distLy).toBeGreaterThanOrEqual(one[i - 1]!.distLy);
+    for (let i = 2; i < one.length; i++)
+      expect(one[i]!.distLy).toBeGreaterThanOrEqual(one[i - 1]!.distLy);
     // Within the radius, and a mix with many red dwarfs and few giants.
     for (const s of one) expect(s.distLy).toBeLessThanOrEqual(w.space!.stars.radiusLy + 0.01);
     const m = one.filter((s) => s.cls === "M").length;
@@ -102,9 +109,9 @@ describe("space level: stages", () => {
     expect(galaxyFacts({ ...s.galaxy, homeRadius: 0.1 }, 1).homeMetallicity).toBeGreaterThan(
       galaxyFacts({ ...s.galaxy, homeRadius: 0.9 }, 1).homeMetallicity,
     );
-    expect(galaxyFacts({ ...s.galaxy, homeRadius: 0.1, coreSize: 0.2 }, 1).homeDensity).toBeGreaterThan(
-      galaxyFacts({ ...s.galaxy, homeRadius: 0.95 }, 1).homeDensity,
-    );
+    expect(
+      galaxyFacts({ ...s.galaxy, homeRadius: 0.1, coreSize: 0.2 }, 1).homeDensity,
+    ).toBeGreaterThan(galaxyFacts({ ...s.galaxy, homeRadius: 0.95 }, 1).homeDensity);
   });
 
   it("3 stars: nobody is both removed and shown; a star added by hand is kept when the stars are made again", () => {
@@ -123,7 +130,9 @@ describe("space level: stages", () => {
     expect(after.find((x) => x.name === "Lantern")?.distLy).toBeCloseTo(5, 5);
     expect(after.find((x) => x.id === stars[5]!.id)?.name).toBe("Renamed");
     // Make the stars again: the added star and the renamed one stay (as added stars), the rest are new.
-    const again = updateInputs(next, (d) => editSpace(d, (sp) => makeStage(sp, "stars", makeContextOf(d))));
+    const again = updateInputs(next, (d) =>
+      editSpace(d, (sp) => makeStage(sp, "stars", makeContextOf(d))),
+    );
     const list = neighbourhoodOf(again.space!, makeContextOf(again));
     expect(list.find((x) => x.name === "Lantern")).toBeDefined();
     expect(list.find((x) => x.name === "Renamed")).toBeDefined();
@@ -146,7 +155,16 @@ describe("space level: stages", () => {
 
   it("4 objects: nebulae, clusters, a black hole at the heart and a nebula near home", () => {
     const kinds = new Set(s.objects.map((o) => o.kind));
-    for (const k of ["nebula", "open-cluster", "globular", "black-hole", "remnant", "pulsar", "dust"]) expect(kinds.has(k as never)).toBe(true);
+    for (const k of [
+      "nebula",
+      "open-cluster",
+      "globular",
+      "black-hole",
+      "remnant",
+      "pulsar",
+      "dust",
+    ])
+      expect(kinds.has(k as never)).toBe(true);
     const bh = s.objects.find((o) => o.kind === "black-hole")!;
     expect([bh.x, bh.y]).toEqual([0, 0]);
   });
@@ -200,7 +218,9 @@ describe("space level: stages", () => {
     expect(s.planes.length).toBeGreaterThanOrEqual(4);
     expect(s.portals.length).toBeGreaterThanOrEqual(3);
     expect(unreachablePlanes(s)).toEqual([]);
-    const lone = updateInputs(w, (d) => editSpace(d, (sp) => void addPlane(sp, { name: "Lonely" }))).space!;
+    const lone = updateInputs(w, (d) =>
+      editSpace(d, (sp) => void addPlane(sp, { name: "Lonely" })),
+    ).space!;
     expect(unreachablePlanes(lone).map((p) => p.name)).toEqual(["Lonely"]);
     const linked = updateInputs(w, (d) =>
       editSpace(d, (sp) => {
@@ -269,11 +289,15 @@ describe("space level: locks, hand work and what is out of date", () => {
     expect(by["objects"]).toBe("stale");
     expect(by["universe"]).toBe("generated");
     expect(by["planes"]).toBe("generated");
-    const fixed = updateInputs(moved, (d) => editSpace(d, (s) => makeFrom(s, "galaxy", makeContextOf(d))));
+    const fixed = updateInputs(moved, (d) =>
+      editSpace(d, (s) => makeFrom(s, "galaxy", makeContextOf(d))),
+    );
     const after = spaceStageRows(fixed.space!, makeContextOf(fixed));
     expect(after.some((r) => r.status === "stale")).toBe(false);
     expect(isStale(fixed.space!, "stars", makeContextOf(fixed))).toBe(false);
-    expect(stampOf(fixed.space!, "universe", makeContextOf(fixed))).toBe(stampOf(w.space!, "universe", makeContextOf(w)));
+    expect(stampOf(fixed.space!, "universe", makeContextOf(fixed))).toBe(
+      stampOf(w.space!, "universe", makeContextOf(w)),
+    );
   });
 
   it("has a status for every stage of a world with no space record: empty", () => {
@@ -285,10 +309,16 @@ describe("space level: locks, hand work and what is out of date", () => {
 
   it("links an entry and takes it away again", () => {
     const w = made();
-    const linked = updateInputs(w, (d) => editSpace(d, (s) => setEntry(s, { kind: "plane", id: s.planes[1]!.id }, "Space/The Dreaming.md")));
+    const linked = updateInputs(w, (d) =>
+      editSpace(d, (s) =>
+        setEntry(s, { kind: "plane", id: s.planes[1]!.id }, "Space/The Dreaming.md"),
+      ),
+    );
     const pid = linked.space!.planes[1]!.id;
     expect(linked.space!.planes.find((p) => p.id === pid)?.entry).toBe("Space/The Dreaming.md");
-    const gone = updateInputs(linked, (d) => editSpace(d, (s) => setEntry(s, { kind: "plane", id: pid }, null)));
+    const gone = updateInputs(linked, (d) =>
+      editSpace(d, (s) => setEntry(s, { kind: "plane", id: pid }, null)),
+    );
     expect(gone.space!.planes.find((p) => p.id === pid)?.entry).toBeUndefined();
   });
 
@@ -347,7 +377,9 @@ describe("space level: the sky behind the sky view", () => {
   it("the sky of a world near the centre is crowded and bright, of one at the rim nearly empty", () => {
     const base = made();
     const at = (r: number) =>
-      updateInputs(base, (d) => editSpace(d, (s) => patchGalaxy(s, { homeRadius: r, coreSize: 0.2 })));
+      updateInputs(base, (d) =>
+        editSpace(d, (s) => patchGalaxy(s, { homeRadius: r, coreSize: 0.2 })),
+      );
     const centre = skyFieldFor(at(0.12))!;
     const rim = skyFieldFor(at(0.95))!;
     expect(centre.stars.length).toBeGreaterThan(rim.stars.length);
@@ -358,7 +390,9 @@ describe("space level: the sky behind the sky view", () => {
   it("a star keeps its id and place when the sky gets more stars", () => {
     const w = made();
     const a = skyFieldFor(w)!;
-    const b = skyFieldFor(updateInputs(w, (d) => editSpace(d, (s) => patchGalaxy(s, { homeRadius: 0.2 }))))!;
+    const b = skyFieldFor(
+      updateInputs(w, (d) => editSpace(d, (s) => patchGalaxy(s, { homeRadius: 0.2 }))),
+    )!;
     const ids = new Set(b.stars.map((x) => x.id));
     const common = a.stars.filter((s) => s.id.startsWith("b") && ids.has(s.id));
     expect(common.length).toBeGreaterThan(100);
@@ -396,7 +430,13 @@ describe("space level: worlds saved before it existed", () => {
   });
 
   it("a record with a damaged space section still opens", () => {
-    const w = parseInputs(JSON.stringify({ v: 1, seed: 5, space: { planes: "no", stars: { radiusLy: "far", added: [{ nonsense: 1 }] }, routes: 5 } }));
+    const w = parseInputs(
+      JSON.stringify({
+        v: 1,
+        seed: 5,
+        space: { planes: "no", stars: { radiusLy: "far", added: [{ nonsense: 1 }] }, routes: 5 },
+      }),
+    );
     expect(w.space).toBeDefined();
     expect(w.space!.stars.radiusLy).toBe(20);
     expect(w.space!.stars.added).toEqual([]);

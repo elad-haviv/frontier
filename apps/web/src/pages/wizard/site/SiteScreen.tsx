@@ -88,6 +88,7 @@ export function SiteScreen({
   onSurface,
   onRegion,
   onSystem,
+  onSpace,
   onOpenCard,
 }: {
   session: WizardSession;
@@ -96,6 +97,8 @@ export function SiteScreen({
   onSurface: () => void;
   onRegion: (id: string) => void;
   onSystem: () => void;
+  /** To the space level. */
+  onSpace: () => void;
   onOpenCard: () => void;
 }) {
   const { inputs, frame } = state;
@@ -1061,12 +1064,14 @@ export function SiteScreen({
             <nav className="ww-crumbs" aria-label="Where you are">
               <ol>
                 <li>
-                  <span
-                    className="ww-later"
-                    title="The space level comes later. It will be made for you, with defaults like Earth's."
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the space level: the galaxy, the stars round home and the planes"
+                    onClick={onSpace}
                   >
                     Space
-                  </span>
+                  </button>
                 </li>
                 <li>
                   <button

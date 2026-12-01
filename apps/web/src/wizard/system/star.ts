@@ -28,8 +28,11 @@ export function autoAgeGyr(lifetime: number): number {
 }
 
 /** The oldest age the slider offers: nearly the whole life, but not past the age of the universe. */
-export function maxAgeGyr(lifetime: number, mythMode: boolean): number {
-  return mythMode ? Math.max(lifetime, MAX_AGE_GYR) : Math.min(0.95 * lifetime, MAX_AGE_GYR);
+export function maxAgeGyr(lifetime: number, mythMode: boolean, universeLimitGyr?: number): number {
+  if (mythMode) return Math.max(lifetime, MAX_AGE_GYR);
+  // The space level's universe may be younger (or older) than the usual: no star is older than it.
+  const cap = universeLimitGyr === undefined ? MAX_AGE_GYR : universeLimitGyr;
+  return Math.min(0.95 * lifetime, cap);
 }
 
 export const MIN_STAR_MASS = 0.08;

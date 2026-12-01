@@ -8,7 +8,12 @@
  * (`starField` in the clock), so nothing changes until the author runs the stage.
  */
 import { type Vec3, makeRng, normalise } from "../core/util.ts";
-import { type NeighbourStar, type NeighbourContext, HOME_STAR_ID, neighbourhoodOf } from "./neighbourhood.ts";
+import {
+  type NeighbourStar,
+  type NeighbourContext,
+  HOME_STAR_ID,
+  neighbourhoodOf,
+} from "./neighbourhood.ts";
 import { homePosition } from "./galaxy.ts";
 import { galaxyFacts } from "./galaxy.ts";
 import { HOME_CULTURE, type SpaceInputs } from "./schema.ts";
@@ -148,7 +153,10 @@ export function skyFieldOf(
     }
     const used = c.stars.map((id) => byId.get(id)).filter((s): s is SkyStar => !!s);
     if (lines.length === 0 && used.length === 0) continue;
-    const sum = used.reduce<Vec3>((p, s) => [p[0] + s.dir[0], p[1] + s.dir[1], p[2] + s.dir[2]], [0, 0, 0]);
+    const sum = used.reduce<Vec3>(
+      (p, s) => [p[0] + s.dir[0], p[1] + s.dir[1], p[2] + s.dir[2]],
+      [0, 0, 0],
+    );
     constellations.push({
       id: c.id,
       cultureId: c.cultureId,

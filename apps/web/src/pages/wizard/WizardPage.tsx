@@ -94,6 +94,7 @@ import { loadPicture } from "./tools/importPicture.ts";
 import { WizardSession, hasManualWork } from "./session.ts";
 import { useLayout } from "./useLayout.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
+import { SpaceScreen } from "./space/SpaceScreen.tsx";
 import { RegionScreen } from "./region/RegionScreen.tsx";
 import { SiteScreen } from "./site/SiteScreen.tsx";
 import { RegionsPanel } from "./region/RegionsPanel.tsx";
@@ -277,17 +278,19 @@ function Wizard({ session }: { session: WizardSession }) {
   const [params, setParams] = useSearchParams();
   const levelParam = params.get("level");
   const level =
-    levelParam === "system"
-      ? "system"
-      : levelParam === "region"
-        ? "region"
-        : levelParam === "site"
-          ? "site"
-          : "surface";
+    levelParam === "space"
+      ? "space"
+      : levelParam === "system"
+        ? "system"
+        : levelParam === "region"
+          ? "region"
+          : levelParam === "site"
+            ? "site"
+            : "surface";
   const regionId = params.get("region") ?? "";
   const siteId = params.get("site") ?? "";
-  const setLevel = (l: "surface" | "system") =>
-    setParams(l === "system" ? { level: "system" } : {});
+  const setLevel = (l: "surface" | "system" | "space") =>
+    setParams(l === "surface" ? {} : { level: l });
   const openRegion = (id: string) => setParams({ level: "region", region: id });
   const openSite = (id: string) => setParams({ level: "site", site: id });
   // Opens (making it, the first time) the site of a place: from the Places list or a region's map.
@@ -897,6 +900,7 @@ function Wizard({ session }: { session: WizardSession }) {
         regionId={regionId}
         onSurface={() => setParams({})}
         onSystem={() => setLevel("system")}
+        onSpace={() => setLevel("space")}
         onOpenSite={(placeId, name) => openSiteOf(placeId, regionId, name)}
         onOpenCard={() => {
           pick("planet");
@@ -916,10 +920,27 @@ function Wizard({ session }: { session: WizardSession }) {
         onSurface={() => setParams({})}
         onRegion={openRegion}
         onSystem={() => setLevel("system")}
+        onSpace={() => setLevel("space")}
         onOpenCard={() => {
           pick("planet");
           setParams({});
         }}
+      />
+    );
+  }
+
+  if (level === "space") {
+    return (
+      <SpaceScreen
+        session={session}
+        state={state}
+        onSystem={() => setLevel("system")}
+        onSurface={() => setLevel("surface")}
+        onOpenCard={() => {
+          pick("planet");
+          setLevel("surface");
+        }}
+        onOpenSky={() => setParams({ level: "system", view: "sky" })}
       />
     );
   }
@@ -929,7 +950,9 @@ function Wizard({ session }: { session: WizardSession }) {
       <SystemScreen
         session={session}
         state={state}
+        startSky={params.get("view") === "sky"}
         onSurface={() => setLevel("surface")}
+        onSpace={() => setLevel("space")}
         onOpenCard={() => {
           pick("planet");
           setLevel("surface");
@@ -1278,6 +1301,13 @@ function Wizard({ session }: { session: WizardSession }) {
               <button
                 type="button"
                 className="ww-back ww-back-btn"
+                onClick={() => setLevel("space")}
+              >
+                Space &rsaquo;
+              </button>
+              <button
+                type="button"
+                className="ww-back ww-back-btn"
                 onClick={() => setLevel("system")}
               >
                 System &rsaquo;
@@ -1287,12 +1317,14 @@ function Wizard({ session }: { session: WizardSession }) {
             <nav className="ww-crumbs" aria-label="Where you are">
               <ol>
                 <li>
-                  <span
-                    className="ww-later"
-                    title="The space level comes later. It will be made for you, with defaults like Earth's."
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the space level: the galaxy, the stars round home and the planes"
+                    onClick={() => setLevel("space")}
                   >
                     Space
-                  </span>
+                  </button>
                 </li>
                 <li>
                   <button

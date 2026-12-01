@@ -1,0 +1,521 @@
+/* The space level of the World Wizard. It reuses the solar-system screen's layout (ws-*); these are
+   the maps and cards of its own. Paper and ink like the rest; the maps are dark in both themes. */
+.sp .ws-view {
+  min-height: 12rem;
+}
+.sp-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 72vh;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  touch-action: manipulation;
+  user-select: none;
+  color: var(--map-ink, #e9e6df);
+}
+.sp-map.sp-planes {
+  aspect-ratio: 100 / 64;
+}
+.sp-map.sp-chart {
+  aspect-ratio: 2 / 1;
+}
+.sp-map.sp-timeline {
+  aspect-ratio: 4 / 1;
+}
+.sp-map.is-placing {
+  cursor: crosshair;
+}
+@container ws (min-width: 52rem) {
+  .sp .ws-view {
+    flex: 1 1 0;
+    display: grid;
+    align-items: center;
+  }
+  .sp .sp-map {
+    max-height: none;
+    height: 100%;
+    width: 100%;
+  }
+  .sp .sp-map.sp-planes,
+  .sp .sp-map.sp-chart,
+  .sp .sp-map.sp-timeline {
+    height: auto;
+    max-height: 100%;
+  }
+}
+.sp-label {
+  font-size: 2.6px;
+  fill: rgb(233 230 223 / 0.88);
+  paint-order: stroke;
+  stroke: #11151c;
+  stroke-width: 0.8px;
+  pointer-events: none;
+  font-family: var(--sans);
+}
+.sp-chart .sp-label,
+.sp-timeline .sp-label {
+  font-size: 5px;
+}
+.sp-label-home {
+  fill: #f5b544;
+  font-weight: 600;
+}
+.sp-label-scale {
+  fill: rgb(233 230 223 / 0.6);
+}
+.sp-label-zone {
+  fill: rgb(159 216 255 / 0.85);
+}
+.sp-label-chart {
+  fill: #ffd98a;
+}
+.sp-label-plane {
+  font-size: 2.2px;
+}
+.sp-label-flow {
+  font-size: 2.6px;
+  fill: #11151c;
+  stroke: none;
+  font-weight: 700;
+}
+.sp-dots-old {
+  fill: none;
+  stroke: #e8d9b5;
+  stroke-width: 0.55;
+  stroke-linecap: round;
+  opacity: 0.62;
+}
+.sp-dots-young {
+  fill: none;
+  stroke: #a9ccff;
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+.sp-arm {
+  fill: none;
+  stroke: rgb(159 216 255 / 0.08);
+  stroke-width: 2.4;
+}
+.sp-bar {
+  fill: none;
+  stroke: rgb(255 226 160 / 0.2);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.sp-band {
+  fill: rgb(80 200 170 / 0.16);
+  stroke: rgb(80 200 170 / 0.5);
+  stroke-width: 0.25;
+}
+.sp-zone,
+.sp-ring,
+.sp-edge {
+  fill: none;
+  stroke: rgb(233 230 223 / 0.2);
+  stroke-width: 0.25;
+  stroke-dasharray: 1 1.2;
+}
+.sp-chart .sp-ring,
+.sp-timeline .sp-ring {
+  stroke-width: 0.5;
+  stroke-dasharray: none;
+}
+.sp-home {
+  cursor: pointer;
+}
+.sp-home-ring {
+  fill: none;
+  stroke: #f5b544;
+  stroke-width: 0.5;
+}
+.sp-home:focus-visible,
+.sp-plane:focus-visible {
+  outline: none;
+}
+.sp-home:focus-visible .sp-home-ring {
+  stroke-width: 1.1;
+  stroke: #fff;
+}
+.sp-select {
+  fill: none;
+  stroke: #e9e6df;
+  stroke-width: 0.5;
+  stroke-dasharray: 1.2 1;
+}
+.sp-object {
+  cursor: pointer;
+}
+.sp-star {
+  cursor: pointer;
+}
+.sp-star.is-dim {
+  opacity: 0.14;
+}
+.sp-stem {
+  stroke: rgb(233 230 223 / 0.22);
+  stroke-width: 0.25;
+}
+.sp-defined {
+  fill: none;
+  stroke: #7fe0c4;
+  stroke-width: 0.45;
+}
+.sp-lane {
+  stroke: #b79cff;
+  stroke-width: 0.45;
+  stroke-dasharray: 1.6 1.2;
+  opacity: 0.85;
+}
+.sp-lane.is-gate {
+  stroke-dasharray: 0.3 1.1;
+  stroke-linecap: round;
+  stroke-width: 0.9;
+}
+.sp-trip {
+  fill: none;
+  stroke: #f5b544;
+  stroke-width: 0.9;
+  opacity: 0.9;
+}
+.sp-cline {
+  stroke: #ffd98a;
+  stroke-width: 0.7;
+  opacity: 0.7;
+}
+.sp-cline.is-selected {
+  stroke-width: 1.2;
+  opacity: 1;
+}
+.sp-pick {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+}
+.sp-pick.is-on {
+  stroke: #fff;
+  stroke-width: 0.6;
+}
+.sp-chart[data-drawing="true"] .sp-pick {
+  stroke: rgb(255 217 138 / 0.4);
+  stroke-width: 0.35;
+}
+.sp-plane {
+  cursor: grab;
+}
+.sp-plane-body {
+  fill: #5b6a8a;
+  stroke: #cfd8ee;
+  stroke-width: 0.5;
+}
+.sp-plane.is-prime .sp-plane-body {
+  fill: #3f8a6a;
+  stroke: #d7ffe9;
+}
+.sp-plane.is-universe .sp-plane-body {
+  fill: #7a5aa8;
+}
+.sp-plane.is-pocket .sp-plane-body {
+  fill: #a86a4a;
+}
+.sp-plane-inner {
+  fill: #11151c;
+  opacity: 0.55;
+}
+.sp-plane-halo {
+  fill: none;
+  stroke: rgb(207 216 238 / 0.35);
+  stroke-width: 0.4;
+  stroke-dasharray: 0.8 1.2;
+}
+.sp-plane:focus-visible .sp-plane-body {
+  stroke: #fff;
+  stroke-width: 1.2;
+}
+.sp-unreach {
+  fill: none;
+  stroke: #f5b544;
+  stroke-width: 0.6;
+  stroke-dasharray: 1.4 1;
+}
+.sp-portal-line {
+  stroke: #b79cff;
+  stroke-width: 0.7;
+}
+.sp-portal-line.is-cyclic {
+  stroke-dasharray: 2 1.4;
+}
+.sp-portal-line.is-once {
+  stroke-dasharray: 0.4 1.4;
+  stroke-linecap: round;
+  stroke-width: 1;
+}
+.sp-portal-dot {
+  fill: #1c2030;
+  stroke: #b79cff;
+  stroke-width: 0.5;
+  cursor: pointer;
+}
+.sp-portal-core.is-cyclic {
+  fill: #ffd98a;
+}
+.sp-portal-core.is-once {
+  fill: #ff8fb8;
+}
+.sp-portal-core.is-permanent {
+  fill: #b79cff;
+}
+.sp-portal.is-selected .sp-portal-dot {
+  stroke: #fff;
+  stroke-width: 0.9;
+}
+.sp-event {
+  cursor: pointer;
+}
+.sp-key-home,
+.sp-key-defined,
+.sp-key-lane,
+.sp-key-solid,
+.sp-key-dashed,
+.sp-key-dotted {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.6rem;
+  vertical-align: middle;
+  margin-right: 0.25rem;
+}
+.sp-key-home {
+  border-radius: 50%;
+  border: 2px solid #f5b544;
+  height: 0.8rem;
+  width: 0.8rem;
+}
+.sp-key-defined {
+  border: 2px solid #7fe0c4;
+}
+.sp-key-lane,
+.sp-key-dashed {
+  border-top: 2px dashed #b79cff;
+  height: 0;
+}
+.sp-key-solid {
+  border-top: 2px solid #b79cff;
+  height: 0;
+}
+.sp-key-dotted {
+  border-top: 3px dotted #b79cff;
+  height: 0;
+}
+
+/* ---- Panels --------------------------------------------------------------------------------- */
+.sp-viewtabs {
+  flex-wrap: wrap;
+}
+.sp-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+}
+.sp-skeleton {
+  border-style: dashed;
+}
+.sp-actions {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+.sp-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.3rem 0;
+}
+.sp-stale {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--warn, #b7791f);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.sp-warn {
+  margin: 0.3rem 0;
+  font-size: 0.85rem;
+  color: #9a5b0a;
+}
+.sp-problem {
+  color: #b3261e;
+}
+.sp-empty {
+  padding: 0.5rem 0.7rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+}
+.sp-later {
+  padding: 0.5rem 0.7rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+}
+.sp-list {
+  list-style: none;
+  margin: 0.3rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+.sp-list button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.5rem;
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.6rem;
+  text-align: left;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sp-list button.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sp-list button i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  flex: none;
+}
+.sp-sub {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+.sp-lane-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.sp-lane-row > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.sp-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.sp-card {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.sp-card h4,
+.sp-card h5 {
+  margin: 0;
+}
+.sp-sel,
+.sp-text {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.85rem;
+}
+.sp-sel select,
+.sp-text input,
+.sp-text textarea {
+  min-height: 2.2rem;
+  width: 100%;
+  font: inherit;
+}
+.sp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.sp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.sp-chip {
+  min-width: 2.2rem;
+  min-height: 2.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sp-chip[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--paper-raised);
+}
+.sp-filters,
+.sp-join,
+.sp-trip-tool,
+.sp-end {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.sp-sentences,
+.sp-zones {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+.sp-trip p {
+  margin: 0.2rem 0;
+}
+.sp-universe {
+  padding: 1rem 1.2rem;
+  color: var(--map-ink, #e9e6df);
+}
+.sp-universe h2 {
+  margin: 0 0 0.6rem;
+  font-family: var(--serif);
+}
+.sp-card-facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.sp-card-facts dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+.sp-card-facts dd {
+  margin: 0;
+}
+.sp-story {
+  margin: 0.8rem 0 0;
+  padding-left: 0.8rem;
+  border-left: 3px solid #f5b544;
+  font-style: italic;
+}
+.sp-year {
+  display: grid;
+  gap: 0.2rem;
+}

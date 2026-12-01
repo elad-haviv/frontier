@@ -11,8 +11,14 @@ import { deriveSources } from "../system/derive.ts";
 import { generateSystem } from "../system/generate.ts";
 import { type StarFacts } from "../system/star.ts";
 import { bodySchema, systemSchema, type SystemInputs } from "../system/schema.ts";
-import { barEnds, galaxyDots, galaxyFacts, homePosition } from "./galaxy.ts";
-import { type NeighbourContext, type NeighbourStar, HOME_STAR_ID, neighbourhoodOf, starNameOf } from "./neighbourhood.ts";
+import { galaxyDots, galaxyFacts, homePosition } from "./galaxy.ts";
+import {
+  type NeighbourContext,
+  type NeighbourStar,
+  HOME_STAR_ID,
+  neighbourhoodOf,
+  starNameOf,
+} from "./neighbourhood.ts";
 import {
   PRIME_PLANE,
   type Constellation,
@@ -95,10 +101,21 @@ const CREATION = [
   "The gods wove the universe on a loom, and the threads that did not fit became the other planes.",
 ];
 
-export function makeUniverse(space: SpaceInputs, ctx: MakeContext, rng = makeRng(ctx.seed, "space-universe", space.roll)): void {
+export function makeUniverse(
+  space: SpaceInputs,
+  ctx: MakeContext,
+  rng = makeRng(ctx.seed, "space-universe", space.roll),
+): void {
   if (ctx.mythMode && !space.universe.creation.trim()) space.universe.creation = rng.pick(CREATION);
   if (ctx.mythMode && space.universe.forces.length === 0) {
-    space.universe.forces.push({ id: "f1", name: "Magic", source: "gods", spread: "clustered", strength: 0.5, note: "" });
+    space.universe.forces.push({
+      id: "f1",
+      name: "Magic",
+      source: "gods",
+      spread: "clustered",
+      strength: 0.5,
+      note: "",
+    });
   }
 }
 
@@ -116,7 +133,10 @@ export function makeGalaxy(space: SpaceInputs, ctx: MakeContext): void {
   g.tightness = round(rng.range(0.15, 0.85));
   g.coreSize = round(rng.range(0.18, 0.34));
   const innerN = Math.max(0.3, g.coreSize * 1.6);
-  g.homeRadius = shape === "elliptical" ? round(rng.range(0.3, 0.55)) : round(rng.range(innerN + 0.03, innerN + 0.21));
+  g.homeRadius =
+    shape === "elliptical"
+      ? round(rng.range(0.3, 0.55))
+      : round(rng.range(innerN + 0.03, innerN + 0.21));
   g.homeAngleDeg = Math.round(rng.range(0, 360));
   if (!g.name) g.name = `${starNameOf(`galaxy-${ctx.seed}-${space.roll}`)} Galaxy`;
 }
@@ -187,7 +207,8 @@ export function makeObjects(space: SpaceInputs, ctx: MakeContext): void {
       }),
     );
   };
-  const pickAt = (list: [number, number][]): [number, number] => list[rng.int(list.length)] ?? [0, 0];
+  const pickAt = (list: [number, number][]): [number, number] =>
+    list[rng.int(list.length)] ?? [0, 0];
   if (g.shape !== "elliptical") {
     for (let i = 0; i < 6; i++) {
       const [x, y] = pickAt(young);
@@ -230,16 +251,32 @@ export function makeObjects(space: SpaceInputs, ctx: MakeContext): void {
   const heart = made[made.length - 1];
   if (heart) heart.name = "The Heart of the Galaxy";
   // Keep the ends of a bar free of nothing in particular; this only reads them so the bar and objects agree in tests.
-  void barEnds(g);
   space.objects = [...keep, ...made];
 }
 
 // ---- 5. The sky and its constellations --------------------------------------------------------------------------------------
 
 const CONSTELLATION_NAMES = [
-  "The Hunter", "The Ferryman", "The Wolf", "The Lamp", "The Crown", "The Weaver", "The Plough", "The Heron",
-  "The Anvil", "The Twin Sisters", "The Open Door", "The Harp", "The Serpent", "The Smith", "The Lantern",
-  "The Mourner", "The Drum", "The Stag", "The Net", "The Bridge",
+  "The Hunter",
+  "The Ferryman",
+  "The Wolf",
+  "The Lamp",
+  "The Crown",
+  "The Weaver",
+  "The Plough",
+  "The Heron",
+  "The Anvil",
+  "The Twin Sisters",
+  "The Open Door",
+  "The Harp",
+  "The Serpent",
+  "The Smith",
+  "The Lantern",
+  "The Mourner",
+  "The Drum",
+  "The Stag",
+  "The Net",
+  "The Bridge",
 ];
 const MYTH = [
   "{c} say {n} was set in the sky to remind the living of a promise that was broken.",
@@ -257,7 +294,6 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
   const keep = space.sky.constellations.filter((c) => c.by === "hand" || c.locked);
   const field = skyFieldOf({ ...space, sky: { ...space.sky, constellations: [] } }, ctx);
   const pool = brightest(field, 160);
-  const byId = new Map(pool.map((s) => [s.id, s]));
   const taken = new Set(keep.flatMap((c) => c.stars));
   const seeds = pool.filter((s) => s.mag < 3.2 && !taken.has(s.id));
   const names = [...CONSTELLATION_NAMES].sort(() => rng.next() - 0.5);
@@ -303,7 +339,6 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
       }),
     );
   }
-  void byId;
   space.sky.constellations = [...keep, ...made];
 }
 
@@ -313,8 +348,9 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
 export function routePlaces(space: SpaceInputs, stars: readonly NeighbourStar[]): NeighbourStar[] {
   const named = stars.filter((s) => s.home || s.defined || s.added || s.edited);
   const have = new Set(named.map((s) => s.id));
-  const extra = stars.filter((s) => !have.has(s.id) && s.candidate).slice(0, Math.max(0, 8 - named.length));
-  void space;
+  const extra = stars
+    .filter((s) => !have.has(s.id) && s.candidate)
+    .slice(0, Math.max(0, 8 - named.length));
   return [...named, ...extra].slice(0, 14);
 }
 
@@ -328,18 +364,27 @@ export function makeRoutes(space: SpaceInputs, ctx: MakeContext): void {
     const key = [a.id, b.id].sort().join("|");
     if (a.id === b.id || have.has(key)) return;
     have.add(key);
-    made.push(laneSchema.parse({ id: nextId([...keep, ...made], "l"), a: a.id, b: b.id, kind, by: "seed" }));
+    made.push(
+      laneSchema.parse({ id: nextId([...keep, ...made], "l"), a: a.id, b: b.id, kind, by: "seed" }),
+    );
   };
   const near = (s: NeighbourStar) =>
-    places.filter((p) => p.id !== s.id).sort((x, y) => Math.hypot(x.x - s.x, x.y - s.y, x.z - s.z) - Math.hypot(y.x - s.x, y.y - s.y, y.z - s.z));
+    places
+      .filter((p) => p.id !== s.id)
+      .sort(
+        (x, y) =>
+          Math.hypot(x.x - s.x, x.y - s.y, x.z - s.z) - Math.hypot(y.x - s.x, y.y - s.y, y.z - s.z),
+      );
   const d = (a: NeighbourStar, b: NeighbourStar) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   if (space.routes.mode === "jump") {
-    for (const a of places) for (const b of places) if (a.id < b.id && d(a, b) <= space.routes.jumpLy) link(a, b, "lane");
+    for (const a of places)
+      for (const b of places) if (a.id < b.id && d(a, b) <= space.routes.jumpLy) link(a, b, "lane");
     // A star with no lane is joined to its nearest neighbour, so nothing is cut off.
-    for (const a of places) if (![...have].some((k) => k.split("|").includes(a.id))) {
-      const n = near(a)[0];
-      if (n) link(a, n, "lane");
-    }
+    for (const a of places)
+      if (![...have].some((k) => k.split("|").includes(a.id))) {
+        const n = near(a)[0];
+        if (n) link(a, n, "lane");
+      }
   } else if (space.routes.mode === "gates") {
     for (const a of places) for (const b of near(a).slice(0, 2)) link(a, b, "gate");
   }
@@ -348,12 +393,23 @@ export function makeRoutes(space: SpaceInputs, ctx: MakeContext): void {
 
 // ---- 7. Planes ---------------------------------------------------------------------------------------------------------------------
 
-const PLANE_NAMES = ["The Dreaming", "The Mirror Realm", "The Deep Below", "The Far Shore", "The Summer Court", "The Hollow", "The Ember Vault", "The Quiet Sea"];
+const PLANE_NAMES = [
+  "The Dreaming",
+  "The Mirror Realm",
+  "The Deep Below",
+  "The Far Shore",
+  "The Summer Court",
+  "The Hollow",
+  "The Ember Vault",
+  "The Quiet Sea",
+];
 
 export function makePlanes(space: SpaceInputs, ctx: MakeContext): void {
   ensurePrime(space);
   const rng = makeRng(ctx.seed, "space-planes", space.roll);
-  const keepPlanes = space.planes.filter((p) => p.id === PRIME_PLANE || p.by === "hand" || p.locked);
+  const keepPlanes = space.planes.filter(
+    (p) => p.id === PRIME_PLANE || p.by === "hand" || p.locked,
+  );
   const dropped = new Set(space.planes.filter((p) => !keepPlanes.includes(p)).map((p) => p.id));
   const keepPortals = space.portals.filter((p) => p.by === "hand" || p.locked);
   const made: Plane[] = [];
@@ -363,7 +419,7 @@ export function makePlanes(space: SpaceInputs, ctx: MakeContext): void {
   const flows = [0.01, 0.1, 0.5, 1, 4, 20];
   for (let i = 0; i < count; i++) {
     const a = ((i + rng.range(-0.15, 0.15)) / count) * Math.PI * 2 - Math.PI / 2;
-    const r = rng.range(0.28, 0.4);
+    const r = rng.range(0.34, 0.46);
     const kind = rng.pick(["plane", "plane", "dimension", "pocket", "universe"] as const);
     made.push(
       planeSchema.parse({
@@ -371,7 +427,7 @@ export function makePlanes(space: SpaceInputs, ctx: MakeContext): void {
         name: names[i] ?? `Plane ${i + 1}`,
         kind,
         x: round(0.5 + r * Math.cos(a)),
-        y: round(0.5 + r * Math.sin(a) * 0.8),
+        y: round(0.5 + r * Math.sin(a) * 0.95),
         timeFlow: rng.pick(flows),
         physics: kind === "universe" ? "own" : rng.pick(["same", "own", "myth"] as const),
         forces: Object.fromEntries(forceIds.map((f) => [f, round(rng.range(0.1, 1))])),
@@ -385,7 +441,14 @@ export function makePlanes(space: SpaceInputs, ctx: MakeContext): void {
   made.slice(0, 4).forEach((pl, i) => {
     const level = levels[i % levels.length]!;
     const ref = level === "star" ? HOME_STAR_ID : level === "system" ? ctx.system.hostId : "";
-    const label = level === "galaxy" ? "A rift in the galaxy" : level === "star" ? "Beside the home star" : level === "system" ? "On this world" : "A place on the surface (choose which)";
+    const label =
+      level === "galaxy"
+        ? "A rift in the galaxy"
+        : level === "star"
+          ? "Beside the home star"
+          : level === "system"
+            ? "On this world"
+            : "A place on the surface (choose which)";
     const kind = kinds[i % kinds.length]!;
     portals.push(
       portalSchema.parse({
@@ -415,7 +478,10 @@ export function makePlanes(space: SpaceInputs, ctx: MakeContext): void {
     );
   }
   space.planes = [...keepPlanes, ...made];
-  space.portals = [...keepPortals.filter((p) => !dropped.has(p.a.plane) && !dropped.has(p.b.plane)), ...portals];
+  space.portals = [
+    ...keepPortals.filter((p) => !dropped.has(p.a.plane) && !dropped.has(p.b.plane)),
+    ...portals,
+  ];
 }
 
 // ---- 8. Events --------------------------------------------------------------------------------------------------------------------
@@ -425,16 +491,46 @@ export function makeEvents(space: SpaceInputs, ctx: MakeContext): void {
   const keep = space.events.filter((e) => e.by === "hand" || e.locked);
   const stars = neighbourhoodOf(space, ctx);
   const made: CosmicEvent[] = [];
-  const add = (e: Partial<CosmicEvent>) => made.push(eventSchema.parse({ id: nextId([...keep, ...made], "e"), by: "seed", ...e }));
-  const massive = stars.filter((s) => !s.home && s.massSolar >= 8).sort((a, b) => a.distLy - b.distLy)[0];
+  const add = (e: Partial<CosmicEvent>) =>
+    made.push(eventSchema.parse({ id: nextId([...keep, ...made], "e"), by: "seed", ...e }));
+  const massive = stars
+    .filter((s) => !s.home && s.massSolar >= 8)
+    .sort((a, b) => a.distLy - b.distLy)[0];
   add(
     massive
-      ? { kind: "supernova", name: `The end of ${massive.name}`, starId: massive.id, yearsAgo: -Math.round(rng.range(1e5, 5e6)) }
-      : { kind: "supernova", name: "A star that blew up", ly: Math.round(rng.range(80, 400)), yearsAgo: Math.round(rng.range(2e4, 2e6)) },
+      ? {
+          kind: "supernova",
+          name: `The end of ${massive.name}`,
+          starId: massive.id,
+          yearsAgo: -Math.round(rng.range(1e5, 5e6)),
+        }
+      : {
+          kind: "supernova",
+          name: "A star that blew up",
+          ly: Math.round(rng.range(80, 400)),
+          yearsAgo: Math.round(rng.range(2e4, 2e6)),
+        },
   );
-  add({ kind: "cloud", name: "The dark cloud crossing", ly: 0, yearsAgo: -Math.round(rng.range(2e4, 3e5)), note: "The sun passes through the edge of a dense cloud." });
-  add({ kind: "burst", name: "The great flash", ly: Math.round(rng.range(2000, 9000)), yearsAgo: Math.round(rng.range(4e5, 5e6)) });
-  if (ctx.mythMode) add({ kind: "god-dies", name: "The first god dies", ly: 0, yearsAgo: Math.round(rng.range(3000, 20000)) });
+  add({
+    kind: "cloud",
+    name: "The dark cloud crossing",
+    ly: 0,
+    yearsAgo: -Math.round(rng.range(2e4, 3e5)),
+    note: "The sun passes through the edge of a dense cloud.",
+  });
+  add({
+    kind: "burst",
+    name: "The great flash",
+    ly: Math.round(rng.range(2000, 9000)),
+    yearsAgo: Math.round(rng.range(4e5, 5e6)),
+  });
+  if (ctx.mythMode)
+    add({
+      kind: "god-dies",
+      name: "The first god dies",
+      ly: 0,
+      yearsAgo: Math.round(rng.range(3000, 20000)),
+    });
   space.events = [...keep, ...made];
 }
 
@@ -472,7 +568,8 @@ export function makeSpace(space: SpaceInputs, ctx: MakeContext): void {
 export function makeFrom(space: SpaceInputs, stage: SpaceStageId, ctx: MakeContext): void {
   const at = SPACE_STAGE_IDS.indexOf(stage);
   makeStage(space, stage, ctx);
-  for (const s of SPACE_STAGE_IDS.slice(at + 1)) if (space.made[s] !== undefined && isStale(space, s, ctx)) makeStage(space, s, ctx);
+  for (const s of SPACE_STAGE_IDS.slice(at + 1))
+    if (space.made[s] !== undefined && isStale(space, s, ctx)) makeStage(space, s, ctx);
 }
 
 export function isStale(space: SpaceInputs, stage: SpaceStageId, ctx: MakeContext): boolean {
@@ -486,10 +583,23 @@ export function isStale(space: SpaceInputs, stage: SpaceStageId, ctx: MakeContex
  * A system for a neighbour star, from its mass, age and the galaxy's iron content at home. The same
  * star always gets the same system for a seed, and the home system is never touched.
  */
-export function systemForStar(seed: number, star: StarFacts, metallicity: number, id: string, mythMode: boolean): SystemInputs {
-  const base = systemSchema.parse({ star: { massSolar: star.massSolar, ageGyr: star.ageGyr, metallicity } });
+export function systemForStar(
+  seed: number,
+  star: StarFacts,
+  metallicity: number,
+  id: string,
+  mythMode: boolean,
+): SystemInputs {
+  const base = systemSchema.parse({
+    star: { massSolar: star.massSolar, ageGyr: star.ageGyr, metallicity },
+  });
   const hz = deriveSources(base).habitableZoneAU;
-  const host = bodySchema.parse({ id: "p1", name: "", type: "rocky", semiMajorAU: round((hz.inner + hz.outer) / 2, 3) });
+  const host = bodySchema.parse({
+    id: "p1",
+    name: "",
+    type: "rocky",
+    semiMajorAU: round((hz.inner + hz.outer) / 2, 3),
+  });
   base.planets = [host];
   base.hostId = host.id;
   // The star is what it is: only the planets and what circles them are made.

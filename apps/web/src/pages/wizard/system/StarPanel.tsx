@@ -17,6 +17,7 @@ import {
   systemLimits,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
+import { universeAgeLimit } from "../../../wizard/space/index.ts";
 import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
 import { HrDiagram } from "./HrDiagram.tsx";
 import { type Change, ColorField, Fact, f2 } from "./Parts.tsx";
@@ -161,16 +162,22 @@ export function StarPanel({
         <Advanced>
           <Slider
             label="Age"
-            value={Math.min(star.ageGyr, maxAgeGyr(star.lifetimeGyr, inputs.mythMode))}
+            value={Math.min(
+              star.ageGyr,
+              maxAgeGyr(star.lifetimeGyr, inputs.mythMode, universeAgeLimit(inputs)),
+            )}
             min={0.01}
-            max={Math.max(0.1, maxAgeGyr(star.lifetimeGyr, inputs.mythMode))}
+            max={Math.max(
+              0.1,
+              maxAgeGyr(star.lifetimeGyr, inputs.mythMode, universeAgeLimit(inputs)),
+            )}
             scale="log"
             format={(v) => `${v} Gyr`}
             onChange={(v) =>
               change("Star age", (s) => patchStar(s, { ageGyr: v }), "system.star.age")
             }
             random={() => randomValue("starAge", seed, system, null)}
-            hint="Older stars are brighter, and the habitable zone moves outward."
+            hint={`Older stars are brighter, and the habitable zone moves outward.${inputs.space?.universe.ageGyr != null ? ` No star is older than the universe, set on the Space level to ${inputs.space.universe.ageGyr} billion years.` : ""}`}
           />
           <button
             type="button"

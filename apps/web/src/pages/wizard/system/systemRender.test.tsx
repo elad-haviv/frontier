@@ -33,6 +33,7 @@ const html = (s: WizardSession) =>
         session={s}
         state={s.state}
         onSurface={() => undefined}
+        onSpace={() => undefined}
         onOpenCard={() => undefined}
       />
     </MemoryRouter>,

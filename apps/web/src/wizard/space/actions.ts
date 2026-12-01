@@ -58,7 +58,13 @@ export function setUniverse(s: SpaceInputs, patch: Partial<SpaceInputs["universe
 
 export function addForce(s: SpaceInputs, patch: Partial<Force> = {}): string {
   const id = nextId(s.universe.forces, "f");
-  s.universe.forces.push(forceSchema.parse({ id, name: s.universe.forces.length === 0 ? "Magic" : "A new force", ...patch }));
+  s.universe.forces.push(
+    forceSchema.parse({
+      id,
+      name: s.universe.forces.length === 0 ? "Magic" : "A new force",
+      ...patch,
+    }),
+  );
   touch(s, "universe");
   return id;
 }
@@ -91,16 +97,33 @@ export function patchStarsSettings(s: SpaceInputs, patch: Partial<StarsSettings>
 }
 
 /** Changes a star of the neighbourhood: one the author added, or one the seed made (the change is remembered by id). */
-export function patchNeighbour(s: SpaceInputs, id: string, patch: Partial<Omit<NbStar, "id">>): void {
+export function patchNeighbour(
+  s: SpaceInputs,
+  id: string,
+  patch: Partial<Omit<NbStar, "id">>,
+): void {
   const added = s.stars.added.find((x) => x.id === id);
   if (added) Object.assign(added, patch);
   else s.stars.edits[id] = { ...s.stars.edits[id], ...patch };
   touch(s, "stars");
 }
 
-export function addNeighbour(s: SpaceInputs, at: { x: number; y: number; z?: number }, patch: Partial<NbStar> = {}): string {
+export function addNeighbour(
+  s: SpaceInputs,
+  at: { x: number; y: number; z?: number },
+  patch: Partial<NbStar> = {},
+): string {
   const id = nextId(s.stars.added, "n");
-  s.stars.added.push(nbStarSchema.parse({ id, name: patch.name ?? `Star ${s.stars.added.length + 1}`, x: at.x, y: at.y, z: at.z ?? 0, ...patch }));
+  s.stars.added.push(
+    nbStarSchema.parse({
+      id,
+      name: patch.name ?? `Star ${s.stars.added.length + 1}`,
+      x: at.x,
+      y: at.y,
+      z: at.z ?? 0,
+      ...patch,
+    }),
+  );
   touch(s, "stars");
   return id;
 }
@@ -108,7 +131,8 @@ export function addNeighbour(s: SpaceInputs, at: { x: number; y: number; z?: num
 /** Removes a star: one the author added disappears; one the seed made is remembered as removed. Home cannot go. */
 export function removeNeighbour(s: SpaceInputs, id: string): void {
   if (id === HOME_STAR_ID) return;
-  if (s.stars.added.some((x) => x.id === id)) s.stars.added = s.stars.added.filter((x) => x.id !== id);
+  if (s.stars.added.some((x) => x.id === id))
+    s.stars.added = s.stars.added.filter((x) => x.id !== id);
   else {
     s.stars.removed.push(id);
     delete s.stars.edits[id];
@@ -126,10 +150,21 @@ const dropStar = (c: Constellation, id: string): Constellation => ({
 });
 
 /** Makes the system of a star (its mass, age and the iron of home's place go in) and keeps it. */
-export function defineSystem(s: SpaceInputs, star: NeighbourStar, seed: number, mythMode: boolean): void {
+export function defineSystem(
+  s: SpaceInputs,
+  star: NeighbourStar,
+  seed: number,
+  mythMode: boolean,
+): void {
   if (star.home) return;
   const metal = metallicityAtRadius(s.galaxy, s.galaxy.homeRadius);
-  s.systems[star.id] = systemForStar(seed, { massSolar: star.massSolar, ageGyr: star.ageGyr, colour: star.colour } as never, metal, star.id, mythMode);
+  s.systems[star.id] = systemForStar(
+    seed,
+    { massSolar: star.massSolar, ageGyr: star.ageGyr, colour: star.colour } as never,
+    metal,
+    star.id,
+    mythMode,
+  );
   touch(s, "stars");
 }
 
@@ -142,7 +177,9 @@ export function forgetSystem(s: SpaceInputs, id: string): void {
 
 export function addObject(s: SpaceInputs, patch: Partial<SpaceObject> = {}): string {
   const id = nextId(s.objects, "o");
-  s.objects.push(objectSchema.parse({ id, name: `Object ${s.objects.length + 1}`, by: "hand", ...patch }));
+  s.objects.push(
+    objectSchema.parse({ id, name: `Object ${s.objects.length + 1}`, by: "hand", ...patch }),
+  );
   touch(s, "objects");
   return id;
 }
@@ -170,14 +207,30 @@ export function addCulture(s: SpaceInputs, name: string): string {
   return id;
 }
 
-export function addConstellation(s: SpaceInputs, cultureId: string, patch: Partial<Constellation> = {}): string {
+export function addConstellation(
+  s: SpaceInputs,
+  cultureId: string,
+  patch: Partial<Constellation> = {},
+): string {
   const id = nextId(s.sky.constellations, "k");
-  s.sky.constellations.push(constellationSchema.parse({ id, cultureId, name: `Figure ${s.sky.constellations.length + 1}`, by: "hand", ...patch }));
+  s.sky.constellations.push(
+    constellationSchema.parse({
+      id,
+      cultureId,
+      name: `Figure ${s.sky.constellations.length + 1}`,
+      by: "hand",
+      ...patch,
+    }),
+  );
   touch(s, "sky");
   return id;
 }
 
-export function patchConstellation(s: SpaceInputs, id: string, patch: Partial<Constellation>): void {
+export function patchConstellation(
+  s: SpaceInputs,
+  id: string,
+  patch: Partial<Constellation>,
+): void {
   const c = s.sky.constellations.find((x) => x.id === id);
   if (!c) return;
   Object.assign(c, patch);
@@ -208,13 +261,22 @@ export function removeConstellation(s: SpaceInputs, id: string): void {
 
 // ---- 6. Routes ---------------------------------------------------------------------------------------------------------------------
 
-export function setRoutes(s: SpaceInputs, patch: Partial<Omit<SpaceInputs["routes"], "lanes">>): void {
+export function setRoutes(
+  s: SpaceInputs,
+  patch: Partial<Omit<SpaceInputs["routes"], "lanes">>,
+): void {
   Object.assign(s.routes, patch);
   touch(s, "routes");
 }
 
-export function addLane(s: SpaceInputs, a: string, b: string, kind: Lane["kind"] = "lane"): string | null {
-  if (a === b || s.routes.lanes.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return null;
+export function addLane(
+  s: SpaceInputs,
+  a: string,
+  b: string,
+  kind: Lane["kind"] = "lane",
+): string | null {
+  if (a === b || s.routes.lanes.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a)))
+    return null;
   const id = nextId(s.routes.lanes, "l");
   s.routes.lanes.push(laneSchema.parse({ id, a, b, kind, by: "hand" }));
   touch(s, "routes");
@@ -240,7 +302,14 @@ export function addPlane(s: SpaceInputs, patch: Partial<Plane> = {}): string {
   const id = nextId(s.planes, "p");
   const n = s.planes.length;
   s.planes.push(
-    planeSchema.parse({ id, name: `Plane ${n}`, x: 0.5 + 0.3 * Math.cos(n * 2.4), y: 0.5 + 0.28 * Math.sin(n * 2.4), by: "hand", ...patch }),
+    planeSchema.parse({
+      id,
+      name: `Plane ${n}`,
+      x: 0.5 + 0.3 * Math.cos(n * 2.4),
+      y: 0.5 + 0.28 * Math.sin(n * 2.4),
+      by: "hand",
+      ...patch,
+    }),
   );
   touch(s, "planes");
   return id;
@@ -263,7 +332,12 @@ export function removePlane(s: SpaceInputs, id: string): boolean {
   return true;
 }
 
-export function addPortal(s: SpaceInputs, a: string, b: string, patch: Partial<Portal> = {}): string {
+export function addPortal(
+  s: SpaceInputs,
+  a: string,
+  b: string,
+  patch: Partial<Portal> = {},
+): string {
   const id = nextId(s.portals, "q");
   const name = (pid: string) => s.planes.find((p) => p.id === pid)?.name ?? pid;
   s.portals.push(
@@ -297,7 +371,9 @@ export function removePortal(s: SpaceInputs, id: string): void {
 
 export function addEvent(s: SpaceInputs, patch: Partial<CosmicEvent> = {}): string {
   const id = nextId(s.events, "e");
-  s.events.push(eventSchema.parse({ id, name: `Event ${s.events.length + 1}`, by: "hand", ...patch }));
+  s.events.push(
+    eventSchema.parse({ id, name: `Event ${s.events.length + 1}`, by: "hand", ...patch }),
+  );
   touch(s, "events");
   return id;
 }
@@ -392,7 +468,23 @@ export function spaceStageRows(s: SpaceInputs, ctx: MakeContext): SpaceStageRow[
     const locked = s.locks[d.id] === true;
     const made = s.made[d.id] !== undefined;
     const stale = made && isStale(s, d.id, ctx);
-    const status: StageStatus = locked ? "locked" : stale ? "stale" : s.edited[d.id] ? "edited" : made ? "generated" : "empty";
-    return { id: d.id, number: d.number, title: d.title, short: d.short, status, locked, ...(stale ? { why: WHY[d.id] } : {}) };
+    const status: StageStatus = locked
+      ? "locked"
+      : stale
+        ? "stale"
+        : s.edited[d.id]
+          ? "edited"
+          : made
+            ? "generated"
+            : "empty";
+    return {
+      id: d.id,
+      number: d.number,
+      title: d.title,
+      short: d.short,
+      status,
+      locked,
+      ...(stale ? { why: WHY[d.id] } : {}),
+    };
   });
 }

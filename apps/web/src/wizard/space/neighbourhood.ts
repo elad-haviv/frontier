@@ -51,7 +51,34 @@ export interface NeighbourContext {
   universeAgeGyr: number;
 }
 
-const SYLLABLES = ["al", "be", "co", "da", "el", "fa", "gi", "ha", "il", "ju", "ka", "lo", "mi", "na", "or", "pe", "qui", "ra", "sa", "to", "ul", "ve", "wa", "xe", "yo", "zu"];
+const SYLLABLES = [
+  "al",
+  "be",
+  "co",
+  "da",
+  "el",
+  "fa",
+  "gi",
+  "ha",
+  "il",
+  "ju",
+  "ka",
+  "lo",
+  "mi",
+  "na",
+  "or",
+  "pe",
+  "qui",
+  "ra",
+  "sa",
+  "to",
+  "ul",
+  "ve",
+  "wa",
+  "xe",
+  "yo",
+  "zu",
+];
 const ENDS = ["ia", "on", "us", "ar", "eth", "ix", "or", "un", "is", "ae"];
 
 /** A name for a star that has none: two syllables and an ending, the same for an id every time. */
@@ -124,7 +151,7 @@ function generated(space: SpaceInputs, ctx: NeighbourContext): NbStar[] {
   const st = space.stars;
   const density = CROWDS.find((c) => c.id === st.crowd)!.perLy3;
   const facts = galaxyFacts(space.galaxy, ctx.seed);
-  const mean = density * facts.homeDensity * CELL ** 3;
+  const mean = density * Math.max(0.3, Math.min(2, facts.homeDensity)) * CELL ** 3;
   const R = st.radiusLy;
   const n = Math.ceil(R / CELL);
   const out: NbStar[] = [];
@@ -170,7 +197,8 @@ function generated(space: SpaceInputs, ctx: NeighbourContext): NbStar[] {
 /** A star with the author's changes put over it; a change that holds no value leaves the star's own. */
 function mergeEdit(s: NbStar, e: NbEdit): NbStar {
   const out = { ...s };
-  for (const [k, v] of Object.entries(e)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  for (const [k, v] of Object.entries(e))
+    if (v !== undefined) (out as Record<string, unknown>)[k] = v;
   return out;
 }
 
@@ -223,7 +251,11 @@ export function galacticPosition(
 }
 
 /** The galaxy's density where a neighbourhood star is: used to tell how crowded a region is. */
-export const densityNear = (space: SpaceInputs, seed: number, s: Pick<NeighbourStar, "x" | "y">): number => {
+export const densityNear = (
+  space: SpaceInputs,
+  seed: number,
+  s: Pick<NeighbourStar, "x" | "y">,
+): number => {
   const p = galacticPosition(space, s);
   return densityAt(space.galaxy, p.x, p.y, seed);
 };

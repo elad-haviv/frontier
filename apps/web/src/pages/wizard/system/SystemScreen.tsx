@@ -33,6 +33,7 @@ import {
   systemStageRows,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
+import { skyCultures, skyFieldFor, spaceOf } from "../../../wizard/space/index.ts";
 import type { WizardSession, SessionState } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
@@ -86,12 +87,18 @@ export function SystemScreen({
   session,
   state,
   onSurface,
+  onSpace,
   onOpenCard,
+  startSky = false,
 }: {
   session: WizardSession;
   state: SessionState;
   /** Back to the surface level. */
   onSurface: () => void;
+  /** Up to the space level. */
+  onSpace: () => void;
+  /** Open on the sky view (from the space level's "See this sky"). */
+  startSky?: boolean;
   /** To the surface level's planet card. */
   onOpenCard: () => void;
 }) {
@@ -101,8 +108,8 @@ export function SystemScreen({
   const host = hostOf(system);
   const rows = systemStageRows(system);
 
-  const [selected, setSelected] = useState<string>("star");
-  const [stage, setStage] = useState<StageKey>("star");
+  const [selected, setSelected] = useState<string>(startSky ? host.id : "star");
+  const [stage, setStage] = useState<StageKey>(startSky ? "clock" : "star");
   const [simple, setSimple] = useState(readSimple);
   const [scaleMode, setScaleMode] = useState<ScaleMode>("readable");
   const [t, setT] = useState(0);
@@ -123,6 +130,9 @@ export function SystemScreen({
     () => deriveClock(system, system.hostId, inputs.seed, inputs.name),
     [system, inputs.seed, inputs.name],
   );
+  // The space level's stars, once its sky stage has been made; before that the old random field.
+  const skyField = useMemo(() => skyFieldFor(inputs), [inputs]);
+  const cultures = useMemo(() => skyCultures(spaceOf(inputs)), [inputs]);
   useClockPlay(clock, sky, reduced);
   const selectedPlanet = system.planets.find((p) => p.id === selected) ?? null;
   const planetSel = selectedPlanet ?? host;
@@ -348,12 +358,14 @@ export function SystemScreen({
             <nav className="ww-crumbs" aria-label="Where you are">
               <ol>
                 <li>
-                  <span
-                    className="ww-later"
-                    title="The space level comes later. It will be made for you, with defaults like Earth's."
+                  <button
+                    type="button"
+                    className="ww-crumb"
+                    title="Open the space level: the galaxy, the stars round home and the planes"
+                    onClick={onSpace}
                   >
                     Space
-                  </span>
+                  </button>
                 </li>
                 <li>
                   <b aria-current="page">System</b>
@@ -505,6 +517,8 @@ export function SystemScreen({
                 st={sky}
                 reduced={reduced}
                 hostLabel={inputs.name}
+                field={skyField}
+                cultures={cultures}
               >
                 <ClockLists clock={clock} system={system} st={sky} hostLabel={inputs.name} />
               </SkyBlock>

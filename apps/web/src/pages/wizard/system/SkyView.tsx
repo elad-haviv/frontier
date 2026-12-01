@@ -171,14 +171,34 @@ export function placeLabels<T extends { x: number; y: number; w: number }>(
 }
 
 /** The picture of the whole sky in front of you. */
+/** The band of the galaxy as runs of screen points: a run ends where the band leaves the picture or goes under the horizon. */
+export function bandRuns(band: NonNullable<Sky["band"]>, az0: number): Pt[][] {
+  const runs: Pt[][] = [];
+  let run: Pt[] = [];
+  for (const p of band.points) {
+    const ok = Math.abs(wrap180(p.az - az0)) < 100 && p.alt > -3;
+    if (!ok) {
+      if (run.length > 1) runs.push(run);
+      run = [];
+      continue;
+    }
+    run.push(project(p, az0));
+  }
+  if (run.length > 1) runs.push(run);
+  return runs;
+}
+
 export function SkyPanorama({
   sky,
   face,
   describedBy,
+  showConstellations = true,
 }: {
   sky: Sky;
   face: Face;
   describedBy?: string;
+  /** Draw the lines and names of the constellations the sky carries. */
+  showConstellations?: boolean;
 }) {
   const az0 = FACES[face];
   const colours = skyColours(sky.sunAlt, sky.sunHidden);
@@ -233,6 +253,73 @@ export function SkyPanorama({
             <circle key={i} cx={x} cy={y} r={s.mag < 2.2 ? 0.9 : 0.55} fill={s.color} opacity={a} />
           );
         })}
+      {night && sky.band && (
+        <g data-sky="band" aria-hidden="true" data-strength={sky.band.strength.toFixed(2)}>
+          {bandRuns(sky.band, az0).map((run, i) => {
+            const d = `M${run.map((p) => `${p[0].toFixed(1)} ${Math.min(p[1], HORIZON_Y).toFixed(1)}`).join("L")}`;
+            const k = (1 - sky.daylight) * sky.band!.strength;
+            return (
+              <g key={i}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#cdd8ff"
+                  strokeLinecap="round"
+                  strokeWidth={sky.band!.halfWidthDeg * 2 * PER_DEG}
+                  opacity={0.05 + 0.1 * k}
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#e9eeff"
+                  strokeLinecap="round"
+                  strokeWidth={sky.band!.halfWidthDeg * 0.9 * PER_DEG}
+                  opacity={0.04 + 0.16 * k}
+                />
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {night && showConstellations && sky.constellations.length > 0 && (
+        <g data-sky="constellations">
+          {sky.constellations.map((c) => (
+            <g key={c.id} data-constellation={c.id}>
+              {c.lines
+                .filter((l) => inView(l.a) && inView(l.b) && l.a.alt > -1 && l.b.alt > -1)
+                .map((l, i) => {
+                  const [x1, y1] = project(l.a, az0);
+                  const [x2, y2] = project(l.b, az0);
+                  return (
+                    <line
+                      key={i}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="#ffd98a"
+                      strokeWidth="0.6"
+                      opacity={0.55 * (1 - sky.daylight)}
+                    />
+                  );
+                })}
+              {inView(c.label) && c.label.alt > 2 && (
+                <text
+                  x={project(c.label, az0)[0]}
+                  y={Math.min(HORIZON_Y - 4, project(c.label, az0)[1] - 8)}
+                  textAnchor="middle"
+                  fontSize="7"
+                  fill="#ffd98a"
+                  opacity={0.8 * (1 - sky.daylight)}
+                  className="ws-constellation"
+                >
+                  {c.name}
+                </text>
+              )}
+            </g>
+          ))}
+        </g>
+      )}
       {shapes.map(({ ring, shapes: bands }) => {
         // By day the ring is pale and thin against the blue; by night the lit part is bright and the part
         // in the planet's shadow goes dark.
