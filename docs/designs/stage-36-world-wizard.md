@@ -728,6 +728,118 @@ points on the galaxy, system and surface maps, an AI proposal for a multiverse, 
 the surface's physics; stars that live and die on a time slider, the galaxy's state at a chosen time,
 cosmic events appearing in a world's sky and passing down as "out of date".
 
+## Import and audit
+
+The last step of the build order: adopting an existing world, audit mode and World-lint. The spec
+(section "Import and audit") asks for an import wizard whose layers lock as truth with the layers
+before them marked "inferred", an audit mode ("this desert is not explained: add a ridge or an
+anomaly?"), World-lint (consistency between the encyclopedia and the world, and a tension map) and
+adopting a world that already exists in Frontier. What the first import already was (a land mask or
+height map with a latitude band, a scale in metres and a sea grey, and a sentence-by-sentence
+audit of what the picture implies) is unchanged and is reused.
+
+### One engine, one list of rules (`wizard/audit/`)
+
+- A **rule** (`AuditRule`) has an id (`<level>.<name>`), a level, a kind, a title, a sentence about
+  what it checks, and `check(context)`, which returns **findings**. A finding says where, what, why
+  (one plain sentence), how serious, and may carry a fix. The rules **reuse the checks that each
+  level already has** (the planets' stability notes, `spacingWarnings`, `deriveMoon`/`deriveRing`/
+  `deriveBelt`/`deriveComet` warnings, `planeWarnings`, `unreachablePlanes`, `galaxyFacts`,
+  `eventFacts`, `deriveCard`, `maxMountainM`, `whittakerKind`, and the story layer's `evaluate`
+  with its fixes) through the one interface, instead of copying them.
+- The audit is **read-only**. `runAudit` reads the inputs and, once the surface is built, the maps
+  and features of the frame on the screen. Nothing is written unless the author presses a fix, which
+  runs `applyFix` inside `session.edit`: one undoable step through the ordinary edit path.
+- Severity is in three words: "Cannot be true" (the physics says no), "Probably not meant", "Worth a
+  look". Kinds: physics, climate and land, water, places, calendar and time, story statements,
+  encyclopedia, reach and links, out of date. Findings never block anything.
+- A finding's key is the rule plus the thing it is about (a plane, a moon, a place; for an area of
+  the map, the position to ten degrees, so a mark survives the preview becoming the full build).
+- **Marks** (`audit.marks` in the inputs): "Accept as is" and "Mark as intentional" (with the
+  author's reason) silence a finding and keep it listed under "Set aside", where "Report it again"
+  takes the mark away. They persist with the world. **Rules switched off** (`audit.rulesOff`) are per
+  world. Both fields are optional: a world saved before them has none, loads unchanged, and saves
+  without gaining them. A damaged section loads as if absent.
+- **Speed**: the rules run one at a time with the screen free to paint between them, again 350 ms
+  after the world changes (not while a run is going on), and on "Check again". On the default
+  world the 26 rules take about 15 ms at the preview size and about 15 to 100 ms at full size; the
+  panel states the time of the last run.
+
+### The lint rules, by level
+
+- **Space**: a plane no portal reaches; odd time or laws on a plane; a portal to a plane that is gone
+  (fix: remove it); home outside the galaxy's habitable band; a star older than the universe; a
+  supernova within 25 light-years in the past.
+- **Solar system**: unstable orbits; orbits too close together; moons that cannot last, including one
+  inside the Roche limit (fix: move it to a safe distance); rings that cannot hold; belts and comets
+  that cannot last; the planet card disagreeing with the orbit, which is where a calendar that
+  disagrees with the orbit shows (fix: take the card from the orbit); a living world outside the
+  habitable zone.
+- **Surface** (need the built world): a biome the climate does not explain (a desert where the rain
+  says forest, rainforest where it is dry, ice where it is warm; fix: take away the author's biome
+  strokes there, or, when there are none, leave an "Unexplained biome" marker to explain with a
+  ridge or an anomaly); a river that runs uphill (more than 300 m over one cell; the water stage's
+  own small steps over a plain are not reported); mountains taller than the gravity allows; a
+  settlement with no water within about 150 km (fix: move it to the nearest water); a port far
+  from the sea (a place called port, harbour, haven, quay, wharf or landing, or marked a port; fix:
+  move it to the shore); a settlement in the sea (fix: move it to land; a generated place is moved
+  by an edit, never overwritten); stages out of date (one note for all of them).
+- **Regions and sites**: a region opened on open sea; a region wider than a tenth of the planet; a
+  site whose place is gone; a site denser than 30,000 people to the square kilometre.
+- **Story and encyclopedia**: a story statement that does not hold (fix: bend it as the statement's
+  own fixes say, writing down what was bent); a place linked to a library entry that is gone (fix:
+  remove the link).
+
+### The panel
+
+World-lint is a count badge ("Checks 3") in the header of every level and a row under "Across the
+world" on the surface. The panel opens at the side (a sheet from the bottom on a phone), stays open
+while the author moves between levels, and closes with Escape. It lists the findings (problems
+first), filters by level, kind and how serious, opens one finding with its choices (let the wizard
+fix it, go to the place, accept as is, mark as intentional), lists what was set aside and the checks
+by level with a switch each, and keeps the report: Markdown or CSV downloads, or an entry
+"World audits/<world> audit.md" made as an unsaved change (never written over an existing one). A
+clean world says "Nothing to report." Before the surface is built it says the checks that need its
+maps wait.
+
+### Adopting an existing world
+
+The worlds page has "Bring an existing world", a guided flow of up to five steps (the steps the
+author ticks, then a review). What the author brings:
+
+- **A picture of the land**: a land mask or a height map (the existing import's reading: a
+  threshold, or black and white in metres and the sea's grey; the whole world or a part with four
+  edges), with the preview and the sentences about what it implies. A height map can also give the
+  land and sea ("Inferred") and the sea level.
+- **Places**: a pasted list (`Name`, `Name, kind`, `Name, latitude, longitude`; compass letters
+  work; a bad line is named, nothing is guessed) and entries of the library found by name. A place
+  with a position is the author's own point, which no run replaces. A place without one **waits**:
+  once the world is built, "Find places for them" in World-lint gives each the best cell (settlements:
+  habitable, watered land; landmarks: high ground), apart from the others, the same every time.
+- **Known facts**: the length of the day, the year (worked out as the orbit round the star), the
+  axial tilt and the number of moons (zero is a fact). They are written on the solar system's own
+  stages and the card follows.
+
+Everything brought is **given**: the picture's stage is locked, the places are the author's own
+points, the facts' stages of the solar system are locked, and a list `adopt.given` records each
+item as "Given" or "Inferred" (shown as a chip on the stage, "Given by you" on a phone, and on a card
+"What you brought"). The rest is made from the seed to fit. Nothing the author brought is changed
+without asking: "Make the system again" and "Run everything" leave locked stages alone (tested).
+The world is built when it opens (`?adopt=1`). To replace a given picture, unlock its stage first.
+
+### Choices where the spec is open
+
+- Imported layers lock as truth through the stage lock the pipeline already has; "inferred" is
+  recorded for what is worked out from a given (the land from a height map, the sea level).
+- "Add a ridge or an anomaly" is offered only as a marker to explain by hand; the wizard does not
+  invent a ridge, since that would change the land the author may have given.
+- The audit reads the frame on the screen, whatever its size; thresholds are shares of the area or
+  distances on the planet, never cell counts.
+- Findings are not saved, only the author's marks and switches.
+- Moons given as a number are spaced evenly in the log of the distance between the break-up line
+  and the stable limit, and are small ones when there are more than three, so the audit has no
+  complaint about a world just adopted.
+
 ## Not built yet (the spec's later steps)
 
 - The level above the surface: space is built (see "Space and cosmology"; what it leaves for later is
@@ -768,7 +880,12 @@ cosmic events appearing in a world's sky and passing down as "out of date".
   built of it is the History list and the time control of the Civilisations layer.
 - Anomalies, and the solver half of the story-constraint layer (see "Region level, travel times and
   story constraints" below for what is built).
-- Advanced import and audit (fixing what the audit finds), SVG export.
+- Of import and audit: the tension map (disputed resources, bottlenecks, religious fault lines and
+  non-state factions); adopting a world's relationship trees, timelines and values from the library
+  (only places and entries as places are adopted); an import wizard for a map file's own projection,
+  hemisphere and colour key (the picture is read as greys over a latitude and longitude band); the
+  region's own story statements in the audit; fixes that add a ridge or an anomaly; auditing the
+  sites' own contents (streets, buildings); a ruled audit of the civilisations' history. SVG export.
 
 ## Differences from the spec
 
