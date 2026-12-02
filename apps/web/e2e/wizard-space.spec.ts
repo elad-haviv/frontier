@@ -31,8 +31,16 @@ async function openSpace(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: /Space of/ })).toBeVisible();
 }
 
-const stagePick = (page: Page, title: string): Locator =>
-  page.getByRole("button", { name: new RegExp(`^\\d ${title}`) });
+/** Goes to a stage: its ring in the list, or on a phone the Stage select. */
+async function pickStage(page: Page, title: string): Promise<void> {
+  const select = page.getByTestId("stage-select");
+  if (await select.isVisible()) {
+    const value = await select.locator("option", { hasText: title }).first().getAttribute("value");
+    await select.selectOption(value!);
+    return;
+  }
+  await page.getByRole("button", { name: new RegExp(`^\\d ${title}`) }).click();
+}
 test("the space level: skeleton, making it, the galaxy, stars, constellations, planes, entries and saving", async ({
   page,
 }, info) => {
@@ -91,7 +99,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   });
 
   await test.step("You are here opens the stars round home, from the keyboard", async () => {
-    await stagePick(page, "The galaxy").click();
+    await pickStage(page, "The galaxy");
     await expect(page.getByTestId("habitable-band")).toBeVisible();
     await page.getByTestId("you-are-here").focus();
     await page.keyboard.press("Enter");
@@ -117,20 +125,20 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   });
 
   await test.step("changing the galaxy marks what reads it not up to date, and running it again clears that", async () => {
-    await stagePick(page, "The galaxy").click();
+    await pickStage(page, "The galaxy");
     const slider = page.getByRole("slider", { name: /Home's distance from the centre/ });
     await slider.focus();
     await page.keyboard.press("ArrowLeft");
     await expect(chip(page, "Stars and the neighbourhood")).toHaveText("Out of date");
     await expect(chip(page, "The sky and constellations")).toHaveText("Out of date");
-    await stagePick(page, "The galaxy").click();
+    await pickStage(page, "The galaxy");
     await page.getByRole("button", { name: /Update the \d stages? this changed/ }).click();
     await expect(chip(page, "Stars and the neighbourhood")).toHaveText("Generated");
     await expect(chip(page, "The sky and constellations")).toHaveText("Generated");
   });
 
   await test.step("constellations are joined between stars, and are in the sky view", async () => {
-    await stagePick(page, "The sky and constellations").click();
+    await pickStage(page, "The sky and constellations");
     await expect(page.getByTestId("sky-chart")).toBeVisible();
     const list = page.getByRole("list", { name: "Constellations" }).locator("button");
     expect(await list.count()).toBeGreaterThanOrEqual(3);
@@ -141,7 +149,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await from.selectOption({ index: 1 });
     await to.selectOption({ index: 2 });
     await page.getByTestId("join-stars").click();
-    await expect(page.getByTestId("constellation-card")).toContainText("2 stars, 1 lines");
+    await expect(page.getByTestId("constellation-card")).toContainText("2 stars, 1 line");
     await page.getByTestId("open-sky").click();
     await expect(page.getByTestId("sky-view")).toBeVisible();
     await expect(page.getByTestId("sky-lines")).toBeVisible();
@@ -150,7 +158,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   await test.step("back in space: the planes diagram, an unreachable plane and a portal to it", async () => {
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1, name: /Space of/ })).toBeVisible();
-    await stagePick(page, "Planes and parallel worlds").click();
+    await pickStage(page, "Planes and parallel worlds");
     await expect(page.getByTestId("planes-diagram")).toBeVisible();
     const before = await page.getByTestId("plane-list").locator("button").count();
     await page.getByTestId("add-plane").click();
@@ -180,11 +188,11 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   });
 
   await test.step("empty states say what to do", async () => {
-    await stagePick(page, "The universe and its laws").click();
+    await pickStage(page, "The universe and its laws");
     await expect(page.getByTestId("empty-forces")).toBeVisible();
     await page.getByRole("button", { name: "Add a force" }).click();
     await expect(page.getByTestId("empty-forces")).toHaveCount(0);
-    await stagePick(page, "Cosmic time and events").click();
+    await pickStage(page, "Cosmic time and events");
     const events = page.getByRole("list", { name: "Cosmic events" }).locator("button");
     for (let left = await events.count(); left > 0; left--) {
       await page.getByRole("list", { name: "Cosmic events" }).locator("button").first().click();
@@ -196,7 +204,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
   });
 
   await test.step("travel times between two stars", async () => {
-    await stagePick(page, "Routes and travel").click();
+    await pickStage(page, "Routes and travel");
     await page.getByTestId("trip-to").selectOption({ index: 2 });
     await expect(page.getByTestId("trip")).toContainText("A radio or light signal takes");
     await expect(page.getByTestId("trip")).toContainText("speed of light");
@@ -207,7 +215,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: /Space of/ })).toBeVisible();
     await expect(chip(page, "The galaxy")).toHaveText("Edited by hand");
-    await stagePick(page, "Planes and parallel worlds").click();
+    await pickStage(page, "Planes and parallel worlds");
     await expect(
       page.getByTestId("plane-list").locator("button", { hasText: "A new plane" }),
     ).toBeVisible();

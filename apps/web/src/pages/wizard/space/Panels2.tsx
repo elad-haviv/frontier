@@ -58,7 +58,7 @@ import { Fact, NumberField } from "../system/Parts.tsx";
 import { type StarFilter } from "./NeighbourMap.tsx";
 import { matchesFilter } from "./NeighbourMap.tsx";
 import { type PanelProps, StageActions } from "./Panels.tsx";
-import { ComingLater, EntryBox, TextField } from "./Parts.tsx";
+import { BackToMap, ComingLater, MoreRows, EntryBox, TextField } from "./Parts.tsx";
 
 /** The star types, in plain words: each chip stands for one or two spectral classes. */
 const STAR_GROUPS = [
@@ -133,8 +133,8 @@ export function StarsPanel({
         }
       />
       <p className="ws-hint" data-testid="star-count">
-        {stars.length} stars within {space.stars.radiusLy} light-years (home included); {defined}{" "}
-        with a system of their own. Red dwarfs are the commonest, as in real life.
+        {countOf(stars.length, "star")} within {space.stars.radiusLy} light-years (home included);{" "}
+        {defined} with a system of their own. Red dwarfs are the commonest, as in real life.
       </p>
       <fieldset className="sp-filters" aria-label="Filter the stars">
         <legend>Show only</legend>
@@ -216,10 +216,12 @@ export function StarsPanel({
               </li>
             ))}
           </ul>
+          <MoreRows count={Math.min(shown.length, 120)} />
         </>
       )}
       {star && (
         <div className="sp-card" data-testid="star-card">
+          <BackToMap />
           <h4>{star.home ? "The home star" : star.name}</h4>
           {!star.home && (
             <TextField
@@ -452,7 +454,7 @@ export function SkyPanel({
         See this sky from the world
       </button>
       <label className="sp-sel">
-        <span>Constellations of</span>
+        <span>Whose constellations</span>
         <select value={cultureId} onChange={(e) => onCulture(e.target.value)}>
           {cultures.map((k) => (
             <option key={k.id} value={k.id}>
@@ -475,21 +477,24 @@ export function SkyPanel({
           join stars with lines.
         </p>
       ) : (
-        <ul className="sp-list" aria-label="Constellations">
-          {list.map((k) => (
-            <li key={k.id}>
-              <button
-                type="button"
-                className={k.id === selected ? "is-selected" : ""}
-                aria-current={k.id === selected ? "true" : undefined}
-                onClick={() => onSelect(k.id)}
-              >
-                <span>{k.name || "Unnamed"}</span>
-                <span className="sp-sub">{k.stars.length} stars</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="sp-list" aria-label="Constellations">
+            {list.map((k) => (
+              <li key={k.id}>
+                <button
+                  type="button"
+                  className={k.id === selected ? "is-selected" : ""}
+                  aria-current={k.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(k.id)}
+                >
+                  <span>{k.name || "Unnamed"}</span>
+                  <span className="sp-sub">{countOf(k.stars.length, "star")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <MoreRows count={list.length} />
+        </>
       )}
       <button
         type="button"
@@ -529,7 +534,7 @@ export function SkyPanel({
 function AddCulture({ onAdd }: { onAdd: (name: string) => void }) {
   return (
     <details className="ww-advanced">
-      <summary>Another people's sky</summary>
+      <summary>+ Add a people</summary>
       <div className="ww-advanced-body">
         <TextField
           label="Name of the people"
@@ -567,6 +572,7 @@ function ConstellationCard({
 }) {
   return (
     <div className="sp-card" data-testid="constellation-card">
+      <BackToMap />
       <TextField
         label="Name"
         value={c.name}
@@ -626,7 +632,7 @@ function ConstellationCard({
         </button>
       </fieldset>
       <p className="ws-hint">
-        {c.stars.length} stars, {c.lines.length} lines.
+        {countOf(c.stars.length, "star")}, {countOf(c.lines.length, "line")}.
       </p>
       <div className="sp-buttons">
         <button
@@ -652,7 +658,7 @@ function ConstellationCard({
       <EntryBox
         name={c.name}
         kind="constellation"
-        facts={[`${c.stars.length} stars joined by ${c.lines.length} lines.`]}
+        facts={[`${countOf(c.stars.length, "star")} joined by ${countOf(c.lines.length, "line")}.`]}
         note={c.myth}
         worldName={inputsName}
         path={c.entry}
@@ -843,46 +849,49 @@ export function RoutesPanel({
             : "This way of travelling needs no lanes: ships and rituals go straight."}
         </p>
       ) : (
-        <ul className="sp-list" aria-label="Lanes">
-          {space.routes.lanes.map((l) => (
-            <li key={l.id} className="sp-lane-row">
-              <span>
-                {names.get(l.a) ?? l.a} to {names.get(l.b) ?? l.b}
-                <span className="sp-sub">
-                  {l.kind === "gate" ? "gate" : "lane"},{" "}
-                  {lyWords(
-                    Math.hypot(
-                      ...(["x", "y", "z"] as const).map(
-                        (k) =>
-                          (stars.find((s) => s.id === l.a)?.[k] ?? 0) -
-                          (stars.find((s) => s.id === l.b)?.[k] ?? 0),
+        <>
+          <ul className="sp-list" aria-label="Lanes">
+            {space.routes.lanes.map((l) => (
+              <li key={l.id} className="sp-lane-row">
+                <span>
+                  {names.get(l.a) ?? l.a} to {names.get(l.b) ?? l.b}
+                  <span className="sp-sub">
+                    {l.kind === "gate" ? "gate" : "lane"},{" "}
+                    {lyWords(
+                      Math.hypot(
+                        ...(["x", "y", "z"] as const).map(
+                          (k) =>
+                            (stars.find((s) => s.id === l.a)?.[k] ?? 0) -
+                            (stars.find((s) => s.id === l.b)?.[k] ?? 0),
+                        ),
                       ),
-                    ),
-                  )}
+                    )}
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="ww-icon"
-                aria-pressed={l.locked}
-                aria-label={l.locked ? "Unlock this lane" : "Lock this lane"}
-                onClick={() =>
-                  change("Lock a lane", (s) => patchLane(s, l.id, { locked: !l.locked }))
-                }
-              >
-                <Icon icon={l.locked ? Lock : LockOpen} size="sm" />
-              </button>
-              <button
-                type="button"
-                className="ww-icon"
-                aria-label="Remove this lane"
-                onClick={() => change("Remove a lane", (s) => removeLane(s, l.id))}
-              >
-                <Icon icon={Trash2} size="sm" />
-              </button>
-            </li>
-          ))}
-        </ul>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-pressed={l.locked}
+                  aria-label={l.locked ? "Unlock this lane" : "Lock this lane"}
+                  onClick={() =>
+                    change("Lock a lane", (s) => patchLane(s, l.id, { locked: !l.locked }))
+                  }
+                >
+                  <Icon icon={l.locked ? Lock : LockOpen} size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label="Remove this lane"
+                  onClick={() => change("Remove a lane", (s) => removeLane(s, l.id))}
+                >
+                  <Icon icon={Trash2} size="sm" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <MoreRows count={space.routes.lanes.length} />
+        </>
       )}
       <ComingLater id="routes">
         interstellar civilisations spreading from the home world with borders and centres of rule,
@@ -973,6 +982,7 @@ export function PlanesPanel({
           </li>
         ))}
       </ul>
+      <MoreRows count={space.planes.length} />
       <div className="sp-buttons">
         <button
           type="button"
@@ -995,25 +1005,28 @@ export function PlanesPanel({
           star, a planet or a place on the surface.
         </p>
       ) : (
-        <ul className="sp-list" aria-label="Portals" data-testid="portal-list">
-          {space.portals.map((q) => (
-            <li key={q.id}>
-              <button
-                type="button"
-                data-portal-id={q.id}
-                className={q.id === selectedPortal ? "is-selected" : ""}
-                aria-current={q.id === selectedPortal ? "true" : undefined}
-                onClick={() => onSelectPortal(q.id)}
-              >
-                <span>{q.name || q.id}</span>
-                <span className="sp-sub">
-                  {planeName(q.a.plane)} to {planeName(q.b.plane)},{" "}
-                  {PORTAL_KINDS.find((k) => k.id === q.kind)?.title.toLowerCase()}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="sp-list" aria-label="Portals" data-testid="portal-list">
+            {space.portals.map((q) => (
+              <li key={q.id}>
+                <button
+                  type="button"
+                  data-portal-id={q.id}
+                  className={q.id === selectedPortal ? "is-selected" : ""}
+                  aria-current={q.id === selectedPortal ? "true" : undefined}
+                  onClick={() => onSelectPortal(q.id)}
+                >
+                  <span>{q.name || q.id}</span>
+                  <span className="sp-sub">
+                    {planeName(q.a.plane)} to {planeName(q.b.plane)},{" "}
+                    {PORTAL_KINDS.find((k) => k.id === q.kind)?.title.toLowerCase()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <MoreRows count={space.portals.length} />
+        </>
       )}
       <PortalAdder
         space={space}
@@ -1118,6 +1131,7 @@ function PlaneCard({
   const links = portalsOf(space, plane.id);
   return (
     <div className="sp-card" data-testid="plane-card">
+      <BackToMap />
       <h4>{plane.name || plane.id}</h4>
       {defaultPortalEnds(space, plane.id) && (
         <button
@@ -1338,7 +1352,7 @@ function EndEditor({
       </label>
       {prime && (
         <label className="sp-sel">
-          <span>Level</span>
+          <span>Where its mouth is</span>
           <select
             value={end.level}
             onChange={(e) => onChange({ level: e.target.value as Portal["a"]["level"], ref: "" })}
@@ -1346,9 +1360,11 @@ function EndEditor({
             {levels.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.title}
+                {l.id === "galaxy" ? " (somewhere among the stars)" : ""}
               </option>
             ))}
           </select>
+          <small className="ws-hint">{levels.find((l) => l.id === end.level)?.about}</small>
         </label>
       )}
       {prime && end.level === "star" && (
@@ -1440,6 +1456,7 @@ function PortalCard({
   );
   return (
     <div className="sp-card" data-testid="portal-card">
+      <BackToMap />
       <h4>{portal.name || portal.id}</h4>
       <TextField
         label="Name"

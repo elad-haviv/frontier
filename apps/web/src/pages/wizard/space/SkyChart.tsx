@@ -118,7 +118,6 @@ export function SkyChart({
           })),
         fs,
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [constellations, byId, selected, fs, centreL],
   );
   const segments = (c: Constellation) =>
@@ -153,7 +152,14 @@ export function SkyChart({
         .filter((c) => c.id === selected)
         .flatMap(segments)
         .map((l) => (
-          <line key={`halo-${l.key}`} {...l} className="sp-cline-halo" />
+          <line
+            key={`halo-${l.key}`}
+            x1={l.x1}
+            y1={l.y1}
+            x2={l.x2}
+            y2={l.y2}
+            className="sp-cline-halo"
+          />
         ))}
       {constellations.flatMap((c) =>
         segments(c).map((l) => (

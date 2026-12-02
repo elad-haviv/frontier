@@ -422,6 +422,7 @@ export function SkyBlock({
   hostLabel,
   field = null,
   cultures = [],
+  onEditSky,
   children,
 }: {
   clock: Clock;
@@ -433,6 +434,8 @@ export function SkyBlock({
   field?: SkyField | null;
   /** The peoples whose constellations the field carries. */
   cultures?: { id: string; name: string }[];
+  /** To the space level's sky chart, to draw the constellations. */
+  onEditSky?: () => void;
   /** More under the sky (the events and the calendar), inside the same scroll so the picture stays put. */
   children?: ReactNode;
 }) {
@@ -506,6 +509,11 @@ export function SkyBlock({
         {field && field.constellations.length > 0 && st.mode === "sky" && (
           <div className="ws-sky-tools sp-sky-lines" data-testid="sky-lines">
             <Check label="Constellations" checked={lines} onChange={setLines} />
+            {onEditSky && (
+              <button type="button" className="ws-link" data-testid="edit-sky" onClick={onEditSky}>
+                Edit the constellations in Space &rsaquo;
+              </button>
+            )}
             {cultures.length > 1 && (
               <label className="ws-speed">
                 <span>Of</span>

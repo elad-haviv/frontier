@@ -6,7 +6,7 @@
  * keys move a plane. A plane no portal reaches is ringed in amber.
  */
 import { useRef, useState } from "react";
-import { type Plane, type Portal, PRIME_PLANE } from "../../../wizard/space/index.ts";
+import { type Plane, type Portal, PRIME_PLANE, countOf } from "../../../wizard/space/index.ts";
 import { FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import {
   type Box,
@@ -89,7 +89,7 @@ export function PlanesDiagram({
       style={style}
       viewBox={`0 0 ${W} ${H}`}
       role="group"
-      aria-label={`The planes and their portals: ${planes.length} planes, ${portals.length} portals. Use the arrow keys to move between them, Enter to read one, Shift and the arrow keys to move a plane.`}
+      aria-label={`The planes and their portals: ${countOf(planes.length, "plane")}, ${countOf(portals.length, "portal")}. Use the arrow keys to move between them, Enter to read one, Shift and the arrow keys to move a plane.`}
       data-testid="planes-diagram"
       {...nav.props}
       onPointerMove={(e) => {

@@ -953,6 +953,7 @@ function Wizard({ session }: { session: WizardSession }) {
         startSky={params.get("view") === "sky"}
         onSurface={() => setLevel("surface")}
         onSpace={() => setLevel("space")}
+        onEditSky={() => setParams({ level: "space", stage: "sky" })}
         onOpenCard={() => {
           pick("planet");
           setLevel("surface");

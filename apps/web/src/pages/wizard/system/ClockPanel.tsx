@@ -161,10 +161,9 @@ export function ClockPanel({
       </Advanced>
 
       <p className="ws-hint ws-later" data-testid="clock-later">
-        Coming later: constellations and the star map behind the sky, culture calendars with their
-        own months and names, holidays tied to eclipses, planets meeting in the sky, planets
-        crossing the sun (they need orbits tilted against each other), a path of totality drawn on
-        the globe, and the sky's colour from the atmosphere.
+        Coming later: culture calendars with their own months and names, holidays tied to eclipses,
+        planets meeting in the sky, planets crossing the sun (they need orbits tilted against each
+        other), a path of totality drawn on the globe, and the sky's colour from the atmosphere.
       </p>
     </div>
   );

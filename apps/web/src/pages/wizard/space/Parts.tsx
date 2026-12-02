@@ -410,3 +410,37 @@ export function useLabelSize(
   }, [ref, vbWidth, vbHeight, px]);
   return { style: fs ? ({ "--sp-fs": `${fs}px` } as CSSProperties) : undefined, fs };
 }
+
+/** On a phone the card of a picked thing is below the map: a link back up to it. */
+export function BackToMap() {
+  return (
+    <button
+      type="button"
+      className="ww-link sp-back-map"
+      onClick={() =>
+        document.querySelector(".ws-center")?.scrollIntoView({ block: "start", behavior: "smooth" })
+      }
+    >
+      &uarr; Back to the map
+    </button>
+  );
+}
+
+/** After a press on a map, bring the card of the picked thing into view (on a phone, where it is below the map). */
+export function revealCard(): void {
+  if (!window.matchMedia("(max-width: 48rem)").matches) return;
+  window.setTimeout(
+    () => document.querySelector(".ws-inspector .sp-card")?.scrollIntoView({ block: "start" }),
+    60,
+  );
+}
+
+/** Under a scrolling list: how many rows are out of sight. Nothing when all five visible rows are all there is. */
+export function MoreRows({ count }: { count: number }) {
+  if (count <= 5) return null;
+  return (
+    <p className="sp-more" data-testid="more-rows">
+      {count - 5} more, scroll the list
+    </p>
+  );
+}

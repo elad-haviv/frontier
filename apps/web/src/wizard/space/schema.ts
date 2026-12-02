@@ -328,11 +328,19 @@ export const planeSchema = z.object({
 export type Plane = z.infer<typeof planeSchema>;
 
 export const PORTAL_LEVELS = [
-  { id: "galaxy", title: "In the galaxy" },
-  { id: "star", title: "At a star" },
-  { id: "system", title: "On a planet" },
-  { id: "site", title: "At a place on the surface" },
-  { id: "place", title: "A place in that plane" },
+  {
+    id: "galaxy",
+    title: "In the galaxy",
+    about: "Somewhere among the stars, with no particular star.",
+  },
+  { id: "star", title: "At a star", about: "At one of the stars around home." },
+  { id: "system", title: "On a planet", about: "On a planet of the home star's solar system." },
+  {
+    id: "site",
+    title: "At a place on the surface",
+    about: "At a named place on this world's own map.",
+  },
+  { id: "place", title: "A place in that plane", about: "Somewhere in the other plane." },
 ] as const;
 export type PortalLevel = (typeof PORTAL_LEVELS)[number]["id"];
 
@@ -394,7 +402,11 @@ export const EVENT_KINDS = [
     title: "Crossing a cloud",
     about: "The home system passes through a dense cloud.",
   },
-  { id: "burst", title: "Burst of radiation", about: "A gamma-ray burst sweeps across space." },
+  {
+    id: "burst",
+    title: "Burst of radiation",
+    about: "A beam of deadly radiation from a dying giant star sweeps across space.",
+  },
   { id: "portal", title: "A portal opens", about: "A plane touches this universe." },
   {
     id: "god-dies",

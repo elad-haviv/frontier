@@ -238,6 +238,10 @@ export function SkyPanorama({
           <stop offset="0" stopColor={colours.top} />
           <stop offset="1" stopColor={colours.low} />
         </linearGradient>
+        <radialGradient id="ws-sky-bulge">
+          <stop offset="0" stopColor="#ffe9b8" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#ffe9b8" stopOpacity="0" />
+        </radialGradient>
         <linearGradient id="ws-sky-glow" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ff9a4a" stopOpacity="0" />
           <stop offset="1" stopColor="#ff9a4a" stopOpacity={0.55 * colours.glow} />
@@ -264,7 +268,7 @@ export function SkyPanorama({
                   d={d}
                   fill="none"
                   stroke="#cdd8ff"
-                  strokeLinecap="round"
+                  strokeLinecap="butt"
                   strokeWidth={sky.band!.halfWidthDeg * 2 * PER_DEG}
                   opacity={0.03 + 0.07 * k}
                 />
@@ -272,13 +276,23 @@ export function SkyPanorama({
                   d={d}
                   fill="none"
                   stroke="#e9eeff"
-                  strokeLinecap="round"
+                  strokeLinecap="butt"
                   strokeWidth={sky.band!.halfWidthDeg * 0.9 * PER_DEG}
                   opacity={0.02 + 0.1 * k}
                 />
               </g>
             );
           })}
+          {inView(sky.band.centre) && sky.band.centre.alt > -3 && (
+            <circle
+              data-sky="bulge"
+              cx={project(sky.band.centre, az0)[0]}
+              cy={Math.min(project(sky.band.centre, az0)[1], HORIZON_Y)}
+              r={sky.band.halfWidthDeg * 4 * PER_DEG}
+              fill="url(#ws-sky-bulge)"
+              opacity={(1 - sky.daylight) * (0.4 + 0.6 * sky.band.strength)}
+            />
+          )}
         </g>
       )}
       {night && showConstellations && sky.constellations.length > 0 && (
@@ -303,19 +317,26 @@ export function SkyPanorama({
                     />
                   );
                 })}
-              {inView(c.label) && c.label.alt > 2 && (
-                <text
-                  x={project(c.label, az0)[0]}
-                  y={Math.min(HORIZON_Y - 4, project(c.label, az0)[1] - 8)}
-                  textAnchor="middle"
-                  fontSize="7"
-                  fill="#ffd98a"
-                  opacity={0.8 * (1 - sky.daylight)}
-                  className="ws-constellation"
-                >
-                  {c.name}
-                </text>
-              )}
+              {inView(c.label) &&
+                c.label.alt > 2 &&
+                c.lines.length > 0 &&
+                c.lines.filter((l) => inView(l.a) && inView(l.b)).length * 2 >= c.lines.length &&
+                (() => {
+                  const half = (c.name.length * 7 * 0.56) / 2 + 4;
+                  return (
+                    <text
+                      x={Math.max(half, Math.min(W - half, project(c.label, az0)[0]))}
+                      y={Math.min(HORIZON_Y - 4, project(c.label, az0)[1] - 8)}
+                      textAnchor="middle"
+                      fontSize="7"
+                      fill="#ffd98a"
+                      opacity={0.8 * (1 - sky.daylight)}
+                      className="ws-constellation"
+                    >
+                      {c.name}
+                    </text>
+                  );
+                })()}
             </g>
           ))}
         </g>

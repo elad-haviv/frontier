@@ -402,8 +402,28 @@
   padding: 0;
   display: grid;
   gap: 0.2rem;
-  max-height: 14rem;
+  /* Whole rows only: five of 2.9rem and the gaps between them. */
+  max-height: calc(5 * 2.9rem + 4 * 0.2rem);
   overflow-y: auto;
+}
+.sp-list:has(li:nth-child(6)) {
+  -webkit-mask-image: linear-gradient(#000 85%, transparent);
+  mask-image: linear-gradient(#000 85%, transparent);
+}
+.sp-grouped .sp-list {
+  max-height: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.sp-more {
+  margin: -0.1rem 0 0.3rem;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.sp-list li button {
+  height: 2.9rem;
+  overflow: hidden;
+  line-height: 1.2;
 }
 .sp-list button {
   display: flex;
@@ -800,4 +820,74 @@
 
 .sp-key-right .ws-link {
   color: #ffd98a;
+}
+
+.sp .sp-map.sp-side {
+  aspect-ratio: 110 / 24;
+  height: auto;
+  max-height: none;
+}
+
+/* Phone: the eight rings give way to one Stage select, with the lock beside it. */
+.sp-stage-select {
+  display: none;
+}
+.sp-back-map {
+  display: none;
+}
+@media (max-width: 48rem) {
+  .sp-stage-select {
+    display: flex;
+    align-items: end;
+    gap: 0.5rem;
+    grid-area: pipeline;
+  }
+  .sp-stage-select .sp-sel {
+    flex: 1;
+  }
+  .sp-stage-select select {
+    min-height: 2.75rem;
+    width: 100%;
+  }
+  .sp-stage-select .ww-lock {
+    position: static;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .sp .ws-pipeline {
+    display: none;
+  }
+  .sp-back-map {
+    display: inline-block;
+    justify-self: start;
+    min-height: 2.75rem;
+  }
+}
+
+.sp-group {
+  margin-bottom: 0.4rem;
+}
+.sp-list-h {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+}
+.sp-count {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.sp-symbol {
+  flex: none;
+}
+
+.sp-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.4rem;
+}
+.sp-when .ws-num {
+  flex: 1 1 100%;
 }

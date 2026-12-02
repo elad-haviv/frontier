@@ -1,6 +1,6 @@
 /** The panels of stages 1, 2, 4 and 8 of the space level: the universe, the galaxy, special objects and cosmic events. */
 import { Lock, LockOpen, Plus, Trash2 } from "lucide-react";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import { type WorldInputs } from "../../../wizard/index.ts";
 import { editSystem, patchStar } from "../../../wizard/system/index.ts";
@@ -38,10 +38,19 @@ import {
   universeAgeGyr,
   durationWords,
 } from "../../../wizard/space/index.ts";
-import { Check, Choice, Slider } from "../Fields.tsx";
+import { Choice, Slider } from "../Fields.tsx";
+import { Seg } from "../Seg.tsx";
 import { NumberField } from "../system/Parts.tsx";
 import { Fact } from "../system/Parts.tsx";
-import { ComingLater, EntryBox, type SpaceChange, TextField } from "./Parts.tsx";
+import { ObjectSymbol } from "./GalaxyMap.tsx";
+import {
+  BackToMap,
+  ComingLater,
+  MoreRows,
+  EntryBox,
+  type SpaceChange,
+  TextField,
+} from "./Parts.tsx";
 
 export interface PanelProps {
   inputs: WorldInputs;
@@ -526,21 +535,40 @@ export function ObjectsPanel({
           No special objects yet. Make them from the seed, or add one of your own.
         </p>
       ) : (
-        <ul className="sp-list" aria-label="Special objects">
-          {space.objects.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                className={x.id === selected ? "is-selected" : ""}
-                aria-current={x.id === selected ? "true" : undefined}
-                onClick={() => onSelect(x.id)}
-              >
-                <span>{x.name || "Unnamed"}</span>
-                <span className="sp-sub">{OBJECT_KINDS.find((k) => k.id === x.kind)?.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div
+          className="sp-grouped"
+          aria-label="Special objects"
+          role="list"
+          data-testid="object-list"
+        >
+          {OBJECT_KINDS.map((k) => {
+            const of = space.objects.filter((x) => x.kind === k.id);
+            if (of.length === 0) return null;
+            return (
+              <section key={k.id} className="sp-group" role="listitem">
+                <h4 className="sp-list-h">
+                  <ObjectSymbol kind={k.id} /> {k.title}s{" "}
+                  <span className="sp-count">{of.length}</span>
+                </h4>
+                <ul className="sp-list" aria-label={`${k.title}s`}>
+                  {of.map((x) => (
+                    <li key={x.id}>
+                      <button
+                        type="button"
+                        className={x.id === selected ? "is-selected" : ""}
+                        aria-current={x.id === selected ? "true" : undefined}
+                        onClick={() => onSelect(x.id)}
+                      >
+                        <span>{x.name || "Unnamed"}</span>
+                        <span className="sp-sub">{k.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
       )}
       <div className="sp-buttons">
         <button
@@ -564,6 +592,7 @@ export function ObjectsPanel({
       </div>
       {o && (
         <div className="sp-card" data-testid="object-card">
+          <BackToMap />
           <TextField
             label="Name"
             value={o.name}
@@ -644,13 +673,6 @@ export function ObjectsPanel({
             maxLength={400}
             onCommit={(v) => change("Object note", (s) => patchObject(s, o.id, { note: v }))}
           />
-          {facts && (
-            <ul className="sp-sentences" aria-label="What it means for home">
-              {facts.sentences.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          )}
           <div className="sp-buttons">
             <button
               type="button"
@@ -707,7 +729,6 @@ export function EventsPanel({
 }: PanelProps & { selected: string; onSelect: (id: string) => void }) {
   const e = space.events.find((x) => x.id === selected) ?? null;
   const facts = e ? eventFacts(e, stars) : null;
-  const future = e ? e.yearsAgo < 0 : false;
   const ordered = [...space.events].sort((a, b) => b.yearsAgo - a.yearsAgo);
   return (
     <div className="ws-panel" data-panel="events">
@@ -721,7 +742,7 @@ export function EventsPanel({
       />
       <p className="ws-hint">
         The universe is {universeAgeGyr(space).toFixed(1)} billion years old. Events are on one line
-        of time, far past to far future, on a scale of powers of ten.
+        of time, far past to far future.
       </p>
       {space.events.length === 0 ? (
         <p className="ws-hint sp-empty" data-testid="empty-events">
@@ -729,25 +750,28 @@ export function EventsPanel({
           galaxies, a portal that opens.
         </p>
       ) : (
-        <ul className="sp-list" aria-label="Cosmic events">
-          {ordered.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                className={x.id === selected ? "is-selected" : ""}
-                aria-current={x.id === selected ? "true" : undefined}
-                onClick={() => onSelect(x.id)}
-              >
-                <span>{x.name || "Unnamed"}</span>
-                <span className="sp-sub">
-                  {x.yearsAgo >= 0
-                    ? `${durationWords(x.yearsAgo)} ago`
-                    : `in ${durationWords(-x.yearsAgo)}`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="sp-list" aria-label="Cosmic events">
+            {ordered.map((x) => (
+              <li key={x.id}>
+                <button
+                  type="button"
+                  className={x.id === selected ? "is-selected" : ""}
+                  aria-current={x.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(x.id)}
+                >
+                  <span>{x.name || "Unnamed"}</span>
+                  <span className="sp-sub">
+                    {x.yearsAgo >= 0
+                      ? `${durationWords(x.yearsAgo)} ago`
+                      : `in ${durationWords(-x.yearsAgo)}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <MoreRows count={space.events.length} />
+        </>
       )}
       <div className="sp-buttons">
         <button
@@ -770,6 +794,7 @@ export function EventsPanel({
       </div>
       {e && facts && (
         <div className="sp-card" data-testid="event-card">
+          <BackToMap />
           <TextField
             label="Name"
             value={e.name}
@@ -822,26 +847,17 @@ export function EventsPanel({
               onCommit={(v) => change("Event distance", (s) => patchEvent(s, e.id, { ly: v }))}
             />
           )}
-          <NumberField
-            label={future ? "Years from now" : "Years ago"}
-            value={Math.abs(e.yearsAgo)}
-            min={0}
-            max={1e10}
-            onCommit={(v) =>
-              change("Event time", (s) => patchEvent(s, e.id, { yearsAgo: future ? -v : v }))
-            }
+          <WhenRow
+            key={e.id}
+            yearsAgo={e.yearsAgo}
+            onCommit={(v) => change("Event time", (s) => patchEvent(s, e.id, { yearsAgo: v }))}
           />
-          <Check
-            label="It happens in the future"
-            checked={future}
-            onChange={(v) =>
-              change("Event time", (s) =>
-                patchEvent(s, e.id, {
-                  yearsAgo: v ? -Math.abs(e.yearsAgo || 1) : Math.abs(e.yearsAgo),
-                }),
-              )
-            }
-          />
+          <p className="ws-hint" data-testid="event-seen">
+            {facts.sentences[1]}
+            {facts.seenYearsAgo > 1e4
+              ? ` That is long before ${inputs.name}'s people: they never saw it.`
+              : ""}
+          </p>
           <TextField
             label="Note"
             value={e.note}
@@ -850,9 +866,11 @@ export function EventsPanel({
             onCommit={(v) => change("Event note", (s) => patchEvent(s, e.id, { note: v }))}
           />
           <ul className="sp-sentences" aria-label="What it means for home">
-            {facts.sentences.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
+            {facts.sentences
+              .filter((_, i) => i !== 1)
+              .map((t) => (
+                <li key={t}>{t}</li>
+              ))}
           </ul>
           <div className="sp-buttons">
             <button
@@ -894,6 +912,59 @@ export function EventsPanel({
         and an event passing down to the world's own timeline, marking religions and the air as "Out
         of date".
       </ComingLater>
+    </div>
+  );
+}
+
+const WHEN_UNITS = [
+  { id: "y", text: "years", f: 1 },
+  { id: "ky", text: "thousand years", f: 1e3 },
+  { id: "my", text: "million years", f: 1e6 },
+  { id: "by", text: "billion years", f: 1e9 },
+] as const;
+
+/** When something happens: a number, its unit and "ago | from now", in one row. */
+function WhenRow({
+  yearsAgo,
+  onCommit,
+}: {
+  yearsAgo: number;
+  onCommit: (yearsAgo: number) => void;
+}) {
+  const abs = Math.abs(yearsAgo);
+  const best = [...WHEN_UNITS].reverse().find((u) => abs >= u.f) ?? WHEN_UNITS[0];
+  const [unit, setUnit] = useState<(typeof WHEN_UNITS)[number]["id"]>(best.id);
+  const u = WHEN_UNITS.find((x) => x.id === unit) ?? WHEN_UNITS[0];
+  const future = yearsAgo < 0;
+  const sign = future ? -1 : 1;
+  return (
+    <div className="sp-when" role="group" aria-label="When">
+      <NumberField
+        label="When"
+        value={Number((abs / u.f).toPrecision(6))}
+        min={0}
+        max={1e10 / u.f}
+        digits={6}
+        onCommit={(v) => onCommit(sign * Math.round(v * u.f))}
+      />
+      <select
+        aria-label="Unit of time"
+        value={unit}
+        onChange={(ev) => setUnit(ev.target.value as typeof unit)}
+      >
+        {WHEN_UNITS.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.text}
+          </option>
+        ))}
+      </select>
+      <Seg
+        label="Before or after now"
+        items={[
+          { id: "ago", text: "ago", on: !future, onClick: () => onCommit(abs || 1) },
+          { id: "from", text: "from now", on: future, onClick: () => onCommit(-(abs || 1)) },
+        ]}
+      />
     </div>
   );
 }

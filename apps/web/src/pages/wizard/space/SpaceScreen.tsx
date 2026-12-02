@@ -12,6 +12,7 @@ import { Icon } from "../../../components/ui/Icon.tsx";
 import { Link } from "../../../nav.tsx";
 import { rowsOf } from "../../../wizard/features/model.ts";
 import {
+  OBJECT_KINDS,
   type SpaceStageId,
   SPACE_STAGES,
   PRIME_PLANE,
@@ -45,7 +46,7 @@ import type { SessionState, WizardSession } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS } from "../viewModel.ts";
-import { GalaxyMap } from "./GalaxyMap.tsx";
+import { GalaxyMap, ObjectSymbol } from "./GalaxyMap.tsx";
 import { NO_FILTER, NeighbourMap, type StarFilter } from "./NeighbourMap.tsx";
 import {
   EventsPanel,
@@ -56,7 +57,7 @@ import {
 } from "./Panels.tsx";
 import { PlanesPanel, RoutesPanel, SkyPanel, StarsPanel } from "./Panels2.tsx";
 import { PlanesDiagram } from "./PlanesDiagram.tsx";
-import { type SpaceChange } from "./Parts.tsx";
+import { type SpaceChange, revealCard } from "./Parts.tsx";
 import { SkyChart } from "./SkyChart.tsx";
 import { Timeline } from "./Timeline.tsx";
 import "../system/system.css";
@@ -155,12 +156,18 @@ export function SpaceScreen({
       .slice(0, 200);
   }, [state.frame, inputs]);
 
-  const [stage, setStage] = useState<SpaceStageId>("galaxy");
-  const [view, setView] = useState<View>("galaxy");
+  // `?stage=sky` (from the System screen's "Edit the constellations in Space") opens on that stage.
+  const [first] = useState<SpaceStageId>(() => {
+    const want = new URLSearchParams(window.location.search).get("stage");
+    return SPACE_STAGES.find((s) => s.id === want)?.id ?? "galaxy";
+  });
+  const [stage, setStage] = useState<SpaceStageId>(first);
+  const [view, setView] = useState<View>(VIEW_OF_STAGE[first]);
   const [side, setSide] = useState(false);
   const [showBand, setShowBand] = useState(true);
   const [showZones, setShowZones] = useState(false);
   const [showObjects, setShowObjects] = useState(true);
+  const [said, setSaid] = useState("");
   const [bandFocus, setBandFocus] = useState(false);
   const [showHeights, setShowHeights] = useState(false);
   const [selObject, setSelObject] = useState("");
@@ -263,6 +270,9 @@ export function SpaceScreen({
       data-made={inputs.space ? "true" : "false"}
     >
       <div className="ws-page">
+        <div className="sr-only" role="status" aria-live="polite" data-testid="sp-live">
+          {said}
+        </div>
         <header className="ws-head">
           <div className="ws-nav">
             <Link to="/worlds" className="ww-back ws-back">
@@ -392,6 +402,42 @@ export function SpaceScreen({
                 title: v.title,
               }))}
             />
+            <div className="sp-stage-select">
+              <label className="sp-sel">
+                <span>Stage</span>
+                <select
+                  value={stage}
+                  onChange={(e) => pickStage(e.target.value as SpaceStageId)}
+                  data-testid="stage-select"
+                >
+                  {rows.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.number} · {r.title} · {STATUS_WORDS[r.status]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(() => {
+                const r = rows.find((x) => x.id === stage);
+                if (!r) return null;
+                return (
+                  <button
+                    type="button"
+                    className="ww-lock"
+                    aria-pressed={r.locked}
+                    aria-label={r.locked ? "Unlock this stage" : "Lock this stage"}
+                    title={r.locked ? "Unlock this stage" : "Lock this stage"}
+                    onClick={() =>
+                      change(r.locked ? "Unlock a stage" : "Lock a stage", (s) =>
+                        toggleSpaceLock(s, r.id),
+                      )
+                    }
+                  >
+                    <Icon icon={r.locked ? Lock : LockOpen} size="sm" />
+                  </button>
+                );
+              })()}
+            </div>
             <p className="sp-showing" data-testid="showing">
               Showing: {heading.number} {heading.title}, {VIEWS.find((v) => v.id === view)?.picture}
             </p>
@@ -441,7 +487,7 @@ export function SpaceScreen({
             )}
             {view === "galaxy" && (
               <>
-                <div className="ws-view">
+                <div className={`ws-view${side ? " sp-view-auto" : ""}`}>
                   <GalaxyMap
                     galaxy={space.galaxy}
                     seed={inputs.seed}
@@ -456,14 +502,18 @@ export function SpaceScreen({
                     onSelectObject={(id) => {
                       setSelObject(id);
                       setStage("objects");
+                      revealCard();
                     }}
-                    onMoveHome={(r, a) =>
+                    onMoveHome={(r, a) => {
+                      setSaid(
+                        `Home moved to ${Math.round(r * 100)}% of the way out, at ${a} degrees`,
+                      );
                       change(
                         "Move home",
                         (s) => patchGalaxy(s, { homeRadius: r, homeAngleDeg: a }),
                         "stroke:space.home",
-                      )
-                    }
+                      );
+                    }}
                     onOpenNeighbourhood={() => {
                       setStage("stars");
                       setView("near");
@@ -471,6 +521,17 @@ export function SpaceScreen({
                     }}
                   />
                 </div>
+                {(showObjects || stage === "objects") && space.objects.length > 0 && !side && (
+                  <ul className="ws-keys" aria-label="Key to the objects" data-testid="object-key">
+                    {OBJECT_KINDS.filter((k) => space.objects.some((o) => o.kind === k.id)).map(
+                      (k) => (
+                        <li key={k.id}>
+                          <ObjectSymbol kind={k.id} /> {k.title}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                )}
                 <div className="sp-strip" role="group" aria-label="Galaxy view options">
                   <Seg
                     label="Seen from"
@@ -484,6 +545,9 @@ export function SpaceScreen({
                   <Check label="Objects" checked={showObjects} onChange={setShowObjects} />
                 </div>
                 <p className="ws-hint">
+                  {side
+                    ? "Seen from the side: the disc is only about 1,000 light-years thick. "
+                    : ""}
                   Press "You are here" to see the stars around home, or drag it to move home (on the
                   galaxy stage). The dashed teal ring is the habitable band: the ring where stars
                   have enough heavy elements for planets and little deadly radiation.
@@ -507,6 +571,7 @@ export function SpaceScreen({
                     showHeights={showHeights}
                     onSelect={(id) => {
                       setSelStar(id);
+                      revealCard();
                       if (stage === "routes") setTripTo(id);
                     }}
                     onPlace={(x, y) => {
@@ -578,6 +643,18 @@ export function SpaceScreen({
                         setFrom(id);
                         return;
                       }
+                      const nm = (sid: string) => {
+                        const st = field.stars.find((x) => x.id === sid);
+                        return st?.name || `star ${sid}`;
+                      };
+                      const had = cultureConstellations
+                        .find((c) => c.id === selK)
+                        ?.lines.some(
+                          ([a, b]) => (a === from && b === id) || (a === id && b === from),
+                        );
+                      setSaid(
+                        `Line ${had ? "removed" : "drawn"} between ${nm(from)} and ${nm(id)}`,
+                      );
                       change("Join two stars", (s) => toggleLine(s, selK, from, id));
                       setTo(id);
                       setFrom(id);
@@ -605,10 +682,12 @@ export function SpaceScreen({
                       setSelPlane(id);
                       setSelPortal("");
                       setStage("planes");
+                      revealCard();
                     }}
                     onSelectPortal={(id) => {
                       setSelPortal(id);
                       setStage("planes");
+                      revealCard();
                     }}
                     onJoin={(a, b) =>
                       change("Add a portal", (s) => {
@@ -691,6 +770,7 @@ export function SpaceScreen({
                     onSelect={(id) => {
                       setSelEvent(id);
                       setStage("events");
+                      revealCard();
                     }}
                   />
                 </div>

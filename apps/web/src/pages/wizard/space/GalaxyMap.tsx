@@ -15,11 +15,11 @@ import {
   homePosition,
   radiusOf,
 } from "../../../wizard/space/index.ts";
-import { Compass, svgPoint } from "./Parts.tsx";
+import { Compass, FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import { homeAngleDeg, screenY } from "./mapMath.ts";
 
 const HALF = 50;
-const KIND_COLOUR: Record<SpaceObject["kind"], string> = {
+export const KIND_COLOUR: Record<SpaceObject["kind"], string> = {
   nebula: "#ff8fb8",
   "open-cluster": "#9fd0ff",
   globular: "#ffe08a",
@@ -87,6 +87,8 @@ export function GalaxyMap({
   const bar = barEnds(galaxy);
   const home = homePosition(galaxy);
   const svg = useRef<SVGSVGElement>(null);
+  const { style } = useLabelSize(svg, 110, side ? 24 : 110, 13);
+  const nav = useMapNav();
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   const path = (pts: readonly [number, number][]) =>
@@ -125,8 +127,9 @@ export function GalaxyMap({
     return (
       <svg
         ref={svg}
-        className="sp-map"
-        viewBox="-55 -30 110 60"
+        style={style}
+        className="sp-map sp-side"
+        viewBox="-55 -12 110 24"
         role="img"
         aria-label={`The galaxy from the side: a thin disc ${Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across with a bulge at the middle`}
         data-testid="galaxy-side"
@@ -159,11 +162,8 @@ export function GalaxyMap({
         })}
         <circle cx={hxs} cy="0" r="1.6" fill="none" stroke="#f5b544" strokeWidth="0.5" />
         <circle cx={hxs} cy="0" r="0.6" fill="#f5b544" />
-        <text x={hxs} y="-4" className="sp-label sp-label-home" textAnchor="middle">
+        <text x={hxs} y="-3.6" className="sp-label sp-label-home" textAnchor="middle">
           You are here
-        </text>
-        <text x="0" y="26" className="sp-label" textAnchor="middle">
-          Seen from the side: the disc is only about 1,000 light-years thick.
         </text>
       </svg>
     );
@@ -172,10 +172,12 @@ export function GalaxyMap({
   return (
     <svg
       ref={svg}
+      style={style}
       className="sp-map"
       viewBox="-55 -55 110 110"
-      role="img"
-      aria-label={`The ${galaxy.shape} galaxy from above, ${Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across, with home marked`}
+      role="group"
+      aria-label={`The ${galaxy.shape} galaxy from above, north up, ${Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across, with home marked. Use the arrow keys to move between you-are-here and the special objects.`}
+      {...nav.props}
       data-testid="galaxy-map"
       data-shape={galaxy.shape}
     >
@@ -266,12 +268,21 @@ export function GalaxyMap({
               className={`sp-object${sel ? " is-selected" : ""}`}
               data-object={o.id}
               data-kind={o.kind}
+              data-nav={o.id}
               role="button"
-              tabIndex={-1}
+              tabIndex={nav.tab(o.id, false)}
+              aria-pressed={sel}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectObject(o.id);
+                }
+              }}
               aria-label={`${o.name || o.kind}, ${OBJECT_KINDS.find((x) => x.id === o.kind)?.title ?? o.kind}`}
               onClick={() => onSelectObject(o.id)}
             >
               <circle cx={x} cy={y} r={Math.max(r, 2.2)} fill="transparent" />
+              <FocusRing x={x} y={y} r={Math.max(r, 2.2) + 2.5} />
               {o.kind === "nebula" ? (
                 <circle cx={x} cy={y} r={r} fill={colour} opacity="0.5" />
               ) : o.kind === "dust" ? (
@@ -322,9 +333,10 @@ export function GalaxyMap({
         })}
       <g
         className="sp-home"
+        data-nav="home"
         role="button"
-        tabIndex={0}
-        aria-label="You are here. Press Enter to open the stars around home. Drag to move home."
+        tabIndex={nav.tab("home", true)}
+        aria-label="You are here. Press Enter to open the stars around home. Drag to move home, or hold Shift and press the arrow keys: up and down change the distance from the centre by 1%, left and right turn home by 5 degrees."
         data-testid="you-are-here"
         onPointerDown={onDown}
         onPointerMove={onMove}
@@ -333,12 +345,30 @@ export function GalaxyMap({
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onOpenNeighbourhood();
+          } else if (e.shiftKey && editable) {
+            const r = galaxy.homeRadius;
+            const a = galaxy.homeAngleDeg;
+            const step: Record<string, [number, number]> = {
+              ArrowUp: [0.01, 0],
+              ArrowDown: [-0.01, 0],
+              ArrowLeft: [0, 5],
+              ArrowRight: [0, -5],
+            };
+            const v = step[e.key];
+            if (v) {
+              e.preventDefault();
+              onMoveHome(
+                Math.round(Math.min(0.98, Math.max(0.02, r + v[0])) * 100) / 100,
+                (Math.round(a + v[1]) + 360) % 360,
+              );
+            }
           }
         }}
       >
         <circle cx={hx} cy={hy} r="5" fill="transparent" />
         <circle cx={hx} cy={hy} r="2.4" className="sp-home-ring" />
         <circle cx={hx} cy={hy} r="0.9" fill="#f5b544" />
+        <FocusRing x={hx} y={hy} r={4.6} />
         <text x={hx} y={hy - 3.8} textAnchor="middle" className="sp-label sp-label-home">
           You are here
         </text>
@@ -347,6 +377,41 @@ export function GalaxyMap({
       <text x="-53" y="53" className="sp-label sp-label-scale">
         {Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across
       </text>
+    </svg>
+  );
+}
+
+/** The symbol an object kind has on the map, small, for keys and headings. */
+export function ObjectSymbol({ kind }: { kind: SpaceObject["kind"] }) {
+  const c = KIND_COLOUR[kind];
+  return (
+    <svg
+      className="sp-symbol"
+      viewBox="-5 -5 10 10"
+      width="14"
+      height="14"
+      aria-hidden="true"
+      data-kind={kind}
+    >
+      {kind === "nebula" ? (
+        <circle r="3.6" fill={c} opacity="0.6" />
+      ) : kind === "dust" ? (
+        <ellipse rx="3.8" ry="2.3" fill={c} opacity="0.8" />
+      ) : kind === "open-cluster" || kind === "remnant" ? (
+        <circle
+          r="3.4"
+          fill="none"
+          stroke={c}
+          strokeWidth="1"
+          strokeDasharray={kind === "open-cluster" ? "1.5 1.5" : undefined}
+        />
+      ) : kind === "fantasy" ? (
+        <path d="M0 -4L4 0L0 4L-4 0Z" fill={c} />
+      ) : kind === "black-hole" ? (
+        <circle r="2.6" fill="#000" stroke="#fff" strokeWidth="0.9" />
+      ) : (
+        <circle r="2.2" fill={c} stroke={c} strokeWidth="0.8" />
+      )}
     </svg>
   );
 }

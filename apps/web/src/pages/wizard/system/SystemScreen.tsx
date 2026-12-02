@@ -88,6 +88,7 @@ export function SystemScreen({
   state,
   onSurface,
   onSpace,
+  onEditSky,
   onOpenCard,
   startSky = false,
 }: {
@@ -97,6 +98,8 @@ export function SystemScreen({
   onSurface: () => void;
   /** Up to the space level. */
   onSpace: () => void;
+  /** To the space level's sky chart, to edit the constellations. */
+  onEditSky?: () => void;
   /** Open on the sky view (from the space level's "See this sky"). */
   startSky?: boolean;
   /** To the surface level's planet card. */
@@ -519,6 +522,7 @@ export function SystemScreen({
                 hostLabel={inputs.name}
                 field={skyField}
                 cultures={cultures}
+                {...(onEditSky ? { onEditSky } : {})}
               >
                 <ClockLists clock={clock} system={system} st={sky} hostLabel={inputs.name} />
               </SkyBlock>
