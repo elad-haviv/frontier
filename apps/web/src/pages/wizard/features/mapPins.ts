@@ -306,6 +306,37 @@ export function iconPins(
   );
 }
 
+/** Beyond this angle from the middle of the globe's view a place is a dot; beyond `LIMB_HIDE` it is not drawn. */
+export const LIMB_DOT = (60 * Math.PI) / 180;
+export const LIMB_HIDE = (84 * Math.PI) / 180;
+
+/**
+ * What a place with an icon may be on the globe by where it is: near the edge the ground is seen
+ * side-on, and an upright icon there would hang over space. So past about 60° from the middle of
+ * the view it is a dot, and past about 84° it is left out. (The flat map has no edge like this.)
+ */
+export function limbState(
+  position: Vec3,
+  globe: { lat: number; lon: number },
+): "icon" | "dot" | "hidden" {
+  const c = Math.cos(globe.lat);
+  const cos =
+    position[0] * c * Math.sin(globe.lon) +
+    position[1] * Math.sin(globe.lat) +
+    position[2] * c * Math.cos(globe.lon);
+  const angle = Math.acos(Math.max(-1, Math.min(1, cos)));
+  return angle > LIMB_HIDE ? "hidden" : angle > LIMB_DOT ? "dot" : "icon";
+}
+
+/**
+ * The icon-or-dot choice of the last full drawing of a map. While the map is being dragged or
+ * zoomed the choice is kept as it was (`hold`), so nothing flickers under the finger; it is made
+ * again when the map is let go. A place that comes into view meanwhile is a dot until then.
+ */
+export interface IconMemo {
+  icons: Set<string> | null;
+}
+
 /**
  * Draws the pins (the selected one with a ring, a dragged one at `drag`'s place) and returns where
  * each is, in the canvas' own pixels, for hit testing.
@@ -326,6 +357,8 @@ export function drawPins(
   avoid: readonly LabelBox[] = [],
   markers: MarkerDraw | null = null,
   seen?: (what: PlacesSeen) => void,
+  memo?: IconMemo,
+  hold = false,
 ): Marker[] {
   const out: Marker[] = [];
   ctx.save();
@@ -343,17 +376,32 @@ export function drawPins(
   const size = (markers?.size ?? 0) * unit;
   const where = new Map<string, { x: number; y: number }>();
   const withPicture: { p: PinPoint; x: number; y: number }[] = [];
+  // Places with a picture that are too near the globe's edge for an icon: dots, whatever fits.
+  const hasPicture = new Set<string>();
   for (const p of ordered) {
     const at = drag && drag.id === p.id ? drag.position : p.position;
     const q = project(mode, at, w, h, camera);
     if (!q) continue;
+    if (markers && pictureOf(markers, p.place, size)) {
+      const limb = mode === "globe" ? limbState(at, camera.globe) : "icon";
+      // The picked place is never left out: it would vanish from under its ring.
+      if (limb === "hidden" && pins.selected !== p.id) continue;
+      hasPicture.add(p.id);
+      if (limb === "icon") withPicture.push({ p, x: q.x, y: q.y });
+    }
     where.set(p.id, q);
-    if (markers && pictureOf(markers, p.place, size)) withPicture.push({ p, x: q.x, y: q.y });
   }
-  const hasPicture = new Set(withPicture.map((s) => s.p.id));
-  const asIcon = markers
-    ? iconPins(withPicture, { size, gap: ICON_GAP * unit })
-    : new Set<string>();
+  let asIcon = new Set<string>();
+  if (markers) {
+    if (hold && memo?.icons) {
+      // Mid-gesture: the choice of the last full drawing, less what has slid to the edge.
+      const here = new Set(withPicture.map((s) => s.p.id));
+      asIcon = new Set([...memo.icons].filter((id) => here.has(id)));
+    } else {
+      asIcon = iconPins(withPicture, { size, gap: ICON_GAP * unit });
+      if (memo) memo.icons = asIcon;
+    }
+  }
   const kinds = new Set<PlaceKind>();
   const report = { dots: false, given: false, inferred: false };
   const iconBoxes: LabelBox[] = [];
@@ -390,6 +438,15 @@ export function drawPins(
         ctx.stroke();
       } else if (picture) {
         kinds.add(p.place!);
+        if (p.locked) {
+          // A locked place keeps a white edge, as its shape does: a white glow round the icon.
+          ctx.shadowColor = "#ffffff";
+          ctx.shadowBlur = 2.5 * unit;
+          for (let k = 0; k < 3; k++)
+            ctx.drawImage(picture.source, q.x - picture.w / 2, q.y - picture.h / 2);
+          ctx.shadowColor = "transparent";
+          ctx.shadowBlur = 0;
+        }
         ctx.drawImage(picture.source, q.x - picture.w / 2, q.y - picture.h / 2);
         half = picture.w / 2 + unit;
         iconBoxes.push({

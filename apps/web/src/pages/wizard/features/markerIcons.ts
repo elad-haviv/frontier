@@ -26,29 +26,46 @@ export const ICON_GAP = 2;
 interface Entry {
   image: HTMLImageElement;
   state: "loading" | "ready" | "failed";
+  /** When it failed, so it can be tried again later. */
+  failedAt: number;
   scaled: Map<number, HTMLCanvasElement>;
 }
+
+/** A picture that could not be loaded is asked for again after this long (the network may be back). */
+export const RETRY_FAILED_MS = 30_000;
 
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 let loaded = 0;
 
+/**
+ * The pictures are kept by their whole address, which names the project: the same path in
+ * another project is another picture, and is never drawn from this one's copy.
+ */
 function entryOf(path: string): Entry {
-  let e = cache.get(path);
-  if (e) return e;
+  const url = imageUrl(path);
+  const known = cache.get(url);
+  if (known && !(known.state === "failed" && Date.now() - known.failedAt >= RETRY_FAILED_MS))
+    return known;
   const image = new Image();
-  const entry: Entry = { image, state: "loading", scaled: new Map() };
-  e = entry;
-  cache.set(path, entry);
+  const entry: Entry = { image, state: "loading", failedAt: 0, scaled: new Map() };
+  cache.set(url, entry);
   const done = (state: Entry["state"]) => () => {
     entry.state = state;
+    if (state === "failed") entry.failedAt = Date.now();
     loaded++;
     for (const fn of listeners) fn();
   };
   image.onload = done("ready");
   image.onerror = done("failed");
-  image.src = imageUrl(path);
+  image.src = url;
   return entry;
+}
+
+/** Whether the picture at `path` (in the open project) has arrived and can be drawn. */
+export function iconReady(path: string): boolean {
+  const e = entryOf(path);
+  return e.state === "ready" && e.image.naturalWidth > 0;
 }
 
 /** A picture ready to copy to a canvas, with its size in the canvas' own pixels. */

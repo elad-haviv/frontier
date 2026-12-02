@@ -55,8 +55,9 @@ describe("which sets can be chosen", () => {
     expect(choices.map((c) => [c.id, c.disabled])).toEqual([
       [SHAPES, false],
       ["ESO", false],
-      ["KingdomCome", true],
       ["Skyrim", false],
+      // What cannot be chosen yet comes last.
+      ["KingdomCome", true],
     ]);
   });
 
@@ -65,6 +66,9 @@ describe("which sets can be chosen", () => {
     const noShack = { ...skyrim, icons: skyrim.icons.filter((i) => i.name !== "Shack") };
     expect(readySet("Skyrim", [noShack])).toBeNull();
     expect(markerChoices([noShack])[1]).toMatchObject({ id: "Skyrim", disabled: true });
+    // A folder of loose pictures sorts under the sets that are ready.
+    const loose = { name: "Icons", icons: [{ name: "Lamp", path: "Icons/Lamp.png" }] };
+    expect(markerChoices([loose, skyrim]).map((c) => c.id)).toEqual([SHAPES, "Skyrim", "Icons"]);
   });
 
   it("with an empty library there is only Shapes", () => {

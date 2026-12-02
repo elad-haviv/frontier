@@ -171,9 +171,12 @@ export interface MarkerChoice {
   samples: readonly SetIcon[];
 }
 
-/** The Markers menu: Shapes first, then every set of the library, the ones not ready greyed. */
+/**
+ * The Markers menu: Shapes first, then the sets that can be chosen, then the ones that are not
+ * ready, greyed (so a folder of loose pictures does not sit right under Shapes like a broken choice).
+ */
 export function markerChoices(library: readonly LibrarySet[]): MarkerChoice[] {
-  const out: MarkerChoice[] = [{ id: SHAPES, label: "Shapes", disabled: false, samples: [] }];
+  const out: MarkerChoice[] = [];
   for (const s of library) {
     const ready = readySet(s.name, library);
     out.push({
@@ -183,7 +186,20 @@ export function markerChoices(library: readonly LibrarySet[]): MarkerChoice[] {
       samples: ready ? REQUIRED_KINDS.slice(0, 4).map((k) => ready.icons[k]!) : [],
     });
   }
-  return out;
+  return [
+    { id: SHAPES, label: "Shapes", disabled: false, samples: [] },
+    ...out.filter((c) => !c.disabled),
+    ...out.filter((c) => c.disabled),
+  ];
+}
+
+/**
+ * What a new world starts with: the set the author chose last, but only when this project's
+ * library has it and it is ready; otherwise shapes. ("(missing)" is only for a choice that was
+ * saved with a world.)
+ */
+export function markersForNewWorld(last: string, library: readonly LibrarySet[]): string {
+  return readySet(last, library)?.set ?? SHAPES;
 }
 
 /**

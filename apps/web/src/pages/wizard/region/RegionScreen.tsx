@@ -390,7 +390,7 @@ export function RegionScreen({
         ...(overlays.places
           ? markerSet
             ? // With a marker set the named places are icons, listed under "Places" below.
-              [{ colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (dot)" }]
+              [{ colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (small dot)" }]
             : [
                 { colour: "#fff6dc", label: "Town or capital" },
                 { colour: "#f3ede0", label: "Named village" },

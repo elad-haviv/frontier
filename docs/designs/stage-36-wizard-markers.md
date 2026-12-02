@@ -34,9 +34,9 @@ Lighthouse. The map you got did not match the map you saw.
 - A button in the map toolbar, right after the group of overlay switches that holds Places (on
   the surface Routes is the last switch of that group, so it sits between). It is greyed, and does
   not open, while Places are off.
-- The list has Shapes and every marker set of the library. A ready set shows four of its pictures.
-  A set the wizard cannot draw yet is listed but greyed, with "Not ready yet: choosing icons for
-  this set comes later".
+- The list has Shapes, then the marker sets that can be chosen (each with four of its pictures),
+  then the sets the wizard cannot draw yet, greyed, with "Not ready yet". (So a folder of loose
+  pictures never sits right under Shapes like a broken choice.)
 - Under the list, one line: "Used on every map of this world and in Make maps…".
 - **Phone:** the surface has a row "Markers: Skyrim ›" inside the Overlays menu. It opens a sheet
   at the foot of the screen with the same list and a Done button. A tap on a row shows the set on
@@ -96,7 +96,12 @@ dot.
 - The order never depends on how the list was handed in or on the camera. On the flat map and the
   region map every place is weighed, also one off the screen, and only the distances between places
   count, so sliding the map changes nothing. On the globe, turning it changes the distances, so
-  icons do change there as places come closer on the screen.
+  the choice would change under the finger: while the map is dragged or zoomed the choice of the
+  last full drawing is kept, and it is made again when the map is let go. (A place that comes into
+  view meanwhile is a dot until then.)
+- **The globe's edge.** A place more than about 60° from the middle of the view is a dot, and one
+  past about 84° is not drawn, so an icon never hangs over space. This goes for the author's own
+  places too (the picked place is never left out). The flat map has no such edge.
 - Names are written only beside icons, and beside the picked place. A name is not written over an
   icon.
 - Dots are drawn under icons and shapes.
@@ -106,14 +111,21 @@ dot.
 ### The author's own places (Given and Inferred)
 
 With a set, a place the author brought is its icon at the usual size inside a thin ring: a whole
-ring for Given, a dashed ring for Inferred. They are placed first and never become dots. With
-Shapes they are the diamonds they were.
+ring for Given, a dashed ring for Inferred. They are placed first and never become dots for want of
+room (only at the globe's edge, as above). With Shapes they are the diamonds they were.
+
+A locked place keeps a white edge: a white glow round its icon, as its shape has a white outline.
 
 ### The key
 
 The on-map key has a "Places" part when a set is in use: the kinds that are drawn as icons in the
 view, Given and Inferred when present, and, when there are dots, one line: "Dots are places that
-don't fit yet. Zoom in." It is folded with the rest of the key on a phone. Nothing was added to the
+don't fit yet. Zoom in." The key keeps the width it has
+with shapes: the kinds are in one column and the line about dots wraps. A key taller than the map
+scrolls inside itself, with the line about dots kept in sight at its foot; the layer's own colour
+list is shorter while the Places part is there. It is folded with the rest of the key on a phone.
+On the region map the key starts folded and is narrow, and its row for the unnamed places says
+"small dot", so "dot" means one thing. Nothing was added to the
 right-hand panel, and there is no chip with counts. (The line above the map about diamonds is
 hidden while a set is in use, since the key says it.)
 
@@ -122,21 +134,25 @@ hidden while a set is in use, since the key says it.)
 The choice is saved with the world beside the inputs, as `wizard.markers = { set: "Skyrim" }` in
 the world's record (nothing for Shapes). It is not an input: choosing a set runs nothing, marks no
 stage out of date and is not a step of undo. A world saved before this has no such field and loads
-as Shapes. The set chosen last is kept in the browser (`localStorage`) and a new world, made or
-adopted, starts with it.
+as Shapes. The set chosen last is kept in the browser (`localStorage`). A new world, made or
+adopted, starts with it only when this project's library has that set and it is ready; otherwise it
+starts with Shapes. "(missing)" is only ever shown for a choice saved with a world.
 
 ### Make maps…
 
 The map that is made gets, for each marker, the icon the wizard shows for that kind of place, and
 lists the set in its `markerSets`. With Shapes (or a missing set) the markers are plain: no icon is
-guessed any more. The dialog says "Icons: Skyrim, as on the wizard's maps." Dots exist only in the
+guessed any more. The dialog says which: "Icons: Skyrim, from this world's Markers choice" or
+"Icons: none (Shapes)". The map cannot be made before the library's sets have been read; if they
+cannot be read it says "Icons unavailable: the markers will be plain." Dots exist only in the
 wizard; the editor shows every marker with its icon.
 
 ### Pictures
 
-A picture is fetched once and kept for the page, with a copy at the size it is drawn, so hundreds
+A picture is fetched once and kept for the page (by its whole address, which names the project, so
+another project's pictures are never reused), with a copy at the size it is drawn, so hundreds
 of icons in a frame are plain copies. A picture that fails to load makes only the places of that
-kind keep their shape.
+kind keep their shape; it is asked for again after about 30 seconds.
 
 ## Where it is in the code
 
@@ -156,6 +172,8 @@ kind keep their shape.
   after sliding the map.
 - An old world loads as Shapes; the choice is saved and read back; it marks no stage out of date.
 - Make maps… gives each marker the icon the wizard draws; none with Shapes.
+- The globe's edge (icon, dot, hidden); a new world takes the last set only when the library has
+  it ready; pictures are kept by project and a failed one is tried again.
 - Browser (`wizard-markers.spec.ts`, phone and desktop): choose a set on a built world, see it
   saved and still chosen after a reload, Escape puts the old choice back, greyed with Places off.
 
@@ -165,9 +183,6 @@ kind keep their shape.
   does not know, the author's own sets and KingdomCome (it has no city, town, village or hamlet
   icon, so it is listed as not ready).
 - A dark backing for sets whose pictures are not white with an outline.
-- The globe's edge: an icon near the limb is drawn like any other. The proposal's rule (a dot
-  beyond 60° from the middle) was not built; the rulings asked for two states by overlap only.
-- A locked place shows no white edge while it is an icon.
 - The dialog of Make maps… shows the set but does not let it be changed there.
 - The site (town plan) map does not draw places and is out of scope.
 - Licence: these are game icons, fine for the author's own use. The note in

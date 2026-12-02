@@ -53,6 +53,7 @@ import { type MonthValue, monthOf } from "./viewModel.ts";
 import { drawTectonics } from "./tectonics/draw.ts";
 import type { TectonicsDraw } from "./tectonics/model.ts";
 import {
+  type IconMemo,
   type LabelBox,
   type MapPins,
   drawPins,
@@ -202,6 +203,8 @@ export function MapView(props: MapViewProps) {
   // A picture of the marker set that arrives is drawn at once.
   const iconsLoaded = useIconsLoaded();
   const lastSeen = useRef<PlacesSeen>(NOTHING_SEEN);
+  // Which places were icons at the last full drawing: kept while the map is dragged.
+  const iconMemo = useRef<IconMemo>({ icons: null });
   const tellSeen = (seen: PlacesSeen) => {
     if (sameSeen(seen, lastSeen.current)) return;
     lastSeen.current = seen;
@@ -382,6 +385,8 @@ export function MapView(props: MapViewProps) {
               [...civBoxes, ...occupied],
               markerSet,
               overlays.features ? tellSeen : undefined,
+              iconMemo.current,
+              gesture.current.moving,
             )
           : [];
       if (!(pins && !compare && overlays.features && markerSet)) tellSeen(NOTHING_SEEN);

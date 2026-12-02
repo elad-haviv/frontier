@@ -60,10 +60,12 @@ test("a marker set is chosen from the Markers control, saved with the world, and
   expect(await savedSet(page, id)).toBeNull();
   await expect(await markersButton(page)).toContainText("Markers: Shapes");
 
-  // The list: Shapes, the library's own loose pictures (not a set the wizard knows) and Skyrim.
+  // The list: Shapes, Skyrim, and the library's own loose pictures (not a set the wizard knows).
   await (await markersButton(page)).click();
   await expect(menu(page)).toBeVisible();
   await expect(choice(page, "Shapes")).toHaveAttribute("aria-selected", "true");
+  // What cannot be chosen yet is listed last, under the sets that are ready.
+  await expect(menu(page).getByRole("option")).toHaveText([/^Shapes/, /^Skyrim/, /^Icons/]);
   await expect(choice(page, /^Icons/)).toHaveAttribute("aria-disabled", "true");
   await expect(choice(page, /^Icons/)).toContainText("Not ready yet");
   await expect(menu(page)).toContainText("Used on every map of this world and in Make maps…");

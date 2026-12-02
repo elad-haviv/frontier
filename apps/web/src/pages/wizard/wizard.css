@@ -2350,7 +2350,20 @@
   font-weight: 600;
 }
 
-/* The "Places" part of a map's key: the kinds drawn as icons, and a line about the dots. */
+/* The "Places" part of a map's key: the kinds drawn as icons, and a line about the dots. The key
+   keeps the width it has with shapes: the kinds are one column and the line about dots wraps
+   inside that width. A key taller than the map scrolls inside itself, with that line kept in
+   sight at its foot. */
+.ww-legend:has(.ww-places-key) {
+  box-sizing: border-box;
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The layer's own colours give room to the places: their list is shorter (it scrolls). */
+.ww-legend:has(.ww-places-key) .ww-swatches {
+  max-height: 4.4rem;
+}
 .ww-places-key {
   margin-top: 0.35rem;
   padding-top: 0.3rem;
@@ -2361,8 +2374,8 @@
   margin: 0.2rem 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
-  gap: 0.15rem 0.6rem;
+  grid-template-columns: 1fr;
+  gap: 0.15rem;
 }
 .ww-places-key li {
   display: flex;
@@ -2375,9 +2388,17 @@
   object-fit: contain;
   flex: none;
 }
-.ww-places-key p {
+.ww-places-dots {
+  position: sticky;
+  bottom: -0.3rem;
+  /* It takes the key's width and never makes the key wider. */
+  width: 0;
+  min-width: 100%;
   margin: 0.3rem 0 0;
-  opacity: 0.85;
+  padding: 0.2rem 0 0.1rem;
+  /* Solid, so the rows that scroll under it do not show through. */
+  background: rgb(14 18 26);
+  box-sizing: border-box;
 }
 /* The author's own places: the icon in a thin ring, whole for Given and dashed for Inferred. */
 .ww-key-ring {
@@ -2396,6 +2417,9 @@
   width: 0.8rem;
   height: 0.8rem;
 }
-.rg-legend .ww-places-key ul {
-  grid-template-columns: 1fr;
+/* The region's key is narrow and scrolls inside the map too. */
+.rg-legend:has(.ww-places-key) {
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+  box-sizing: border-box;
 }

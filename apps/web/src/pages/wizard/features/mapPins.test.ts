@@ -4,6 +4,7 @@ import {
   chooseLabels,
   dotColour,
   iconPins,
+  limbState,
   labelRank,
   pressOutcome,
 } from "./mapPins.ts";
@@ -158,5 +159,37 @@ describe("which places are icons with a marker set", () => {
     expect(dotColour({ kind: "holy-site" })).toBe("#c9a6f0");
     expect(dotColour({ kind: "ore-deposit" })).toBe("#c9a0e0");
     expect(dotColour({ kind: "settlement", ruin: true })).toBe("#a49d8f");
+  });
+});
+
+describe("a place near the edge of the globe", () => {
+  // The view looks straight at the point on the equator at longitude 0: (0, 0, 1).
+  const globe = { lat: 0, lon: 0 };
+  const at = (deg: number): [number, number, number] => [
+    Math.sin((deg * Math.PI) / 180),
+    0,
+    Math.cos((deg * Math.PI) / 180),
+  ];
+
+  it("keeps its icon up to about 60 degrees from the middle of the view", () => {
+    expect(limbState(at(0), globe)).toBe("icon");
+    expect(limbState(at(59), globe)).toBe("icon");
+    expect(limbState(at(-59), globe)).toBe("icon");
+  });
+
+  it("is a dot beyond that, and is left out past about 84 degrees", () => {
+    expect(limbState(at(61), globe)).toBe("dot");
+    expect(limbState(at(83), globe)).toBe("dot");
+    expect(limbState(at(85), globe)).toBe("hidden");
+    expect(limbState(at(120), globe)).toBe("hidden");
+  });
+
+  it("is measured from where the globe is turned to, north and south too", () => {
+    const turned = { lat: 0, lon: Math.PI / 2 };
+    expect(limbState(at(90), turned)).toBe("icon");
+    expect(limbState(at(0), turned)).toBe("hidden");
+    const north = { lat: Math.PI / 3, lon: 0 };
+    expect(limbState([0, 1, 0], north)).toBe("icon");
+    expect(limbState([0, -Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)], north)).toBe("dot");
   });
 });

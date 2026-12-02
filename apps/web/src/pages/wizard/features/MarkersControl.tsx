@@ -112,7 +112,7 @@ export function useMarkers(session: WizardSession, saved: string, phone: boolean
   }, [library, shown, saved, open, size, session]);
 }
 
-const NOT_READY = "Not ready yet: choosing icons for this set comes later";
+const NOT_READY = "Not ready yet";
 
 /** The list of choices with its two lines of words: shared by the desktop menu and the phone's sheet. */
 function MarkersList({ m, sheet }: { m: MarkersUi; sheet: boolean }) {
@@ -354,7 +354,10 @@ export function PlacesKey({ draw, seen }: { draw: MarkerDraw; seen: PlacesSeen }
         {seen.given && ringed("given", "Given")}
         {seen.inferred && ringed("inferred", "Inferred")}
       </ul>
-      {seen.dots && <p>Dots are places that don&rsquo;t fit yet. Zoom in.</p>}
+      {/* Kept in sight at the foot of the key when the key scrolls. */}
+      {seen.dots && (
+        <p className="ww-places-dots">Dots are places that don&rsquo;t fit yet. Zoom in.</p>
+      )}
     </div>
   );
 }
