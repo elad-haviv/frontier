@@ -235,7 +235,7 @@ export function AuditPanel({
     setAskGiven("");
     setOpenKey("");
     setDone({
-      text: `Done: ${p.result}.${p.lines.some((l) => l.what.startsWith("Planet card")) ? " The card was changed as listed." : ""}`,
+      text: `Done: ${p.result}.`,
       staleBefore: new Set(stages.filter((s) => s.status === "stale").map((s) => s.id)),
       base: null,
     });

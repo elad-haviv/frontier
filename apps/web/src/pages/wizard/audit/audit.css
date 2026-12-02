@@ -1,4 +1,5 @@
 /* Checks (the audit): the badge in each level's header, the panel, and the adoption flow. */
+.ww-lint-badge,
 .ww-audit-panel,
 .ww-adopt,
 .ww-waiting {
@@ -13,6 +14,7 @@
   --sev-warn-edge: #b7791f;
 }
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ww-lint-badge,
   :root:not([data-theme="light"]) .ww-audit-panel,
   :root:not([data-theme="light"]) .ww-adopt,
   :root:not([data-theme="light"]) .ww-waiting {
@@ -23,6 +25,7 @@
     --sev-problem-bg: #c4382b;
   }
 }
+:root[data-theme="dark"] .ww-lint-badge,
 :root[data-theme="dark"] .ww-audit-panel,
 :root[data-theme="dark"] .ww-adopt,
 :root[data-theme="dark"] .ww-waiting {
@@ -680,6 +683,9 @@
     padding: 0;
     justify-content: center;
     overflow: visible;
+  }
+  .ww-lint-badge.is-on-surface .ww-sev-icon {
+    display: none;
   }
   .ww-lint-badge.is-on-surface .ww-lint-count {
     position: absolute;
