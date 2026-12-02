@@ -2059,13 +2059,29 @@
   max-height: calc(100% - 24px);
   overflow-y: auto;
 }
-.ww-swatches.is-plates {
+/* The Plates key is a narrow column in the map's corner, so it leaves the globe in sight: its rows
+   are one under another (the civilisations' rule for two columns is beaten here), and a list longer
+   than a few rows scrolls inside the key. */
+.ww-map .ww-legend:has(.ww-swatches.is-plates) {
+  max-width: min(14rem, calc(100% - 5rem));
+}
+.ww-legend .ww-swatches.is-plates {
   grid-template-columns: 1fr;
-  max-height: none;
-  overflow: visible;
+  max-height: 6.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .ww-swatches.is-plates li {
   align-items: flex-start;
+}
+/* The open plate's row, in the list of plates: marked at its edge, and clear of the Run bar when
+   it is brought into view. */
+.ww-plate details {
+  scroll-margin: 0.75rem 0 5.5rem;
+}
+.ww-plate.is-open {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .ww-swatches .ww-mark {
   flex: none;

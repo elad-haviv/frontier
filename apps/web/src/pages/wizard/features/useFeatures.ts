@@ -54,7 +54,8 @@ export const isSketchKind = (kind: string): boolean =>
 /** The rows and hidden places of a set of features, under the world's inputs. */
 export function featureDataOf(
   features: readonly Feature[],
-  inputs: Pick<WorldInputs, "featureMeta" | "userFeatures" | "locks" | "edits">,
+  inputs: Pick<WorldInputs, "featureMeta" | "userFeatures" | "locks" | "edits"> &
+    Partial<Pick<WorldInputs, "seed" | "stages">>,
   sketch = false,
 ): FeatureData {
   const shown = sketch ? features.filter((f) => !isSketchKind(f.kind)) : features;
@@ -69,11 +70,13 @@ export function featureDataOf(
 /** The places of the world: those the stages made and those the author placed. */
 export function useFeatureData(state: SessionState): FeatureData {
   const features = state.frame?.features ?? NONE;
-  const { featureMeta, userFeatures, locks, edits } = state.inputs;
+  // The seed and the stages' settings are read for the names made from them (a volcano's).
+  const { featureMeta, userFeatures, locks, edits, seed, stages } = state.inputs;
   const sketch = isSketch(state);
   return useMemo(
-    () => featureDataOf(features, { featureMeta, userFeatures, locks, edits }, sketch),
-    [features, featureMeta, userFeatures, locks, edits, sketch],
+    () =>
+      featureDataOf(features, { featureMeta, userFeatures, locks, edits, seed, stages }, sketch),
+    [features, featureMeta, userFeatures, locks, edits, seed, stages, sketch],
   );
 }
 

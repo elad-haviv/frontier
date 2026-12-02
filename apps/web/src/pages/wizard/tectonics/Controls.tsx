@@ -5,6 +5,7 @@
  * and what follows it out of date, as on every stage.
  */
 import { Lock, LockOpen } from "lucide-react";
+import { useEffect, useRef } from "react";
 import {
   type PlateOverride,
   type PlatesSettings,
@@ -16,7 +17,7 @@ import { Icon } from "../../../components/ui/Icon.tsx";
 import { plateRgb, rgbHex } from "../../../wizard/index.ts";
 import { Choice, Slider, rand } from "../Fields.tsx";
 import type { ControlsProps } from "../StageControls.tsx";
-import { setTools } from "../tools/toolsStore.ts";
+import { setTools, useTools } from "../tools/toolsStore.ts";
 import { type PlateInfo, landChange, platesOfFrame, plateLabel, tectonicsLines } from "./model.ts";
 import {
   headingAt,
@@ -372,9 +373,24 @@ function PlateRow({
   };
   const key = `plate.${plate.index}`;
   const locked = override?.locked === true;
+  // One row is open at a time: the one picked here or by a click on the plate on the map, which
+  // outlines it. The row is brought into view when it opens; the focus stays where it was (on the
+  // map after a click there, so the arrow keys still turn it).
+  const open = useTools().openPlate === plate.index;
+  const row = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (open) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
   return (
-    <li className="ww-plate">
-      <details>
+    <li className={`ww-plate${open ? " is-open" : ""}`} data-plate={plate.index}>
+      <details
+        ref={row}
+        open={open}
+        onToggle={(e) => {
+          const now = e.currentTarget.open;
+          if (now !== open) setTools({ openPlate: now ? plate.index : null });
+        }}
+      >
         <summary>
           <i
             className="ww-plate-swatch"

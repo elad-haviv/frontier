@@ -86,6 +86,7 @@ import {
   boundaryLengths,
   snapshotCount,
   stepWords,
+  plateAt,
   tectonicsDraw,
   tectonicsLines,
 } from "./tectonics/model.ts";
@@ -690,10 +691,20 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const tectBrush = tools.brushOn && selected === "plates" && view === "plates" && tectSteps > 1;
   const tectAt = tectBrush ? 0 : Math.min(tectStep ?? tectLast, tectLast);
   const tectShown = view === "plates" || selected === "plates";
+  // The plate whose row is open in the panel is outlined, while the panel is the one shown.
+  const openPlate = selected === "plates" ? tools.openPlate : null;
   const tectDraw = useMemo(
-    () => (tectShown ? tectonicsDraw(shown, tectSteps > 1 ? tectAt : null) : undefined),
-    [tectShown, shown, tectSteps, tectAt],
+    () => (tectShown ? tectonicsDraw(shown, tectSteps > 1 ? tectAt : null, openPlate) : undefined),
+    [tectShown, shown, tectSteps, tectAt, openPlate],
   );
+  // A click on a plate opens its row in the panel (not while the brush paints or a point is being set).
+  const pickPlate =
+    selected === "plates" && tectDraw && !compare
+      ? (at: Vec3) => {
+          const index = plateAt(shown, tectSteps > 1 ? tectAt : null, at);
+          if (index !== null) setTools({ openPlate: index });
+        }
+      : undefined;
   const tectTime = view === "plates" && tectSteps > 1;
   const platesOff = !(inputs.stages.plates?.enabled ?? false);
   const onPlates = view === "plates";
@@ -1622,6 +1633,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               travel={travelDraw}
               pick={mapPick}
               tectonics={tectDraw}
+              onGround={pickPlate}
               tectonicStep={tectTime ? tectAt : undefined}
             >
               {!compare && frame && view === "plates" && frame.rasters["plates.id"] && (

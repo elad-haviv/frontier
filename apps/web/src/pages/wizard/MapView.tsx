@@ -143,6 +143,8 @@ export interface MapViewProps {
   tectonicStep?: number | undefined;
   /** How opaque the places, rivers and routes are drawn (1 when left out): the Plates layer fades them. */
   overlayAlpha?: number | undefined;
+  /** A click on the map (not a drag) that hit no place: told where on the world it was. */
+  onGround?: ((at: Vec3) => void) | undefined;
   /** The id of a text that describes the map for a screen reader. */
   describedBy?: string | undefined;
   /** The marker set the places are drawn with; none draws the wizard's own shapes. */
@@ -196,6 +198,7 @@ export function MapView(props: MapViewProps) {
     tectonics,
     tectonicStep,
     overlayAlpha = 1,
+    onGround,
     describedBy,
     markerSet = null,
     onPlacesSeen,
@@ -227,6 +230,8 @@ export function MapView(props: MapViewProps) {
   const press = useRef<{ id: string | null; x: number; y: number; moved: boolean } | null>(null);
   const dragPin = useRef<{ id: string; position: Vec3 } | null>(null);
   const pickPress = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  // A press that may turn out to be a click on the ground (for `onGround`), not a drag.
+  const groundPress = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   const monthArg = monthOf(month);
   const lifeLayer = life?.layer;
@@ -620,6 +625,10 @@ export function MapView(props: MapViewProps) {
         moved: false,
       };
     } else press.current = null;
+    groundPress.current =
+      onGround && !pick?.on && !paint?.on && pointers.current.size === 1 && e.button === 0
+        ? { x: e.clientX, y: e.clientY, moved: false }
+        : null;
     if (paint?.on && pointers.current.size === 1 && (e.button === 0 || e.pointerType === "touch")) {
       stroking.current = true;
       paint.begin();
@@ -657,6 +666,9 @@ export function MapView(props: MapViewProps) {
     const pp = pickPress.current;
     if (pp && (pointers.current.size > 1 || Math.hypot(e.clientX - pp.x, e.clientY - pp.y) > 4))
       pp.moved = true;
+    const gp = groundPress.current;
+    if (gp && (pointers.current.size > 1 || Math.hypot(e.clientX - gp.x, e.clientY - gp.y) > 4))
+      gp.moved = true;
     const pr = press.current;
     if (pr && pointers.current.size === 1) {
       if (!pr.moved && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 4) pr.moved = true;
@@ -695,6 +707,8 @@ export function MapView(props: MapViewProps) {
       }
     }
     const pr = press.current;
+    // Whether the press was for a place (picked, moved or added): then it is not for the ground.
+    let forPlace = false;
     if (pr && pins && pointers.current.has(e.pointerId)) {
       press.current = null;
       const dragged = dragPin.current;
@@ -714,6 +728,15 @@ export function MapView(props: MapViewProps) {
         const at = pointAt(e);
         if (at) pins.onPlace(at);
       } else if (out.kind === "unpick") pins.onPick(null);
+      forPlace = out.kind === "move" || out.kind === "pick" || out.kind === "place";
+    }
+    const gp = groundPress.current;
+    if (gp && pointers.current.has(e.pointerId)) {
+      groundPress.current = null;
+      if (!gp.moved && !forPlace && e.type === "pointerup") {
+        const at = pointAt(e);
+        if (at) onGround?.(at);
+      }
     }
     pointers.current.delete(e.pointerId);
     pinch.current = 0;

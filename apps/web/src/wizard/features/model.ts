@@ -207,6 +207,33 @@ const userStage = (kind: string): StageId =>
 const madeName = (props: Record<string, unknown>): string | null =>
   typeof props["name"] === "string" && props["name"].trim() ? props["name"].trim() : null;
 
+/** Kinds that have a made name from the start, with no press of the Name button. */
+const NAMED_FROM_THE_START = new Set(["volcano"]);
+
+/**
+ * The name a volcano has before the author gives it one: the one the Name button would make first,
+ * from the world's seed and the volcano's stable id. It is worked out when the list is made and
+ * never stored, so a world saved before volcanoes had names gets them with nothing else changed,
+ * and the same world always shows the same names.
+ */
+export function givenName(
+  inputs: Pick<WorldInputs, "seed" | "stages" | "featureMeta">,
+  id: string,
+  kind: string,
+): string | null {
+  if (!NAMED_FROM_THE_START.has(kind)) return null;
+  // Lists built without the whole of the inputs (some tests) have no seed to make a name from.
+  const flavour = inputs.stages?.landmarks?.nameFlavour;
+  if (typeof inputs.seed !== "number" || !flavour) return null;
+  return makeName({
+    seed: inputs.seed,
+    id,
+    kind,
+    flavour,
+    roll: inputs.featureMeta[id]?.nameRoll ?? 0,
+  });
+}
+
 /**
  * Every place of the world as a row: the stages' features and the author's own, in one list. The
  * history (events, battles, voyages) is not a place and is left out; it has its own list.
@@ -224,7 +251,9 @@ export function rowsOf(features: readonly Feature[], inputs: WorldInputs): Featu
     span?: FeatureRow["span"],
   ): FeatureRow => {
     const meta = inputs.featureMeta[id];
-    const name = meta?.name?.trim() ? meta.name.trim() : madeName(props);
+    const name = meta?.name?.trim()
+      ? meta.name.trim()
+      : (madeName(props) ?? givenName(inputs, id, kind));
     return {
       id,
       kind,

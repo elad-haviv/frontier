@@ -155,6 +155,16 @@ export function drawTectonics(
       }
     }
   }
+  // The plate whose row is open in the panel: a white line with a dark edge round it, over the
+  // boundaries (which keep their own patterns under it) and under the arrows.
+  for (const [style, width] of [
+    ["rgba(10,12,16,0.85)", unit * 5.5],
+    ["rgba(255,255,255,0.95)", unit * 2.6],
+  ] as const) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    for (const ring of d.outline) trace(ctx, ring, mode, w, h, camera);
+  }
   for (const a of d.arrows) {
     const from = project(mode, a.position, w, h, camera);
     if (!from) continue;

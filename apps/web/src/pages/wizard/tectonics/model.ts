@@ -17,6 +17,7 @@ import {
   motionOf,
   snapLayer,
 } from "../../../wizard/stages/plates.ts";
+import { outlineOfCells } from "../../../wizard/stages/civ/outline.ts";
 
 export interface PlateInfo {
   index: number;
@@ -120,6 +121,8 @@ export interface TectonicsDraw {
   arrows: { position: Vec3; direction: Vec3; speed: number; share: number }[];
   hotspots: Vec3[];
   tracks: Vec3[][];
+  /** The edge of the plate whose row is open in the panel, as closed rings; empty when none is. */
+  outline: Vec3[][];
 }
 
 /**
@@ -159,14 +162,57 @@ export function sideOf(
   return vote >= 0 ? 1 : -1;
 }
 
-export const NO_TECTONICS: TectonicsDraw = { lines: [], arrows: [], hotspots: [], tracks: [] };
+export const NO_TECTONICS: TectonicsDraw = {
+  lines: [],
+  arrows: [],
+  hotspots: [],
+  tracks: [],
+  outline: [],
+};
+
+/** The plate map of a step of the timeline: today's at the present (or with no history), else that step's. */
+function plateMapAt(frame: Frame, step: number | null): ArrayLike<number> | undefined {
+  const steps = snapshotCount(frame);
+  const at = step === null || steps === 0 ? steps - 1 : Math.max(0, Math.min(steps - 1, step));
+  return steps === 0 || at === steps - 1
+    ? frame.rasters["plates.id"]
+    : frame.rasters[snapLayer("plate", at)];
+}
+
+/**
+ * The number of the plate under a point of the map at a step of the timeline, for a click on the
+ * map. Null before tectonics has run.
+ */
+export function plateAt(frame: Frame | null, step: number | null, at: Vec3): number | null {
+  if (!frame) return null;
+  const map = plateMapAt(frame, step);
+  if (!map) return null;
+  const index = map[cellAt(makeGrid(frame.n), at[0], at[1], at[2])];
+  return typeof index === "number" ? index : null;
+}
+
+/** The edge of one plate at a step of the timeline, as closed rings to draw over the map. */
+export function plateOutline(frame: Frame | null, step: number | null, index: number): Vec3[][] {
+  if (!frame) return [];
+  const map = plateMapAt(frame, step);
+  if (!map) return [];
+  const grid = makeGrid(frame.n);
+  const cells: number[] = [];
+  for (let i = 0; i < grid.count; i++) if (map[i] === index) cells.push(i);
+  if (cells.length === 0) return [];
+  return outlineOfCells(grid, cells).map((ring) => [...ring, ring[0]!]);
+}
 
 /**
  * What to draw over the map at a step of the timeline. The present reads the stage's own boundary
  * features; an earlier step works the boundaries out again from that step's plate map, with the
  * plates' motions (which do not change over the history).
  */
-export function tectonicsDraw(frame: Frame | null, step: number | null): TectonicsDraw {
+export function tectonicsDraw(
+  frame: Frame | null,
+  step: number | null,
+  openPlate: number | null = null,
+): TectonicsDraw {
   if (!frame) return NO_TECTONICS;
   const plates = platesOfFrame(frame);
   if (plates.length === 0) return NO_TECTONICS;
@@ -257,7 +303,8 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
         f.kind === "hotspot-track" && f.geom === "path" ? [f.points] : [],
       )
     : [];
-  return { lines, arrows, hotspots, tracks };
+  const outline = openPlate === null ? [] : plateOutline(frame, step, openPlate);
+  return { lines, arrows, hotspots, tracks, outline };
 }
 
 export { SNAPSHOT_STEPS };

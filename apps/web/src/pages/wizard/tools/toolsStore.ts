@@ -20,6 +20,8 @@ export interface ToolsState extends BrushSettings {
   quickDismissed: boolean;
   /** What the Life layer shows: a map of the world (`life.vegetation`...) or one species' range layer. */
   lifeLayer: string;
+  /** The plate whose row is open in the Tectonic plates panel (its number), outlined on the map. */
+  openPlate: number | null;
 }
 
 const initial = (): ToolsState => ({
@@ -30,6 +32,7 @@ const initial = (): ToolsState => ({
   browsing: false,
   quickDismissed: false,
   lifeLayer: "life.vegetation",
+  openPlate: null,
 });
 
 let state = initial();
