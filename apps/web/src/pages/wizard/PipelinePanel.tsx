@@ -5,7 +5,7 @@
  * by status, with the selected stage named below them.
  */
 import { Lock, LockOpen } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { StageId } from "../../wizard/index.ts";
 import type { StageRow } from "../../wizard/engine/index.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
@@ -21,7 +21,10 @@ export function StatusChip({ row, status = row.status }: { row: StageRow; status
   );
 }
 
-/** "Given": the author brought it; "Inferred": worked out from something the author brought. */
+/**
+ * "Given": the author brought it; "Inferred": worked out from something the author brought. Both
+ * say what they mean in a tooltip, and the card of what was brought says it in words.
+ */
 export function GivenChip({ how }: { how: "given" | "inferred" | undefined }) {
   if (!how) return null;
   return (
@@ -30,37 +33,13 @@ export function GivenChip({ how }: { how: "given" | "inferred" | undefined }) {
       data-given={how}
       title={
         how === "given"
-          ? "You brought this. A run never changes it."
-          : "Worked out from something you brought."
+          ? "Given: you brought this. It is kept exactly and locked; no run changes it."
+          : "Inferred: worked out from something you brought, like the coast read from your height map."
       }
     >
+      {how === "given" && <Icon icon={Lock} size="sm" />}
       {how === "given" ? "Given" : "Inferred"}
     </span>
-  );
-}
-
-/** What the author brought to an adopted world, marked given or inferred. */
-function BroughtCard({
-  brought,
-}: {
-  brought: readonly { id: string; label: string; how: "given" | "inferred" }[] | undefined;
-}) {
-  if (!brought || brought.length === 0) return null;
-  return (
-    <section className="ww-given-card" aria-label="What you brought" data-testid="brought-card">
-      <h3>What you brought</h3>
-      <ul>
-        {brought.map((g) => (
-          <li key={g.id} data-given-item={g.id}>
-            <GivenChip how={g.how} />
-            <span>{g.label}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="ww-hint">
-        Given things are never changed by a run. The rest is made to fit them.
-      </p>
-    </section>
   );
 }
 
@@ -144,12 +123,12 @@ export function PipelinePanel({
   cross,
   platesOff,
   given,
-  brought,
+  card,
 }: {
   /** Stages the author brought (adopting a world): given, or worked out from a given. */
   given?: ReadonlyMap<string, "given" | "inferred">;
-  /** Everything the author brought, for the card that lists it. */
-  brought?: readonly { id: string; label: string; how: "given" | "inferred" }[] | undefined;
+  /** The card that lists everything the author brought (adopted worlds only). */
+  card?: ReactNode;
   /** The optional Tectonic plates stage is turned off in this world: its row says so. */
   platesOff?: boolean;
   stages: StageRow[];
@@ -259,7 +238,7 @@ export function PipelinePanel({
           </button>
         </div>
         {cross && <CrossLayers rows={cross} phone />}
-        <BroughtCard brought={brought} />
+        {card}
         {picked && (
           <div className="ww-picked">
             <p>
@@ -284,6 +263,7 @@ export function PipelinePanel({
 
   return (
     <nav className="ww-pipeline" aria-label="Pipeline">
+      {card}
       <h2>Pipeline</h2>
       <StatusKey showOff={!!platesOff} />
       <ol onKeyDown={onRovingKey}>
@@ -323,7 +303,6 @@ export function PipelinePanel({
         })}
       </ol>
       {cross && <CrossLayers rows={cross} />}
-      <BroughtCard brought={brought} />
     </nav>
   );
 }

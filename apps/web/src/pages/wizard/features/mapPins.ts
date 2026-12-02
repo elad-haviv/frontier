@@ -26,6 +26,8 @@ export interface PinPoint {
   ruin?: boolean;
   /** What the pointer shows when it is more than the name drawn beside the pin. */
   hover?: string;
+  /** A place the author brought (adopting a world): drawn as a diamond of its own, with its name in bold. */
+  brought?: "given" | "inferred";
 }
 
 const GREAT_LANDFORMS = new Set(["glacier", "canyon", "floodplain", "badlands", "oasis"]);
@@ -63,6 +65,8 @@ export interface LabelBox {
   must?: boolean;
   /** Left out unless zoomed in. */
   small?: boolean;
+  /** Written in bold (the author's own places). */
+  bold?: boolean;
 }
 
 /**
@@ -230,6 +234,7 @@ export function drawPins(
   const boxes: LabelBox[] = [];
   const spots = new Map<string, { x: number; y: number; text: string }>();
   const ruined = new Set(pins.points.filter((p) => p.ruin).map((p) => p.id));
+  const brought = new Set(pins.points.filter((p) => p.brought).map((p) => p.id));
   // Volcanoes are drawn last, over the other pins, so the few of them can be found among the many dots.
   const ordered = [
     ...pins.points.filter((p) => p.kind !== "volcano"),
@@ -241,7 +246,22 @@ export function drawPins(
     if (!q || q.x < 0 || q.y < 0 || q.x > w || q.y > h) continue;
     out.push({ id: p.id, kind: p.kind, x: q.x, y: q.y, label: p.hover ?? p.label });
     const selected = pins.selected === p.id;
-    if (p.kind === "settlement" && (p.size || p.ruin)) {
+    if (p.brought) {
+      // The author's own place: an 11 px diamond in the accent colour with a 2 px white edge. One the
+      // wizard chose the spot for is hollow, so the two are told apart.
+      const r = 5.5 * unit;
+      ctx.beginPath();
+      ctx.moveTo(q.x, q.y - r);
+      ctx.lineTo(q.x + r, q.y);
+      ctx.lineTo(q.x, q.y + r);
+      ctx.lineTo(q.x - r, q.y);
+      ctx.closePath();
+      ctx.fillStyle = p.brought === "given" ? accentColour() : "rgba(255,255,255,0.9)";
+      ctx.fill();
+      ctx.lineWidth = 2 * unit;
+      ctx.strokeStyle = p.brought === "given" ? "#ffffff" : accentColour();
+      ctx.stroke();
+    } else if (p.kind === "settlement" && (p.size || p.ruin)) {
       settlementMark(ctx, q.x, q.y, p.size, p.ruin === true, p.locked, unit);
     } else if (p.kind === "volcano") {
       // A red triangle 11 px wide and 10 high with a white dot near its apex.
@@ -297,20 +317,24 @@ export function drawPins(
         y: q.y - height / 2,
         w: width,
         h: height,
-        rank: p.rank,
+        rank: p.brought ? -1 : p.rank,
         must: selected,
-        small: p.rank >= 5,
+        small: !p.brought && p.rank >= 5,
+        ...(p.brought ? { bold: true } : {}),
       });
     }
   }
   const zoom = (mode === "globe" ? camera.globe.zoom : camera.flat.zoom) ?? 1;
   for (const id of chooseLabels(boxes, zoom, avoid)) {
     const t = spots.get(id)!;
+    const bold = brought.has(id);
+    if (bold) ctx.font = `bold ${Math.round(11 * unit)}px system-ui, sans-serif`;
     ctx.lineWidth = 3 * unit;
     ctx.strokeStyle = "rgba(10,14,20,0.85)";
     ctx.strokeText(t.text, t.x, t.y);
     ctx.fillStyle = ruined.has(id) ? "#c9c3b4" : "#f4f1ea";
     ctx.fillText(t.text, t.x, t.y);
+    if (bold) ctx.font = `${Math.round(11 * unit)}px system-ui, sans-serif`;
   }
   ctx.restore();
   return out;

@@ -30,6 +30,8 @@ import { AuditHost, type GoRef } from "./audit/AuditHost.tsx";
 import type { Where } from "../../wizard/audit/index.ts";
 import { useAuditUi } from "./audit/auditStore.tsx";
 import { LintBadge } from "./audit/LintBadge.tsx";
+import { BroughtCard } from "./audit/BroughtCard.tsx";
+import { MapKey, WaitingBanner } from "./audit/WaitingBanner.tsx";
 import { type CrossRow, PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
@@ -390,8 +392,17 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const audit = useAuditUi();
   const goTo = (w: Where) => {
     if (w.level === "space")
-      setParams(w.stage ? { level: "space", stage: w.stage } : { level: "space" });
-    else if (w.level === "system") setParams({ level: "system" });
+      setParams(
+        w.stage
+          ? { level: "space", stage: w.stage, ...(w.ref ? { ref: w.ref } : {}) }
+          : { level: "space" },
+      );
+    else if (w.level === "system")
+      setParams({
+        level: "system",
+        ...(w.stage ? { stage: w.stage } : {}),
+        ...(w.ref ? { ref: w.ref } : {}),
+      });
     else if (w.level === "region" && w.region) openRegion(w.region);
     else if (w.level === "site" && w.site) setParams({ level: "site", site: w.site });
     else {
@@ -798,51 +809,61 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     };
   }, [story.shown, inputs.regions, regionUiState.draft, radiusKm, tool]);
   const picking = tool === "travel" ? storyUi.picking : null;
+  const placing = audit?.picking ? (audit.waiting[0] ?? null) : null;
   const mapPick = useMemo(
     () =>
-      picking && surfaceWorld
+      placing
         ? {
             on: true,
-            label: `Tap the map to set ${picking === "a" ? "From" : "To"}`,
-            onCancel: () => {
-              setStoryUi({ picking: null });
-              focusPickButton(picking);
-            },
-            onPick: (at: Vec3) => {
-              const snapped = snapToShore(surfaceWorld, at, storyUi.mode);
-              setStoryUi({
-                [picking]: refAt(
-                  surfaceWorld,
-                  snapped.at,
-                  0.5 * 6371 * inputs.planet.radiusEarth * makeGrid(frame?.n ?? 32).cellWidth,
-                  snapped.moved,
-                ),
-                picking: null,
-                focus: null,
-              });
-              flashField(picking);
-            },
+            label: `Tap the map to put ${placing.name}`,
+            onCancel: () => audit?.setPicking(false),
+            onPick: (at: Vec3) => audit?.placeNext(at),
           }
-        : tool === "regions" && regionUiState.picking
+        : picking && surfaceWorld
           ? {
               on: true,
-              label: "Tap the map to centre the region",
+              label: `Tap the map to set ${picking === "a" ? "From" : "To"}`,
               onCancel: () => {
-                setRegionUi({ picking: false });
-                focusPickButton("region");
+                setStoryUi({ picking: null });
+                focusPickButton(picking);
               },
-              onPick: (at: Vec3) =>
-                setRegionUi({
-                  picking: false,
-                  draft: {
-                    centre: at,
-                    size: regionUiState.draft?.size ?? "kingdom",
-                    detail: regionUiState.draft?.detail ?? "normal",
-                  },
-                }),
+              onPick: (at: Vec3) => {
+                const snapped = snapToShore(surfaceWorld, at, storyUi.mode);
+                setStoryUi({
+                  [picking]: refAt(
+                    surfaceWorld,
+                    snapped.at,
+                    0.5 * 6371 * inputs.planet.radiusEarth * makeGrid(frame?.n ?? 32).cellWidth,
+                    snapped.moved,
+                  ),
+                  picking: null,
+                  focus: null,
+                });
+                flashField(picking);
+              },
             }
-          : undefined,
+          : tool === "regions" && regionUiState.picking
+            ? {
+                on: true,
+                label: "Tap the map to centre the region",
+                onCancel: () => {
+                  setRegionUi({ picking: false });
+                  focusPickButton("region");
+                },
+                onPick: (at: Vec3) =>
+                  setRegionUi({
+                    picking: false,
+                    draft: {
+                      centre: at,
+                      size: regionUiState.draft?.size ?? "kingdom",
+                      detail: regionUiState.draft?.detail ?? "normal",
+                    },
+                  }),
+              }
+            : undefined,
     [
+      placing?.id,
+      audit?.picking,
       picking,
       surfaceWorld,
       tool,
@@ -911,7 +932,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     },
     {
       id: "lint",
-      title: "World-lint",
+      title: "Checks",
       selected: false,
       action: true,
       badge: audit && audit.run.badge.count > 0 ? String(audit.run.badge.count) : undefined,
@@ -997,9 +1018,12 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   if (level === "system") {
     return (
       <SystemScreen
+        key={`${params.get("stage") ?? ""}:${params.get("ref") ?? ""}`}
         session={session}
         state={state}
         startSky={params.get("view") === "sky"}
+        startStage={params.get("stage")}
+        startRef={params.get("ref")}
         onSurface={() => setLevel("surface")}
         onSpace={() => setLevel("space")}
         onEditSky={() => setParams({ level: "space", stage: "sky" })}
@@ -1056,7 +1080,20 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
       cross={cross}
       platesOff={platesOff}
       given={givenStages}
-      brought={inputs.adopt?.given}
+      card={
+        inputs.adopt ? (
+          <BroughtCard
+            inputs={inputs}
+            onShowStage={(g) => {
+              if (g.level === "system")
+                setParams({ level: "system", stage: g.where === "card" ? "card" : g.where });
+              else if (g.where === "card") pick("planet");
+              else pick(g.where as StageId);
+            }}
+            onShowPlace={(at) => fitMap([at])}
+          />
+        ) : undefined
+      }
       onToggleLock={(s) => void session.toggleLock(s)}
     />
   );
@@ -1453,7 +1490,6 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <MakeMaps session={session} state={state} />
                 )}
               </div>
-              <LintBadge surface />
               <div className="ww-undo">
                 <button
                   type="button"
@@ -1478,6 +1514,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <Icon icon={Redo2} size="sm" />
                 </button>
               </div>
+              <LintBadge surface />
             </div>
             <SaveLine session={session} />
           </div>
@@ -1488,6 +1525,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
           {wide && actions}
 
           <section className="ww-center" aria-label="Map">
+            <WaitingBanner built={!!frame} />
+            <MapKey has={!!frame && inputs.userFeatures.some((u) => u.props.adopted === true)} />
             <div className="ww-toolbar" role="toolbar" aria-label="Map tools">
               <LayerSwitcher choices={choices} value={view} onChange={setView} />
               <div className="ww-toolbar-row">
@@ -1882,6 +1921,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                       empty={!selectedRow?.hasOutputs}
                       run={() => selectedRow && void session.runChain(selectedRow.id)}
                       remake={() => selectedRow && void session.remake(selectedRow.id)}
+                      onUnlock={() => selectedRow && void session.toggleLock(selectedRow.id)}
                     />
                   )}
                   <Check

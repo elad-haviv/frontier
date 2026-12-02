@@ -14,6 +14,7 @@ import {
   type WorldInputs,
   presetById,
   RESOURCE_ABUNDANCE,
+  isStageLocked,
   makeGrid,
 } from "../../wizard/index.ts";
 import type { Frame } from "../../wizard/engine/index.ts";
@@ -23,6 +24,8 @@ import { depositCounts, depositLine } from "../../wizard/features/model.ts";
 import { resourcePossible } from "../../wizard/stages/resources.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES } from "../../wizard/stages/resourceIds.ts";
 import { iceFigures } from "./viewModel.ts";
+import { landShareOfMask } from "../../wizard/audit/index.ts";
+import { GivenChip } from "./PipelinePanel.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { Advanced, Check, Choice, Slider, pct, rand } from "./Fields.tsx";
 import {
@@ -64,6 +67,8 @@ export interface ControlsProps {
   run?: () => void;
   /** Makes this stage again at once, with no comparison to confirm (for a quick stage that follows a slider). */
   remake?: () => void;
+  /** Takes the stage's lock off (the stage's own button for what the author gave). */
+  onUnlock?: () => void;
 }
 
 /** The blend modes as people say them (the noise engine's names are camel-cased code). */
@@ -95,9 +100,73 @@ export const STAGE_ABOUT: Partial<Record<StageId, string>> = {
 
 const roll = () => Math.floor(Math.random() * 100000);
 
-export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
+/**
+ * The land the author brought, kept exactly: its share is read from the built mask (by area) and
+ * said as text, with no slider, no presets and no roll, since nothing here can change it. The two
+ * ways on are to replace the picture and to unlock the stage.
+ */
+function GivenLand({
+  inputs,
+  frame,
+  onUnlock,
+}: {
+  inputs: WorldInputs;
+  frame?: Frame | null | undefined;
+  onUnlock?: (() => void) | undefined;
+}) {
+  const how = inputs.adopt?.given.find((g) => g.id === "crust")?.how ?? "given";
+  const mask = frame?.rasters["crust.mask"];
+  const share = mask && frame ? landShareOfMask(makeGrid(frame.n), mask) : null;
+  const said = inputs.stages.crust.landFraction;
+  const whole = (() => {
+    const i = inputs.stages.crust.import;
+    return (
+      !!i && i.latMinDeg <= -90 && i.latMaxDeg >= 90 && i.lonMinDeg <= -180 && i.lonMaxDeg >= 180
+    );
+  })();
+  const shown = share ?? (whole ? said : null);
+  return (
+    <div className="ww-given-land" data-testid="given-land">
+      <p>
+        <GivenChip how={how} />{" "}
+        <b>Land share: {shown === null ? "from your picture" : `${(shown * 100).toFixed(1)}%`}</b>
+        {shown !== null && whole ? ", from your picture" : ""}
+      </p>
+      {share !== null && whole && Math.abs(share - said) >= 0.002 && (
+        <p className="ww-hint" data-testid="land-resampled">
+          Your picture is fitted to the world&rsquo;s grid, so the built map reads{" "}
+          {(share * 100).toFixed(1)}% where the picture says {(said * 100).toFixed(1)}%.
+        </p>
+      )}
+      <p className="ww-hint">
+        Kept exactly as you brought it. No preset, roll or slider changes it.
+      </p>
+      <div className="ww-row">
+        <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
+          Replace the picture…
+        </button>
+        <button
+          type="button"
+          className="ww-ghost"
+          onClick={() => onUnlock?.()}
+          data-testid="unlock-land"
+        >
+          Unlock to change it
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function CrustControls({ inputs, edit, empty, run, frame, onUnlock }: ControlsProps) {
   const s = inputs.stages.crust;
   const imp = s.source === "import" ? s.import : undefined;
+  if (
+    imp &&
+    inputs.adopt?.given.some((g) => g.id === "crust") &&
+    isStageLocked(inputs.locks, "crust")
+  )
+    return <GivenLand inputs={inputs} frame={frame} onUnlock={onUnlock} />;
   const wholeGlobe =
     !!imp &&
     imp.latMinDeg <= -90 &&
@@ -217,8 +286,38 @@ export function CrustControls({ inputs, edit, empty, run }: ControlsProps) {
   );
 }
 
-export function HeightControls({ inputs, edit, empty, run }: ControlsProps) {
+export function HeightControls({ inputs, edit, empty, run, onUnlock }: ControlsProps) {
   const s = inputs.stages.height;
+  if (
+    s.import &&
+    inputs.adopt?.given.some((g) => g.id === "height") &&
+    isStageLocked(inputs.locks, "height")
+  )
+    return (
+      <div className="ww-given-land" data-testid="given-heights">
+        <p>
+          <GivenChip how="given" /> <b>Heights: from your height map</b>
+          {s.import.name ? ` (${s.import.name})` : ""}
+        </p>
+        <p className="ww-hint">
+          Kept exactly as you brought it. Sea level is {Math.round(inputs.planet.seaLevelM)} m,
+          found in your height map. No slider or roll changes the heights.
+        </p>
+        <div className="ww-row">
+          <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
+            Replace the height map…
+          </button>
+          <button
+            type="button"
+            className="ww-ghost"
+            onClick={() => onUnlock?.()}
+            data-testid="unlock-heights"
+          >
+            Unlock to change it
+          </button>
+        </div>
+      </div>
+    );
   return (
     <>
       <Slider

@@ -3,14 +3,15 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { noSidewaysScroll, proj } from "./helpers.ts";
 
 /**
- * World-lint, audit mode and adopting an existing world. One world with things wrong at several
- * levels (a moon inside the Roche limit, a planet card that disagrees with its orbit, a plane no
- * portal reaches, a town in the sea): the badge and the panel on every level, the filters, a
- * finding opened with its choices, a fix and its undo, marking a finding intentional and finding it
- * still set aside after a reload, switching a check off, the report, and "Go to the place". A clean
- * world says "Nothing to report". The adoption flow builds a world around a picture, a list of
- * places and some facts, marks them given, and finds a place for the ones without a position. Runs
- * at phone and desktop size.
+ * Checks (World-lint in the code), audit mode and adopting an existing world. One world with things
+ * wrong at several levels (moons inside the break-up line, a planet card that disagrees with its
+ * orbit, planes no portal reaches, a town in the sea): the badge and the panel on every level, the
+ * filters, a finding opened with its choices, a fix with its list of changes and its Undo in the
+ * panel, keeping a finding as it is and finding it still set aside after a reload, switching a check
+ * off, the report, and "Go to the place". A clean world lists what was checked. The adoption flow
+ * builds a world around a picture, a list of places and some facts, marks them given, shows how each
+ * line was read, lets a place be put on the picture, and finds spots for the ones without. Runs at
+ * phone and desktop size.
  */
 
 async function ownProject(page: Page, run: string, what: string): Promise<string> {
@@ -39,12 +40,16 @@ const TROUBLED = {
   system: {
     planets: [{ id: "world", name: "Aldmere", semiMajorAU: 1 }],
     hostId: "world",
-    moons: [{ id: "m1", hostId: "world", name: "Close Moon", semiMajorKm: 9000 }],
+    moons: [
+      { id: "m1", hostId: "world", name: "Close Moon", semiMajorKm: 9000 },
+      { id: "m2", hostId: "world", name: "Nearer Moon", semiMajorKm: 7000 },
+    ],
   },
   space: {
     planes: [
       { id: "prime", name: "This universe", kind: "universe" },
       { id: "p1", name: "The Lonely Plane" },
+      { id: "p2", name: "The Far Plane" },
     ],
   },
   userFeatures: [{ id: "u-sea", kind: "settlement", position: SEA, props: { name: "Drownport" } }],
@@ -59,7 +64,7 @@ async function count(page: Page): Promise<number> {
   return Number((await badge(page).getAttribute("data-count")) ?? "0");
 }
 
-/** The badge in the header, or on a phone's surface the World-lint row under the pipeline. */
+/** The badge in the header (on a phone's surface too: the icon with its count). */
 const lintButton = (page: Page): Locator =>
   page.locator('[data-testid="lint-badge"]:visible, [data-cross="lint"]').first();
 
@@ -72,7 +77,7 @@ async function waitSaved(page: Page): Promise<void> {
   await expect(page.locator(".ww-save").first()).toContainText(/Saved/, { timeout: 15_000 });
 }
 
-test("World-lint: findings on every level, choices, a fix and its undo, marks that last, rules, the report", async ({
+test("Checks: findings on every level, choices, a fix and its undo, marks that last, rules, the report", async ({
   page,
 }, info) => {
   test.setTimeout(420_000);
@@ -116,6 +121,8 @@ test("World-lint: findings on every level, choices, a fix and its undo, marks th
   });
 
   await test.step("findings can be filtered by level and by kind", async () => {
+    // Filters wait behind a button on a phone, and the kind and seriousness behind "More filters".
+    if (phone) await page.getByRole("button", { name: /^Filter/ }).click();
     const levels = page.getByRole("group", { name: "By level" });
     await levels.getByRole("button", { name: /^Solar system/ }).click();
     const rows = page.getByTestId("findings").locator("li");
@@ -123,57 +130,66 @@ test("World-lint: findings on every level, choices, a fix and its undo, marks th
       expect(lvl).toBe("system");
     await expect(finding(page, "space.unreachable-plane")).toHaveCount(0);
     await levels.getByRole("button", { name: /^All/ }).click();
+    if (!(await page.getByLabel("Kind").isVisible())) await page.getByText("More filters").click();
     await page.getByLabel("Kind").selectOption("calendar");
     await expect(finding(page, "system.card-vs-orbit")).toBeVisible();
     await expect(finding(page, "system.moon-notes")).toHaveCount(0);
     await page.getByLabel("Kind").selectOption("");
     await expect(finding(page, "system.moon-notes")).toBeVisible();
+    if (phone) await page.getByRole("button", { name: /^Filter/ }).click();
   });
 
-  await test.step("one finding opened: where, why and the four choices", async () => {
+  await test.step("one finding opened: where, why, what the fix will change, and the choices", async () => {
     await finding(page, "system.moon-notes").getByRole("button").first().click();
     const body = page.getByTestId("finding-open");
     await expect(body).toContainText("Where");
     await expect(body).toContainText("Why");
-    await expect(body.getByRole("button", { name: /Let the wizard fix it/ })).toBeVisible();
+    await expect(body).toContainText("Solar system › Moons › Close Moon");
+    // The fix lists what it changes before it is pressed: the new distance, and what goes out of date.
+    const preview = body.getByTestId("fix-preview");
+    await expect(preview).toContainText("Close Moon's distance from the planet");
+    await expect(preview).toContainText("9,000 km");
+    await expect(preview.getByTestId("fix-stale")).toContainText("Out of date afterwards");
+    // The card's day (31 hours, against the orbit's 24) is not on the list: a moon fix leaves it alone.
+    await expect(preview).not.toContainText("Planet card, day");
+    await expect(body.getByRole("button", { name: /^Move Close Moon out to/ })).toBeVisible();
     await expect(body.getByRole("button", { name: "Go to the place" })).toBeVisible();
-    await expect(body.getByRole("button", { name: "Accept as is" })).toBeVisible();
-    await expect(body.getByRole("button", { name: "Mark as intentional" })).toBeVisible();
+    await expect(body.getByRole("button", { name: "Keep it as it is…" })).toBeVisible();
+    await expect(body.getByRole("button", { name: "Accept as is" })).toHaveCount(0);
+    await expect(body.getByRole("button", { name: "Mark as intentional" })).toHaveCount(0);
   });
 
   const before = await count(page);
-  await test.step("a fix is one undoable step", async () => {
+  await test.step("a fix is one undoable step, with its Undo in the panel", async () => {
     await page.getByTestId("finding-fix").click();
-    await expect(finding(page, "system.moon-notes")).toHaveCount(0, { timeout: 20_000 });
-    // The surface stages that read the system are now out of date: one note says so.
+    await expect(finding(page, "system.moon-notes:m1")).toHaveCount(0, { timeout: 20_000 });
+    const done = page.getByTestId("fix-done");
+    await expect(done).toContainText("Done: Move Close Moon out to");
+    // The surface stages that read the moons' tides are now out of date: one note says so.
     await expect(finding(page, "surface.stale")).toBeVisible({ timeout: 20_000 });
-    // The moon is cleared, and the card the system writes agrees with the orbit again: two gone, one note.
-    await expect.poll(() => count(page)).toBe(before - 1);
-    // Undo is behind the panel: close it first.
-    await page.keyboard.press("Escape");
-    await expect(panel(page)).toHaveCount(0);
-    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect(done.getByTestId("fix-run-stale")).toBeVisible();
+    // The card's day was not touched: its own finding is still there.
+    await expect(finding(page, "system.card-vs-orbit")).toBeVisible();
+    await done.getByTestId("fix-undo").click();
     await expect.poll(() => count(page), { timeout: 20_000 }).toBe(before);
-    await openPanel(page);
-    await expect(finding(page, "system.moon-notes")).toBeVisible();
+    await expect(finding(page, "system.moon-notes:m1")).toBeVisible();
   });
 
-  await test.step("marked intentional, a finding leaves the list, stays set aside and survives a reload", async () => {
+  await test.step("kept as it is, a finding leaves the list, stays set aside and survives a reload", async () => {
     await finding(page, "space.unreachable-plane").getByRole("button").first().click();
-    await page.getByTestId("finding-intentional").click();
-    await page.getByLabel(/Why is it so/).fill("Reached only in dreams");
-    await page.getByTestId("intentional-save").click();
-    await expect(finding(page, "space.unreachable-plane")).toHaveCount(0);
+    await page.getByTestId("finding-keep").click();
+    await page.getByLabel(/^Why\?/).fill("Reached only in dreams");
+    await page.getByTestId("keep-save").click();
+    await expect(finding(page, "space.unreachable-plane:p1")).toHaveCount(0);
     await expect.poll(() => count(page)).toBe(before - 1);
     await page.getByTestId("aside-toggle").click();
-    await expect(page.getByTestId("aside-list")).toContainText("Intentional");
-    await expect(page.getByTestId("aside-list")).toContainText("Reached only in dreams");
+    await expect(page.getByTestId("aside-list")).toContainText("Kept: Reached only in dreams");
     await waitSaved(page);
     await page.reload();
     await expect(page.locator(".ww")).toBeVisible();
     await expect.poll(() => count(page), { timeout: 30_000 }).toBe(before - 1);
     await openPanel(page);
-    await expect(finding(page, "space.unreachable-plane")).toHaveCount(0);
+    await expect(finding(page, "space.unreachable-plane:p1")).toHaveCount(0);
     await page.getByTestId("aside-toggle").click();
     await expect(page.getByTestId("aside-list")).toContainText("Reached only in dreams");
   });
@@ -184,26 +200,30 @@ test("World-lint: findings on every level, choices, a fix and its undo, marks th
     await rule.scrollIntoViewIfNeeded();
     await rule.uncheck();
     await expect(finding(page, "system.card-vs-orbit")).toHaveCount(0);
-    await rule.check();
+    await expect(page.getByTestId("audit-summary")).toContainText("1 check switched off");
+    await page.getByTestId("rules-all-on").click();
+    await expect(rule).toBeChecked();
     await expect(finding(page, "system.card-vs-orbit")).toBeVisible();
   });
 
   await test.step("the report can be kept", async () => {
     const download = page.waitForEvent("download");
     await page.getByTestId("report-md").click();
-    expect((await download).suggestedFilename()).toMatch(/audit\.md$/);
-    await expect(page.getByTestId("audit-later")).toContainText("Coming later");
+    expect((await download).suggestedFilename()).toMatch(/checks\.md$/);
+    await expect(page.getByTestId("audit-later")).toContainText("More checks are coming");
   });
 
-  await test.step("Go to the place opens the level the finding is on", async () => {
+  await test.step("Go to the place opens the level the finding is on, with the panel docked or a way back", async () => {
     await finding(page, "system.moon-notes").getByRole("button").first().click();
     await page.getByRole("button", { name: "Go to the place" }).click();
     await expect(page.getByRole("heading", { level: 1, name: /Solar system of/ })).toBeVisible();
     await expect(lintButton(page)).toBeVisible();
+    if (phone) await expect(page.getByTestId("checks-back")).toBeVisible();
+    else await expect(panel(page)).toBeVisible();
   });
 });
 
-test("a clean world says there is nothing to report; an old or damaged record still opens", async ({
+test("a clean world lists what was checked; an old or damaged record still opens", async ({
   page,
 }, info) => {
   test.setTimeout(300_000);
@@ -218,8 +238,9 @@ test("a clean world says there is nothing to report; an old or damaged record st
 
   await test.step("before the surface is built the panel says so", async () => {
     await openPanel(page);
-    await expect(page.getByTestId("audit-summary")).toContainText("Nothing to report.");
+    await expect(page.getByTestId("audit-summary")).toContainText("All clear.");
     await expect(page.getByTestId("audit-unbuilt")).toBeVisible();
+    await expect(page.locator('[data-checked="surface"]')).toContainText("not built yet");
     await page.keyboard.press("Escape");
   });
 
@@ -230,7 +251,14 @@ test("a clean world says there is nothing to report; an old or damaged record st
     });
     await expect.poll(() => count(page), { timeout: 30_000 }).toBe(0);
     await openPanel(page);
-    await expect(page.getByTestId("audit-clean")).toContainText("Nothing to report");
+    const clean = page.getByTestId("audit-clean");
+    await expect(clean).toContainText("All clear.");
+    await expect(clean).toContainText("had nothing to look at yet");
+    await expect(page.locator('[data-checked="surface"]')).toContainText("7 checks passed");
+    await expect(page.locator('[data-checked="solar" i], [data-checked="system"]')).toContainText(
+      "passed",
+    );
+    await expect(page.locator('[data-checked="region"]')).toContainText("no regions yet");
     await expect(page.getByTestId("audit-unbuilt")).toHaveCount(0);
   });
 
@@ -286,7 +314,7 @@ function pngOf(w: number, h: number, fn: (x: number, y: number) => number): Buff
 test("adopting an existing world: a picture, places and facts become given, the rest is made to fit", async ({
   page,
 }, info) => {
-  test.setTimeout(420_000);
+  test.setTimeout(480_000);
   const phone = info.project.name === "phone";
   const slug = await ownProject(page, info.project.name, "adopt");
   await page.goto(proj("/worlds", slug));
@@ -294,6 +322,10 @@ test("adopting an existing world: a picture, places and facts become given, the 
   await test.step("the worlds page offers it, and each step says what it asks", async () => {
     await page.getByTestId("adopt-start").click();
     await expect(page.getByTestId("adopt-flow")).toBeVisible();
+    // The name starts empty, with an example.
+    await expect(page.getByTestId("adopt-name")).toHaveValue("");
+    await page.getByTestId("adopt-next").click();
+    await expect(page.getByRole("alert")).toContainText("Give the world a name");
     await page.getByTestId("adopt-name").fill("Brought world");
     // Nothing ticked: it asks for something.
     await page.getByTestId("adopt-next").click();
@@ -304,29 +336,51 @@ test("adopting an existing world: a picture, places and facts become given, the 
     await expect(page.getByTestId("adopt-flow")).toContainText("Coming later");
     if (phone) await noSidewaysScroll(page);
     await page.getByTestId("adopt-next").click();
+    // Later steps say where they are in one line, and the intro is not said again.
+    await expect(page.getByTestId("adopt-stepline")).toHaveText("Step 2 of 5: The land");
   });
 
-  await test.step("the picture: a land mask is read and shown with what it implies", async () => {
+  let shareText = "";
+  await test.step("the picture: the frame is asked first, a land mask is read and shown with what it implies", async () => {
+    await expect(page.getByTestId("frame-whole")).toBeChecked();
     await page.getByTestId("adopt-file").setInputFiles({
       name: "land.png",
       mimeType: "image/png",
       buffer: pngOf(64, 32, (x, y) => (Math.hypot((x - 32) / 22, (y - 16) / 9) < 1 ? 255 : 0)),
     });
     await expect(page.locator("canvas.ww-import-preview")).toBeVisible();
+    await expect(page.locator(".ww-lat-line")).toHaveCount(5);
     await expect(page.getByRole("list", { name: "What this picture implies" })).toBeVisible();
+    shareText = (await page.locator('[data-audit="land"]').innerText()).trim();
+    expect(shareText).toMatch(/^Land covers \d+\.\d% of the world/);
     if (phone) await noSidewaysScroll(page);
     await page.getByTestId("adopt-next").click();
   });
 
-  await test.step("places: a position is kept, a bad line is named, a place without one waits", async () => {
+  await test.step("places: each line is read back, a bad number is named once, a place goes on the picture", async () => {
     await page
       .getByTestId("adopt-places")
-      .fill("Karo, 10, 20\nVale, 95, 20\nPort Sel, port\nThe Spire, mountain");
+      .fill("Karo, 10, 20\nVale, 95, 20\nPort Sel, port\nThe Spire, mountain\nMere");
+    const table = page.getByTestId("places-table");
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+    await expect(table.locator('tr[data-line="1"]')).toContainText("10°N 20°E");
+    await expect(table.locator('tr[data-line="3"]')).toContainText("waits for a spot");
+    await expect(table.locator('tr[data-line="4"]')).toContainText("landmark (from “mountain”)");
+    await expect(table.locator('tr[data-line="2"]')).toContainText("95 is not a latitude");
+    // The bad number is named in one place only.
+    await expect(page.getByText("95 is not a latitude")).toHaveCount(1);
+    await expect(page.getByTestId("adopt-places")).toHaveAttribute("aria-invalid", "true");
     await page.getByTestId("adopt-next").click();
-    await expect(page.getByRole("alert")).toContainText("latitude goes from");
+    await expect(page.getByRole("alert")).toContainText("Fix or delete the line marked in red (1)");
     await page
       .getByTestId("adopt-places")
-      .fill("Karo, 10, 20\nPort Sel, port\nThe Spire, mountain");
+      .fill("Karo, 10, 20\nVale, 20, 95\nPort Sel, port\nThe Spire, mountain\nMere");
+    // Put Mere on the picture: choose it in the table, then click the picture.
+    await table.locator('tr[data-line="5"]').getByTestId("place-on-picture").click();
+    await page.getByTestId("place-picture").click({ position: { x: 100, y: 50 } });
+    await expect(table.locator('tr[data-line="5"]')).toContainText("from the picture");
+    await expect(page.getByTestId("adopt-places")).toHaveValue(/Mere, \d+(\.\d)?%, \d+(\.\d)?%/);
+    if (phone) await noSidewaysScroll(page);
     await page.getByTestId("adopt-next").click();
   });
 
@@ -346,6 +400,7 @@ test("adopting an existing world: a picture, places and facts become given, the 
     await expect(review.locator('[data-given-item="fact-day"]')).toContainText("30 hours");
     await expect(review.locator('[data-given-item="fact-moons"]')).toContainText("2 moons");
     await expect(review.locator('[data-given-item="places"]')).toContainText("2 waiting");
+    await expect(page.getByTestId("adopt-flow")).toContainText("Inferred");
     if (phone) await noSidewaysScroll(page);
   });
 
@@ -359,16 +414,26 @@ test("adopting an existing world: a picture, places and facts become given, the 
     });
   });
 
+  await test.step("the places that wait are said in plain view, and counted by the badge", async () => {
+    const banner = page.getByTestId("waiting-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("2 of your places are waiting for a spot");
+    await expect(banner).toContainText("Port Sel, The Spire");
+    await expect.poll(() => count(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId("map-key")).toContainText("Your places");
+  });
+
   await test.step("what was brought is marked given, and the card lists it", async () => {
     const card = page.getByTestId("brought-card");
     await card.scrollIntoViewIfNeeded();
     await expect(card.locator('[data-given-item="crust"]')).toContainText("Given");
-    await expect(card.locator('[data-given-item="fact-day"]')).toContainText(
-      "Day length: 30 hours",
-    );
+    await expect(card.locator('[data-given-item="fact-day"]')).toContainText("Day length");
+    await expect(card.locator('[data-given-item="fact-day"]')).toContainText("30 hours");
     await expect(card.locator('[data-given-item="places"]')).toContainText(
-      "waiting for a position",
+      "Port Sel, waiting for a spot",
     );
+    await expect(card.locator('[data-given-item="places"]')).toContainText("Karo, 10°N 20°E");
+    await expect(card).toContainText("Inferred");
     if (!phone)
       await expect(
         page.locator(".ww-stage", { hasText: "Land and sea" }).locator('[data-given="given"]'),
@@ -376,7 +441,21 @@ test("adopting an existing world: a picture, places and facts become given, the 
     if (phone) await noSidewaysScroll(page);
   });
 
+  await test.step("the Given land is shown as what the picture said, with nothing to roll or replace by a preset", async () => {
+    await page.locator(".ww-stage-pick", { hasText: "Land and sea" }).first().click();
+    const land = page.getByTestId("given-land");
+    await expect(land).toBeVisible();
+    const said = /(\d+\.\d)%/.exec(shareText)![1]!;
+    const shown = /Land share: (\d+\.\d)%/.exec(await land.innerText())![1]!;
+    // The picture is fitted to the world's grid: a point or two at most, and then the stage says so.
+    expect(Math.abs(Number(shown) - Number(said))).toBeLessThan(2.5);
+    await expect(page.getByRole("button", { name: /Roll the land/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "A preset" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Unlock to change it" })).toBeVisible();
+  });
+
   await test.step("the saved record keeps what was given, locked", async () => {
+    await waitSaved(page);
     const saved = await page.request.get(`/api/p/${slug}/worlds/${id}`);
     const inputs = ((await saved.json()) as { world: { inputs: SavedInputs } }).world.inputs;
     expect(inputs.planet.dayHours).toBe(30);
@@ -386,18 +465,29 @@ test("adopting an existing world: a picture, places and facts become given, the 
         (l: { kind: string; stage: string }) => l.kind === "stage" && l.stage === "crust",
       ),
     ).toBe(true);
-    expect(inputs.userFeatures).toHaveLength(1);
+    expect(inputs.userFeatures).toHaveLength(3);
     expect(inputs.adopt.unplaced).toHaveLength(2);
   });
 
-  await test.step("the places without a position are placed when asked, and the audit finds no fault with them", async () => {
+  await test.step("the wizard finds spots by what each place is, says where, and the checks find nothing wrong with them", async () => {
+    await page.getByTestId("waiting-find").click();
+    const note = page.getByTestId("placed-note");
+    await expect(note).toContainText("Port Sel on the coast");
+    await expect(note).toContainText("The Spire on high ground");
+    await expect(page.getByTestId("waiting-banner")).toHaveCount(0);
+    // Undo is in plain view too: it brings the places back to waiting.
+    await note.getByTestId("placed-undo").click();
+    await expect(page.getByTestId("waiting-banner")).toBeVisible();
+    await page.getByTestId("waiting-find").click();
+    await expect(page.getByTestId("placed-note")).toBeVisible();
     await openPanel(page);
-    await expect(page.getByTestId("audit-waiting")).toContainText("2 places you named wait");
-    await page.getByRole("button", { name: "Find places for them" }).click();
-    await expect(page.getByTestId("audit-waiting")).toHaveCount(0);
-    await expect(
-      page.getByTestId("findings").locator('[data-finding^="surface.town-in-sea"]'),
-    ).toHaveCount(0);
+    // The run that follows the edit has finished when "Checking" has gone.
+    await expect(page.getByTestId("audit-checking")).toHaveCount(0, { timeout: 60_000 });
+    // Nothing is said about the two the wizard placed (the places the author gave may still be
+    // in the sea: they are theirs, and the checks may say so).
+    await expect(page.locator("[data-finding]", { hasText: /Port Sel|The Spire/ })).toHaveCount(0);
+    // A stage that is out of date because the places changed says so in a sentence.
+    await expect(panel(page)).not.toContainText("forced changed");
     await waitSaved(page);
     await expect
       .poll(async () => {
@@ -409,6 +499,6 @@ test("adopting an existing world: a picture, places and facts become given, the 
         ).world;
         return `${w.inputs.userFeatures.length}/${w.inputs.adopt.unplaced.length}`;
       })
-      .toBe("3/0");
+      .toBe("5/0");
   });
 });

@@ -130,6 +130,10 @@ export function WorldsPage() {
           <p className="muted">
             You can build it all in one go and then change what you like, one stage at a time.
           </p>
+          <p>
+            Already have a world, a map, a list of towns? <b>Bring an existing world</b> and the
+            wizard builds around it.
+          </p>
         </section>
       ) : (
         <ul className="worlds-list">

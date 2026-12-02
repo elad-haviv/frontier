@@ -147,6 +147,9 @@ export function useFeaturePins(
         label: r.label,
         named: r.name !== null,
         user: r.user,
+        ...(r.user && r.props["adopted"] === true
+          ? { brought: r.props["how"] === "inferred" ? ("inferred" as const) : ("given" as const) }
+          : {}),
         locked: r.locked,
         movable:
           r.geom === "point" && !r.locked && !isSpeciesKind(r.kind) && r.kind !== "holy-site",

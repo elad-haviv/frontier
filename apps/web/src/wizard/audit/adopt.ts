@@ -271,11 +271,6 @@ export function adoptWorld(plan: AdoptPlan): Adopted {
     if (plan.landImport) {
       d.stages.crust.import = plan.landImport;
       d.stages.crust.source = "import";
-      if (plan.landShare !== undefined && coversWorld(plan.landImport))
-        d.stages.crust.landFraction = Math.min(
-          1,
-          Math.max(0, Math.round(plan.landShare * 1000) / 1000),
-        );
       d.locks.push(lockStage("crust"));
       given.push({
         id: "crust",
@@ -317,6 +312,14 @@ export function adoptWorld(plan: AdoptPlan): Adopted {
           how: "inferred",
         });
     }
+
+    // What step 2 read of the picture is the land share the stage shows, when the picture is the whole world.
+    const crustPicture = d.stages.crust.source === "import" ? d.stages.crust.import : undefined;
+    if (plan.landShare !== undefined && crustPicture && coversWorld(crustPicture))
+      d.stages.crust.landFraction = Math.min(
+        1,
+        Math.max(0, Math.round(plan.landShare * 1000) / 1000),
+      );
 
     // The facts, on the solar system's own stages.
     const f = plan.facts;

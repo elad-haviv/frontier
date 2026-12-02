@@ -17,7 +17,9 @@ import {
   type Finding,
   AUDIT_RULES,
   activeRules,
+  type CheckSummary,
   badgeOf,
+  checkSummary,
   openFindings,
   runAuditSliced,
   setAside,
@@ -41,6 +43,10 @@ export interface AuditRun {
   rulesRun: number;
   /** How long the last full run took, in milliseconds. */
   ms: number | null;
+  /** What the last run looked at, level by level. */
+  summary: CheckSummary;
+  /** How many of the places the author named still wait for a spot (they count as notes in the badge). */
+  waiting: number;
   /** Runs again now. */
   rerun: () => void;
   badge: { count: number; worst: ReturnType<typeof badgeOf>["worst"] };
@@ -59,6 +65,9 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
   const [ms, setMs] = useState<number | null>(null);
   const [again, setAgain] = useState(0);
   const [checked, setChecked] = useState(false);
+  const [summary, setSummary] = useState<CheckSummary>(() =>
+    checkSummary({ inputs: state.inputs, surface: null }, []),
+  );
   const entries = useRef<{ round: number; known: Map<string, boolean> }>({
     round: -1,
     known: new Map(),
@@ -109,6 +118,7 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
       );
       if (stop || !found) return;
       setAll(found);
+      setSummary(checkSummary(ctx, found));
       setChecked(!!frame);
       setMs(Math.max(1, Math.round(performance.now() - t1 - yielded)));
       setRunning(false);
@@ -126,7 +136,12 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
   }, []);
   const open = useMemo(() => openFindings(inputs, all), [inputs, all]);
   const aside = useMemo(() => setAside(inputs, all), [inputs, all]);
-  const badge = useMemo(() => badgeOf(open), [open]);
+  const waiting = inputs.adopt?.unplaced.length ?? 0;
+  // A place that waits for a spot is a note, so the badge never reads nothing while one does.
+  const badge = useMemo(() => {
+    const b = badgeOf(open);
+    return waiting > 0 ? { count: b.count + waiting, worst: b.worst ?? ("note" as const) } : b;
+  }, [open, waiting]);
   return {
     all,
     open,
@@ -136,6 +151,8 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
     surfaceChecked: checked,
     rulesRun: activeRules(inputs).length || AUDIT_RULES.length,
     ms,
+    summary,
+    waiting,
     rerun,
     badge,
   };
@@ -146,6 +163,22 @@ export interface AuditUi {
   run: AuditRun;
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** The places the author named that wait for a spot. */
+  waiting: readonly { id: string; name: string; kind: string; role?: string | undefined }[];
+  /** Lets the wizard choose spots for them. */
+  placeAll: () => void;
+  /** The author is placing them by clicking on the map: the next click puts the first one. */
+  picking: boolean;
+  setPicking: (on: boolean) => void;
+  placeNext: (at: readonly [number, number, number]) => void;
+  /** What the wizard did, said after the fact, with its Undo. */
+  placed: { text: string; at: [number, number, number][] } | null;
+  dismissPlaced: () => void;
+  undoPlaced: () => void;
+  /** The place "Go to the place" turned the map to. */
+  spot: { label: string; severity: "problem" | "warning" | "note"; key: string } | null;
+  /** Reopens the checks where the author left them (set while the panel is closed after a Go). */
+  checksBack: (() => void) | null;
 }
 
 export const AuditCtx = createContext<AuditUi | null>(null);

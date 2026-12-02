@@ -181,7 +181,11 @@ export function SpaceScreen({
   const [to, setTo] = useState("");
   const [tripFrom, setTripFrom] = useState(HOME_STAR_ID);
   const [tripTo, setTripTo] = useState("");
-  const [selPlane, setSelPlane] = useState(PRIME_PLANE);
+  const [selPlane, setSelPlane] = useState(
+    () =>
+      (first === "planes" ? new URLSearchParams(window.location.search).get("ref") : null) ??
+      PRIME_PLANE,
+  );
   const [selPortal, setSelPortal] = useState("");
   const [selEvent, setSelEvent] = useState("");
 

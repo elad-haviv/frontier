@@ -328,7 +328,9 @@ export function auditImport(p: ImportPicture, a: AuditInput): AuditItem[] {
     const s = poleShare(from);
     out.push({
       id,
-      text: `Near the ${name} pole: mostly ${s >= 0.5 ? "land" : "sea"} (${Math.round(s * 100)}% land).`,
+      text: `Near the ${name} pole: ${
+        s === 0 ? "no land" : s < 0.3 ? "mostly sea" : s > 0.7 ? "mostly land" : "land and sea"
+      } (${Math.round(s * 100)}% land).`,
       level: s >= 0.5 ? "note" : "ok",
     });
   };

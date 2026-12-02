@@ -1,20 +1,36 @@
-/** The World-lint button with its count, in the header of every level. */
-import { ListChecks } from "lucide-react";
+/** The Checks button with its count, in the header of every level. */
+import { Check, Eye, ListChecks, OctagonX, TriangleAlert } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
+import type { Severity } from "../../../wizard/audit/index.ts";
 import { useAuditUi } from "./auditStore.tsx";
 
+/** One icon for each way of being wrong, so the three differ in shape and not in colour alone. */
+export function SeverityIcon({ severity }: { severity: Severity }) {
+  return (
+    <Icon
+      icon={severity === "problem" ? OctagonX : severity === "warning" ? TriangleAlert : Eye}
+      size="sm"
+      className="ww-sev-icon"
+    />
+  );
+}
+
 /**
- * `surface`: the header of the surface has no room for it on a phone, where the same count and the
- * same panel are the "World-lint" row under the pipeline.
+ * `surface`: on the surface the badge sits in the row of the seed, undo and redo. On a phone it is
+ * the icon alone, with the count in a small circle, so there is a count on the screen used most.
  */
 export function LintBadge({ surface = false }: { surface?: boolean }) {
   const ui = useAuditUi();
   if (!ui) return null;
   const { count, worst } = ui.run.badge;
+  const problems = ui.run.open.filter((f) => f.severity === "problem").length;
   const said =
     count === 0
-      ? "World-lint: nothing to report"
-      : `World-lint: ${count} ${count === 1 ? "thing" : "things"} to look at`;
+      ? "Checks: all clear"
+      : `Checks: ${count} ${count === 1 ? "thing" : "things"} to look at${
+          problems > 0 ? `, ${problems} cannot be true` : ""
+        }`;
+  const checking = ui.run.running && ui.run.all.length === 0 && ui.run.ms === null;
   return (
     <button
       type="button"
@@ -30,7 +46,16 @@ export function LintBadge({ surface = false }: { surface?: boolean }) {
       <Icon icon={ListChecks} size="sm" />
       <span className="ww-lint-word">Checks</span>
       <b className="ww-lint-count" aria-hidden="true">
-        {ui.run.running && ui.run.all.length === 0 ? "…" : count}
+        {checking ? (
+          "…"
+        ) : count === 0 ? (
+          <Icon icon={Check} size="sm" />
+        ) : (
+          <>
+            {worst && <SeverityIcon severity={worst} />}
+            {count}
+          </>
+        )}
       </b>
     </button>
   );

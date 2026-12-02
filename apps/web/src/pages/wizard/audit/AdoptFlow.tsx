@@ -4,14 +4,17 @@
  * the day), and a wizard world is built around it: what is brought is given, the rest is made to fit,
  * and nothing is changed without asking.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiFailure } from "../../../api.ts";
 import { useProjectWork } from "../../../projectWork.ts";
 import {
   type AdoptPlan,
   type PlaceLine,
+  type PlaceRow,
   adoptWorld,
+  degreesOnPicture,
   parsePlaces,
+  whereWords,
 } from "../../../wizard/audit/index.ts";
 import { recordOf } from "../session.ts";
 import {
@@ -20,13 +23,16 @@ import {
   auditImport,
   boxProblem,
   detectSeaGrey,
+  landShare,
   makeRef,
+  previewPixels,
   pictureHash,
   seaLevelFor,
 } from "../tools/importModel.ts";
 import type { ImportPicture } from "../tools/importModel.ts";
 import { decodePicture, keepPicture } from "../tools/importPicture.ts";
 import { AuditList, Preview } from "../tools/ImportUi.tsx";
+import { GivenChip } from "../PipelinePanel.tsx";
 import "../wizard.css";
 import "../tools/tools.css";
 import "./audit.css";
@@ -54,9 +60,12 @@ export function AdoptFlow({
   onDone: (worldId: string) => void;
 }) {
   const work = useProjectWork();
-  const [name, setName] = useState("My world");
+  const [name, setName] = useState("");
   const [have, setHave] = useState({ picture: false, places: false, facts: false });
   const [step, setStep] = useState<Step>("start");
+  const [placing, setPlacing] = useState<number | null>(null);
+  const [placesNote, setPlacesNote] = useState<string | null>(null);
+  const textArea = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -109,12 +118,35 @@ export function AdoptFlow({
   const heightsOk = Number.isFinite(black) && Number.isFinite(white) && white > black;
 
   const parsed = useMemo(() => parsePlaces(text), [text]);
+  const havePicture = have.picture && !!picture;
+  // How each line was read: a spot on the picture is turned into degrees by the picture's frame.
+  const rows: (PlaceRow & { degrees?: { lat: number; lon: number } })[] = useMemo(
+    () =>
+      parsed.rows.map((r) => {
+        if (!r.where || !("xPct" in r.where)) return r;
+        if (!havePicture)
+          return {
+            ...r,
+            where: null,
+            problem: `"${r.name}": a spot on the picture needs the picture from step 2. Write latitude and longitude, or leave the position out.`,
+          };
+        return { ...r, degrees: degreesOnPicture(boxNums, r.where.xPct, r.where.yPct) };
+      }),
+    // boxNums is rebuilt each render from the strings.
+    [parsed.rows, havePicture, partial, box],
+  );
+  const badRows = rows.filter((r) => r.problem);
   const places: PlaceLine[] = useMemo(
     () => [
-      ...parsed.lines,
+      ...parsed.lines.flatMap((l) => {
+        if (l.xPct === undefined || l.yPct === undefined) return [l];
+        if (!havePicture) return [];
+        const { lat, lon } = degreesOnPicture(boxNums, l.xPct, l.yPct);
+        return [{ ...l, xPct: undefined, yPct: undefined, lat, lon }];
+      }),
       ...entries.map((e) => ({ name: e.title, kind: entryKind, entryPath: e.path })),
     ],
-    [parsed.lines, entries, entryKind],
+    [parsed.lines, entries, entryKind, havePicture, partial, box],
   );
 
   const factsBad = (): string | null => {
@@ -175,6 +207,9 @@ export function AdoptFlow({
     return {
       name: name.trim() || "My world",
       seed: 1 + Math.floor(Math.random() * 999_999),
+      ...(have.picture && picture && !boxBad && (kind === "landmask" || (takeMask && heightsOk))
+        ? { landShare: landShare(picture, boxNums, kind === "landmask" ? threshold : seaGrey) }
+        : {}),
       ...(have.picture && picture
         ? kind === "landmask"
           ? {
@@ -227,8 +262,8 @@ export function AdoptFlow({
       if (kind === "heightmap" && !heightsOk) return "White must be higher than black.";
     }
     if (step === "places") {
-      if (parsed.problems.length > 0) return parsed.problems[0]!.message;
-      if (places.length === 0) return "Write at least one place, or pick an entry.";
+      if (places.length === 0 && badRows.length === 0)
+        return "Write at least one place, or pick an entry.";
     }
     if (step === "facts") {
       const f = factsBad();
@@ -271,14 +306,54 @@ export function AdoptFlow({
     setFound(r.results.slice(0, 12).map((x) => ({ path: x.path, title: x.title })));
   }
 
+  const ratio = picture ? picture.width / picture.height : 2;
+  const oddShape = !!picture && !partial && (ratio < 1.8 || ratio > 2.2);
+  const stepNo = at + 1;
+
+  /** The next click on the picture puts the waiting place of line `placing` there. */
+  function putOnPicture(xPct: number, yPct: number) {
+    if (placing === null) return;
+    const row = parsed.rows.find((r) => r.line === placing);
+    if (!row) return setPlacing(null);
+    const lines = text.split(/\r?\n/);
+    const x = Math.round(xPct * 10) / 10;
+    const y = Math.round(yPct * 10) / 10;
+    lines[placing - 1] = `${row.name}${row.kindWord ? `, ${row.kindWord}` : ""}, ${x}%, ${y}%`;
+    setText(lines.join("\n"));
+    setPlacing(null);
+  }
+
+  const goNext = () => {
+    if (step === "places" && badRows.length > 0) {
+      setPlacesNote(
+        `Fix or delete the line${badRows.length === 1 ? "" : "s"} marked in red (${badRows.length}).`,
+      );
+      document.getElementById(`adopt-row-${badRows[0]!.line}`)?.focus();
+      return;
+    }
+    const p = problemHere();
+    if (p) return setError(p);
+    setError(null);
+    setPlacesNote(null);
+    setStep(steps[at + 1]!);
+  };
+
   return (
     <section className="ww-adopt" aria-label="Bring an existing world" data-testid="adopt-flow">
       <h1>Bring an existing world</h1>
-      <p className="muted">
-        Tell the wizard what you already have. What you bring is kept exactly as it is and marked
-        <b> Given</b>; the wizard makes the rest to fit it. Nothing you bring is changed without
-        asking.
+      {step === "start" ? (
+        <p className="muted">
+          Tell the wizard what you already have. What you bring is kept exactly as it is and marked{" "}
+          <b>Given</b>; the wizard makes the rest to fit it. Nothing you bring is changed without
+          asking.
+        </p>
+      ) : null}
+      <p className="ww-adopt-stepline" data-testid="adopt-stepline">
+        Step {stepNo} of {steps.length}: {STEP_TITLES[step]}
       </p>
+      <div className="ww-adopt-progress" aria-hidden="true">
+        <i style={{ width: `${(stepNo / steps.length) * 100}%` }} />
+      </div>
       <ol className="ww-adopt-steps" aria-label="Steps">
         {steps.map((s, i) => (
           <li key={s} aria-current={s === step ? "step" : undefined}>
@@ -296,6 +371,7 @@ export function AdoptFlow({
                 type="text"
                 value={name}
                 maxLength={120}
+                placeholder="e.g. Avalon"
                 onChange={(e) => setName(e.target.value)}
                 data-testid="adopt-name"
               />
@@ -321,7 +397,9 @@ export function AdoptFlow({
                   onChange={(e) => setHave({ ...have, places: e.target.checked })}
                 />
                 <span>
-                  <b>Places</b>: a list of towns and landmarks, and entries of your library.
+                  <b>Places</b>: a list of towns and landmarks, and entries of your library. Entries
+                  you pick are linked to their place on the map; the entries themselves are not
+                  changed.
                 </span>
               </label>
               <label>
@@ -345,6 +423,33 @@ export function AdoptFlow({
 
         {step === "picture" && (
           <>
+            <fieldset className="ww-frame-cards">
+              <legend>What does your map show?</legend>
+              <label className={`ww-card-radio${!partial ? " is-on" : ""}`}>
+                <input
+                  type="radio"
+                  name="frame"
+                  checked={!partial}
+                  data-testid="frame-whole"
+                  onChange={() => setPartial(false)}
+                />
+                <b>My map shows the whole world</b>
+                <span>
+                  A flat world map, about twice as wide as tall. The left and right edges meet.
+                </span>
+              </label>
+              <label className={`ww-card-radio${partial ? " is-on" : ""}`}>
+                <input
+                  type="radio"
+                  name="frame"
+                  checked={partial}
+                  data-testid="frame-part"
+                  onChange={() => setPartial(true)}
+                />
+                <b>My map shows one part of the world</b>
+                <span>A continent or a region. You say where it lies.</span>
+              </label>
+            </fieldset>
             <div className="ww-seg" role="group" aria-label="What the picture is">
               {(["landmask", "heightmap"] as const).map((k) => (
                 <button
@@ -365,7 +470,14 @@ export function AdoptFlow({
                 ? "White is land, black is sea. A coloured map image works too: it is read as greys."
                 : "Greys are heights: black the lowest, white the highest."}
             </p>
-            <div>
+            <label
+              className="ww-drop"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void choose(e.dataTransfer.files?.[0] ?? null);
+              }}
+            >
               <input
                 ref={fileInput}
                 type="file"
@@ -374,14 +486,56 @@ export function AdoptFlow({
                 data-testid="adopt-file"
                 onChange={(e) => void choose(e.target.files?.[0] ?? null)}
               />
-            </div>
+              {file ? (
+                <span>
+                  <b>{file.name}</b> <u>Change</u>
+                </span>
+              ) : (
+                <span>
+                  Drop your map here, or <u>choose a file</u> (PNG, JPEG or WebP)
+                </span>
+              )}
+            </label>
+            {oddShape && picture && (
+              <p className="ww-adopt-note" data-testid="odd-shape">
+                This picture is {picture.width} by {picture.height}, {ratio.toFixed(2)} times as
+                wide as tall, not 2. A whole-world map is usually twice as wide as tall. Is it one
+                part of the world?{" "}
+                <button type="button" className="ww-linklike" onClick={() => setPartial(true)}>
+                  Yes, it is one part
+                </button>
+              </p>
+            )}
             {picture && (
               <>
-                <Preview
-                  picture={picture}
-                  kind={kind}
-                  cut={kind === "landmask" ? threshold : seaGrey}
-                />
+                <div className="ww-preview-wrap">
+                  <Preview
+                    picture={picture}
+                    kind={kind}
+                    cut={kind === "landmask" ? threshold : seaGrey}
+                  />
+                  {!boxBad &&
+                    [60, 30, 0, -30, -60].map((lat) => {
+                      const top =
+                        ((boxNums.latMaxDeg - lat) / (boxNums.latMaxDeg - boxNums.latMinDeg)) * 100;
+                      return top > 1 && top < 99 ? (
+                        <i
+                          key={lat}
+                          className="ww-lat-line"
+                          style={{ top: `${top}%` }}
+                          data-lat={lat}
+                        >
+                          <span>
+                            {lat === 0 ? "Equator" : `${Math.abs(lat)}°${lat > 0 ? "N" : "S"}`}
+                          </span>
+                        </i>
+                      ) : null;
+                    })}
+                </div>
+                <p className="ww-hint">
+                  The picture is wrapped round the world: its left and right edges meet, and its top
+                  row becomes the north pole.
+                </p>
                 {kind === "landmask" ? (
                   <label>
                     <span>Land is brighter than {Math.round(threshold * 100)}%</span>
@@ -429,18 +583,13 @@ export function AdoptFlow({
                         checked={takeMask}
                         onChange={(e) => setTakeMask(e.target.checked)}
                       />
-                      <span>Read the land and sea from it too (marked Inferred)</span>
+                      <span>
+                        Read the land and sea from it too (marked <b>Inferred</b>: worked out from
+                        what you brought)
+                      </span>
                     </label>
                   </div>
                 )}
-                <label className="ww-adopt-checks">
-                  <input
-                    type="checkbox"
-                    checked={partial}
-                    onChange={(e) => setPartial(e.target.checked)}
-                  />
-                  <span>The picture covers only a part of the world</span>
-                </label>
                 {partial && (
                   <div className="ww-adopt-grid">
                     {(
@@ -474,22 +623,127 @@ export function AdoptFlow({
             <label>
               <span>A list of places, one a line</span>
               <textarea
+                ref={textArea}
                 value={text}
                 placeholder={"Aldmere, town\nThe Spire, mountain\nKaro, 31.2N, 12E"}
                 data-testid="adopt-places"
-                onChange={(e) => setText(e.target.value)}
+                aria-invalid={badRows.length > 0}
+                aria-describedby="adopt-places-hint adopt-places-problems"
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setPlacesNote(null);
+                }}
               />
             </label>
-            <p className="ww-hint">
-              Write <code>Name</code>, <code>Name, kind</code> or{" "}
-              <code>Name, latitude, longitude</code>. A place with a position goes exactly there. A
-              place without one waits, and the wizard finds a place for it once the world is built.
+            <p className="ww-hint" id="adopt-places-hint">
+              One place a line: <code>Name</code>, <code>Name, kind</code> (town, port, mountain…),
+              or <code>Name, latitude, longitude</code> (<code>31.2N, 12E</code> works too).
+              {havePicture ? (
+                <>
+                  {" "}
+                  Or <code>Name, x%, y%</code> for where it is on your picture (
+                  <code>Karo, 30%, 40%</code> is 30% across and 40% down).
+                </>
+              ) : null}{" "}
+              Leave the position out if you don&rsquo;t know it; you can place it later.
             </p>
-            {parsed.problems.map((p) => (
-              <p key={p.line} className="ww-adopt-bad">
-                Line {p.line}: {p.message}
-              </p>
-            ))}
+            <p
+              id="adopt-places-problems"
+              className={badRows.length > 0 ? "ww-adopt-bad" : "ww-sr"}
+              data-testid="places-summary"
+            >
+              {badRows.length > 0
+                ? `${badRows.length} ${badRows.length === 1 ? "line" : "lines"} could not be read.`
+                : ""}
+            </p>
+            {rows.length > 0 && (
+              <table className="ww-readback" data-testid="places-table">
+                <caption>How each line was read</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Line</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Where</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr
+                      key={r.line}
+                      id={`adopt-row-${r.line}`}
+                      tabIndex={-1}
+                      data-line={r.line}
+                      className={r.problem ? "is-bad" : undefined}
+                    >
+                      <td>{r.line}</td>
+                      <td>{r.name}</td>
+                      <td>
+                        {r.kind === "settlement" ? "town" : "landmark"}
+                        {r.kindWord ? ` (from \u201c${r.kindWord}\u201d)` : ""}
+                      </td>
+                      <td>
+                        {r.problem ? (
+                          <span className="ww-adopt-bad">not read: {r.problem}</span>
+                        ) : r.degrees ? (
+                          `${whereWords({ where: r.degrees })} (from the picture)`
+                        ) : (
+                          <>
+                            {whereWords(r)}
+                            {!r.where && havePicture && picture && (
+                              <>
+                                {" "}
+                                <button
+                                  type="button"
+                                  className="ww-linklike"
+                                  data-testid="place-on-picture"
+                                  aria-pressed={placing === r.line}
+                                  onClick={() => setPlacing(placing === r.line ? null : r.line)}
+                                >
+                                  Place on the picture
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {havePicture && picture && rows.some((r) => !r.problem) && (
+              <PlacePicture
+                picture={picture}
+                kind={kind}
+                cut={kind === "landmask" ? threshold : seaGrey}
+                dots={rows.flatMap((r) =>
+                  r.where && "xPct" in r.where
+                    ? [{ x: r.where.xPct, y: r.where.yPct, name: r.name }]
+                    : r.where && "lat" in r.where
+                      ? [
+                          {
+                            x:
+                              ((r.where.lon - boxNums.lonMinDeg) /
+                                (boxNums.lonMaxDeg - boxNums.lonMinDeg)) *
+                              100,
+                            y:
+                              ((boxNums.latMaxDeg - r.where.lat) /
+                                (boxNums.latMaxDeg - boxNums.latMinDeg)) *
+                              100,
+                            name: r.name,
+                          },
+                        ]
+                      : [],
+                )}
+                waiting={
+                  placing !== null
+                    ? (parsed.rows.find((r) => r.line === placing)?.name ?? null)
+                    : null
+                }
+                onPick={putOnPicture}
+              />
+            )}
             <label>
               <span>Entries of your library that are places</span>
               <input
@@ -500,6 +754,10 @@ export function AdoptFlow({
                 onChange={(e) => void search(e.target.value)}
               />
             </label>
+            <p className="ww-hint">
+              Entries you pick are linked to their place on the map; the entries themselves are not
+              changed.
+            </p>
             {found.length > 0 && (
               <ul className="ww-adopt-list ww-adopt-found" aria-label="Entries found">
                 {found.map((f) => (
@@ -548,7 +806,7 @@ export function AdoptFlow({
 
         {step === "facts" && (
           <>
-            <p className="ww-hint">Fill in what you know; leave the rest blank to have it made.</p>
+            <p className="ww-hint">Fill in what you know. The wizard makes up the rest to fit.</p>
             <div className="ww-adopt-grid">
               <label>
                 <span>Length of the day (hours)</span>
@@ -592,25 +850,25 @@ export function AdoptFlow({
 
         {step === "review" && (
           <>
-            <h2>Here is what the world will be built around</h2>
+            <h2>The wizard will build your world around these</h2>
             {preview.length === 0 ? (
               <p>Nothing yet: go back and say what you have.</p>
             ) : (
               <ul className="ww-adopt-list" data-testid="adopt-review">
                 {preview.map((g) => (
                   <li key={g.id} data-given-item={g.id}>
-                    <span className={`ww-given is-${g.how}`}>
-                      {g.how === "given" ? "Given" : "Inferred"}
-                    </span>
+                    <GivenChip how={g.how} />
                     <span>{g.label}</span>
                   </li>
                 ))}
               </ul>
             )}
             <p className="ww-hint">
-              Given things are locked: a picture&rsquo;s stage, your places, the facts on the solar
-              system. A run never changes them. Everything else is made from the seed to fit them,
-              and you can look at it, change it or run it again. The world is built when it opens.
+              <b>Given</b>: what you brought. It is kept exactly and locked; no run changes it, and
+              the wizard asks before any fix touches it. <b>Inferred</b>: worked out from what you
+              brought, like the coast read from your height map. The rest of the world is made to
+              fit these. You can look at it, change it or make it again. Building takes a few
+              seconds after you press Build the world.
             </p>
           </>
         )}
@@ -630,18 +888,13 @@ export function AdoptFlow({
             Back
           </button>
         )}
+        {placesNote && step === "places" && (
+          <span className="ww-adopt-bad ww-nav-note" role="alert">
+            {placesNote}
+          </span>
+        )}
         {step !== "review" ? (
-          <button
-            type="button"
-            className="primary"
-            data-testid="adopt-next"
-            onClick={() => {
-              const p = problemHere();
-              if (p) return setError(p);
-              setError(null);
-              setStep(steps[at + 1]!);
-            }}
-          >
+          <button type="button" className="primary" data-testid="adopt-next" onClick={goNext}>
             Next
           </button>
         ) : (
@@ -652,10 +905,93 @@ export function AdoptFlow({
             disabled={working || preview.length === 0}
             onClick={() => void create()}
           >
-            {working ? "Making the world…" : "Make the world"}
+            {working ? "Making the world…" : "Build the world"}
           </button>
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The picture, with the places that are on it as dots. While a waiting place is chosen, the next
+ * click on the picture sets where it goes (as a share across and down).
+ */
+function PlacePicture({
+  picture,
+  kind,
+  cut,
+  dots,
+  waiting,
+  onPick,
+}: {
+  picture: ImportPicture;
+  kind: "landmask" | "heightmap";
+  cut: number;
+  dots: { x: number; y: number; name: string }[];
+  waiting: string | null;
+  onPick: (xPct: number, yPct: number) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = canvas.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const p = previewPixels(picture, kind, cut, 560);
+    cv.width = p.width;
+    cv.height = p.height;
+    ctx.putImageData(
+      new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height),
+      0,
+      0,
+    );
+    for (const d of dots) {
+      const x = (d.x / 100) * p.width;
+      const y = (d.y / 100) * p.height;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x + 7, y);
+      ctx.lineTo(x, y + 7);
+      ctx.lineTo(x - 7, y);
+      ctx.closePath();
+      ctx.fillStyle = "#c2641a";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(10,14,20,0.85)";
+      ctx.strokeText(d.name, x + 10, y + 4);
+      ctx.fillStyle = "#fff";
+      ctx.fillText(d.name, x + 10, y + 4);
+    }
+  }, [picture, kind, cut, dots]);
+  return (
+    <figure className={`ww-place-picture${waiting ? " is-placing" : ""}`}>
+      <canvas
+        ref={canvas}
+        data-testid="place-picture"
+        role="img"
+        aria-label={
+          waiting
+            ? `Your picture. Click where ${waiting} goes.`
+            : "Your picture, with your places on it"
+        }
+        onClick={(e) => {
+          if (!waiting) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          onPick(
+            Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)),
+            Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)),
+          );
+        }}
+      />
+      <figcaption>
+        {waiting
+          ? `Click on the picture where ${waiting} goes.`
+          : "Your picture, with the places that have a spot. Choose Place on the picture in the table to put a waiting place on it."}
+      </figcaption>
+    </figure>
   );
 }

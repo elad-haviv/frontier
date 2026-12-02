@@ -144,7 +144,7 @@ describe("the audit", () => {
     expect(find(items, "land")!.text).toMatch(/^Land covers 50\.0% of the world/);
     expect(find(items, "north")!.text).toMatch(/^Near the north pole: mostly land \(100% land\)/);
     expect(find(items, "north")!.level).toBe("note");
-    expect(find(items, "south")!.text).toMatch(/^Near the south pole: mostly sea \(0% land\)/);
+    expect(find(items, "south")!.text).toMatch(/^Near the south pole: no land \(0% land\)/);
   });
 
   it("gives the land share of a picture at a cut, to show beside the slider", () => {

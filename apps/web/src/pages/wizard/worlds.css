@@ -20,6 +20,40 @@
 .worlds-head {
   flex-wrap: wrap;
 }
+.worlds-adopt {
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.worlds-adopt:hover {
+  border-color: var(--accent);
+}
+@media (max-width: 48rem) {
+  .worlds-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .worlds-grow {
+    display: none;
+  }
+  .worlds-new,
+  .worlds-adopt {
+    width: 100%;
+    justify-content: center;
+    min-height: 2.75rem;
+  }
+  .worlds-new {
+    order: 2;
+  }
+  .worlds-adopt {
+    order: 3;
+  }
+}
 .worlds-empty {
   margin: 2rem 0;
   padding: 1.2rem;

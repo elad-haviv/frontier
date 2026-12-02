@@ -92,6 +92,8 @@ export function SystemScreen({
   onEditSky,
   onOpenCard,
   startSky = false,
+  startStage,
+  startRef,
 }: {
   session: WizardSession;
   state: SessionState;
@@ -103,6 +105,9 @@ export function SystemScreen({
   onEditSky?: () => void;
   /** Open on the sky view (from the space level's "See this sky"). */
   startSky?: boolean;
+  /** Open on this stage ("moons", "planets", "card", "small"), with this body picked (from the checks' "Go to the place"). */
+  startStage?: string | null;
+  startRef?: string | null;
   /** To the surface level's planet card. */
   onOpenCard: () => void;
 }) {
@@ -112,16 +117,27 @@ export function SystemScreen({
   const host = hostOf(system);
   const rows = systemStageRows(system);
 
-  const [selected, setSelected] = useState<string>(startSky ? host.id : "star");
-  const [stage, setStage] = useState<StageKey>(startSky ? "clock" : "star");
+  const wantStage = (["star", "planets", "card", "moons", "small", "clock"] as const).find(
+    (k) => k === startStage,
+  );
+  const [selected, setSelected] = useState<string>(
+    startSky
+      ? host.id
+      : wantStage === "planets" && startRef && system.planets.some((p) => p.id === startRef)
+        ? startRef
+        : wantStage && wantStage !== "star"
+          ? host.id
+          : "star",
+  );
+  const [stage, setStage] = useState<StageKey>(startSky ? "clock" : (wantStage ?? "star"));
   const [simple, setSimple] = useState(readSimple);
   const [scaleMode, setScaleMode] = useState<ScaleMode>("readable");
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]["id"]>("month");
   const [placing, setPlacing] = useState(false);
-  const [moonSel, setMoonSel] = useState("");
-  const [smallSel, setSmallSel] = useState("");
+  const [moonSel, setMoonSel] = useState(wantStage === "moons" ? (startRef ?? "") : "");
+  const [smallSel, setSmallSel] = useState(wantStage === "small" ? (startRef ?? "") : "");
   const sky = useSkyState();
   const reduced = useReducedMotion();
   const heading = useRef<HTMLHeadingElement>(null);
