@@ -33,7 +33,9 @@ import {
   type PlateInfo,
   boundaryLengths,
   landChange,
+  plateAt,
   plateLabel,
+  plateOutline,
   platesOfFrame,
   presentStep,
   snapshotCount,
@@ -91,6 +93,37 @@ describe("the screen's tectonics", () => {
     expect(tectonicsDraw(null, null)).toBe(NO_TECTONICS);
     const inferred = tectonicsDraw(await frameOf("inferred"), null);
     expect(inferred.lines.length).toBeGreaterThan(3);
+  });
+
+  it("finds the plate under a point of the map, and outlines the open plate at the step shown", async () => {
+    const f = await frameOf("forward");
+    const plates = platesOfFrame(f);
+    // A point inside a plate reads as that plate, today and at the start of the history.
+    for (const step of [null, 0]) {
+      const map = (
+        step === null ? f.rasters["plates.id"] : f.rasters["plates.snap.plate.00"]
+      ) as Uint8Array;
+      const grid = makeGrid(f.n);
+      const cell = map.findIndex((v) => v === plates[2]!.index);
+      const at: [number, number, number] = [grid.x[cell]!, grid.y[cell]!, grid.z[cell]!];
+      expect(plateAt(f, step, at)).toBe(plates[2]!.index);
+      const rings = plateOutline(f, step, plates[2]!.index);
+      expect(rings.length).toBeGreaterThan(0);
+      // Each ring is closed, so the line goes all the way round.
+      for (const r of rings) expect(r[r.length - 1]).toEqual(r[0]);
+    }
+    // The outline moves with the plate over the history.
+    expect(JSON.stringify(plateOutline(f, 0, plates[2]!.index))).not.toBe(
+      JSON.stringify(plateOutline(f, null, plates[2]!.index)),
+    );
+    // No row open: nothing is outlined. A row open: its plate is, and nothing else changes.
+    const plain = tectonicsDraw(f, null);
+    const open = tectonicsDraw(f, null, plates[2]!.index);
+    expect(plain.outline).toEqual([]);
+    expect(open.outline).toEqual(plateOutline(f, null, plates[2]!.index));
+    expect(open.lines).toEqual(plain.lines);
+    expect(plateAt(null, null, [0, 0, 1])).toBeNull();
+    expect(plateOutline(f, null, 99)).toEqual([]);
   });
 
   it("is a layer with a key, shown where there is data, and drawn from the plates and their crust", async () => {
