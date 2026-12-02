@@ -1,4 +1,6 @@
 /** The Checks button with its count, in the header of every level. */
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Eye, ListChecks, OctagonX, TriangleAlert } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import type { Severity } from "../../../wizard/audit/index.ts";
@@ -59,4 +61,17 @@ export function LintBadge({ surface = false }: { surface?: boolean }) {
       </b>
     </button>
   );
+}
+
+/**
+ * On a phone the badge floats over the map's corner (inside the map, so it adds no row to the header
+ * or the toolbar and takes nothing from the map's height).
+ */
+export function MapCornerBadge() {
+  const [map, setMap] = useState<Element | null>(null);
+  useEffect(() => {
+    const found = document.querySelector(".ww-center .ww-map");
+    if (found !== map) setMap(found);
+  });
+  return map ? createPortal(<LintBadge surface />, map) : null;
 }

@@ -29,7 +29,7 @@ import { PlanetCard } from "./PlanetCard.tsx";
 import { AuditHost, type GoRef } from "./audit/AuditHost.tsx";
 import type { Where } from "../../wizard/audit/index.ts";
 import { useAuditUi } from "./audit/auditStore.tsx";
-import { LintBadge } from "./audit/LintBadge.tsx";
+import { LintBadge, MapCornerBadge } from "./audit/LintBadge.tsx";
 import { BroughtCard } from "./audit/BroughtCard.tsx";
 import { MapKey, WaitingBanner } from "./audit/WaitingBanner.tsx";
 import { type CrossRow, PipelinePanel } from "./PipelinePanel.tsx";
@@ -1548,7 +1548,6 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                 ) : (
                   <Seg label="Overlays" items={overlayItems} />
                 )}
-                {phone && <LintBadge surface />}
                 {/* Extension point: other parts of the wizard add their tools here. */}
                 <div className="ww-toolbar-slot" data-slot="toolbar">
                   {extensions.map((x) => (
@@ -1558,6 +1557,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               </div>
             </div>
 
+            {phone && <MapCornerBadge />}
             <MapView
               frame={shown}
               compare={compare ? { before: compare.before, after: compare.after } : null}

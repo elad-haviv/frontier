@@ -663,6 +663,14 @@
   cursor: pointer;
 }
 
+/* On a phone the badge floats over the map's corner, so it adds no row to the header. */
+.ww-map > .ww-lint-badge {
+  z-index: 4;
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
 @media (max-width: 48rem) {
   .ww-lint-badge.is-on-surface {
     position: relative;
