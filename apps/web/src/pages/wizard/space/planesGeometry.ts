@@ -75,8 +75,26 @@ export function portalDot(a: Pt, b: Pt, c: Curve, labels: readonly Box[]): Pt {
       if (!labels.some((l) => near(p, l, d))) return p;
     }
   }
-  return curvePoint(a, b, c, 0.5);
+  // No clear place: the point of the line that lies furthest from every name and body.
+  let best = curvePoint(a, b, c, 0.5);
+  let bestD = -Infinity;
+  for (let i = 3; i <= 17; i++) {
+    const p = curvePoint(a, b, c, i / 20);
+    const d = Math.min(...labels.map((l) => boxDist(p, l)), 99);
+    if (d > bestD + 1e-9) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
 }
+
+/** The distance from a point to a box (0 inside). */
+const boxDist = (p: Pt, b: Box): number =>
+  Math.hypot(
+    Math.max(b.x - p[0], 0, p[0] - (b.x + b.w)),
+    Math.max(b.y - p[1], 0, p[1] - (b.y + b.h)),
+  );
 
 /** The name goes above its plane when more of its lines leave below, else below. */
 export function labelAbove(centre: Pt, ends: readonly Pt[]): boolean {

@@ -82,17 +82,29 @@ export function NeighbourMap({
     const taken: Rect[] = stars.map((s) =>
       dotBox(s.x * k, screenY(s.y) * k, radiusOfStar(s) + 0.9),
     );
+    const ringAt = new Map<number, { x: number; y: number }>();
     for (const r of rings) {
-      const w = nameBox(0, 0, `${r} light-years`.length, fs * 1.05).w;
-      const x0 = Math.min(r * k * Math.SQRT1_2 + 0.8, 53.5 - w);
-      taken.push({ x: x0, y: -r * k * Math.SQRT1_2 - fs, w, h: fs + 1 });
+      const chars = `${r} light-years`.length;
+      // On the ring, up and to the right by preference; a place off the dots, inside the picture.
+      const tries: [number, number][] = [
+        -45, -35, -55, -25, -65, -15, -75, 30, 40, 20, -105, -135,
+      ].map((deg) => {
+        const a = (deg * Math.PI) / 180;
+        return [r * k * Math.cos(a), r * k * Math.sin(a) + fs * 0.35] as [number, number];
+      });
+      const spot = pickSpot(tries, chars, fs * 1.05, taken, bounds);
+      if (spot) {
+        ringAt.set(r, { x: spot.x, y: spot.y });
+        taken.push(spot.box);
+      }
     }
     const out: {
+      rings: Map<number, { x: number; y: number }>;
       dist?: Spot | undefined;
       distText?: string;
       home?: Spot | undefined;
       sel?: Spot | undefined;
-    } = {};
+    } = { rings: ringAt };
     if (home && sel) {
       const mx = ((home.x + sel.x) / 2) * k;
       const my = screenY((home.y + sel.y) / 2) * k;
@@ -191,22 +203,21 @@ export function NeighbourMap({
     >
       {rings[0] !== undefined && <circle r={rings[0] * k} className="sp-ring-fill" />}
       {rings.map((r) => {
-        const text = `${r} light-years`;
-        const w = nameBox(0, 0, text.length, fs * 1.05).w;
-        const x0 = r * k * Math.SQRT1_2 + 0.8;
-        // Never run off the right edge of the picture (a phone has the largest letters).
-        const lx = Math.min(x0, 53.5 - w);
+        const at = labels.rings.get(r);
         return (
           <g key={r}>
             <circle r={r * k} className="sp-ring" />
-            <text
-              x={lx}
-              y={-r * k * Math.SQRT1_2}
-              className="sp-label sp-label-scale sp-label-ring"
-              data-ring-label={r}
-            >
-              {text}
-            </text>
+            {at && (
+              <text
+                x={at.x}
+                y={at.y}
+                textAnchor="middle"
+                className="sp-label sp-label-scale sp-label-ring"
+                data-ring-label={r}
+              >
+                {r} light-years
+              </text>
+            )}
           </g>
         );
       })}
