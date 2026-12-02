@@ -14,7 +14,8 @@ import { useNavigate } from "../../../nav.tsx";
 import { useProjectWork } from "../../../projectWork.ts";
 import { civSummary } from "../../../wizard/features/civ.ts";
 import { ALL_PARTS, buildWorldMap, summaryWords } from "../../../wizard/export/build.ts";
-import type { ExportParts, IconSet } from "../../../wizard/export/build.ts";
+import type { ExportParts } from "../../../wizard/export/build.ts";
+import { type LibrarySet, markersInUse } from "../../../wizard/markers/sets.ts";
 import type { WizardSession, SessionState } from "../session.ts";
 import {
   DEFAULT_PLAN,
@@ -61,8 +62,13 @@ export function ExportDialog({
   const refresh = useRefresh();
   const { styles, change } = useMapStyles();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  // The project's marker icons, so a settlement's size can pick one (none: plain markers).
-  const [iconSets, setIconSets] = useState<IconSet[]>([]);
+  // The marker set the wizard draws this world with, read from the library: the map's markers get
+  // the same icons (plain markers with Shapes, or when the set is not there).
+  const [iconSets, setIconSets] = useState<LibrarySet[]>([]);
+  const markers = useMemo(
+    () => markersInUse(state.markers, iconSets).ready,
+    [state.markers, iconSets],
+  );
   useEffect(() => {
     let live = true;
     void Promise.resolve(work.api.markerSets())
@@ -114,7 +120,7 @@ export function ExportDialog({
   const countOf = (parts: ExportParts) =>
     prepared
       ? buildWorldMap(STUB_MAP as never, {
-          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[], iconSets),
+          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[], markers),
           terrain: null,
         }).counts
       : null;
@@ -140,7 +146,7 @@ export function ExportDialog({
         styles as MapStyle[],
         (add) => change((file) => ({ ...file, styles: [...file.styles, ...add] })),
         setBusy,
-        iconSets,
+        markers,
       );
       refresh();
       noteFilesMade(1 + result.pictures.length);
@@ -354,7 +360,9 @@ export function ExportDialog({
           onChange={(v) => setPlan((p) => ({ ...p, biomeLayer: v }))}
         />
         <p className="wf-will" role="status">
-          {counts ? `Will hold ${summaryWords(counts)}.` : "Reading the world…"}
+          {counts
+            ? `Will hold ${summaryWords(counts)}.${markers ? ` Icons: ${markers.set}, as on the wizard's maps.` : ""}`
+            : "Reading the world…"}
         </p>
       </fieldset>
       <fieldset className="wf-files">

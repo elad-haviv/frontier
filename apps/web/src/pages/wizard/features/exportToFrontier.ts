@@ -18,7 +18,6 @@ import {
   type Built,
   type CivShapes,
   type ExportParts,
-  type IconSet,
   type Outline,
   buildWorldMap,
   riverLines,
@@ -28,6 +27,7 @@ import {
   traceStateZones,
 } from "../../../wizard/export/build.ts";
 import { layerPicture, heightPicture, heightRange } from "../../../wizard/export/pictures.ts";
+import type { ReadySet } from "../../../wizard/markers/sets.ts";
 import { featuresGeoJson } from "../../../wizard/export/geojson.ts";
 import { rowsOf, type FeatureRow } from "../../../wizard/features/model.ts";
 import { makeGrid, worldOf, type RenderWorld } from "../../../wizard/index.ts";
@@ -134,7 +134,7 @@ export function buildInput(
   p: Prepared,
   plan: Plan,
   styles: readonly MapStyle[],
-  iconSets: readonly IconSet[] = [],
+  markers: ReadySet | null = null,
 ): BuildInput {
   return {
     title: plan.title,
@@ -147,7 +147,7 @@ export function buildInput(
     terrain: null,
     styles,
     civ: p.civ,
-    iconSets,
+    markers,
   };
 }
 
@@ -169,7 +169,7 @@ export async function makeMaps(
   styles: readonly MapStyle[],
   addStyles: (styles: MapStyle[]) => Promise<void>,
   say: (words: string) => void,
-  iconSets: readonly IconSet[] = [],
+  markers: ReadySet | null = null,
 ): Promise<Made> {
   const name = fileName(plan.title);
   const source = {
@@ -197,7 +197,7 @@ export async function makeMaps(
   const { id } = await work.api.createMap(plan.title, "sphere", picture.path);
   const made = await work.api.map(id);
   const input: BuildInput = {
-    ...buildInput(p, plan, styles, iconSets),
+    ...buildInput(p, plan, styles, markers),
     terrain:
       uploadedHeights && heights
         ? {

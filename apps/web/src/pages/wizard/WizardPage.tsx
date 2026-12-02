@@ -103,6 +103,13 @@ import { useLayout } from "./useLayout.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
 import { SpaceScreen } from "./space/SpaceScreen.tsx";
 import { RegionScreen } from "./region/RegionScreen.tsx";
+import {
+  MarkersControl,
+  MarkersRow,
+  MarkersSheet,
+  useMarkers,
+} from "./features/MarkersControl.tsx";
+import { NOTHING_SEEN, type PlacesSeen } from "./features/markerIcons.ts";
 import { SiteScreen } from "./site/SiteScreen.tsx";
 import { RegionsPanel } from "./region/RegionsPanel.tsx";
 import { resetRegionUi, setRegionUi, useRegionUi } from "./region/store.ts";
@@ -346,6 +353,10 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const [tectStep, setTectStep] = useState<number | null>(null);
   const [tectPlaying, setTectPlaying] = useState(false);
   // The Plates layer keeps its own choice of what to draw over it: places and rivers start off there.
+  // What the places are drawn with (the wizard's shapes or a marker set), and what the map then
+  // drew of them, for the key.
+  const markers = useMarkers(session, state.markers, phone);
+  const [placesSeen, setPlacesSeen] = useState<PlacesSeen>(NOTHING_SEEN);
   const [platesOverlays, setPlatesOverlays] = useState<Overlays | null>(null);
   // At a middle width the stage's controls sit under the map and can be folded away.
   const [foldRight, setFoldRight] = useState(false);
@@ -968,6 +979,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
         session={session}
         state={state}
         regionId={regionId}
+        markers={markers}
         onSurface={() => setParams({})}
         onSystem={() => setLevel("system")}
         onSpace={() => setLevel("space")}
@@ -1526,7 +1538,14 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
 
           <section className="ww-center" aria-label="Map">
             <WaitingBanner built={!!frame} />
-            <MapKey has={!!frame && inputs.userFeatures.some((u) => u.props.adopted === true)} />
+            {/* With a marker set the author's places are icons in a ring, told in the map's own key. */}
+            <MapKey
+              has={
+                !!frame &&
+                !markers.draw &&
+                inputs.userFeatures.some((u) => u.props.adopted === true)
+              }
+            />
             <div className="ww-toolbar" role="toolbar" aria-label="Map tools">
               <LayerSwitcher choices={choices} value={view} onChange={setView} />
               <div className="ww-toolbar-row">
@@ -1541,12 +1560,18 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                 />
                 {phone ? (
                   <Menu label="Overlays" direction="down" className="ww-overlay-menu">
-                    {() => (
-                      <Seg label="Overlays" className="ww-seg is-stack" items={overlayItems} />
+                    {(close) => (
+                      <>
+                        <Seg label="Overlays" className="ww-seg is-stack" items={overlayItems} />
+                        <MarkersRow m={markers} off={!shownOverlays.features} close={close} />
+                      </>
                     )}
                   </Menu>
                 ) : (
-                  <Seg label="Overlays" items={overlayItems} />
+                  <>
+                    <Seg label="Overlays" items={overlayItems} />
+                    <MarkersControl m={markers} off={!shownOverlays.features} phone={false} />
+                  </>
                 )}
                 {/* Extension point: other parts of the wizard add their tools here. */}
                 <div className="ww-toolbar-slot" data-slot="toolbar">
@@ -1557,8 +1582,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               </div>
             </div>
 
+            {phone && <MarkersSheet m={markers} />}
             {phone && <MapCornerBadge />}
             <MapView
+              markerSet={markers.draw}
+              onPlacesSeen={setPlacesSeen}
               frame={shown}
               compare={compare ? { before: compare.before, after: compare.after } : null}
               show={show}
@@ -1641,6 +1669,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                       : {}),
                   }}
                   plates={platesKey}
+                  places={
+                    markers.draw && shownOverlays.features
+                      ? { draw: markers.draw, seen: placesSeen }
+                      : undefined
+                  }
                   afterErosion={!!shown?.rasters["erosion.height"]}
                   sketch={sketch && (civView || (view === "life" && !!lifeId))}
                   onPickEntry={(id) => {

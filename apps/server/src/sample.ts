@@ -100,6 +100,13 @@ const SAMPLE_WORLD = join(
   "../sample-assets/sample-world.png",
 );
 
+/**
+ * A small marker set for the sample library, so the World Wizard's "Markers" has something to
+ * choose. It is named after a set the wizard knows and has that set's file names, with plain
+ * pictures drawn for the sample (not the game's own).
+ */
+const SAMPLE_MARKERS = join(dirname(fileURLToPath(import.meta.url)), "../sample-assets/markers");
+
 const SAMPLE_MAP = `{
   "version": 1,
   "id": "smplwrld",
@@ -179,6 +186,9 @@ export function ensureSampleRemote(
       cpSync(SAMPLE_WORLD, join(work, "99 Appendices", "Images", "Sample world.png"));
       mkdirSync(join(work, ".frontier", "maps"), { recursive: true });
       writeFileSync(join(work, ".frontier", "maps", "smplwrld.json"), SAMPLE_MAP);
+    }
+    if (existsSync(SAMPLE_MARKERS)) {
+      cpSync(SAMPLE_MARKERS, join(work, "99 Appendices", "Icons"), { recursive: true });
     }
     git(work, "init", "--initial-branch=main");
     commitOn(work, monthsBefore(today, 12), "Sample vault");

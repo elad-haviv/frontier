@@ -1,138 +1,174 @@
 # FW-2: Marker sets in the World Wizard
 
-## What is wrong today
+Status: **approved and built** (first release). The owner approved the proposal with the UX
+review's rulings; where the two differed, the rulings won. This page describes what was built and
+what is left for later.
 
-**The editor** keeps pictures as marker sets. A set is a folder of images under `99 Appendices/07 Icons` (today: Skyrim 60, ESO 53, KingdomCome 71). Each map lists the sets it uses, and each marker picks one icon. An icon is drawn 28 px wide on the point; a marker with no icon is a 6 px dot. Screenshot: `editor-markers.png`.
+## What was wrong
 
-**The wizard** draws its own shapes on a canvas, in code. They are not pictures:
+**The editor** keeps pictures as marker sets. A set is a folder of images under the library's icon
+folder (the author's: Skyrim 60, ESO 53, KingdomCome 71). Each map lists the sets it uses, and each
+marker picks one icon.
 
-| What | Shape today |
-|---|---|
-| Capital | star |
-| City | square with a dot |
-| Town / village | square |
-| Hamlet | dot |
-| Ruin | dashed grey square with a cross |
-| Holy site | purple diamond |
-| Ore, coal, quarry | the same purple dot (they cannot be told apart) |
-| Landmark, wonder | the same yellow dot |
-| Volcano | red triangle |
-| Fort / tower (region) | dark square |
-| Your own place | diamond: solid (Given) or hollow (Inferred) |
+**The wizard** drew only its own shapes on a canvas (a star for a capital, squares for towns, the
+same dot for ore, coal and a quarry).
 
-The site map (town plan) draws buildings and streets, not places. It is out of scope for this card and does not change. Screenshot: `wizard-today.png`.
+**At "Make maps…"** the wizard picked an icon by looking for words in icon names (`castle`,
+`town`, `village`…), only for settlements and holy sites. With the real library, hamlets got a
+Lighthouse. The map you got did not match the map you saw.
 
-**At "Make maps…"** the wizard already puts icons on the exported map, but only a few and badly. It picks an icon by looking for words in icon names (`castle`, `town`, `village`…). It does this only for settlements (by size, and ruins) and holy sites. With the real library, hamlets get a Lighthouse and towns get "AvA Town". Landmarks, ore, coal and ports get no icon. So the map you get does not match the map you saw in the wizard.
+## The decisions (final)
 
-Two things in the code limit the design:
-- A region has about 100 named places and about 35,000 unnamed hamlet dots, so icons for everything are not possible.
-- The editor's icons already crowd and overlap names at a busy spot (see `editor-markers.png`). The wizard must handle this better, because it shows whole worlds.
+1. Existing worlds stay on Shapes. A new world starts with the set the author chose last (kept in
+   the browser), else Shapes.
+2. One set per world. It is used on the globe, the flat map, the region map and in Make maps….
+3. Shapes stay, permanently.
+4. A kind the set has no icon for keeps its old shape. A set is offered only when it has an icon
+   for capital, city, town, village and hamlet.
+5. Skyrim: a village is the Wheat Mill, a hamlet the Shack.
 
-## Proposed design
+## What was built
 
-**One choice: "Markers: Shapes / Skyrim / ESO / KingdomCome".**
-- It is a button in the map toolbar, after Places/Routes, and opens a small panel (a bottom sheet on a phone).
-- The panel lists Shapes and each set in the library, with a strip of sample icons and "14 of 16 kinds have an icon".
-- The choice is saved with the world and applies to all map levels: surface (globe and flat) and region.
-- `K` opens it; Esc closes it. (`M` is the editor's Marker tool and `I` its points of interest, and the wizard map already uses V, R, B, comma, period, brackets and the digits. `K` is free in the shortcut list; checked in `keys.ts`.)
+### The choice: "Markers: Skyrim ▾"
 
-**One table from kind to icon, per set.** It is the same table for the wizard and for Make maps…, so the exported map shows what you saw. It replaces the word guessing. The real table for Skyrim:
+- A button in the map toolbar, right after the group of overlay switches that holds Places (on
+  the surface Routes is the last switch of that group, so it sits between). It is greyed, and does
+  not open, while Places are off.
+- The list has Shapes and every marker set of the library. A ready set shows four of its pictures.
+  A set the wizard cannot draw yet is listed but greyed, with "Not ready yet: choosing icons for
+  this set comes later".
+- Under the list, one line: "Used on every map of this world and in Make maps…".
+- **Phone:** the surface has a row "Markers: Skyrim ›" inside the Overlays menu. It opens a sheet
+  at the foot of the screen with the same list and a Done button. A tap on a row shows the set on
+  the map above the sheet; Done (or a tap beside the sheet) keeps it.
+- **Keyboard:** `K` opens the list (registered as `world.markers` in `keys.ts`; no other wizard
+  key uses K). The arrow keys move and show each choice on the map at once. Enter keeps it.
+  Escape puts back the choice that was there and returns the focus to the button (on a phone, to
+  the Overlays button). Tab also closes without keeping.
+- **Screen readers:** the list is a listbox; the pictures in it are decoration and the set's name
+  is what is read. On the map, the hover text (a status region) says the place and its kind
+  ("Whitecut, village"), never a picture's file name.
+- **Empty states:** with no marker set in the library the button still says "Markers: Shapes" and
+  the list adds "No marker sets in your library yet" with an "Open Library" link. If a world's
+  saved set is gone from the library (or no longer has the five settlement pictures), the maps draw
+  shapes and the button says "Skyrim (missing)".
 
-| Kind | Icon | | Kind | Icon |
-|---|---|---|---|---|
-| Capital | Palace of the Kings | | Fort | Fort |
-| City | Castle 3 | | Watchtower | Nordic Tower |
-| Town | Town | | Ore deposit | Mine |
-| Village | Wheat Mill | | Coal field | Smelter |
-| Hamlet | Shack | | Natural wonder | Standing Stones |
-| Port (town or smaller) | Docks | | Landmark | Landmark |
-| Ruin | Nordic Ruin | | **Quarry, volcano** | **no icon: shape stays** |
-| Holy site | Shrine | | | |
+### One table from kind to icon
 
-ESO and KingdomCome have tables too (14 of 16 and 8 of 16 kinds). These are in the mockup.
+`apps/web/src/wizard/markers/sets.ts` holds one table per known set. The wizard's maps and Make
+maps… both read it. There is no guessing by words. An icon is named as the library names it: the
+file's name without its last ending (so `SR-mapicon-Castle_3.png.png` is `SR-mapicon-Castle_3.png`).
 
-**Sets we do not know** (ones you make yourself) get no word search, because a silent wrong guess (a Lighthouse for a hamlet) is worse than none. Every kind starts as a shape. The panel says "0 of 16 kinds have an icon" and offers **"Choose an icon for each kind…"**: a list of the 16 kinds, each with a "Change" button that opens the set's pictures. The same list edits the shipped sets too ("Reset to the usual icons" undoes it). Your choices belong to the world, not to the set. See `mock-desk-ownset.png`, `mock-desk-kinds.png`, `mock-desk-kinds-pick.png`.
+| Kind | Skyrim | ESO |
+|---|---|---|
+| Capital | Palace of the Kings | Imperial City |
+| City | Castle 3 | City |
+| Town | Town | AvA Town |
+| Village | Wheat Mill | Town |
+| Hamlet | Shack | Farm |
+| Port (a harbour town or smaller) | Docks | Dock |
+| Ruin | Nordic Ruin | Ruin |
+| Holy site | Shrine | Wayshrine |
+| Fort | Fort | Keep |
+| Watchtower | Nordic Tower | Outpost |
+| Ore deposit | Mine | Mine |
+| Coal field | Smelter | no icon: shape stays |
+| Natural wonder | Standing Stones | Mundus Stone |
+| Landmark | Landmark | Locale |
+| Quarry, volcano | no icon: shape stays | no icon: shape stays |
 
-**Town, village and hamlet.** I checked the Skyrim icons at 22 px. "Town" and "Settlement" are both small peaked houses and look alike, so Settlement is not used. Town is the house, Village is the Wheat Mill (a windmill), Hamlet is the Shack (a lean-to). They are distinct at 22 px, though the windmill for a village is a stretch of meaning. ESO is clearer: AvA Town (houses and a church), Town, Farm.
+A port city or capital keeps its city or capital icon. A settlement the author placed without a
+size counts as a town. Peaks, lakes, springs and the like are not places of a set and are drawn as
+before.
 
-**Low zoom (the collision rule).**
-- Icons are 22 px on desktop and 26 px on a phone (tappable).
-- Places are tried in order of importance. An icon is drawn only if it does not touch one already drawn. If it would not fit, a smaller icon is tried (16 px on desktop, 18 px on a phone). Only if that does not fit either does the place become a dot. At 1× the surface now shows 26 icons (16 of them small) instead of 10.
-- A dot keeps its kind: its colour is the kind's colour (settlement orange, holy site purple, deposit lilac, volcano red, ruin grey) and its size follows the settlement size. Hover (or long press on a phone) names the place and its kind. The status line says "56 places shown as dots — zoom in".
-- Capitals, cities, holy sites, wonders and volcanoes try an icon at every zoom. Towns, ports, ruins, deposits and landmarks try a full icon from 2×, and a small one from 1×. Villages, hamlets and forts try a full icon from 4× and a small one from 2× (on a region: from 2×, small from 1×). Unnamed hamlets on a region always stay dots.
-- A line on the map says "22 icons, 40 dots · zoom in or click a dot". Clicking a dot still picks the place.
-- Names follow today's rule; icons count as obstacles for names.
-- On the globe, a place more than 60° away from the middle of the view (towards the edge) turns into a dot, and one past about 84° is hidden. An icon cannot be squashed there without looking wrong. See `mock-desk-globe.png`.
+A set's backing (what is drawn behind each icon) is a fixed property of the set, not of the ground
+under the icon. Skyrim and ESO are white with a black outline and have none.
 
-**Your own places and Given places.**
-- Today: a diamond. With icons: the icon sits on a disc in the accent colour, only the icon size plus 4 px across so it does not cover neighbours on a phone. Given = solid disc with a white edge. Inferred = pale disc with a dashed accent edge.
-- They never turn into dots: they win collisions, and others step aside. Their names stay bold.
-- The two are told apart by fill and edge style, not by colour alone. The icon shapes themselves carry the kind, which is better for colour-blind users than today's shapes, where ore, coal and quarry are the same dot.
-- The picked place keeps today's ring (accent with a white halo).
-- Locked places keep the white edge.
+### Icon or dot
 
-**Kinds with no icon in the set** (quarry, volcano in Skyrim) keep today's shape at today's size, next to the icons. The panel says which kinds those are.
+There are two states only: an icon at its one size (22 px with a mouse, 26 px on a phone), or a
+dot.
 
-**Make maps…** uses the chosen set and the same table. It lists the set in the map's `markerSets`. The dialog shows "Icons: Skyrim (from the wizard's Markers choice)" and lets you change it. With Shapes chosen, behavior is as today (the current word guessing is replaced by the table, so hamlets stop getting Lighthouses). Collision dots exist only in the wizard; the editor shows every marker as you made it.
+- Places are taken in a fixed order: the author's own places first, then capital, city, town,
+  port, then the rest; a tie is broken by the place's id.
+- A place gets its icon unless it would overlap an icon already placed (2 px are kept between
+  icons). Then it is a dot in its kind's colour (a ruin is grey).
+- The order never depends on how the list was handed in or on the camera. On the flat map and the
+  region map every place is weighed, also one off the screen, and only the distances between places
+  count, so sliding the map changes nothing. On the globe, turning it changes the distances, so
+  icons do change there as places come closer on the screen.
+- Names are written only beside icons, and beside the picked place. A name is not written over an
+  icon.
+- Dots are drawn under icons and shapes.
+- On the region map the tens of thousands of unnamed villages and hamlets stay small dots; the
+  named places follow the rule above.
 
-## Does it read on bright ground? (checked in the mockup)
+### The author's own places (Given and Inferred)
 
-- **Skyrim and ESO icons** are white with a black outline. They read on dark ground, on pale grass, sand and snow without any change (`mock-desk-bright-skyrim.png`).
-- **KingdomCome icons** are brown and coloured. On pale ground they are weak (`mock-desk-bright-kcd-nobacking.png`).
-- **Design:** an icon whose picture is mostly not near-white gets a dark round backing, the icon size plus 2 px, at 72% black (`mock-desk-bright-kcd.png`). The app would decide this when the set loads, by measuring each icon's average colour, so a user-made set is handled too. It is on automatically and has no setting in the first version. The mock bar has an "On / Off" switch so you can compare.
-- Colour-blind safety does not rely on colour: the kind is the icon's shape. Given and Inferred differ by solid or dashed edge.
+With a set, a place the author brought is its icon at the usual size inside a thin ring: a whole
+ring for Given, a dashed ring for Inferred. They are placed first and never become dots. With
+Shapes they are the diamonds they were.
 
-## Desktop and phone
+### The key
 
-- **Desktop:** button next to Places/Routes. The panel is a popover under it, 340 px wide. See `mock-desk-markers.png` (open), `mock-desk-zoomed-out.png`, `mock-desk-region-markers.png`.
-- **Phone:** the button is inside the existing "Overlays" menu, as "Markers: Skyrim ›". It opens a bottom sheet with a "Done" button. Rows are 44 px tall. The map has a line under it with the icon and dot count and a "Change…" button. See `mock-phone-markers.png`, `mock-phone-sheet.png`.
-- On a phone, icons are 26 px, so they collide sooner and more places are dots. Zoom buttons are 44 px.
+The on-map key has a "Places" part when a set is in use: the kinds that are drawn as icons in the
+view, Given and Inferred when present, and, when there are dots, one line: "Dots are places that
+don't fit yet. Zoom in." It is folded with the rest of the key on a phone. Nothing was added to the
+right-hand panel, and there is no chip with counts. (The line above the map about diamonds is
+hidden while a set is in use, since the key says it.)
 
-## Empty states and keyboard
+### Saving
 
-- **No marker set in the library:** the panel shows only Shapes and says: "No marker sets in the library yet. A marker set is a folder of pictures under 99 Appendices/07 Icons. Add one and it appears here." Nothing else changes. See `mock-desk-empty.png`.
-- **A set loses its pictures later:** the wizard falls back to shapes for that world and says so in the panel. Make maps… leaves the icon empty.
-- **Keyboard:** `K` opens the panel. It is a radio group (arrow keys change the set, Tab leaves). The button has `aria-expanded`. Esc closes and returns focus to the button. The map keeps today's keys for places.
-- **Screen readers:** the map is a canvas, as today, and that does not change. The Places list on the right stays the way in without the map (not re-tested for this card).
+The choice is saved with the world beside the inputs, as `wizard.markers = { set: "Skyrim" }` in
+the world's record (nothing for Shapes). It is not an input: choosing a set runs nothing, marks no
+stage out of date and is not a step of undo. A world saved before this has no such field and loads
+as Shapes. The set chosen last is kept in the browser (`localStorage`) and a new world, made or
+adopted, starts with it.
 
-## Cost and risk
+### Make maps…
 
-- **Canvas:** the wizard draws on canvas. Icons are loaded once as images and drawn with `drawImage`, as the editor does (`map/overlay.ts`). Hundreds of icons are cheap. The collision check is a pass over the places sorted by rank. A grid of 22 px cells keeps it fast even for thousands of places.
-- **Style:** Skyrim and ESO icons are white with black outlines and read on any ground. KingdomCome icons are coloured pictures with different outlines, so they look less alike when mixed with the Given disc. They need a check on dark ground.
-- **Licence:** these are game icons, fine for the author's own use. The existing note in `docs/designs/stage-4-maps.md` still applies to anything published.
+The map that is made gets, for each marker, the icon the wizard shows for that kind of place, and
+lists the set in its `markerSets`. With Shapes (or a missing set) the markers are plain: no icon is
+guessed any more. The dialog says "Icons: Skyrim, as on the wizard's maps." Dots exist only in the
+wizard; the editor shows every marker with its icon.
 
-## Decisions for you
+### Pictures
 
-1. **Default: Shapes or a marker set?**
-   Recommend: existing worlds load as Shapes. A new world starts with the set this author used last (remembered per person, from their last world or last map), and with Shapes if they have no history. The first set in the library is an arbitrary pick and is not used. The panel is always one click away.
+A picture is fetched once and kept for the page, with a copy at the size it is drawn, so hundreds
+of icons in a frame are plain copies. A picture that fails to load makes only the places of that
+kind keep their shape.
 
-2. **One set for the whole world, or one per level?**
-   Recommend: one set for the whole world. It matches how a map has a list of sets. It keeps the globe, the region and the exported maps looking alike. If someone later wants a different set per level, it can be added without changing saved worlds.
+## Where it is in the code
 
-3. **Do Shapes stay as an option?**
-   Recommend: yes, permanently. Shapes show well at full world scale, and they are what a library with no set gets. They also keep working for kinds a set lacks.
+- `apps/web/src/wizard/markers/sets.ts`: the kinds, the tables, which sets are ready, the kind of
+  a feature. `place.ts`: icon or dot. `realSets.fixture.ts`: the real file names, for the tests.
+- `apps/web/src/pages/wizard/features/markerIcons.ts` (pictures), `MarkersControl.tsx` (button,
+  list, sheet, the key's Places part), `mapPins.ts` (surface drawing).
+- `apps/web/src/pages/wizard/region/RegionMap.tsx` (region drawing), `session.ts` (saving),
+  `apps/web/src/wizard/export/build.ts` (`markerIcon`, in place of `ICON_WORDS`).
+- The sample library has a small stand-in "Skyrim" set (`apps/server/sample-assets/markers`:
+  Skyrim's file names, plain pictures drawn for the sample), so the browser test can choose a set.
 
-4. **What happens to kinds the set has no icon for?**
-   Recommend: keep the old shape for those (quarry and volcano in Skyrim). We do not borrow an unrelated icon. The panel names them. If you want an icon for one of them, "Choose an icon for each kind…" lets you pick one yourself.
+## Tests
 
-## How it would be built (rough size: medium)
+- Every entry of every table names a file of that set (lists copied from the author's folders).
+- Icon or dot: only two states, the author's places always win, the same answer in any order and
+  after sliding the map.
+- An old world loads as Shapes; the choice is saved and read back; it marks no stage out of date.
+- Make maps… gives each marker the icon the wizard draws; none with Shapes.
+- Browser (`wizard-markers.spec.ts`, phone and desktop): choose a set on a built world, see it
+  saved and still chosen after a reload, Escape puts the old choice back, greyed with Places off.
 
-- **Storage:** a display setting kept on the world as one optional field, outside the stage inputs, so changing it never makes a stage "out of date" and never reruns anything. Shape: `markers: { set: string | "shapes", icons?: { [kind]: iconName | "" } }`. An old world has no field and loads as Shapes. The new-world default is set when the world is made, not in the schema.
-- **Table:** one file with a table per known set (checked against the vault listing), used by the wizard and by `wizard/export/build.ts`. It replaces `ICON_WORDS`. The world's own choices are laid over it.
-- **Drawing:** one icon cache and one draw-and-collide helper, used by the surface (`mapPins.ts`) and the region map (`RegionMap.tsx`). Icons are placed before names, so names step around them. If one icon fails to load, only that place falls back to its shape. The map is not blanked.
-- **Export:** the dialog reads the same setting and writes the set into the map's `markerSets`.
-- **Tests:** every entry of every shipped table names an icon that exists in that set; an old world loads as Shapes; the collision rule (full icon, then small, then dot; Given places always win; limb rule on the globe); a missing image; an unknown set starts with no icons and the override is saved and read back; the export uses the same icon as the wizard.
+## Left for later
 
-## Not decided here, but noted
-
-- A port: shown as Docks for towns and smaller, while a port city or capital keeps its city icon. Tell us if you would rather every port show Docks.
-- Whether "Given" should add a small lock. We left it out; the disc and white edge are enough.
-- The site (town plan) map is out of scope.
-
-## If approved, the work
-
-1. A table of icons per set, in one shared file used by the wizard and by `wizard/export/build.ts` (replaces `ICON_WORDS`).
-2. A `markers` field on the world, set from the toolbar button, plus tests.
-3. `drawPins` and the region map draw icons, with the collision rule and the globe limb rule.
-4. The Make maps… dialog reads the same choice.
-5. Save this design as `docs/designs/stage-36-world-wizard-markers.md`.
+- "Choose an icon for each kind…" (the author's own table, per world), and with it sets the wizard
+  does not know, the author's own sets and KingdomCome (it has no city, town, village or hamlet
+  icon, so it is listed as not ready).
+- A dark backing for sets whose pictures are not white with an outline.
+- The globe's edge: an icon near the limb is drawn like any other. The proposal's rule (a dot
+  beyond 60° from the middle) was not built; the rulings asked for two states by overlap only.
+- A locked place shows no white edge while it is an icon.
+- The dialog of Make maps… shows the set but does not let it be changed there.
+- The site (town plan) map does not draw places and is out of scope.
+- Licence: these are game icons, fine for the author's own use. The note in
+  `docs/designs/stage-4-maps.md` still applies to anything published.

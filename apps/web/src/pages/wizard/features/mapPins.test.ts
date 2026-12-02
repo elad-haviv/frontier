@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { chooseLabels, labelRank, pressOutcome } from "./mapPins.ts";
+import {
+  type PinPoint,
+  chooseLabels,
+  dotColour,
+  iconPins,
+  labelRank,
+  pressOutcome,
+} from "./mapPins.ts";
 
 const base = { pinId: null, moved: false, dragging: null, placing: false, selected: null };
 
@@ -98,5 +105,58 @@ describe("which names are written on the map", () => {
     const chosen = chooseLabels([box("capital", 0, 0), box("picked", 10, 4, { must: true })], 1);
     expect(chosen.has("picked")).toBe(true);
     expect(chosen.has("capital")).toBe(false);
+  });
+});
+
+describe("which places are icons with a marker set", () => {
+  const pin = (id: string, place: PinPoint["place"], more: Partial<PinPoint> = {}): PinPoint => ({
+    id,
+    kind: "settlement",
+    position: [0, 0, 1],
+    label: id,
+    named: true,
+    user: false,
+    locked: false,
+    movable: true,
+    rank: 4,
+    ...(place ? { place } : {}),
+    ...more,
+  });
+  const reach = { size: 22, gap: 2 };
+
+  it("places capitals, cities, towns and ports before the rest, and the rest become dots", () => {
+    const icons = iconPins(
+      [
+        { p: pin("hamlet", "hamlet"), x: 0, y: 0 },
+        { p: pin("town", "town"), x: 10, y: 0 },
+        { p: pin("village", "village"), x: 60, y: 0 },
+        { p: pin("port", "port"), x: 70, y: 0 },
+        { p: pin("city", "city"), x: 120, y: 0 },
+        { p: pin("capital", "capital"), x: 130, y: 0 },
+      ],
+      reach,
+    );
+    expect([...icons].sort()).toEqual(["capital", "port", "town"]);
+  });
+
+  it("a place the author brought always has its icon, given or inferred, even beside a capital", () => {
+    const spots = [
+      { p: pin("capital", "capital"), x: 0, y: 0 },
+      { p: pin("given", "hamlet", { brought: "given" }), x: 6, y: 0 },
+      { p: pin("inferred", "hamlet", { brought: "inferred" }), x: 12, y: 0 },
+    ];
+    const icons = iconPins(spots, reach);
+    expect(icons.has("given")).toBe(true);
+    expect(icons.has("inferred")).toBe(true);
+    expect(icons.has("capital")).toBe(false);
+    // Handed in the other way round, the answer is the same.
+    expect([...iconPins([...spots].reverse(), reach)].sort()).toEqual([...icons].sort());
+  });
+
+  it("a dot keeps its kind's colour, and a ruin is grey", () => {
+    expect(dotColour({ kind: "settlement" })).toBe("#e8a35c");
+    expect(dotColour({ kind: "holy-site" })).toBe("#c9a6f0");
+    expect(dotColour({ kind: "ore-deposit" })).toBe("#c9a0e0");
+    expect(dotColour({ kind: "settlement", ruin: true })).toBe("#a49d8f");
   });
 });

@@ -10,6 +10,8 @@ import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stag
 import type { CivMap } from "../../wizard/render/civ.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { onRovingKey } from "./Seg.tsx";
+import { PlacesKey } from "./features/MarkersControl.tsx";
+import type { MarkerDraw, PlacesSeen } from "./features/markerIcons.ts";
 import {
   type LayerChoice,
   type MonthValue,
@@ -279,7 +281,10 @@ export function Legend({
   sketch,
   onPickEntry,
   plates,
+  places,
 }: {
+  /** With a marker set: the set and what the map drew of the places, for the "Places" part of the key. */
+  places?: { draw: MarkerDraw; seen: PlacesSeen } | undefined;
   /** The Plates layer's key: the length of each kind of boundary in the frame, and whether it has hot spots. */
   plates?: { lengthKm: Record<string, number>; hotspots: number } | undefined;
   view: ViewId;
@@ -421,6 +426,7 @@ export function Legend({
           })}
         </ul>
       )}
+      {places && <PlacesKey draw={places.draw} seen={places.seen} />}
     </details>
   );
 }
