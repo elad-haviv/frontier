@@ -179,7 +179,7 @@ export const riverUphill: AuditRule = {
     if (!river || !to) return [];
     const { grid } = sf;
     // Heights may have changed since the water was routed (a brush, erosion): a rise of more than
-    // 100 m over one cell is a river the ground no longer carries (the stage's own small steps
+    // 300 m over one cell is a river the ground no longer carries (the stage's own small steps
     // across a flat plain are not).
     const rise = new Float32Array(grid.count);
     for (let i = 0; i < grid.count; i++) {
@@ -190,7 +190,7 @@ export const riverUphill: AuditRule = {
       if (level && (level[i]! - ground[i]! > 1 || level[d]! - ground[d]! > 1)) continue;
       rise[i] = ground[d]! - ground[i]!;
     }
-    const bad = (i: number) => rise[i]! > 100;
+    const bad = (i: number) => rise[i]! > 300;
     const out = [];
     for (const group of clusters(grid, bad).slice(0, 6)) {
       const c = centroidOf(grid, group);
