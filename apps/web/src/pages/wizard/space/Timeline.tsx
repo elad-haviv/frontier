@@ -40,15 +40,30 @@ export function Timeline({
   // Everything that holds words is laid out from the font size, so the words never overlap on a phone.
   const gap = fs + 9;
   const rowY = (r: number) => AXIS - 10 - r * gap;
-  const top = Math.min(0, rowY(ROWS - 1) - fs - 3 - fs * 1.4);
-  const tickY = AXIS + 14 + fs * 1.4 + fs;
-  const H = tickY + fs * 1.4 + 4 - top;
   const ordered = [...events].sort((a, b) => b.yearsAgo - a.yearsAgo);
   const rows = placeLabels(
     ordered.map((e) => ({ x: x(e.yearsAgo), width: labelWidth(e.name || "Event", fs) })),
     ROWS,
   );
-  const ticks = timeTicks(U);
+  // The box is as tall as the rows the names really use.
+  const usedRows = Math.max(1, ...rows.map((r) => r + 1));
+  const top =
+    Math.min(rowY(usedRows - 1), events.length ? Infinity : AXIS - 34) - fs - 3 - fs * 1.4;
+  const tickY = AXIS + 14 + fs * 1.4 + fs;
+  // On a phone (big letters) only the major ticks are written; the rest sit on one row when they fit, two when not.
+  const compact = fs > 9;
+  const ticks = timeTicks(U).filter((t) => !(compact && t.minor));
+  const tickRows = placeLabels(
+    ticks.map((t) => ({ x: t.x, width: labelWidth(t.label, fs) + 4 })),
+    2,
+  );
+  const lastRow = Math.max(0, ...tickRows);
+  const H = tickY + fs * 1.4 * (1 + lastRow) + 4 - top;
+  // The ring of "its light reaches home" is drawn only where it sits apart from the event; the key says so only then.
+  const anySeen = ordered.some((e) => {
+    const sx = seen[e.id];
+    return sx !== undefined && Math.abs(x(sx) - x(e.yearsAgo)) > 1.5;
+  });
   return (
     <div className="sp-timeline-box">
       <svg
@@ -79,7 +94,7 @@ export function Timeline({
               <line x1={t.x} y1={AXIS - 3} x2={t.x} y2={AXIS + 3} className="sp-ring" />
               <text
                 x={lx}
-                y={tickY + (t.years === 0 ? 0 : i % 2) * fs * 1.4}
+                y={tickY + (tickRows[i] ?? 0) * fs * 1.4}
                 textAnchor="middle"
                 className="sp-label sp-label-tick"
               >
@@ -189,9 +204,11 @@ export function Timeline({
         <li>
           <i className="sp-key-event" aria-hidden="true" /> happens
         </li>
-        <li>
-          <i className="sp-key-seen" aria-hidden="true" /> its light reaches home
-        </li>
+        {anySeen && (
+          <li>
+            <i className="sp-key-seen" aria-hidden="true" /> its light reaches home
+          </li>
+        )}
       </ul>
     </div>
   );

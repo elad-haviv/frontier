@@ -96,3 +96,43 @@ export function labelBox(centre: Pt, r: number, text: string, fs: number, above:
     h,
   };
 }
+
+/** Points along a portal's curve, for testing whether a name sits on a line. */
+export function sampleCurve(a: Pt, b: Pt, c: Curve, n = 16): Pt[] {
+  return Array.from({ length: n + 1 }, (_, i) => curvePoint(a, b, c, i / n));
+}
+
+/**
+ * Which side a plane's name goes: the side with fewer portal lines through its box; when both are
+ * equally clear, the side with fewer lines leaving it (`labelAbove`). `lines` are sampled portal curves.
+ */
+export function chooseAbove(
+  centre: Pt,
+  r: number,
+  text: string,
+  fs: number,
+  ends: readonly Pt[],
+  lines: readonly (readonly Pt[])[],
+  /** The lines that end at this plane: a name on one of those is worse than a line passing by. */
+  own: readonly (readonly Pt[])[] = [],
+): boolean {
+  const hits = (above: boolean): number => {
+    const b = labelBox(centre, r, text, fs, above);
+    let n = 0;
+    for (const line of lines) if (line.some((p) => near(p, b, 1.5))) n++;
+    for (const line of own) if (line.some((p) => near(p, b, 1.5))) n += 3;
+    return n;
+  };
+  const up = hits(true);
+  const down = hits(false);
+  if (up !== down) return up < down;
+  return labelAbove(centre, ends);
+}
+
+/** A plane's body as a box, so a portal's dot stays off it. */
+export const bodyBox = (centre: Pt, r: number): Box => ({
+  x: centre[0] - r,
+  y: centre[1] - r,
+  w: 2 * r,
+  h: 2 * r,
+});

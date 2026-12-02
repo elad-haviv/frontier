@@ -8,6 +8,7 @@ import { useRef } from "react";
 import { type Lane, type NeighbourStar, lyWords } from "../../../wizard/space/index.ts";
 import { Compass, FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import { modelY, screenY } from "./mapMath.ts";
+import { type Rect, type Spot, dotBox, nameBox, pickSpot } from "./labelPlace.ts";
 
 const HALF = 46;
 
@@ -61,7 +62,8 @@ export function NeighbourMap({
 }) {
   const k = HALF / radiusLy;
   const svg = useRef<SVGSVGElement>(null);
-  const { style } = useLabelSize(svg, 110, 110, 13);
+  const { style, fs: measured } = useLabelSize(svg, 110, 110, 13);
+  const fs = measured || 2.6;
   const nav = useMapNav();
   const drag = useRef<{ id: string; sx: number; sy: number; moved: boolean } | null>(null);
   const byId = new Map(stars.map((s) => [s.id, s]));
@@ -73,6 +75,88 @@ export function NeighbourMap({
   const sel = stars.find((s) => s.id === selected && !s.home);
   const stemOf = (s: NeighbourStar): boolean =>
     !s.home && s.z !== 0 && (s.id === selected || (showHeights && Math.abs(s.z) > 0.5));
+
+  // Names keep apart: the distance sits at the middle of its line, then home's, then the picked star's.
+  const labels = (() => {
+    const bounds: Rect = { x: -54, y: -54, w: 108, h: 108 };
+    const taken: Rect[] = stars.map((s) =>
+      dotBox(s.x * k, screenY(s.y) * k, radiusOfStar(s) + 0.9),
+    );
+    for (const r of rings) {
+      const w = nameBox(0, 0, `${r} light-years`.length, fs * 1.05).w;
+      const x0 = Math.min(r * k * Math.SQRT1_2 + 0.8, 53.5 - w);
+      taken.push({ x: x0, y: -r * k * Math.SQRT1_2 - fs, w, h: fs + 1 });
+    }
+    const out: {
+      dist?: Spot | undefined;
+      distText?: string;
+      home?: Spot | undefined;
+      sel?: Spot | undefined;
+    } = {};
+    if (home && sel) {
+      const mx = ((home.x + sel.x) / 2) * k;
+      const my = screenY((home.y + sel.y) / 2) * k;
+      out.distText = lyWords(sel.distLy);
+      const mid = nameBox(mx, my + fs * 0.35, out.distText.length, fs);
+      const lineLen = Math.hypot((home.x - sel.x) * k, screenY(home.y - sel.y) * k);
+      const free = lineLen - radiusOfStar(home) - radiusOfStar(sel) - 5;
+      let spot: Spot | null = { x: mx, y: my + fs * 0.35, box: mid, crowded: false };
+      if (mid.w > free) {
+        // A short line: the middle is under the two dots, so the distance goes beside the line.
+        const off = mid.h / 2 + 2.2;
+        const ang = Math.atan2(screenY(sel.y - home.y), sel.x - home.x);
+        const nx = -Math.sin(ang);
+        const ny = Math.cos(ang);
+        const tries: [number, number][] = [];
+        for (const m of [1, -1, 2, -2])
+          tries.push([mx + nx * off * m * 1.6, my + ny * off * m * 1.6 + fs * 0.35]);
+        tries.push([mx, my - off - 1 + fs * 0.35], [mx, my + off + 1 + fs * 0.35]);
+        spot = pickSpot(tries, out.distText.length, fs, taken, bounds) ?? spot;
+      }
+      out.dist = spot;
+      taken.push(spot.box);
+    }
+    if (home) {
+      const hx = home.x * k;
+      const hy = screenY(home.y) * k;
+      const r = radiusOfStar(home) + 2.4;
+      out.home =
+        pickSpot(
+          [
+            [hx, hy - r - 0.6],
+            [hx, hy + r + fs + 0.6],
+            [hx - 12, hy - r - 0.6],
+            [hx + 12, hy - r - 0.6],
+            [hx - 12, hy + r + fs + 0.6],
+            [hx + 12, hy + r + fs + 0.6],
+            [hx, hy - r - fs - 4],
+            [hx, hy + r + 2 * fs + 4],
+          ],
+          "You are here".length,
+          fs,
+          taken,
+          bounds,
+        ) ?? undefined;
+      if (out.home) taken.push(out.home.box);
+    }
+    if (sel) {
+      const sx = sel.x * k;
+      const sy = screenY(sel.y) * k;
+      const r = radiusOfStar(sel) + 2.4;
+      const tries: [number, number][] = [
+        [sx, sy + r + fs],
+        [sx, sy - r - 0.6],
+        [sx + 10, sy + r + fs],
+        [sx - 10, sy + r + fs],
+        [sx + 10, sy - r - 0.6],
+        [sx - 10, sy - r - 0.6],
+        [sx, sy + r + 2 * fs + 2],
+        [sx, sy - r - fs - 3],
+      ];
+      out.sel = pickSpot(tries, sel.name.length, fs, taken, bounds) ?? undefined;
+    }
+    return out;
+  })();
 
   return (
     <svg
@@ -106,18 +190,26 @@ export function NeighbourMap({
       }}
     >
       {rings[0] !== undefined && <circle r={rings[0] * k} className="sp-ring-fill" />}
-      {rings.map((r) => (
-        <g key={r}>
-          <circle r={r * k} className="sp-ring" />
-          <text
-            x={r * k * Math.SQRT1_2 + 0.8}
-            y={-r * k * Math.SQRT1_2}
-            className="sp-label sp-label-scale sp-label-ring"
-          >
-            {r} light-years
-          </text>
-        </g>
-      ))}
+      {rings.map((r) => {
+        const text = `${r} light-years`;
+        const w = nameBox(0, 0, text.length, fs * 1.05).w;
+        const x0 = r * k * Math.SQRT1_2 + 0.8;
+        // Never run off the right edge of the picture (a phone has the largest letters).
+        const lx = Math.min(x0, 53.5 - w);
+        return (
+          <g key={r}>
+            <circle r={r * k} className="sp-ring" />
+            <text
+              x={lx}
+              y={-r * k * Math.SQRT1_2}
+              className="sp-label sp-label-scale sp-label-ring"
+              data-ring-label={r}
+            >
+              {text}
+            </text>
+          </g>
+        );
+      })}
       <circle r={HALF} className="sp-edge" />
       {order.filter(stemOf).map((s) => {
         const x = s.x * k;
@@ -228,32 +320,45 @@ export function NeighbourMap({
         );
       })}
       <g className="sp-labels">
-        {home && (
+        {labels.dist && (
+          <>
+            <rect
+              x={labels.dist.box.x}
+              y={labels.dist.box.y}
+              width={labels.dist.box.w}
+              height={labels.dist.box.h}
+              rx="1.2"
+              className="sp-label-pill"
+            />
+            <text
+              x={labels.dist.x}
+              y={labels.dist.y}
+              textAnchor="middle"
+              className="sp-label sp-label-dist"
+              data-testid="label-dist"
+            >
+              {labels.distText}
+            </text>
+          </>
+        )}
+        {labels.home && (
           <text
-            x={home.x * k}
-            y={screenY(home.y) * k - radiusOfStar(home) - 2.4}
+            x={labels.home.x}
+            y={labels.home.y}
             textAnchor="middle"
             className="sp-label sp-label-home"
+            data-testid="label-home"
           >
             You are here
           </text>
         )}
-        {home && sel && (
+        {labels.sel && sel && (
           <text
-            x={((home.x + sel.x) / 2) * k + 1.5}
-            y={screenY((home.y + sel.y) / 2) * k - 0.8}
-            textAnchor="start"
-            className="sp-label sp-label-dist"
-          >
-            {lyWords(sel.distLy)}
-          </text>
-        )}
-        {sel && (
-          <text
-            x={sel.x * k}
-            y={screenY(sel.y) * k + radiusOfStar(sel) + 2.4 + (style ? 1.2 : 0.8)}
+            x={labels.sel.x}
+            y={labels.sel.y}
             textAnchor="middle"
             className="sp-label"
+            data-testid="label-selected"
           >
             {sel.name}
           </text>

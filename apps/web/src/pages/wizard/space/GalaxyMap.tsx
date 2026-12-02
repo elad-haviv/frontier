@@ -15,6 +15,7 @@ import {
   homePosition,
   radiusOf,
 } from "../../../wizard/space/index.ts";
+import { nameBox, quietAngle } from "./labelPlace.ts";
 import { Compass, FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import { homeAngleDeg, screenY } from "./mapMath.ts";
 
@@ -87,7 +88,22 @@ export function GalaxyMap({
   const bar = barEnds(galaxy);
   const home = homePosition(galaxy);
   const svg = useRef<SVGSVGElement>(null);
-  const { style } = useLabelSize(svg, 110, side ? 24 : 110, 13);
+  const { style, fs: measured } = useLabelSize(svg, 110, side ? 20 : 110, 13);
+  const fs = measured || 2.6;
+  // The habitable-band name goes where the band crosses the emptiest gap between the arms.
+  const bandAt = useMemo(() => {
+    const r = facts.habitable.outer * k;
+    const pts: [number, number][] = arms.flatMap((a) =>
+      a.map(([x, y]) => [x * k, screenY(y) * k] as [number, number]),
+    );
+    for (const list of [dots.old, dots.young])
+      list.forEach(([x, y], i) => {
+        if (i % 4 === 0) pts.push([x * k, screenY(y) * k]);
+      });
+    const w = nameBox(0, 0, "habitable band".length, fs).w;
+    const a = quietAngle(pts, r, w);
+    return { x: r * Math.cos(a), y: r * Math.sin(a) };
+  }, [arms, dots, facts, k, fs]);
   const nav = useMapNav();
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
@@ -129,7 +145,7 @@ export function GalaxyMap({
         ref={svg}
         style={style}
         className="sp-map sp-side"
-        viewBox="-55 -12 110 24"
+        viewBox="-55 -10 110 20"
         role="img"
         aria-label={`The galaxy from the side: a thin disc ${Math.round(galaxy.diameterLy).toLocaleString("en-US")} light-years across with a bulge at the middle`}
         data-testid="galaxy-side"
@@ -203,9 +219,18 @@ export function GalaxyMap({
             className={`sp-band${bandFocus ? " is-filled" : ""}`}
           />
           <circle r={facts.habitable.inner * k} className="sp-band sp-band-inner" />
+          <rect
+            x={bandAt.x - nameBox(0, 0, "habitable band".length, fs).w / 2}
+            y={bandAt.y - fs / 2 - 0.5}
+            width={nameBox(0, 0, "habitable band".length, fs).w}
+            height={fs + 1}
+            rx="1.4"
+            className="sp-label-pill"
+            data-testid="band-pill"
+          />
           <text
-            x="0"
-            y={-facts.habitable.outer * k - 0.9}
+            x={bandAt.x}
+            y={bandAt.y + fs * 0.35}
             textAnchor="middle"
             className="sp-label sp-label-band"
           >

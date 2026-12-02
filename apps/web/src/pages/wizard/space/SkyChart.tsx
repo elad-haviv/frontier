@@ -13,6 +13,7 @@ import {
   wrapPi,
 } from "../../../wizard/space/index.ts";
 import { FocusRing, useLabelSize, useMapNav } from "./Parts.tsx";
+import { type Rect, dotBox, pickSpot } from "./labelPlace.ts";
 
 const W = 360;
 const H = 180;
@@ -21,18 +22,12 @@ export const chartX = (l: number, centreL: number): number =>
   ((wrapPi(l - centreL) / Math.PI + 1) / 2) * W;
 const y = (b: number): number => (0.5 - b / Math.PI) * H;
 
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-const overlaps = (a: Rect, b: Rect): boolean =>
-  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
 /**
- * Places the names of the figures: above the top star, else below the lowest, else left, else
- * right; a name that fits nowhere is left out (the selected one is always placed). Pure.
+ * Places the names of the figures with the same collision rule as the planes diagram: a name takes
+ * the first of its places (above the top star, below the lowest, left, right, then further out)
+ * where its box touches no other name, no dot and not the bright core of the galaxy band; when none
+ * is clear it settles for one that only crosses the band, then one that only crosses a dot, and a
+ * name that fits nowhere is left out (the selected one is always placed). Pure.
  */
 export function placeNames(
   figures: readonly {
@@ -43,9 +38,12 @@ export function placeNames(
   }[],
   fs: number,
   width = W,
-): Map<string, { x: number; y: number }> {
+  avoid: { dots?: readonly Rect[]; band?: Rect } = {},
+): Map<string, { x: number; y: number; w: number; h: number }> {
   const placed: Rect[] = [];
-  const out = new Map<string, { x: number; y: number }>();
+  const out = new Map<string, { x: number; y: number; w: number; h: number }>();
+  const bounds: Rect = { x: 0, y: 0, w: width, h: H };
+  const dots = avoid.dots ?? [];
   for (const f of figures) {
     if (!f.pts.length) continue;
     const w = f.name.length * fs * 0.56 + 3;
@@ -56,21 +54,39 @@ export function placeNames(
     const left = Math.min(...f.pts.map((q) => q[0]));
     const right = Math.max(...f.pts.map((q) => q[0]));
     const clampX = (x: number) => Math.max(w / 2 + 2, Math.min(width - w / 2 - 2, x));
+    const mid = (top + bottom) / 2 + h / 2;
     const tries: [number, number][] = [
       [clampX(cx), top - 6],
       [clampX(cx), bottom + 6 + h],
-      [clampX(left - 4 - w / 2), (top + bottom) / 2 + h / 2],
-      [clampX(right + 4 + w / 2), (top + bottom) / 2 + h / 2],
+      [clampX(left - 4 - w / 2), mid],
+      [clampX(right + 4 + w / 2), mid],
+      [clampX(cx), top - 6 - h],
+      [clampX(cx), bottom + 6 + 2 * h],
+      [clampX(left - 4 - w / 2), mid - h],
+      [clampX(right + 4 + w / 2), mid + h],
+      [clampX(cx - w), top - 6],
+      [clampX(cx + w), bottom + 6 + h],
     ];
-    for (const [tx, ty] of tries) {
-      const r: Rect = { x: tx - w / 2, y: ty - h, w, h };
-      if (r.y < 0 || r.y + r.h > H) continue;
-      if (placed.some((p) => overlaps(p, r))) continue;
-      placed.push(r);
-      out.set(f.id, { x: tx, y: ty });
-      break;
+    const tiers: Rect[][] = [
+      [...placed, ...dots, ...(avoid.band ? [avoid.band] : [])],
+      [...placed, ...dots],
+      [...placed],
+    ];
+    let spot = null as ReturnType<typeof pickSpot>;
+    for (const taken of tiers) {
+      const s = pickSpot(tries, f.name.length, fs, taken, bounds, 0.3);
+      if (s && !s.crowded) {
+        spot = s;
+        break;
+      }
     }
-    if (!out.has(f.id) && f.first) out.set(f.id, { x: clampX(cx), y: Math.max(h, top - 6) });
+    if (spot) {
+      placed.push(spot.box);
+      out.set(f.id, { x: spot.x, y: spot.y, w: spot.box.w, h: spot.box.h });
+    } else if (f.first) {
+      const y0 = Math.max(h, top - 6);
+      out.set(f.id, { x: clampX(cx), y: y0, w, h });
+    }
   }
   return out;
 }
@@ -102,24 +118,37 @@ export function SkyChart({
   const fs = measured || 6;
   const nav = useMapNav();
   const firstBright = field.stars.find(bright)?.id ?? "";
-  const names = useMemo(
-    () =>
-      placeNames(
-        [...constellations]
-          .sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : 0))
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            first: c.id === selected,
-            pts: c.stars
-              .map((id) => byId.get(id))
-              .filter((s): s is SkyStar => !!s)
-              .map((s) => [x(s.l), y(s.b)] as [number, number]),
-          })),
-        fs,
-      ),
-    [constellations, byId, selected, fs, centreL],
-  );
+  const names = useMemo(() => {
+    const seen = new Set<string>();
+    const dots: Rect[] = [];
+    for (const c of constellations)
+      for (const id of c.stars) {
+        const st = byId.get(id);
+        if (st && !seen.has(id)) {
+          seen.add(id);
+          dots.push(dotBox(x(st.l), y(st.b), 2.2));
+        }
+      }
+    for (const st of field.stars)
+      if (bright(st) && !seen.has(st.id)) dots.push(dotBox(x(st.l), y(st.b), 2.2));
+    const band: Rect = { x: 0, y: H / 2 - half * 0.8, w: W, h: half * 1.6 };
+    return placeNames(
+      [...constellations]
+        .sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : 0))
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          first: c.id === selected,
+          pts: c.stars
+            .map((id) => byId.get(id))
+            .filter((s): s is SkyStar => !!s)
+            .map((s) => [x(s.l), y(s.b)] as [number, number]),
+        })),
+      fs,
+      W,
+      { dots, band },
+    );
+  }, [constellations, byId, selected, fs, centreL, field, half]);
   const segments = (c: Constellation) =>
     c.lines.flatMap(([a, b], i) => {
       const sa = byId.get(a);
@@ -216,15 +245,24 @@ export function SkyChart({
         const at = names.get(c.id);
         if (!at) return null;
         return (
-          <text
-            key={c.id}
-            x={at.x}
-            y={at.y}
-            textAnchor="middle"
-            className={`sp-label sp-label-chart${c.id === selected ? " is-selected" : ""}`}
-          >
-            {c.name}
-          </text>
+          <g key={c.id}>
+            <rect
+              x={at.x - at.w / 2}
+              y={at.y - at.h + 1}
+              width={at.w}
+              height={at.h}
+              rx="1.5"
+              className="sp-label-pill"
+            />
+            <text
+              x={at.x}
+              y={at.y}
+              textAnchor="middle"
+              className={`sp-label sp-label-chart${c.id === selected ? " is-selected" : ""}`}
+            >
+              {c.name}
+            </text>
+          </g>
         );
       })}
     </svg>

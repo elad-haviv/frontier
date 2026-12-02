@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  chooseAbove,
   curvePoint,
   distToSegment,
   labelAbove,
   labelBox,
   portalCurve,
   portalDot,
+  sampleCurve,
   type Pt,
 } from "./planesGeometry.ts";
 
@@ -60,5 +62,30 @@ describe("planes diagram: lines avoid planes", () => {
     const below = labelBox([50, 30], 5, "This universe", 2, false);
     expect(above.y + above.h).toBeLessThan(30);
     expect(below.y).toBeGreaterThan(30);
+  });
+});
+
+describe("planes diagram: names choose the clearer side", () => {
+  it("a name goes below when a short portal runs up from its plane, even if more lines leave below", () => {
+    const c: Pt = [50, 32];
+    const up: Pt = [50, 14];
+    const left: Pt = [10, 40];
+    const right: Pt = [90, 44];
+    const lines = [up, left, right].map((e) => sampleCurve(c, e, { ctrl: null }));
+    // A line from the plane up to the plane above crosses the box above.
+    expect(chooseAbove(c, 5.4, "This universe", 3, [up, left, right], lines)).toBe(false);
+  });
+
+  it("a line that ends at the plane weighs more than one passing by", () => {
+    const c: Pt = [50, 32];
+    const up = sampleCurve(c, [50, 14], { ctrl: null });
+    const passing = sampleCurve([20, 40], [80, 40], { ctrl: null });
+    // One line up from the plane against one passing below its name: the name goes below.
+    expect(chooseAbove(c, 5.4, "This universe", 3, [], [passing], [up])).toBe(false);
+  });
+
+  it("falls back to the side with fewer lines leaving it when both are clear", () => {
+    const c: Pt = [50, 32];
+    expect(chooseAbove(c, 5.4, "Plane", 3, [[10, 50]], [])).toBe(labelAbove(c, [[10, 50]]));
   });
 });

@@ -1006,7 +1006,7 @@ export function PlanesPanel({
         </p>
       ) : (
         <>
-          <ul className="sp-list" aria-label="Portals" data-testid="portal-list">
+          <ul className="sp-list sp-list-wrap" aria-label="Portals" data-testid="portal-list">
             {space.portals.map((q) => (
               <li key={q.id}>
                 <button
@@ -1360,7 +1360,6 @@ function EndEditor({
             {levels.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.title}
-                {l.id === "galaxy" ? " (somewhere among the stars)" : ""}
               </option>
             ))}
           </select>

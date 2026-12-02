@@ -11,10 +11,12 @@ import { FocusRing, svgPoint, useLabelSize, useMapNav } from "./Parts.tsx";
 import {
   type Box,
   type Pt,
-  labelAbove,
+  bodyBox,
+  chooseAbove,
   labelBox,
   portalCurve,
   portalDot,
+  sampleCurve,
 } from "./planesGeometry.ts";
 
 const W = 100;
@@ -70,18 +72,53 @@ export function PlanesDiagram({
     (ends.get(a.id) ?? ends.set(a.id, []).get(a.id)!).push(pos(b));
     (ends.get(b.id) ?? ends.set(b.id, []).get(b.id)!).push(pos(a));
   }
-  const boxes = new Map<string, { box: Box; above: boolean }>();
-  for (const p of planes) {
-    const above = labelAbove(pos(p), ends.get(p.id) ?? []);
-    boxes.set(p.id, { box: labelBox(pos(p), bodyR(p), p.name || p.id, fs, above), above });
-  }
-  const allBoxes = [...boxes.values()].map((b) => b.box);
   // Portals between the same two planes are drawn apart.
   const pairCount = new Map<string, number>();
   const pairSeen = new Map<string, number>();
   const pairKey = (q: Portal) => [q.a.plane, q.b.plane].sort().join("|");
   for (const q of portals) pairCount.set(pairKey(q), (pairCount.get(pairKey(q)) ?? 0) + 1);
-
+  // The curve of every portal first: the names are placed away from the lines, the dots away from the names.
+  const curves = new Map<string, { a: Pt; b: Pt; curve: ReturnType<typeof portalCurve> }>();
+  const seenPair = new Map<string, number>();
+  for (const q of portals) {
+    const a = byId.get(q.a.plane);
+    const b = byId.get(q.b.plane);
+    if (!a || !b) continue;
+    const n = pairCount.get(pairKey(q)) ?? 1;
+    const i = seenPair.get(pairKey(q)) ?? 0;
+    seenPair.set(pairKey(q), i + 1);
+    const spread = n > 1 ? (i - (n - 1) / 2) * 6 : 0;
+    const others = planes.filter((p) => p.id !== a.id && p.id !== b.id).map(pos);
+    curves.set(q.id, {
+      a: pos(a),
+      b: pos(b),
+      curve: portalCurve(pos(a), pos(b), others, 4.4, spread),
+    });
+  }
+  const sampled = portals.flatMap((q) => {
+    const c = curves.get(q.id);
+    return c ? [{ q, pts: sampleCurve(c.a, c.b, c.curve) }] : [];
+  });
+  const boxes = new Map<string, { box: Box; above: boolean }>();
+  for (const p of planes) {
+    const text = p.name || p.id;
+    const touching = (q: Portal) => q.a.plane === p.id || q.b.plane === p.id;
+    const above = chooseAbove(
+      pos(p),
+      bodyR(p),
+      text,
+      fs,
+      ends.get(p.id) ?? [],
+      sampled.filter((l) => !touching(l.q)).map((l) => l.pts),
+      sampled.filter((l) => touching(l.q)).map((l) => l.pts),
+    );
+    boxes.set(p.id, { box: labelBox(pos(p), bodyR(p), text, fs, above), above });
+  }
+  // A portal's dot keeps off every name and every plane's body.
+  const allBoxes = [
+    ...[...boxes.values()].map((b) => b.box),
+    ...planes.map((p) => bodyBox(pos(p), bodyR(p))),
+  ];
   return (
     <svg
       ref={svg}
@@ -127,14 +164,9 @@ export function PlanesDiagram({
         const a = byId.get(q.a.plane);
         const b = byId.get(q.b.plane);
         if (!a || !b) return null;
-        const pa = pos(a);
-        const pb = pos(b);
-        const n = pairCount.get(pairKey(q)) ?? 1;
-        const i = pairSeen.get(pairKey(q)) ?? 0;
-        pairSeen.set(pairKey(q), i + 1);
-        const spread = n > 1 ? (i - (n - 1) / 2) * 6 : 0;
-        const others = planes.filter((p) => p.id !== a.id && p.id !== b.id).map(pos);
-        const curve = portalCurve(pa, pb, others, 4.4, spread);
+        const cv = curves.get(q.id);
+        if (!cv) return null;
+        const { a: pa, b: pb, curve } = cv;
         const [mx, my] = portalDot(pa, pb, curve, allBoxes);
         const sel = q.id === selectedPortal;
         const d = curve.ctrl
