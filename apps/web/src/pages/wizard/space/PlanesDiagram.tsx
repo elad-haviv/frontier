@@ -74,7 +74,6 @@ export function PlanesDiagram({
   }
   // Portals between the same two planes are drawn apart.
   const pairCount = new Map<string, number>();
-  const pairSeen = new Map<string, number>();
   const pairKey = (q: Portal) => [q.a.plane, q.b.plane].sort().join("|");
   for (const q of portals) pairCount.set(pairKey(q), (pairCount.get(pairKey(q)) ?? 0) + 1);
   // The curve of every portal first: the names are placed away from the lines, the dots away from the names.
