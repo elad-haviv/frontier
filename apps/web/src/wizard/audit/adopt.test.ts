@@ -108,6 +108,14 @@ describe("adopting a world", () => {
     expect(deriveSources(sys).centralMassSolar).toBeGreaterThan(0);
   });
 
+  it("any number of given moons stands clear of the break-up line and of each other: the audit has no complaint", () => {
+    for (const moons of [1, 2, 3, 5, 8]) {
+      const a = adoptWorld(plan({ facts: { moons } }));
+      expect(systemOf(a.inputs).moons).toHaveLength(moons);
+      expect(runAudit({ inputs: a.inputs, surface: null })).toEqual([]);
+    }
+  });
+
   it("no moons is a fact too", () => {
     const a = adoptWorld(plan({ facts: { moons: 0 } }));
     expect(systemOf(a.inputs).moons).toHaveLength(0);

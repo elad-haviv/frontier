@@ -18,7 +18,7 @@ import { type Grid, type Raster, makeGrid } from "../core/grid.ts";
 import { latLonToVec, makeRng, vecToLatLon } from "../core/util.ts";
 import { deriveSources } from "../system/derive.ts";
 import { syncPlanetFromSystem, systemOf } from "../system/link.ts";
-import { addMoon, patchMoon } from "../system/moons.ts";
+import { addMoon, deriveMoon, patchMoon } from "../system/moons.ts";
 import { patchPlanet } from "../system/actions.ts";
 import type { Given, Unplaced } from "./schema.ts";
 
@@ -138,9 +138,6 @@ export interface Adopted {
 
 const words = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** The first moons put apart so that none crowds another. */
-const MOON_STEP = 1.7;
-
 /** The wizard world built around what the author brought. */
 export function adoptWorld(plan: AdoptPlan): Adopted {
   const given: Given[] = [];
@@ -234,13 +231,24 @@ export function adoptWorld(plan: AdoptPlan): Adopted {
       if (f.dayHours !== undefined || f.axialTiltDeg !== undefined) system.locks.card = true;
       if (f.moons !== undefined) {
         system.moons = system.moons.filter((m) => m.hostId !== host.id);
-        let at = 0;
-        for (let i = 0; i < f.moons; i++) {
-          const id = addMoon(system, d.seed, host.id, at ? { semiMajorKm: at } : undefined);
-          if (!id) break;
-          const m = system.moons.find((x) => x.id === id)!;
-          at = m.semiMajorKm * MOON_STEP;
-          patchMoon(system, id, { locked: true });
+        for (let i = 0; i < f.moons; i++) if (!addMoon(system, d.seed, host.id)) break;
+        // Spread them evenly in the log of the distance between the break-up line and the stable
+        // limit, so that none crowds another and none is torn apart or lost.
+        const own = system.moons.filter((m) => m.hostId === host.id);
+        const facts = own[0] ? deriveMoon(system, own[0], deriveSources(system)) : null;
+        if (facts) {
+          const lo = (facts.rocheLooseKm * 1.6) / (1 - own[0]!.eccentricity);
+          const hi = Math.max(lo * 1.5, (facts.stableLimitKm * 0.7) / (1 + own[0]!.eccentricity));
+          own.forEach((m, i) => {
+            const t = own.length === 1 ? 0.3 : i / (own.length - 1);
+            patchMoon(system, m.id, {
+              semiMajorKm: Math.round(lo * Math.pow(hi / lo, t)),
+              // Many moons are small ones: a crowd of Moon-sized worlds could not keep apart.
+              ...(own.length > 3 ? { radiusKm: Math.min(m.radiusKm, 250) } : {}),
+              locked: true,
+            });
+          });
+          system.moons.sort((x, y) => x.semiMajorKm - y.semiMajorKm);
         }
         system.made.moons = true;
         system.edited.moons = true;

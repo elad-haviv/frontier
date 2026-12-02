@@ -27,6 +27,8 @@ import {
 import type { ImportPicture } from "../tools/importModel.ts";
 import { decodePicture, keepPicture } from "../tools/importPicture.ts";
 import { AuditList, Preview } from "../tools/ImportUi.tsx";
+import "../wizard.css";
+import "../tools/tools.css";
 import "./audit.css";
 
 type Step = "start" | "picture" | "places" | "facts" | "review";

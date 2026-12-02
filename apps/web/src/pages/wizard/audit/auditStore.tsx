@@ -93,9 +93,17 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
         })),
         ...(work ? { entryExists: entries.current.known } : {}),
       };
+      // The time the rules take, not the time the screen spent painting between them.
+      let yielded = 0;
+      const pause = async () => {
+        const s0 = performance.now();
+        await nextFrame();
+        yielded += performance.now() - s0;
+      };
+      const t1 = performance.now();
       const found = await runAuditSliced(
         ctx,
-        nextFrame,
+        pause,
         (d, t) => !stop && setProgress(d / t),
         () => stop,
       );
