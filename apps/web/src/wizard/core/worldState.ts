@@ -22,6 +22,7 @@ import { regionsSchema } from "../region/schema.ts";
 import { sitesSchema } from "../site/schema.ts";
 import { spaceSchema } from "../space/schema.ts";
 import { constraintSchema } from "../travel/schema.ts";
+import { adoptSchema, auditSettingsSchema } from "../audit/schema.ts";
 
 // ---- Stages -----------------------------------------------------------------------------------------
 
@@ -606,6 +607,13 @@ export const worldInputsSchema = z.object({
    * skeleton (`spaceOf`), which changes nothing.
    */
   space: spaceSchema.optional().catch(undefined),
+  /**
+   * What the author set aside in the audit (findings marked intentional or accepted) and the rules
+   * switched off. Absent in a world saved before the audit existed: every rule on, nothing set aside.
+   */
+  audit: auditSettingsSchema.optional().catch(undefined),
+  /** What the author brought when adopting an existing world: marked given, and places waiting for a position. */
+  adopt: adoptSchema.optional().catch(undefined),
 });
 export type WorldInputs = z.infer<typeof worldInputsSchema>;
 
