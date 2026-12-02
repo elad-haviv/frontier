@@ -252,7 +252,7 @@ test("a clean world lists what was checked; an old or damaged record still opens
     await expect.poll(() => count(page), { timeout: 30_000 }).toBe(0);
     await openPanel(page);
     const clean = page.getByTestId("audit-clean");
-    await expect(clean).toContainText("All clear.");
+    await expect(page.getByTestId("audit-summary")).toContainText("All clear.");
     await expect(clean).toContainText("had nothing to look at yet");
     await expect(page.locator('[data-checked="surface"]')).toContainText("7 checks passed");
     await expect(page.locator('[data-checked="solar" i], [data-checked="system"]')).toContainText(

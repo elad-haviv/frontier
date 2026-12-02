@@ -513,8 +513,7 @@ export function AuditPanel({
         checking ? null : (
           <div className="ww-audit-clean" data-testid="audit-clean">
             <p className="ww-clean-head">
-              <b>All clear.</b> {plural(run.summary.passed, "check")} found nothing that contradicts
-              itself
+              {plural(run.summary.passed, "check")} found nothing that contradicts itself
               {run.summary.nothing > 0 ? `; ${run.summary.nothing} had nothing to look at yet` : ""}
               .
             </p>
@@ -531,7 +530,7 @@ export function AuditPanel({
                           <>
                             <b>{l.title}:</b> {plural(l.passed, "check")} passed
                             {l.nothing.length > 0
-                              ? `; ${l.nothing.length} had nothing to look at (${l.why})`
+                              ? `; ${l.nothing.length} had nothing to look at`
                               : ""}
                           </>
                         ) : (

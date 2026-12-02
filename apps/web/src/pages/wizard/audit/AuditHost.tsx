@@ -256,7 +256,6 @@ function SpotRing({
       el.removeEventListener("pointerdown", gone);
       el.removeEventListener("wheel", gone);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot]);
   const node = useMemo(
     () =>
