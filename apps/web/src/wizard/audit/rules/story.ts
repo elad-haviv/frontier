@@ -11,6 +11,7 @@ export const storyFails: AuditRule = {
   title: "A story statement that does not hold",
   about:
     "The requirements the author wrote (a desert empire beside a jungle, three weeks by sea) checked on the built world.",
+  looksAt: (ctx) => ctx.inputs.story.length > 0,
   check(ctx) {
     const s = ctx.surface;
     if (!s || ctx.inputs.story.length === 0) return [];
@@ -56,6 +57,7 @@ export const entryMissing: AuditRule = {
   kind: "encyclopedia",
   title: "A linked entry that is gone",
   about: "Places linked to an encyclopedia entry should still have it.",
+  looksAt: (ctx) => Object.values(ctx.inputs.featureMeta).some((m) => !!m.entryPath),
   check(ctx) {
     const known = ctx.entryExists;
     if (!known) return [];

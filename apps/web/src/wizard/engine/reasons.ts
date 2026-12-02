@@ -38,6 +38,7 @@ const WORDS: Record<string, string> = {
   model: "biome model",
   biosphere: "biosphere",
   userFeatures: "placed features",
+  forced: "your places",
   tidallyLocked: "tidal locking",
   enabled: "whether tectonics is used",
   mode: "how the plates are made",

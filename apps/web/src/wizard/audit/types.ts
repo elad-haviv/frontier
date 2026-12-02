@@ -80,5 +80,18 @@ export interface AuditRule {
   about: string;
   /** Needs the built surface to say anything. */
   needsSurface?: boolean;
+  /**
+   * Whether the world has anything for this check to look at (a moon, a region, a story statement).
+   * Absent: it always has. Used to tell "checked and fine" from "had nothing to check".
+   */
+  looksAt?: (ctx: AuditContext) => boolean;
   check: (ctx: AuditContext) => Finding[];
+}
+
+/** What a fix preview needs of the stages: their order of dependence and what state they are in. */
+export interface StageInfo {
+  id: string;
+  title: string;
+  status: string;
+  deps: readonly string[];
 }

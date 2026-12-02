@@ -192,9 +192,15 @@ describe("system rules", () => {
       }),
     );
     const f = ruleKeys(w, "system.moon-notes");
-    expect(f.some((x) => x.severity === "problem" && /Roche|hit the planet/.test(x.what))).toBe(
-      true,
-    );
+    // Said as a story problem (the finding names the moon and the planet); the physics name is an aside in the "why".
+    expect(
+      f.some(
+        (x) =>
+          x.severity === "problem" &&
+          /too close to .* to hold together|would hit/.test(x.what) &&
+          /Roche limit|surface/.test(x.why),
+      ),
+    ).toBe(true);
     const fixed = withFix(
       w,
       f.find((x) => x.fix)!,
@@ -210,7 +216,7 @@ describe("system rules", () => {
     const f = ruleKeys(w, "system.card-vs-orbit");
     expect(f).toHaveLength(1);
     expect(f[0]!.kind).toBe("calendar");
-    expect(f[0]!.what).toContain("day length");
+    expect(f[0]!.what).toContain("a day lasts 31 hours");
     expect(ruleKeys(withFix(w, f[0]!), "system.card-vs-orbit")).toHaveLength(0);
   });
 

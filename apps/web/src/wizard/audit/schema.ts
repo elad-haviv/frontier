@@ -44,8 +44,23 @@ export const KIND_TITLES: Record<AuditKind, string> = {
   freshness: "Out of date",
 };
 
+/**
+ * What setting a finding aside is stored as. The screen has one choice ("Keep it as it is"), stored
+ * as "intentional" when the author gave a reason and "accepted" when not. Records made when the
+ * screen had two choices hold the same two words and read the same way.
+ */
 export const MARK_KINDS = ["intentional", "accepted"] as const;
 export type MarkKind = (typeof MARK_KINDS)[number];
+
+/** The words for a mark: "Kept: a myth", or "Kept, no reason given". Reads old and new marks alike. */
+export function keptWords(m: { as: MarkKind; note: string }): string {
+  const note = m.note.trim();
+  if (note) return `Kept: ${note}`;
+  return "Kept, no reason given";
+}
+
+/** The mark a "Keep it as it is" makes: a reason makes it "intentional", none makes it "accepted". */
+export const markKindFor = (note: string): MarkKind => (note.trim() ? "intentional" : "accepted");
 
 /** A finding the author set aside. `key` is the finding's stable key (rule and place). */
 export const markSchema = z.object({
@@ -56,6 +71,9 @@ export const markSchema = z.object({
   /** What the finding said when it was set aside, so the list reads without the finding. */
   rule: text(80),
   label: text(200),
+  /** Where it was (the level, and the place in words), kept so the list reads without the finding. Absent in older marks. */
+  level: text(20).optional(),
+  where: text(200).optional(),
 });
 export type AuditMark = z.infer<typeof markSchema>;
 
@@ -88,6 +106,8 @@ export const givenSchema = z.object({
   level: z.enum(["surface", "system", "space", "story"]).catch("surface"),
   label: text(160),
   how: z.enum(GIVEN_HOW).catch("given"),
+  /** The number the author gave (the day in hours, the year in days, the tilt, the count of moons), so a fix can tell whether it would change it. */
+  value: z.number().optional().catch(undefined),
 });
 export type Given = z.infer<typeof givenSchema>;
 
@@ -96,6 +116,8 @@ export const unplacedSchema = z.object({
   id: z.string().max(80),
   name: z.string().max(120),
   kind: z.string().max(40).catch("settlement"),
+  /** What the name or kind says it is, so the wizard can pick a fitting spot: a port goes on a shore. */
+  role: z.enum(["port", "peak", "mine"]).optional().catch(undefined),
   /** The path of the library entry it came from, when it did. */
   entryPath: z.string().max(400).optional(),
   entryId: z.string().max(120).optional(),

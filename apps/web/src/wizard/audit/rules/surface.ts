@@ -372,6 +372,7 @@ export const townNoWater: AuditRule = {
                 },
                 data: {
                   id: p.id,
+                  name: p.name,
                   user: p.user,
                   stage: p.stage,
                   to: [grid.x[far[0]]!, grid.y[far[0]]!, grid.z[far[0]]!],
@@ -421,6 +422,7 @@ export const portFarFromSea: AuditRule = {
                 },
                 data: {
                   id: p.id,
+                  name: p.name,
                   user: p.user,
                   stage: p.stage,
                   to: [grid.x[far[0]]!, grid.y[far[0]]!, grid.z[far[0]]!],
@@ -469,6 +471,7 @@ export const townInSea: AuditRule = {
                 },
                 data: {
                   id: p.id,
+                  name: p.name,
                   user: p.user,
                   stage: p.stage,
                   to: [grid.x[near[0]]!, grid.y[near[0]]!, grid.z[near[0]]!],
@@ -490,6 +493,7 @@ export const staleStages: AuditRule = {
   kind: "freshness",
   title: "Results older than their inputs",
   about: "A stage that was not run again after the stage it reads changed.",
+  looksAt: (ctx) => !!ctx.surface,
   check(ctx) {
     const stale = (ctx.stages ?? []).filter((s) => s.status === "stale");
     if (stale.length === 0) return [];

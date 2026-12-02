@@ -27,13 +27,14 @@ export const unreachablePlane: AuditRule = {
   kind: "reach",
   title: "A plane no portal reaches",
   about: "Every plane besides this universe should be reachable through some chain of portals.",
+  looksAt: (ctx) => spaceOf(ctx.inputs).planes.length > 1,
   check(ctx) {
     return unreachablePlanes(spaceOf(ctx.inputs)).map((p) =>
       finding(
         unreachablePlane,
         p.id,
         "note",
-        { level: "space", label: planeName(p), stage: "planes", ref: p.id },
+        { level: "space", label: `Space › Planes › ${planeName(p)}`, stage: "planes", ref: p.id },
         `${planeName(p)} cannot be reached from this universe.`,
         "No chain of portals leads from this universe to it, so no one can arrive unless by magic of their own.",
       ),
@@ -48,6 +49,7 @@ export const planeNotes: AuditRule = {
   title: "Odd time or laws on a plane",
   about:
     "Planes where time runs very differently, or that claim laws of their own with no force to set.",
+  looksAt: (ctx) => spaceOf(ctx.inputs).planes.length > 0,
   check(ctx) {
     const space = spaceOf(ctx.inputs);
     const out = [];
@@ -76,6 +78,7 @@ export const portalDangling: AuditRule = {
   kind: "reach",
   title: "A portal to a plane that is gone",
   about: "A portal's ends must be planes that exist.",
+  looksAt: (ctx) => spaceOf(ctx.inputs).portals.length > 0,
   check(ctx) {
     const space = spaceOf(ctx.inputs);
     const ids = new Set(space.planes.map((p) => p.id));
@@ -107,9 +110,10 @@ export const homeBand: AuditRule = {
   id: "space.home-band",
   level: "space",
   kind: "physics",
-  title: "Home outside the galaxy's habitable band",
+  title: "Home outside the calm part of the galaxy",
   about:
-    "A world with complex life should lie where the galaxy has enough heavy elements and little radiation.",
+    "A world with complex life should lie in the part of the galaxy calm enough for life: enough heavy elements and little radiation.",
+  looksAt: (ctx) => !ctx.inputs.mythMode && ctx.inputs.planet.biosphere === "complex",
   check(ctx) {
     const { inputs } = ctx;
     if (inputs.mythMode || inputs.planet.biosphere !== "complex") return [];
@@ -122,8 +126,8 @@ export const homeBand: AuditRule = {
         "",
         "warning",
         { level: "space", label: "Home in the galaxy", stage: "galaxy" },
-        "Home lies outside the galaxy's habitable band, yet the world has complex life.",
-        `Home is ${Math.round(f.homeRadiusLy).toLocaleString("en-US")} light-years from the centre; the band where complex life is likely runs ${Math.round(f.habitable.inner).toLocaleString("en-US")} to ${Math.round(f.habitable.outer).toLocaleString("en-US")}.`,
+        "Home lies outside the part of the galaxy calm enough for life, yet the world has complex life.",
+        `Home is ${Math.round(f.homeRadiusLy).toLocaleString("en-US")} light-years from the centre; the calm part, where complex life is likely, runs ${Math.round(f.habitable.inner).toLocaleString("en-US")} to ${Math.round(f.habitable.outer).toLocaleString("en-US")}.`,
       ),
     ];
   },

@@ -12,6 +12,7 @@ export const regionAtSea: AuditRule = {
   needsSurface: true,
   title: "A region opened on open water",
   about: "A region centred on the sea has no towns, roads or fields to draw.",
+  looksAt: (ctx) => ctx.inputs.regions.length > 0,
   check(ctx) {
     const s = ctx.surface;
     const h = s?.rasters["erosion.height"] ?? s?.rasters["height.v0"];
@@ -42,6 +43,7 @@ export const regionTooWide: AuditRule = {
   kind: "physics",
   title: "A region wider than the planet allows",
   about: "A flat patch wider than a tenth of the planet's circumference is visibly distorted.",
+  looksAt: (ctx) => ctx.inputs.regions.length > 0,
   check(ctx) {
     const circumference = 2 * Math.PI * EARTH_KM * ctx.inputs.planet.radiusEarth;
     const out = [];
@@ -79,6 +81,7 @@ export const sitePlaceMissing: AuditRule = {
   needsSurface: true,
   title: "A site whose place is gone",
   about: "A site is drawn from a place of the map; the place must still exist.",
+  looksAt: (ctx) => ctx.inputs.sites.length > 0,
   check(ctx) {
     const ids = knownPlaceIds(ctx);
     if (!ids) return [];
@@ -107,6 +110,7 @@ export const siteCrowded: AuditRule = {
   kind: "physics",
   title: "More people than a town of that size holds",
   about: "A town of old times seldom holds more than about 30,000 people to the square kilometre.",
+  looksAt: (ctx) => ctx.inputs.sites.length > 0,
   check(ctx) {
     const out = [];
     for (const site of ctx.inputs.sites) {

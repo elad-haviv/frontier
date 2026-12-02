@@ -22,8 +22,8 @@ describe("the report", () => {
       rulesOff: [],
       surfaceChecked: true,
     });
-    expect(text).toContain("# Audit of Aldmere");
-    expect(text).toContain("Nothing to report.");
+    expect(text).toContain("# Checks of Aldmere");
+    expect(text).toContain("Nothing to look at.");
   });
 
   it("lists findings, what was set aside with its reason, and rules switched off", () => {
@@ -36,13 +36,14 @@ describe("the report", () => {
           mark: { key: "k", as: "intentional", note: "A myth", rule: "r", label: "l" },
         },
       ],
-      rulesOff: ["space.home-band"],
+      rulesOff: ["Home outside the calm part of the galaxy"],
       surfaceChecked: false,
     });
-    expect(text).toContain("1 finding to look at.");
+    expect(text).toContain("1 thing to look at: 1 worth a look.");
     expect(text).toContain("Lonely cannot be reached.");
-    expect(text).toContain("Intentional: Dreaming cannot be reached. (A myth)");
-    expect(text).toContain("space.home-band");
+    expect(text).toContain("Dreaming cannot be reached.");
+    expect(text).toContain("Your reason: “A myth”.");
+    expect(text).toContain("- Home outside the calm part of the galaxy");
     expect(text).toContain("surface was not built");
   });
 
@@ -55,7 +56,7 @@ describe("the report", () => {
       surfaceChecked: true,
     });
     const lines = csv.trim().split("\n");
-    expect(lines[0]).toBe("status,level,kind,severity,where,what,why,note");
+    expect(lines[0]).toBe("status,date,level,kind,severity,where,what,why,fix,rule,note");
     expect(lines[1]).toContain('"Says ""hi"", twice."');
   });
 });

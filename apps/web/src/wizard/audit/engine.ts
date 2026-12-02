@@ -5,7 +5,7 @@
  * a draft inside `session.edit`, so every fix is one undoable step.
  */
 import { type EditOp, type WorldInputs, stableHash, updateInputs } from "../core/index.ts";
-import { latLonToVec } from "../core/util.ts";
+import { latLonToVec, vecToLatLon } from "../core/util.ts";
 import { PLACE_RULES } from "./rules/place.ts";
 import { SPACE_RULES } from "./rules/space.ts";
 import { STORY_RULES } from "./rules/story.ts";
@@ -24,10 +24,14 @@ import {
   type Finding,
   SEVERITY_ORDER,
   type Severity,
+  type StageInfo,
 } from "./types.ts";
-import { deriveMoon } from "../system/moons.ts";
+import { LEVEL_TITLES, markKindFor } from "./schema.ts";
+import { placeWords } from "./helpers.ts";
+import { systemOf } from "../system/link.ts";
+import { deriveMoon, hostTideRangeM } from "../system/moons.ts";
 import { deriveSources } from "../system/derive.ts";
-import { syncPlanetFromSystem } from "../system/link.ts";
+import { deriveCard, syncPlanetFromSystem } from "../system/link.ts";
 import { patchMoon } from "../system/moons.ts";
 import { applyFix as applyConstraintFix } from "../travel/constraints.ts";
 
@@ -130,7 +134,14 @@ export function markFinding(draft: WorldInputs, f: Finding, as: MarkKind, note =
     note: note.slice(0, 400),
     rule: f.rule,
     label: f.what.slice(0, 200),
+    level: f.level,
+    where: f.where.label.slice(0, 200),
   });
+}
+
+/** "Keep it as it is": sets a finding aside, as "intentional" when there is a reason and "accepted" when not. */
+export function keepFinding(draft: WorldInputs, f: Finding, reason = ""): void {
+  markFinding(draft, f, markKindFor(reason), reason.trim());
 }
 
 /** Takes a mark away: the finding is reported again. */
@@ -190,7 +201,26 @@ const asVec = (v: unknown): [number, number, number] | null =>
  * Makes a finding's fix in `draft` (inside `session.edit`, so it is one undoable step). Returns
  * false when there is nothing to do (no fix, or the thing is gone), and then changes nothing.
  */
-export function applyFix(draft: WorldInputs, f: Finding): boolean {
+export function applyFix(
+  draft: WorldInputs,
+  f: Finding,
+  opts: { allowGiven?: boolean } = {},
+): boolean {
+  if (!f.fix) return false;
+  // What the author gave is never changed by a fix unless the author said so, in so many words.
+  if (!opts.allowGiven && givenLinesOf(draft, f).length > 0) return false;
+  return applyFixRaw(draft, f);
+}
+
+/** The tide the moons raise, written on the card; nothing else of the card changes. */
+function syncTide(draft: WorldInputs): void {
+  if (!draft.system) return;
+  const tide = hostTideRangeM(draft.system);
+  if (tide === undefined) delete draft.planet.tideRangeM;
+  else draft.planet.tideRangeM = tide;
+}
+
+function applyFixRaw(draft: WorldInputs, f: Finding): boolean {
   if (!f.fix) return false;
   const d = f.data ?? {};
   switch (f.fix.id) {
@@ -209,11 +239,17 @@ export function applyFix(draft: WorldInputs, f: Finding): boolean {
       if (!system || !moon) return false;
       const facts = deriveMoon(system, moon, deriveSources(system));
       if (!facts) return false;
+      // Just outside the break-up line when it is too close, just inside the stable limit when it is too far.
       const safeIn = (facts.rocheLooseKm * 1.15) / (1 - moon.eccentricity);
       const safeOut = (facts.stableLimitKm * 0.8) / (1 + moon.eccentricity);
-      const target = safeIn < safeOut ? (safeIn + safeOut) / 2 : safeIn;
+      const tooClose = facts.warnings.some((w) => w.code === "inside-planet" || w.code === "roche");
+      const target =
+        !tooClose && facts.warnings.some((w) => w.code === "hill")
+          ? Math.min(safeOut, moon.semiMajorKm)
+          : safeIn;
       patchMoon(system, moon.id, { semiMajorKm: Math.round(target) });
-      syncPlanetFromSystem(draft);
+      // Moving a moon changes the tides it raises, and only that: the card's day, tilt and the rest are the author's.
+      syncTide(draft);
       return true;
     }
     case "move-place": {
@@ -291,4 +327,352 @@ export function applyFix(draft: WorldInputs, f: Finding): boolean {
 /** A finding's fix as a new copy of the inputs, for tests and previews (the screen uses `session.edit`). */
 export function withFix(inputs: WorldInputs, f: Finding): WorldInputs {
   return updateInputs(inputs, (d) => void applyFix(d, f));
+}
+
+// ---- What a fix would change, before it is pressed ------------------------------------------------------------------------
+
+/** One thing a fix changes: what, the value now, the value afterwards. */
+export interface FixLine {
+  what: string;
+  before: string;
+  after: string;
+  /** The author brought this (a Given fact or place): the fix would change what they gave. */
+  given: boolean;
+}
+
+export interface FixPreview {
+  /** The button's words, naming the result ("Move Close Moon out to 9,600 km"). */
+  result: string;
+  lines: FixLine[];
+  touchesGiven: boolean;
+  /** The titles of the stages that go out of date afterwards (stages not built or locked are left out). */
+  stale: string[];
+}
+
+const GIVEN_CARD: Record<string, string> = {
+  dayHours: "fact-day",
+  axialTiltDeg: "fact-tilt",
+  yearDays: "fact-year",
+};
+
+const CARD_WORDS: Record<string, [string, (v: unknown) => string]> = {
+  radiusEarth: ["radius", (v) => `${num(v)}× Earth`],
+  gravityG: ["gravity", (v) => `${num(v)} g`],
+  axialTiltDeg: ["tilt", (v) => `${num(v)}°`],
+  dayHours: ["day", (v) => `${num(v)} h`],
+  spin: ["spin", (v) => String(v)],
+  fluxEarth: ["starlight", (v) => `${num(v)}× Earth's`],
+  eccentricity: ["orbit shape", (v) => num(v)],
+  yearDays: ["year", (v) => `${num(v)} days`],
+  tidallyLocked: ["tidal locking", (v) => (v ? "locked" : "free")],
+  tideRangeM: ["tides", (v) => (v === undefined ? "none" : `${num(v)} m`)],
+};
+const CARD_PREVIEW_KEYS = Object.keys(CARD_WORDS);
+
+function num(v: unknown): string {
+  if (typeof v !== "number") return String(v);
+  return Math.abs(v) >= 100
+    ? Math.round(v).toLocaleString("en-US")
+    : String(Math.round(v * 100) / 100);
+}
+
+/** A place the author gave (with its position), not one the wizard chose for them. */
+export const isGivenPlace = (u: { props: Record<string, unknown> }): boolean =>
+  u.props.adopted === true && u.props.how !== "inferred";
+
+/** Whether the card's value is the one the author gave (the Given fact is there and the card still says it). */
+function holdsGiven(inputs: Readonly<WorldInputs>, key: string, card: number): boolean {
+  const id = GIVEN_CARD[key];
+  const g = id ? inputs.adopt?.given.find((x) => x.id === id) : undefined;
+  return !!g && (g.value === undefined || Math.abs(g.value - card) <= 0.005 * Math.max(1, g.value));
+}
+
+const km = (v: number): string => `${Math.round(v).toLocaleString("en-US")} km`;
+const sameValue = (a: unknown, b: unknown): boolean =>
+  typeof a === "number" && typeof b === "number"
+    ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+    : JSON.stringify(a) === JSON.stringify(b);
+const vecWords = (v: readonly number[]): string => {
+  const { lat, lon } = vecToLatLon([v[0]!, v[1]!, v[2]!]);
+  return placeWords((lat * 180) / Math.PI, (lon * 180) / Math.PI);
+};
+
+/**
+ * What applying the fix would change of what the author gave: the Given facts and places. Empty when
+ * it changes none (then the fix is applied in one press); `applyFix` refuses to run while this is not
+ * empty, unless it is told the author agreed.
+ */
+export function givenLinesOf(inputs: Readonly<WorldInputs>, f: Finding): string[] {
+  const d = f.data ?? {};
+  switch (f.fix?.id) {
+    case "move-place": {
+      if (d.user !== true) return [];
+      const u = inputs.userFeatures.find((x) => x.id === d.id);
+      return u && isGivenPlace(u)
+        ? [String(inputs.featureMeta[u.id]?.name ?? u.props.name ?? u.id)]
+        : [];
+    }
+    case "sync-card": {
+      const derived = deriveCard(systemOf(inputs)) as unknown as Record<string, unknown>;
+      return Object.keys(GIVEN_CARD).flatMap((k) => {
+        const card = (inputs.planet as unknown as Record<string, unknown>)[k];
+        const want = derived[k];
+        if (typeof card !== "number" || typeof want !== "number") return [];
+        return holdsGiven(inputs, k, card) && !sameValue(card, want) ? [CARD_WORDS[k]![0]] : [];
+      });
+    }
+    default:
+      return [];
+  }
+}
+
+/** The names of the stages a change makes out of date: the ones it reads, and all that read those. */
+function stagesTouched(before: WorldInputs, after: WorldInputs): Set<string> {
+  const out = new Set<string>();
+  const reads: Record<string, string[]> = {
+    tideRangeM: ["erosion"],
+    dayHours: ["climate"],
+    axialTiltDeg: ["climate"],
+    fluxEarth: ["climate"],
+    eccentricity: ["climate"],
+    spin: ["climate"],
+    tidallyLocked: ["climate"],
+    greenhouseOffsetC: ["climate"],
+    gravityG: ["height"],
+    radiusEarth: ["height"],
+    seaLevelM: ["height"],
+  };
+  const b = before.planet as unknown as Record<string, unknown>;
+  const a = after.planet as unknown as Record<string, unknown>;
+  for (const [k, stages] of Object.entries(reads))
+    if (!sameValue(b[k], a[k])) for (const id of stages) out.add(id);
+  const feat = (list: WorldInputs["userFeatures"]) =>
+    new Map(list.map((u) => [u.id, JSON.stringify([u.kind, u.position])]));
+  const fb = feat(before.userFeatures);
+  const fa = feat(after.userFeatures);
+  for (const u of [...before.userFeatures, ...after.userFeatures])
+    if (fb.get(u.id) !== fa.get(u.id))
+      out.add(u.kind === "settlement" ? "civilisations" : "landmarks");
+  const ops = (e: WorldInputs["edits"]) => new Set(e.map((x) => JSON.stringify(x)));
+  const ob = ops(before.edits);
+  const oa = ops(after.edits);
+  for (const e of [...before.edits, ...after.edits]) {
+    const j = JSON.stringify(e);
+    if (ob.has(j) !== oa.has(j) && "stage" in e && typeof e.stage === "string") out.add(e.stage);
+  }
+  return out;
+}
+
+/** The titles of the built stages that would be out of date after a change, in the stages' order. */
+export function staleAfter(
+  before: WorldInputs,
+  after: WorldInputs,
+  stages: readonly StageInfo[],
+): string[] {
+  const hit = stagesTouched(before, after);
+  if (hit.size === 0) return [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const s of stages)
+      if (!hit.has(s.id) && s.deps.some((d) => hit.has(d))) {
+        hit.add(s.id);
+        grew = true;
+      }
+  }
+  return stages
+    .filter((s) => hit.has(s.id) && (s.status === "generated" || s.status === "edited"))
+    .map((s) => s.title);
+}
+
+/**
+ * What a finding's fix would change, worked out by making it on a copy: so the list and the change
+ * cannot differ. Null when the finding has no fix or the fix has nothing to do.
+ */
+export function previewFix(
+  inputs: WorldInputs,
+  f: Finding,
+  stages: readonly StageInfo[] = [],
+): FixPreview | null {
+  if (!f.fix) return null;
+  let did = false;
+  const after = updateInputs(inputs, (d) => void (did = applyFixRaw(d, f)));
+  if (!did) return null;
+  const lines: FixLine[] = [];
+  const sb = inputs.system ? systemOf(inputs) : null;
+  const sa = after.system ? systemOf(after) : null;
+  if (sb && sa)
+    for (const m of sa.moons) {
+      const was = sb.moons.find((x) => x.id === m.id);
+      if (was && was.semiMajorKm !== m.semiMajorKm)
+        lines.push({
+          what: `${m.name || m.id}'s distance from the planet`,
+          before: km(was.semiMajorKm),
+          after: km(m.semiMajorKm),
+          given: false,
+        });
+    }
+  const pb = inputs.planet as unknown as Record<string, unknown>;
+  const pa = after.planet as unknown as Record<string, unknown>;
+  for (const k of CARD_PREVIEW_KEYS) {
+    if (sameValue(pb[k], pa[k])) continue;
+    const [word, fmt] = CARD_WORDS[k]!;
+    // A value the card never had (the year of an old record) is not a change the author would see.
+    if (pb[k] === undefined && k !== "tideRangeM") continue;
+    if (fmt(pb[k]) === fmt(pa[k])) continue;
+    lines.push({
+      what: `Planet card, ${word}`,
+      before: fmt(pb[k]),
+      after: fmt(pa[k]),
+      given: typeof pb[k] === "number" && holdsGiven(inputs, k, pb[k] as number),
+    });
+  }
+  const beforeU = new Map(inputs.userFeatures.map((u) => [u.id, u]));
+  for (const u of after.userFeatures) {
+    const was = beforeU.get(u.id);
+    const name = String(after.featureMeta[u.id]?.name ?? u.props.name ?? u.id);
+    if (!was)
+      lines.push({
+        what: `A marker "${name}"`,
+        before: "none",
+        after: `added near ${vecWords(u.position)}`,
+        given: false,
+      });
+    else if (JSON.stringify(was.position) !== JSON.stringify(u.position))
+      lines.push({
+        what: name,
+        before: vecWords(was.position),
+        after: vecWords(u.position),
+        given: isGivenPlace(was),
+      });
+  }
+  if (after.edits.length < inputs.edits.length)
+    lines.push({
+      what: "Your brush strokes nearby",
+      before: `${inputs.edits.length - after.edits.length} stroke${inputs.edits.length - after.edits.length === 1 ? "" : "s"}`,
+      after: "taken away",
+      given: false,
+    });
+  if (after.edits.length > inputs.edits.length) {
+    const d = f.data ?? {};
+    const name = typeof d.name === "string" ? d.name : f.where.label;
+    const to = Array.isArray(d.to) ? vecWords(d.to as number[]) : "";
+    if (!lines.some((l) => l.what === name))
+      lines.push({
+        what: name,
+        before: f.where.label.replace(/^.*\(|\)$/g, ""),
+        after: to,
+        given: false,
+      });
+  }
+  if ((after.space?.portals.length ?? 0) < (inputs.space?.portals.length ?? 0))
+    lines.push({
+      what: "Portals",
+      before: String(inputs.space?.portals.length ?? 0),
+      after: String(after.space?.portals.length ?? 0),
+      given: false,
+    });
+  for (const [id, m] of Object.entries(inputs.featureMeta))
+    if (m.entryPath && !after.featureMeta[id]?.entryPath)
+      lines.push({
+        what: `${m.name ?? "The place"}, link to the library`,
+        before: m.entryPath,
+        after: "removed",
+        given: false,
+      });
+  if (JSON.stringify(after.story) !== JSON.stringify(inputs.story))
+    lines.push({ what: "The statement", before: "as written", after: f.fix.detail, given: false });
+  if (lines.length === 0)
+    lines.push({ what: f.fix.label, before: "", after: f.fix.detail, given: false });
+
+  const only = lines.length === 1 ? lines[0]! : null;
+  const moon =
+    typeof f.data?.moon === "string" ? sa?.moons.find((m) => m.id === f.data?.moon) : undefined;
+  const result =
+    f.fix.id === "move-moon" && moon
+      ? `Move ${moon.name || moon.id} out to ${km(moon.semiMajorKm)}`
+      : f.fix.id === "move-moon" && only
+        ? f.fix.label
+        : f.fix.id === "sync-card" && only
+          ? `Set the card's ${only.what.replace("Planet card, ", "")} to ${only.after}`
+          : f.fix.id === "move-place" && typeof f.data?.name === "string"
+            ? f.fix.label.replace(/^Move it /, `Move ${f.data.name} `)
+            : f.fix.label;
+  return {
+    result,
+    lines,
+    touchesGiven: lines.some((l) => l.given),
+    stale: staleAfter(inputs, after, stages),
+  };
+}
+
+// ---- What was checked ----------------------------------------------------------------------------------------------------------
+
+export interface LevelCheck {
+  level: AuditLevel;
+  title: string;
+  /** Checks that ran on this level (those switched off do not). */
+  ran: number;
+  /** Of those, how many found something to look at in this world, and none of them open. */
+  passed: number;
+  /** The titles of the checks that had nothing to look at. */
+  nothing: string[];
+  /** Why there was nothing, in a few words ("no regions yet"). */
+  why: string;
+  /** Switched off for this world. */
+  off: number;
+}
+
+export interface CheckSummary {
+  levels: LevelCheck[];
+  ran: number;
+  passed: number;
+  nothing: number;
+  off: number;
+}
+
+const NOTHING_WHY: Record<AuditLevel, string> = {
+  space: "nothing there yet",
+  system: "nothing there yet",
+  surface: "the surface is not built yet",
+  region: "no regions yet",
+  site: "no sites yet",
+  story: "no story statements yet",
+};
+
+/** Whether the world has anything for a check to look at. */
+export const ruleLooks = (rule: AuditRule, ctx: AuditContext): boolean => {
+  if (rule.needsSurface && !ctx.surface) return false;
+  try {
+    return rule.looksAt ? rule.looksAt(ctx) : true;
+  } catch {
+    return true;
+  }
+};
+
+/** What the checks looked at, level by level: which passed, which had nothing to look at. */
+export function checkSummary(ctx: AuditContext, found: readonly Finding[]): CheckSummary {
+  const offSet = rulesOff(ctx.inputs);
+  const levels: LevelCheck[] = AUDIT_LEVELS.map((level) => {
+    const mine = AUDIT_RULES.filter((r) => r.level === level);
+    const on = mine.filter((r) => !offSet.has(r.id));
+    const nothing = on.filter((r) => !ruleLooks(r, ctx));
+    const passed = on.filter((r) => ruleLooks(r, ctx) && !found.some((x) => x.rule === r.id));
+    return {
+      level,
+      title: LEVEL_TITLES[level],
+      ran: on.length,
+      passed: passed.length,
+      nothing: nothing.map((r) => r.title),
+      why: NOTHING_WHY[level],
+      off: mine.length - on.length,
+    };
+  });
+  return {
+    levels,
+    ran: levels.reduce((n, l) => n + l.ran, 0),
+    passed: levels.reduce((n, l) => n + l.passed, 0),
+    nothing: levels.reduce((n, l) => n + l.nothing.length, 0),
+    off: levels.reduce((n, l) => n + l.off, 0),
+  };
 }
