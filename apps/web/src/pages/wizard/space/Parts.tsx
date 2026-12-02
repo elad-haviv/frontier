@@ -338,11 +338,17 @@ export function useMapNav() {
   const [active, setActive] = useState("");
   const tab = (id: string, first: boolean): 0 | -1 => ((active ? active === id : first) ? 0 : -1);
   const props = {
+    tabIndex: -1,
     onFocus: (e: React.FocusEvent<SVGElement>) => {
       const n = (e.target as Element).closest("[data-nav]");
       if (n) setActive(n.getAttribute("data-nav") ?? "");
     },
     onKeyDown: (e: KeyboardEvent<SVGElement>) => {
+      if (e.key === "Escape") {
+        // Back to the map itself: the next Tab leaves it, the arrow keys no longer move between items.
+        e.currentTarget.focus();
+        return;
+      }
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
       const dir: Record<string, [number, number]> = {
         ArrowLeft: [-1, 0],

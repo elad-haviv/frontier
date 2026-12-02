@@ -104,6 +104,7 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await page.getByTestId("you-are-here").focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("neighbour-map")).toBeVisible();
+    await expect(page.getByTestId("compass").first()).toBeAttached();
     const count = Number(await page.getByTestId("neighbour-map").getAttribute("data-count"));
     expect(count).toBeGreaterThan(15);
     await expect(page.getByTestId("star-count")).toContainText(`${count} stars`);
@@ -166,6 +167,9 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await expect(page.getByTestId("unreachable")).toContainText("A new plane");
     await page.getByTestId("add-portal").click();
     await expect(page.getByTestId("portal-card")).toBeVisible();
+    // The new portal joins this universe to the plane that was just added, not the first two in the list.
+    await expect(page.getByTestId("portal-card")).toContainText("This universe");
+    await expect(page.getByTestId("portal-list")).toContainText("A new plane");
     await expect(page.getByTestId("portal-words")).toContainText("Always open");
     await page
       .getByTestId("portal-card")
@@ -194,6 +198,18 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await expect(page.getByTestId("empty-forces")).toHaveCount(0);
     await pickStage(page, "Cosmic time and events");
     const events = page.getByRole("list", { name: "Cosmic events" }).locator("button");
+    for (let left = await events.count(); left > 0; left--) {
+      await page.getByRole("list", { name: "Cosmic events" }).locator("button").first().click();
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+    }
+    await expect(page.getByTestId("empty-events")).toBeVisible();
+    await expect(page.getByTestId("timeline-empty")).toBeVisible();
+    await page
+      .getByTestId("timeline-empty")
+      .getByRole("button", { name: "Make a few from the seed" })
+      .click();
+    await expect(page.getByRole("list", { name: "Cosmic events" })).toBeVisible();
+    await expect(page.getByTestId("timeline")).toContainText("1 billion years ago");
     for (let left = await events.count(); left > 0; left--) {
       await page.getByRole("list", { name: "Cosmic events" }).locator("button").first().click();
       await page.getByRole("button", { name: "Remove", exact: true }).click();

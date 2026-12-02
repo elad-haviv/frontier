@@ -288,6 +288,24 @@ mark with a count, there is one way to add an "event" (the bar's button opens th
 and events"), every year field is "years ago", and on a phone a picked object is a sheet over the
 map. Layer and stage names: Plan, Ground, Districts, Farmland. Stored data is unchanged.
 
+### Eighth review (see `stage-36-world-wizard-review-8.md`)
+
+Changed since (the space level): the sky chart wraps every longitude into -pi..pi and is centred on the
+galaxy's centre (the sky view was never wrong: it reads direction vectors); the galaxy and
+neighbourhood maps are drawn with north up and a compass; the galaxy has ribbon arms, denser arm dots
+and an outlined habitable band; the neighbourhood draws stars far to near with height stems (blue
+above the plane, orange dashed below) only on request, a line to the picked star and its distance,
+and all labels on top; the planes diagram bends portal lines around other planes, puts names on
+pills, places a new plane in an empty spot and lets a portal be drawn from one plane's edge to
+another; the timeline is a full-width picture with every event named, "now" and the world's recorded
+history marked, and a hollow dot where the light reaches home. Constellations are figures (4 to 8
+stars, a closing triangle or box, a spine) spread over the sky. Travel is told as the distance, the
+trip by ship and what a signal and a message carried by ship take. The first view says that space is
+optional and what "Make all of space" does; on a phone the stage rings are one Stage select; the maps
+are keyboard groups (arrows, Enter, Escape, Shift and arrows to move) with a live region; label
+sizes follow the picture's size on screen. The stored space record is unchanged (a record already
+saved opens as before; only generated content, such as the figures, may differ when made again).
+
 ### Region level
 
 - Picking: **Regions** (in the "Across the world" list under the pipeline): "Pick an area on the map"
