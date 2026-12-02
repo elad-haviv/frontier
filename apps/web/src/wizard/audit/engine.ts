@@ -365,7 +365,15 @@ const CARD_WORDS: Record<string, [string, (v: unknown) => string]> = {
   eccentricity: ["orbit shape", (v) => num(v)],
   yearDays: ["year", (v) => `${num(v)} days`],
   tidallyLocked: ["tidal locking", (v) => (v ? "locked" : "free")],
-  tideRangeM: ["tides", (v) => (v === undefined ? "none" : `${num(v)} m`)],
+  tideRangeM: [
+    "tides",
+    (v) =>
+      v === undefined
+        ? "none"
+        : typeof v === "number" && v >= 1000
+          ? `${num(v / 1000)} km`
+          : `${num(v)} m`,
+  ],
 };
 const CARD_PREVIEW_KEYS = Object.keys(CARD_WORDS);
 

@@ -771,15 +771,19 @@
   gap: 0.3rem;
 }
 .ww-brought-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 0.3rem 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
   align-items: baseline;
+}
+.ww-brought-label {
+  flex: 1 1 auto;
 }
 .ww-brought-row .ww-given {
   margin-left: 0;
 }
 .ww-brought-value {
+  margin-left: auto;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

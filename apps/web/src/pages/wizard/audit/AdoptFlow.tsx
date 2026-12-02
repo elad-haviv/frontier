@@ -938,13 +938,23 @@ function PlacePicture({
     const ctx = cv?.getContext("2d");
     if (!cv || !ctx) return;
     const p = previewPixels(picture, kind, cut, 560);
-    cv.width = p.width;
-    cv.height = p.height;
-    ctx.putImageData(
-      new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height),
-      0,
-      0,
-    );
+    const small = document.createElement("canvas");
+    small.width = p.width;
+    small.height = p.height;
+    small
+      .getContext("2d")
+      ?.putImageData(
+        new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height),
+        0,
+        0,
+      );
+    // Drawn at 560 wide whatever the picture's size, so the dots keep their size.
+    cv.width = 560;
+    cv.height = Math.round((560 * p.height) / p.width);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(small, 0, 0, cv.width, cv.height);
+    p.width = cv.width;
+    p.height = cv.height;
     for (const d of dots) {
       const x = (d.x / 100) * p.width;
       const y = (d.y / 100) * p.height;

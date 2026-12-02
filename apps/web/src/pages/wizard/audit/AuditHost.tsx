@@ -241,7 +241,7 @@ function SpotRing({
 }) {
   const [map, setMap] = useState<Element | null>(null);
   useEffect(() => {
-    if (!spot) return setMap(null);
+    if (!spot) return;
     const el = document.querySelector(".ww-map");
     setMap(el);
     if (!el) return;
@@ -256,7 +256,8 @@ function SpotRing({
       el.removeEventListener("pointerdown", gone);
       el.removeEventListener("wheel", gone);
     };
-  }, [spot, onGone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spot]);
   const node = useMemo(
     () =>
       spot && map

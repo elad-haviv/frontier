@@ -840,6 +840,17 @@ The world is built when it opens (`?adopt=1`). To replace a given picture, unloc
   and the stable limit, and are small ones when there are more than three, so the audit has no
   complaint about a world just adopted.
 
+### Ninth review (see `stage-36-world-wizard-review-9.md`)
+
+Import and checks. The feature is called Checks for the author. A fix lists what it will change before
+it is pressed (made on a copy, so the list is the change) and its Undo stays in the panel; a Given
+fact is never changed by a fix without a second, explicit choice. Places without a position are said
+above the map after the build and placed by what they are (a port on a coast). The places step reads
+each line back in a table, names the bad number, and takes a spot on the picture. A Given land stage
+shows the share read from the mask and offers no roll or preset. The clean state lists what was
+checked and what had nothing to look at; the panel docks on a wide screen and marks the place it goes
+to with a ring.
+
 ## Not built yet (the spec's later steps)
 
 - The level above the surface: space is built (see "Space and cosmology"; what it leaves for later is
