@@ -1514,7 +1514,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <Icon icon={Redo2} size="sm" />
                 </button>
               </div>
-              <LintBadge surface />
+              {!phone && <LintBadge surface />}
             </div>
             <SaveLine session={session} />
           </div>
@@ -1548,6 +1548,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                 ) : (
                   <Seg label="Overlays" items={overlayItems} />
                 )}
+                {phone && <LintBadge surface />}
                 {/* Extension point: other parts of the wizard add their tools here. */}
                 <div className="ww-toolbar-slot" data-slot="toolbar">
                   {extensions.map((x) => (
