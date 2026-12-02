@@ -59,8 +59,12 @@ async function count(page: Page): Promise<number> {
   return Number((await badge(page).getAttribute("data-count")) ?? "0");
 }
 
+/** The badge in the header, or on a phone's surface the World-lint row under the pipeline. */
+const lintButton = (page: Page): Locator =>
+  page.locator('[data-testid="lint-badge"]:visible, [data-cross="lint"]').first();
+
 async function openPanel(page: Page): Promise<void> {
-  if (!(await panel(page).isVisible())) await badge(page).click();
+  if (!(await panel(page).isVisible())) await lintButton(page).click();
   await expect(panel(page)).toBeVisible();
 }
 
@@ -88,11 +92,11 @@ test("World-lint: findings on every level, choices, a fix and its undo, marks th
     const n = await count(page);
     for (const level of ["space", "system"]) {
       await page.goto(`${url}?level=${level}`);
-      await expect(badge(page)).toBeVisible();
+      await expect(lintButton(page)).toBeVisible();
       await expect.poll(() => count(page), { timeout: 30_000 }).toBe(n);
     }
     await page.goto(url);
-    await expect(badge(page)).toBeVisible();
+    await expect(lintButton(page)).toBeVisible();
   });
 
   await test.step("the panel lists findings of several kinds, each saying where, what and how serious", async () => {
@@ -195,7 +199,7 @@ test("World-lint: findings on every level, choices, a fix and its undo, marks th
     await finding(page, "system.moon-notes").getByRole("button").first().click();
     await page.getByRole("button", { name: "Go to the place" }).click();
     await expect(page.getByRole("heading", { level: 1, name: /Solar system of/ })).toBeVisible();
-    await expect(badge(page)).toBeVisible();
+    await expect(lintButton(page)).toBeVisible();
   });
 });
 
@@ -210,7 +214,7 @@ test("a clean world says there is nothing to report; an old or damaged record st
   const id = ((await res.json()) as { world: { id: string } }).world.id;
   const url = proj(`/world/${id}`, slug);
   await page.goto(url);
-  await expect(badge(page)).toBeVisible();
+  await expect(lintButton(page)).toBeVisible();
 
   await test.step("before the surface is built the panel says so", async () => {
     await openPanel(page);
@@ -239,7 +243,7 @@ test("a clean world says there is nothing to report; an old or damaged record st
     });
     const id2 = ((await res2.json()) as { world: { id: string } }).world.id;
     await page.goto(proj(`/world/${id2}`, slug));
-    await expect(badge(page)).toBeVisible();
+    await expect(lintButton(page)).toBeVisible();
     await expect.poll(() => count(page), { timeout: 30_000 }).toBe(0);
   });
 });

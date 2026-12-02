@@ -3,7 +3,11 @@ import { ListChecks } from "lucide-react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import { useAuditUi } from "./auditStore.tsx";
 
-export function LintBadge() {
+/**
+ * `surface`: the header of the surface has no room for it on a phone, where the same count and the
+ * same panel are the "World-lint" row under the pipeline.
+ */
+export function LintBadge({ surface = false }: { surface?: boolean }) {
   const ui = useAuditUi();
   if (!ui) return null;
   const { count, worst } = ui.run.badge;
@@ -14,7 +18,7 @@ export function LintBadge() {
   return (
     <button
       type="button"
-      className={`ww-lint-badge${worst ? ` is-${worst}` : ""}${ui.open ? " is-open" : ""}`}
+      className={`ww-lint-badge${surface ? " is-on-surface" : ""}${worst ? ` is-${worst}` : ""}${ui.open ? " is-open" : ""}`}
       aria-label={said}
       aria-expanded={ui.open}
       aria-controls="ww-audit-panel"

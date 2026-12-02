@@ -320,6 +320,9 @@
   margin: 0;
 }
 @media (max-width: 48rem) {
+  .ww-lint-badge.is-on-surface {
+    display: none;
+  }
   .ww-audit-panel {
     top: auto;
     left: 0;

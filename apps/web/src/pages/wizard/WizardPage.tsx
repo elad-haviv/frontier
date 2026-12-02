@@ -1453,7 +1453,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <MakeMaps session={session} state={state} />
                 )}
               </div>
-              <LintBadge />
+              <LintBadge surface />
               <div className="ww-undo">
                 <button
                   type="button"
