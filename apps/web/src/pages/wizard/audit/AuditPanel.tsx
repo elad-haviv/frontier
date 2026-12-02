@@ -86,6 +86,14 @@ export function AuditPanel({
   const byKind = useMemo(() => countBy(run.open, (f) => f.kind), [run.open]);
 
   useEffect(() => head.current?.focus(), []);
+  // Escape closes it from anywhere on the page (the focus may have been on a button that went away).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
 
   const fix = (f: Finding) =>
     void session.edit(`Audit: ${f.fix?.label ?? "fix"}`, (d) => void applyFix(d, f));

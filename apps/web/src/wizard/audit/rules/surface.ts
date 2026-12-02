@@ -491,18 +491,25 @@ export const staleStages: AuditRule = {
   title: "Results older than their inputs",
   about: "A stage that was not run again after the stage it reads changed.",
   check(ctx) {
-    return (ctx.stages ?? [])
-      .filter((s) => s.status === "stale")
-      .map((s) =>
-        finding(
-          staleStages,
-          s.id,
-          "note",
-          { level: "surface", label: s.title, stage: s.id },
-          `${s.title} is out of date${s.reason ? `: ${s.reason.charAt(0).toLowerCase()}${s.reason.slice(1)}` : ""}.`,
-          "What is shown was made from an earlier state of the stages it reads, so it may disagree with them until it is run again.",
-        ),
-      );
+    const stale = (ctx.stages ?? []).filter((s) => s.status === "stale");
+    if (stale.length === 0) return [];
+    const first = stale[0]!;
+    const names =
+      stale.length === 1
+        ? first.title
+        : stale.length === 2
+          ? `${first.title} and ${stale[1]!.title}`
+          : `${first.title} and ${stale.length - 1} more stages`;
+    return [
+      finding(
+        staleStages,
+        "",
+        "note",
+        { level: "surface", label: first.title, stage: first.id },
+        `${names} ${stale.length === 1 ? "is" : "are"} out of date${stale.length === 1 && first.reason ? `: ${first.reason.charAt(0).toLowerCase()}${first.reason.slice(1)}` : ""}.`,
+        "What is shown was made from an earlier state of the stages it reads, so it may disagree with them until it is run again.",
+      ),
+    ];
   },
 };
 
