@@ -53,6 +53,7 @@ import { type MonthValue, monthOf } from "./viewModel.ts";
 import { drawTectonics } from "./tectonics/draw.ts";
 import type { TectonicsDraw } from "./tectonics/model.ts";
 import {
+  type IconMemo,
   type LabelBox,
   type MapPins,
   drawPins,
@@ -60,6 +61,13 @@ import {
   nearestPin,
   pressOutcome,
 } from "./features/mapPins.ts";
+import {
+  type MarkerDraw,
+  NOTHING_SEEN,
+  type PlacesSeen,
+  sameSeen,
+  useIconsLoaded,
+} from "./features/markerIcons.ts";
 import {
   type LockMask,
   type MapPaint,
@@ -137,6 +145,10 @@ export interface MapViewProps {
   overlayAlpha?: number | undefined;
   /** The id of a text that describes the map for a screen reader. */
   describedBy?: string | undefined;
+  /** The marker set the places are drawn with; none draws the wizard's own shapes. */
+  markerSet?: MarkerDraw | null | undefined;
+  /** Told what the map drew of the places (which kinds as icons, any dots), for the key. */
+  onPlacesSeen?: ((seen: PlacesSeen) => void) | undefined;
   children?: ReactNode;
 }
 
@@ -185,7 +197,19 @@ export function MapView(props: MapViewProps) {
     tectonicStep,
     overlayAlpha = 1,
     describedBy,
+    markerSet = null,
+    onPlacesSeen,
   } = props;
+  // A picture of the marker set that arrives is drawn at once.
+  const iconsLoaded = useIconsLoaded();
+  const lastSeen = useRef<PlacesSeen>(NOTHING_SEEN);
+  // Which places were icons at the last full drawing: kept while the map is dragged.
+  const iconMemo = useRef<IconMemo>({ icons: null });
+  const tellSeen = (seen: PlacesSeen) => {
+    if (sameSeen(seen, lastSeen.current)) return;
+    lastSeen.current = seen;
+    onPlacesSeen?.(seen);
+  };
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>(structuredClone(INITIAL_CAMERA));
@@ -359,8 +383,13 @@ export function MapView(props: MapViewProps) {
               scale,
               dragPin.current,
               [...civBoxes, ...occupied],
+              markerSet,
+              overlays.features ? tellSeen : undefined,
+              iconMemo.current,
+              gesture.current.moving,
             )
           : [];
+      if (!(pins && !compare && overlays.features && markerSet)) tellSeen(NOTHING_SEEN);
       ctx.restore();
       if (travel && !compare) drawTravel(ctx, mode, w, h, cam, travel, scale);
       markers.current = [...overlay, ...placed].map((m) => ({
@@ -413,6 +442,8 @@ export function MapView(props: MapViewProps) {
     travel,
     tectonics,
     overlayAlpha,
+    markerSet,
+    iconsLoaded,
   ]);
 
   // The observer outlives every render, so it calls the latest `draw` (the first render's would

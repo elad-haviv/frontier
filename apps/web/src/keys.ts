@@ -795,6 +795,7 @@ keys.register(
   { id: "world.brush", keys: ["b"], scope: "world", label: "Brush on or off" },
   { id: "world.sizeDown", keys: [","], scope: "world", label: "Smaller brush" },
   { id: "world.sizeUp", keys: ["."], scope: "world", label: "Bigger brush" },
+  { id: "world.markers", keys: ["k"], scope: "world", label: "Markers: shapes or a marker set" },
   ...[
     "Satellite",
     "Crust",

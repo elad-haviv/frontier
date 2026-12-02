@@ -14,7 +14,22 @@ import { useNavigate } from "../../../nav.tsx";
 import { useProjectWork } from "../../../projectWork.ts";
 import { civSummary } from "../../../wizard/features/civ.ts";
 import { ALL_PARTS, buildWorldMap, summaryWords } from "../../../wizard/export/build.ts";
-import type { ExportParts, IconSet } from "../../../wizard/export/build.ts";
+import type { ExportParts } from "../../../wizard/export/build.ts";
+import { type LibrarySet, SHAPES, markersInUse } from "../../../wizard/markers/sets.ts";
+
+/** The line of the dialog that says which icons the map's markers will have. */
+export function exportIconWords(
+  saved: string,
+  sets: readonly LibrarySet[] | "failed" | null,
+): string {
+  if (sets === null) return "Icons: reading the library…";
+  if (sets === "failed") return "Icons unavailable: the markers will be plain.";
+  if (saved === SHAPES) return "Icons: none (Shapes)";
+  const inUse = markersInUse(saved, sets);
+  return inUse.ready
+    ? `Icons: ${inUse.ready.set}, from this world's Markers choice`
+    : `Icons: none (${saved} is missing from the library)`;
+}
 import type { WizardSession, SessionState } from "../session.ts";
 import {
   DEFAULT_PLAN,
@@ -61,13 +76,21 @@ export function ExportDialog({
   const refresh = useRefresh();
   const { styles, change } = useMapStyles();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  // The project's marker icons, so a settlement's size can pick one (none: plain markers).
-  const [iconSets, setIconSets] = useState<IconSet[]>([]);
+  // The marker set the wizard draws this world with, read from the library: the map's markers get
+  // the same icons (plain markers with Shapes, or when the set is not there).
+  // Null while the library's sets are on their way (the map is not made before they are known, or
+  // it would get plain markers by accident); "failed" when they could not be read.
+  const [iconSets, setIconSets] = useState<LibrarySet[] | "failed" | null>(null);
+  const markers = useMemo(
+    () => (Array.isArray(iconSets) ? markersInUse(state.markers, iconSets).ready : null),
+    [state.markers, iconSets],
+  );
+  const iconWords = exportIconWords(state.markers, iconSets);
   useEffect(() => {
     let live = true;
     void Promise.resolve(work.api.markerSets())
       .then((r) => live && setIconSets(r.sets))
-      .catch(() => undefined);
+      .catch(() => live && setIconSets("failed"));
     return () => {
       live = false;
     };
@@ -114,7 +137,7 @@ export function ExportDialog({
   const countOf = (parts: ExportParts) =>
     prepared
       ? buildWorldMap(STUB_MAP as never, {
-          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[], iconSets),
+          ...buildInput(prepared, { ...plan, parts }, styles as MapStyle[], markers),
           terrain: null,
         }).counts
       : null;
@@ -129,7 +152,7 @@ export function ExportDialog({
   const hasTitle = plan.title.trim() !== "";
 
   async function make() {
-    if (!prepared || busy || !hasTitle) return;
+    if (!prepared || busy || !hasTitle || iconSets === null) return;
     setProblem("");
     setBusy("Making the map…");
     try {
@@ -140,7 +163,7 @@ export function ExportDialog({
         styles as MapStyle[],
         (add) => change((file) => ({ ...file, styles: [...file.styles, ...add] })),
         setBusy,
-        iconSets,
+        markers,
       );
       refresh();
       noteFilesMade(1 + result.pictures.length);
@@ -356,6 +379,9 @@ export function ExportDialog({
         <p className="wf-will" role="status">
           {counts ? `Will hold ${summaryWords(counts)}.` : "Reading the world…"}
         </p>
+        <p className="wf-will" data-testid="export-icons">
+          {iconWords}
+        </p>
       </fieldset>
       <fieldset className="wf-files">
         <legend>Or save a file</legend>
@@ -405,7 +431,11 @@ export function ExportDialog({
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <ActionButton type="submit" className="primary" disabled={!prepared || !!busy || !hasTitle}>
+        <ActionButton
+          type="submit"
+          className="primary"
+          disabled={!prepared || !!busy || !hasTitle || iconSets === null}
+        >
           Make the map
         </ActionButton>
       </p>

@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo } from "react";
 import { MARKED_KINDS } from "../mapDraw.ts";
+import { placeKindOf } from "../../../wizard/markers/sets.ts";
 import { labelRank } from "./mapPins.ts";
 import { isSpeciesKind } from "../../../wizard/stages/lifeIds.ts";
 import {
@@ -140,6 +141,7 @@ export function useFeaturePins(
       const then = r.kind === "settlement" ? civSettlements?.get(r.id) : undefined;
       const props = then ? { ...r.props, size: then.size, ruin: then.ruin } : r.props;
       const place = r.kind === "settlement" && r.props["index"] !== undefined;
+      const placeKind = placeKindOf(r.kind, props);
       out.push({
         id: r.id,
         kind: r.kind,
@@ -154,6 +156,7 @@ export function useFeaturePins(
         movable:
           r.geom === "point" && !r.locked && !isSpeciesKind(r.kind) && r.kind !== "holy-site",
         rank: labelRank(r.kind, props),
+        ...(placeKind ? { place: placeKind } : {}),
         ...(place ? { size: String(props["size"] ?? ""), ruin: props["ruin"] === true } : {}),
         ...(place && r.name ? { hover: `${r.name} (${describe("settlement", props)})` } : {}),
       });

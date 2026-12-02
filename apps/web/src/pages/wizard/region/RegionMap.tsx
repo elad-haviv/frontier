@@ -17,6 +17,23 @@ import type { Feature } from "../../../wizard/index.ts";
 import type { Vec3 } from "../../../wizard/index.ts";
 import { dot, normalise } from "../../../wizard/index.ts";
 import { type RegionBuild, type RegionLayer, regionPicture } from "../../../wizard/region/index.ts";
+import { placeIcons } from "../../../wizard/markers/place.ts";
+import {
+  PLACE_KINDS,
+  PLACE_WORDS,
+  type PlaceKind,
+  iconRank,
+  placeKindOf,
+} from "../../../wizard/markers/sets.ts";
+import {
+  ICON_GAP,
+  type MarkerDraw,
+  NOTHING_SEEN,
+  type PlacesSeen,
+  pictureOf,
+  sameSeen,
+  useIconsLoaded,
+} from "../features/markerIcons.ts";
 import type { MapPick } from "../mapDraw.ts";
 
 export interface RegionDraw {
@@ -98,7 +115,13 @@ export function RegionMap({
   hamlets,
   children,
   label,
+  markerSet = null,
+  onPlacesSeen,
 }: {
+  /** The marker set the places are drawn with; none draws the region's own shapes. */
+  markerSet?: MarkerDraw | null;
+  /** Told what the map drew of the places (which kinds as icons, any dots), for the key. */
+  onPlacesSeen?: (seen: PlacesSeen) => void;
   build: RegionBuild;
   layer: RegionLayer;
   overlays: RegionOverlays;
@@ -125,6 +148,9 @@ export function RegionMap({
   const pinch = useRef(0);
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const raf = useRef(0);
+  const lastSeen = useRef<PlacesSeen>(NOTHING_SEEN);
+  // A picture of the marker set that arrives is drawn at once (the map paints after every render).
+  useIconsLoaded();
 
   // The picture: a few pixels to a cell, the edges between kinds of ground bent.
   const picture = useMemo(() => {
@@ -260,7 +286,9 @@ export function RegionMap({
       }
     }
 
-    // Places.
+    // Places. With a marker set, a place whose kind has a picture is drawn as that icon, or as a
+    // dot when the icon would overlap one already placed (the same rule as on the surface). The
+    // villages and hamlets with no name stay the small dots drawn above.
     const list: Marker[] = [];
     const boxes: { x: number; y: number; w: number; h: number }[] = [];
     const feats = build.features
@@ -270,54 +298,132 @@ export function RegionMap({
       .map((f) => {
         const size = String(f.props["size"] ?? "hamlet");
         const rank = f.props["capital"] === true ? 0 : (SIZE_RANK[size] ?? 5);
-        return { f, size, rank };
+        const place = placeKindOf(f.kind, f.props);
+        return { f, size, rank, place, q: project(f.position as Vec3) };
       })
       .sort((a, b) => a.rank - b.rank);
     const zoom = view.current.zoom;
     const showName = (rank: number) =>
       rank <= 2 ? true : rank === 3 || rank === 4 ? zoom >= 1.6 : zoom >= 2.4;
+    const iconPx = markerSet?.size ?? 0;
+    // The pictures are kept at the canvas' own pixels, so they stay sharp on a dense screen.
+    const pictureFor = (place: PlaceKind | null) => pictureOf(markerSet, place, iconPx * dpr);
+    const withPicture = feats.filter((x) => x.q && pictureFor(x.place));
+    // Every place of the region is weighed, also one off the screen, so sliding the map never
+    // changes which of two neighbours has the icon.
+    const asIcon = placeIcons(
+      withPicture.map((x) => ({
+        id: x.f.id,
+        x: x.q!.x,
+        y: x.q!.y,
+        rank: iconRank(x.place!),
+        // The author's own places come first and are never dots.
+        must: x.f.props["own"] === true || x.f.props["adopted"] === true,
+      })),
+      iconPx,
+      ICON_GAP,
+    );
+    const hasPicture = new Set(withPicture.map((x) => x.f.id));
+    const kinds = new Set<PlaceKind>();
+    let dots = false;
+    const toName: { name: string; x: number; y: number; sel: boolean }[] = [];
     ctx.font = "600 11px system-ui, sans-serif";
     ctx.textBaseline = "middle";
-    for (const { f, size, rank } of feats) {
-      const q = project(f.position as Vec3);
-      if (!q || q.x < -20 || q.y < -20 || q.x > cssW + 20 || q.y > cssH + 20) continue;
-      const isFort = f.kind === "fort";
-      const r = rank <= 2 ? 5.5 : isFort ? 4.5 : rank === 5 && size !== "village" ? 3.2 : 3.6;
-      const sel = f.id === selected;
-      ctx.beginPath();
-      if (isFort) ctx.rect(q.x - r, q.y - r, 2 * r, 2 * r);
-      else ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = isFort ? "#3b3f4a" : rank <= 2 ? "#fff6dc" : "#f3ede0";
-      ctx.fill();
-      ctx.lineWidth = rank === 0 ? 2.4 : 1.6;
-      ctx.strokeStyle = sel ? "#ffd666" : "rgba(14,18,26,0.95)";
-      if (sel) ctx.lineWidth = 3;
-      ctx.stroke();
-      if (isFort) {
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(q.x - r + 1.5, q.y - r + 1.5, 2 * r - 3, 2 * r - 3);
+    // Dots first, so an icon or a shape is never under one.
+    for (const pass of markerSet ? (["dot", "rest"] as const) : (["rest"] as const)) {
+      for (const { f, size, rank, place, q } of feats) {
+        const dot = hasPicture.has(f.id) && !asIcon.has(f.id);
+        if (!q || dot !== (pass === "dot")) continue;
+        if (q.x < -20 || q.y < -20 || q.x > cssW + 20 || q.y > cssH + 20) continue;
+        const isFort = f.kind === "fort";
+        const sel = f.id === selected;
+        const picture = asIcon.has(f.id) ? pictureFor(place) : null;
+        let r = rank <= 2 ? 5.5 : isFort ? 4.5 : rank === 5 && size !== "village" ? 3.2 : 3.6;
+        if (dot) {
+          dots = true;
+          r = 2.6;
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = isFort ? "#3b3f4a" : "#f3ede0";
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = isFort ? "#fff" : "rgba(14,18,26,0.95)";
+          ctx.stroke();
+        } else if (picture) {
+          kinds.add(place!);
+          const pw = picture.w / dpr;
+          const ph = picture.h / dpr;
+          ctx.drawImage(picture.source, q.x - pw / 2, q.y - ph / 2, pw, ph);
+          boxes.push({ x: q.x - pw / 2, y: q.y - ph / 2, w: pw, h: ph });
+          r = pw / 2;
+        } else {
+          ctx.beginPath();
+          if (isFort) ctx.rect(q.x - r, q.y - r, 2 * r, 2 * r);
+          else ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = isFort ? "#3b3f4a" : rank <= 2 ? "#fff6dc" : "#f3ede0";
+          ctx.fill();
+          ctx.lineWidth = rank === 0 ? 2.4 : 1.6;
+          ctx.strokeStyle = sel ? "#ffd666" : "rgba(14,18,26,0.95)";
+          if (sel) ctx.lineWidth = 3;
+          ctx.stroke();
+          if (isFort) {
+            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(q.x - r + 1.5, q.y - r + 1.5, 2 * r - 3, 2 * r - 3);
+          }
+        }
+        if (sel && (dot || picture)) {
+          // The picked place: a ring round its icon or its dot.
+          r = picture ? iconPx / 2 + 4 : 7;
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "rgba(14,18,26,0.9)";
+          ctx.stroke();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#ffd666";
+          ctx.stroke();
+        }
+        const name = names.get(f.id) ?? "";
+        // What the pointer shows and a screen reader hears: the place and its kind.
+        const kindWord = markerSet && place && name ? `, ${PLACE_WORDS[place].toLowerCase()}` : "";
+        list.push({
+          id: f.id,
+          x: q.x,
+          y: q.y,
+          label: name ? name + kindWord : isFort ? "Fort" : "Place",
+        });
+        // A place that became a dot has no name beside it until it is zoomed to (or picked).
+        if (name && (sel || (showName(rank) && !dot)))
+          toName.push({ name, x: q.x + r + 3, y: q.y, sel });
       }
-      const name = names.get(f.id) ?? "";
-      list.push({ id: f.id, x: q.x, y: q.y, label: name || (isFort ? "Fort" : "Place") });
-      if (name && (sel || showName(rank))) {
-        const tw = ctx.measureText(name).width;
-        const bx = { x: q.x + r + 3, y: q.y - 7, w: tw + 4, h: 14 };
-        if (
-          !sel &&
-          boxes.some(
-            (o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y,
-          )
+    }
+    // The names go on last, over the marks, and never over an icon or another name.
+    for (const t of toName) {
+      const tw = ctx.measureText(t.name).width;
+      const bx = { x: t.x, y: t.y - 7, w: tw + 4, h: 14 };
+      if (
+        !t.sel &&
+        boxes.some(
+          (o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y,
         )
-          continue;
-        boxes.push(bx);
-        ctx.textAlign = "left";
-        ctx.lineWidth = 3.2;
-        ctx.strokeStyle = "rgba(10,14,20,0.85)";
-        ctx.strokeText(name, bx.x + 2, q.y);
-        ctx.fillStyle = sel ? "#ffd666" : "#fff";
-        ctx.fillText(name, bx.x + 2, q.y);
-      }
+      )
+        continue;
+      boxes.push(bx);
+      ctx.textAlign = "left";
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = "rgba(10,14,20,0.85)";
+      ctx.strokeText(t.name, bx.x + 2, t.y);
+      ctx.fillStyle = t.sel ? "#ffd666" : "#fff";
+      ctx.fillText(t.name, bx.x + 2, t.y);
+    }
+    const seen: PlacesSeen =
+      markerSet && overlays.places
+        ? { kinds: PLACE_KINDS.filter((k) => kinds.has(k)), dots, given: false, inferred: false }
+        : NOTHING_SEEN;
+    if (!sameSeen(seen, lastSeen.current)) {
+      lastSeen.current = seen;
+      onPlacesSeen?.(seen);
     }
     markers.current = list;
 

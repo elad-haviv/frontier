@@ -64,6 +64,13 @@ import {
 } from "../story/index.ts";
 import { refAt } from "../story/refAt.ts";
 import { RegionMap } from "./RegionMap.tsx";
+import {
+  MarkersControl,
+  type MarkersUi,
+  MarkersSheet,
+  PlacesKey,
+} from "../features/MarkersControl.tsx";
+import { NOTHING_SEEN, type PlacesSeen, iconSize } from "../features/markerIcons.ts";
 import "./region.css";
 import { LintBadge } from "../audit/LintBadge.tsx";
 
@@ -136,12 +143,15 @@ export function RegionScreen({
   session,
   state,
   regionId,
+  markers,
   onSurface,
   onSystem,
   onSpace,
   onOpenCard,
   onOpenSite,
 }: {
+  /** What the places are drawn with on every map of the world (the surface's choice, and its control). */
+  markers: MarkersUi;
   session: WizardSession;
   state: SessionState;
   regionId: string;
@@ -163,6 +173,12 @@ export function RegionScreen({
   const [stage, setStage] = useState<Stage>("base");
   const [layer, setLayer] = useState<RegionLayer>("terrain");
   const [overlays, setOverlays] = useState({ roads: true, places: true });
+  // The marker set at this screen's own icon size (bigger under a finger), and what the map drew.
+  const markerSet = useMemo(
+    () => (markers.draw ? { ...markers.draw, size: iconSize(phone) } : null),
+    [markers.draw, phone],
+  );
+  const [placesSeen, setPlacesSeen] = useState<PlacesSeen>(NOTHING_SEEN);
   const [selected, setSelected] = useState<string | null>(null);
   const [armed, setArmed] = useState<
     { kind: "add"; stage: "villages" | "forts" } | { kind: "move"; id: string } | null
@@ -372,12 +388,15 @@ export function RegionScreen({
             ]
           : []),
         ...(overlays.places
-          ? [
-              { colour: "#fff6dc", label: "Town or capital" },
-              { colour: "#f3ede0", label: "Named village" },
-              { colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (dot)" },
-              { colour: "#3b3f4a", label: "Fort" },
-            ]
+          ? markerSet
+            ? // With a marker set the named places are icons, listed under "Places" below.
+              [{ colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (small dot)" }]
+            : [
+                { colour: "#fff6dc", label: "Town or capital" },
+                { colour: "#f3ede0", label: "Named village" },
+                { colour: "rgba(250,244,230,0.92)", label: "Unnamed village or hamlet (dot)" },
+                { colour: "#3b3f4a", label: "Fort" },
+              ]
           : []),
       ]
     : [];
@@ -1077,7 +1096,9 @@ export function RegionScreen({
                   },
                 ]}
               />
+              <MarkersControl m={markers} off={!overlays.places} phone={phone} />
             </div>
+            {phone && <MarkersSheet m={markers} />}
             {build ? (
               <RegionMap
                 build={build}
@@ -1101,6 +1122,8 @@ export function RegionScreen({
                 pick={pick}
                 fit={fit}
                 hamlets={build.hamlets.positions}
+                markerSet={markerSet}
+                onPlacesSeen={setPlacesSeen}
                 label={`Map of ${spec.name}. Drag or use the arrow keys to move it, the wheel or plus and minus to zoom.`}
               >
                 <details className="rg-legend" data-occupies data-nodrag>
@@ -1113,6 +1136,7 @@ export function RegionScreen({
                       </li>
                     ))}
                   </ul>
+                  {markerSet && overlays.places && <PlacesKey draw={markerSet} seen={placesSeen} />}
                 </details>
                 {phone && sel && (
                   <div className="rg-sheet" data-nodrag data-occupies data-testid="region-sheet">

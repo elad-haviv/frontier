@@ -18,6 +18,8 @@ import {
   traceStateZones,
 } from "./build.ts";
 import { ownerColours } from "../render/civ.ts";
+import { REAL_LIBRARY } from "../markers/realSets.fixture.ts";
+import { placeKindOf, readySet } from "../markers/sets.ts";
 import { cleanTitle, entryPathFor, entryText } from "./entries.ts";
 import { featureFacts } from "./facts.ts";
 import { featuresGeoJson, splitAtSeam } from "./geojson.ts";
@@ -371,17 +373,8 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
         colours: ownerColours(grid, [stateRaster], (o) => `state:${keys.get(o) ?? o}`),
         routes: routeLines(civFeatures),
       },
-      iconSets: [
-        {
-          name: "Medieval",
-          icons: [
-            { name: "Castle", path: "icons/castle.png" },
-            { name: "Village", path: "icons/village.png" },
-            { name: "Ruins", path: "icons/ruins.png" },
-            { name: "Temple", path: "icons/temple.png" },
-          ],
-        },
-      ],
+      // The world is drawn with Skyrim in the wizard: the map gets the same icons.
+      markers: readySet("Skyrim", REAL_LIBRARY),
     };
     civ = buildWorldMap(made(), civInput);
   }, 90000);
@@ -426,16 +419,21 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
     }
   });
 
-  it("marks settlements with an icon of the project by size, ruins as ruins, and never events, battles or territories", () => {
+  it("marks settlements with the icon the wizard draws for their kind, ruins as ruins, and never events, battles or territories", () => {
     const layer = civ.map.layers.find((l) => l.name === "Settlements")!;
     const markers = civ.map.features.filter((f) => f.kind === "marker" && f.layer === layer.id);
     const settlements = civRows.filter((r) => r.kind === "settlement");
     expect(markers).toHaveLength(settlements.length);
     const icons = markers.map((m) => (m.kind === "marker" ? m.icon?.name : undefined));
-    expect(icons).toContain("Castle");
-    expect(icons).toContain("Village");
-    if (settlements.some((r) => r.props["ruin"] === true)) expect(icons).toContain("Ruins");
-    expect(civ.map.markerSets).toContain("Medieval");
+    // Each marker has exactly the picture the wizard's map shows for that place: one table for both.
+    const skyrim = readySet("Skyrim", REAL_LIBRARY)!;
+    const drawn = settlements.map((r) => skyrim.icons[placeKindOf(r.kind, r.props)!]!.name);
+    expect([...icons].sort()).toEqual([...drawn].sort());
+    expect(markers.every((m) => m.kind === "marker" && m.icon?.set === "Skyrim")).toBe(true);
+    expect(icons).toContain("Palace_of_the_Kings");
+    expect(icons).toContain("Shack");
+    if (settlements.some((r) => r.props["ruin"] === true)) expect(icons).toContain("Nordic_Ruin");
+    expect(civ.map.markerSets).toContain("Skyrim");
     // No marker for anything that is not a place.
     const rows = markerRows(civRows, ALL_PARTS);
     for (const kind of [
@@ -461,12 +459,20 @@ describe("states, routes, holy sites and icons (stage 11)", () => {
     ).toBe(true);
   });
 
+  it("makes plain markers when the wizard draws shapes: no icon is guessed from a picture's name", () => {
+    const plain = buildWorldMap(made(), { ...civInput, markers: null });
+    const markers = plain.map.features.filter((f) => f.kind === "marker");
+    expect(markers.length).toBeGreaterThan(0);
+    expect(markers.every((m) => m.kind === "marker" && m.icon === null)).toBe(true);
+    expect(plain.map.markerSets).toEqual([]);
+  });
+
   it("puts holy sites on a layer of their own, and leaves them out when unticked", () => {
     expect(civ.counts.holySites).toBeGreaterThan(0);
     const layer = civ.map.layers.find((l) => l.name === "Holy sites")!;
     const there = civ.map.features.filter((f) => f.layer === layer.id);
     expect(there).toHaveLength(civ.counts.holySites ?? 0);
-    expect(there.some((f) => f.kind === "marker" && f.icon?.name === "Temple")).toBe(true);
+    expect(there.some((f) => f.kind === "marker" && f.icon?.name === "Shrine")).toBe(true);
     const landmarks = civ.map.layers.find((l) => l.name === "Landmarks");
     if (landmarks) {
       const onLandmarks = civ.map.features.filter((f) => f.layer === landmarks.id);

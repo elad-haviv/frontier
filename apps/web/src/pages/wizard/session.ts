@@ -48,6 +48,7 @@ import {
 } from "../../wizard/engine/index.ts";
 import { settlementsSkipped } from "../../wizard/stages/civilisations.ts";
 
+import { SHAPES } from "../../wizard/markers/sets.ts";
 import { staleChain } from "./viewModel.ts";
 import { civCompareLines } from "./civ/compareText.ts";
 
@@ -129,6 +130,8 @@ export interface SessionState {
   notice: string;
   /** The asset ids of imported pictures the world refers to but that could not be found or read. */
   missingImports: string[];
+  /** What the places are drawn with on every map of this world: "shapes" or a marker set's name. */
+  markers: string;
 }
 
 /** The imported pictures in a set of inputs, once each. */
@@ -158,12 +161,16 @@ export function recordOf(
   inputs: WorldInputs,
   built: boolean,
   parts?: { have: readonly StageId[]; ran: RanRecord },
+  markers: string = SHAPES,
 ): Record<string, unknown> {
   const wizard: Record<string, unknown> = { built };
   if (parts && built) {
     wizard.have = parts.have;
     if (parts.ran.versions.length > 0) wizard.ran = parts.ran;
   }
+  // The marker set is how the maps look, not what the world is: it is kept here, beside the
+  // inputs, so choosing one never makes a stage out of date. Shapes is the absence of a choice.
+  if (markers && markers !== SHAPES) wizard.markers = { set: markers };
   return { ...(JSON.parse(serialiseInputs(inputs)) as Record<string, unknown>), wizard };
 }
 
@@ -180,6 +187,34 @@ function savedParts(raw: unknown): { have: StageId[]; ran: RanRecord } | null {
   const ok =
     ran && Array.isArray(ran.versions) && ran.stages && typeof ran.stages === "object" ? ran : null;
   return { have: w.have.filter((x): x is StageId => typeof x === "string"), ran: ok ?? EMPTY_RAN };
+}
+
+/**
+ * The marker set a saved world draws its places with. A world saved before there was a choice (or
+ * with anything unreadable here) draws the wizard's own shapes.
+ */
+export function savedMarkers(raw: unknown): string {
+  const set = (raw as { wizard?: { markers?: { set?: unknown } } } | null)?.wizard?.markers?.set;
+  return typeof set === "string" && set.trim() ? set : SHAPES;
+}
+
+const LAST_MARKERS = "frontier.wizard.markers";
+
+/** The marker set this author chose last, in this browser: a new world starts with it. */
+export function lastMarkers(): string {
+  try {
+    return localStorage.getItem(LAST_MARKERS) || SHAPES;
+  } catch {
+    return SHAPES;
+  }
+}
+
+function rememberMarkers(set: string): void {
+  try {
+    localStorage.setItem(LAST_MARKERS, set);
+  } catch {
+    // A browser that keeps nothing: the next new world starts with shapes.
+  }
 }
 
 const failureText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -242,6 +277,7 @@ export class WizardSession {
       save: { state: "saved", message: "Saved" },
       notice: "",
       missingImports: [],
+      markers: SHAPES,
     };
   }
 
@@ -321,6 +357,7 @@ export class WizardSession {
       frame: null,
       compare: null,
       missingImports: missing,
+      markers: savedMarkers(world.inputs),
       save: { state: "saved", message: "Saved" },
     });
     if (built) {
@@ -966,6 +1003,21 @@ export class WizardSession {
       : coarse;
   }
 
+  // ---- Markers ----------------------------------------------------------------------------------------------------
+
+  /**
+   * Chooses what the places are drawn with ("shapes" or a marker set's name). It is saved with the
+   * world and remembered for the next new world. Nothing is run and no stage goes out of date: the
+   * inputs are not touched, and it is not a step of undo.
+   */
+  setMarkers(set: string): void {
+    const next = set.trim() || SHAPES;
+    if (next === this.state.markers) return;
+    rememberMarkers(next);
+    this.set({ markers: next });
+    this.scheduleSave();
+  }
+
   // ---- Saving ----------------------------------------------------------------------------------------------------
 
   private scheduleSave(): void {
@@ -989,6 +1041,7 @@ export class WizardSession {
           s.inputs,
           s.built,
           this.opened ?? { have: stagesWithResults(s.stages), ran: s.ran },
+          s.markers,
         ),
         revision: this.revision,
       });

@@ -29,8 +29,9 @@ import { COAST, OCEAN } from "../stages/biomes.ts";
 import { isSpeciesKind } from "../stages/lifeIds.ts";
 import { DEPOSIT_KINDS } from "../stages/resources.ts";
 import { type FeatureRow, describe } from "../features/model.ts";
-import { isCivRow, isHistoryKind, isRouteKind, isTerritoryKind } from "../features/civ.ts";
+import { isHistoryKind, isRouteKind, isTerritoryKind } from "../features/civ.ts";
 import { OWNER_PALETTE, type Rgb, rgbCss } from "../render/civ.ts";
+import { type ReadySet, placeKindOf } from "../markers/sets.ts";
 import { lonLat, splitAtSeam } from "./geojson.ts";
 
 /** What of the world goes into the map. */
@@ -312,36 +313,21 @@ const ROUTE_STYLES: Record<string, MapStyle> = {
   },
 };
 
-// ---- Icons by size -----------------------------------------------------------------------------------
+// ---- Icons ---------------------------------------------------------------------------------------------
 
-/** A marker icon set of the project (its name and the icons in it). */
-export interface IconSet {
-  name: string;
-  icons: readonly { name: string; path: string }[];
-}
-
-/** The words an icon's name may hold for each kind of place, best first. */
-const ICON_WORDS: Record<string, readonly string[]> = {
-  capital: ["capital", "castle", "palace", "crown", "fortress", "keep", "citadel"],
-  city: ["city", "walled", "castle", "fort", "tower"],
-  town: ["town", "village", "houses", "settlement"],
-  hamlet: ["hamlet", "village", "hut", "house", "farm", "camp"],
-  ruin: ["ruin", "tomb", "grave", "broken"],
-  holy: ["temple", "shrine", "church", "altar", "holy", "chapel"],
-};
-
-/** The project's icon for a kind of place, or null when none of its sets has one by that name. */
-export function iconFor(
-  sets: readonly IconSet[],
-  what: "capital" | "city" | "town" | "hamlet" | "ruin" | "holy",
+/**
+ * The icon a place's marker gets on the map that is made: the picture the chosen marker set has
+ * for its kind, by the same table the wizard draws with. Null with no set, and for a kind the set
+ * has no picture for.
+ */
+export function markerIcon(
+  markers: ReadySet | null | undefined,
+  kind: string,
+  props: Record<string, unknown>,
 ): { set: string; name: string } | null {
-  for (const word of ICON_WORDS[what]!) {
-    for (const set of sets) {
-      const icon = set.icons.find((i) => i.name.toLowerCase().includes(word));
-      if (icon) return { set: set.name, name: icon.name };
-    }
-  }
-  return null;
+  const place = placeKindOf(kind, props);
+  const icon = place ? markers?.icons[place] : undefined;
+  return markers && icon ? { set: markers.set, name: icon.name } : null;
 }
 
 // ---- The map ---------------------------------------------------------------------------------------
@@ -370,8 +356,13 @@ export interface BuildInput {
   styles: readonly MapStyle[];
   /** The states and routes of the civilisations stage, traced (see `traceStateZones`). */
   civ?: CivShapes;
-  /** The project's marker icon sets, so a settlement's size can pick an icon. */
-  iconSets?: readonly IconSet[];
+  /**
+   * The marker set the wizard draws this world's places with, when it is not the plain shapes. A
+   * marker gets the picture the wizard showed for its kind of place (one table for both, see
+   * wizard/markers/sets.ts); a kind the set has no picture for, and every marker without a set,
+   * is a plain marker.
+   */
+  markers?: ReadySet | null;
   /** More pictures laid on the globe, hidden until the author turns them on (each a layer of its own). */
   extraImages?: readonly { name: string; path: string }[];
 }
@@ -591,18 +582,10 @@ export function buildWorldMap(made: MapFile, input: BuildInput): Built {
   const land = markers.filter(
     (r) => !SETTLEMENT_KINDS.has(r.kind) && !RESOURCE_KINDS.has(r.kind) && !HOLY_KINDS.has(r.kind),
   );
-  const sets = input.iconSets ?? [];
   const usedSets = new Set<string>();
-  /** A settlement's icon by its size (a ruin has its own); a holy site has the project's temple, if it has one. */
+  /** The marker's icon: the one the wizard's own maps show for this kind of place. */
   const iconOf = (r: FeatureRow): { set: string; name: string } | null => {
-    const what = HOLY_KINDS.has(r.kind)
-      ? "holy"
-      : r.kind !== "settlement" || !isCivRow(r)
-        ? null
-        : r.props["ruin"] === true
-          ? "ruin"
-          : (String(r.props["size"]) as "capital" | "city" | "town" | "hamlet");
-    const icon = what ? iconFor(sets, what) : null;
+    const icon = markerIcon(input.markers, r.kind, r.props);
     if (icon) usedSets.add(icon.set);
     return icon;
   };

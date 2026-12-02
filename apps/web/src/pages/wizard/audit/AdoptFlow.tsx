@@ -16,6 +16,7 @@ import {
   parsePlaces,
   whereWords,
 } from "../../../wizard/audit/index.ts";
+import { startingMarkers } from "../newWorld.ts";
 import { recordOf } from "../session.ts";
 import {
   type Box,
@@ -285,7 +286,10 @@ export function AdoptFlow({
         keepPicture(assetId, picture);
       }
       const adopted = adoptWorld(planOf(assetId, picture ? pictureHash(picture) : ""));
-      const res = await api.createWorld(adopted.inputs.name, recordOf(adopted.inputs, false));
+      const res = await api.createWorld(
+        adopted.inputs.name,
+        recordOf(adopted.inputs, false, undefined, await startingMarkers(api)),
+      );
       onDone(res.world.id);
     } catch (e) {
       setError(
