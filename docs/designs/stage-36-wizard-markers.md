@@ -146,7 +146,7 @@ kind keep their shape.
   list, sheet, the key's Places part), `mapPins.ts` (surface drawing).
 - `apps/web/src/pages/wizard/region/RegionMap.tsx` (region drawing), `session.ts` (saving),
   `apps/web/src/wizard/export/build.ts` (`markerIcon`, in place of `ICON_WORDS`).
-- The sample library has a small stand-in "Skyrim" set (`apps/server/sample-assets/markers`:
+- The sample library has a small stand-in "Skyrim" set (`apps/server/sample-assets/markers`, drawn by `make-markers.py` beside it:
   Skyrim's file names, plain pictures drawn for the sample), so the browser test can choose a set.
 
 ## Tests
