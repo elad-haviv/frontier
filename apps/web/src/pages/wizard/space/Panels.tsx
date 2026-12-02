@@ -547,7 +547,7 @@ export function ObjectsPanel({
             return (
               <section key={k.id} className="sp-group" role="listitem">
                 <h4 className="sp-list-h">
-                  <ObjectSymbol kind={k.id} /> {k.title}s{" "}
+                  <ObjectSymbol kind={k.id} /> {k.id === "nebula" ? "Nebulae" : `${k.title}s`}{" "}
                   <span className="sp-count">{of.length}</span>
                 </h4>
                 <ul className="sp-list" aria-label={`${k.title}s`}>

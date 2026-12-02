@@ -630,7 +630,7 @@ export function SpaceScreen({
             )}
             {view === "sky" && (
               <>
-                <div className="ws-view sp-skyview">
+                <div className="ws-view sp-skyview sp-view-auto">
                   <SkyChart
                     field={field}
                     constellations={cultureConstellations}

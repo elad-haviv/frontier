@@ -832,7 +832,7 @@
 .sp-stage-select {
   display: none;
 }
-.sp-back-map {
+.sp button.sp-back-map {
   display: none;
 }
 @media (max-width: 48rem) {
@@ -857,7 +857,7 @@
   .sp .ws-pipeline {
     display: none;
   }
-  .sp-back-map {
+  .sp button.sp-back-map {
     display: inline-block;
     justify-self: start;
     min-height: 2.75rem;

@@ -65,9 +65,15 @@ const near = (p: Pt, b: Box, d: number): boolean =>
 
 /** The dot of a portal: the middle of its curve, slid to 0.35 or 0.65 when that is within 7 units of a name. */
 export function portalDot(a: Pt, b: Pt, c: Curve, labels: readonly Box[]): Pt {
-  for (const t of [0.5, 0.35, 0.65]) {
-    const p = curvePoint(a, b, c, t);
-    if (!labels.some((l) => near(p, l, 7))) return p;
+  // First choice: clear of every name by 7 units; failing that, clear by 2 units, further along the line.
+  for (const [ts, d] of [
+    [[0.5, 0.35, 0.65], 7],
+    [[0.5, 0.35, 0.65, 0.25, 0.75, 0.2, 0.8], 2],
+  ] as const) {
+    for (const t of ts) {
+      const p = curvePoint(a, b, c, t);
+      if (!labels.some((l) => near(p, l, d))) return p;
+    }
   }
   return curvePoint(a, b, c, 0.5);
 }
