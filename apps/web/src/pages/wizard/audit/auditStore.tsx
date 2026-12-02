@@ -1,0 +1,124 @@
+/**
+ * The audit as the screens use it: one run of the rules over the world as it is, kept for every level.
+ * It runs a rule at a time with the screen free to paint between them, again a moment after the world
+ * changes, and on demand. Nothing here changes the world; the panel's buttons do, through `session.edit`.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type AuditContext,
+  type Finding,
+  AUDIT_RULES,
+  activeRules,
+  badgeOf,
+  openFindings,
+  runAuditSliced,
+  setAside,
+} from "../../../wizard/audit/index.ts";
+import type { SessionState } from "../session.ts";
+import type { ProjectWork } from "../../../projectWork.ts";
+import { entryExists } from "../features/entryLink.ts";
+
+export interface AuditRun {
+  /** Everything the rules found, before the author's marks. */
+  all: Finding[];
+  open: Finding[];
+  aside: ReturnType<typeof setAside>;
+  /** The run is going on: the list may still grow. */
+  running: boolean;
+  /** 0 to 1 while running. */
+  progress: number;
+  /** The surface was built, so the rules that read its maps ran. */
+  surfaceChecked: boolean;
+  /** How many rules ran (those switched off do not). */
+  rulesRun: number;
+  /** How long the last full run took, in milliseconds. */
+  ms: number | null;
+  /** Runs again now. */
+  rerun: () => void;
+  badge: { count: number; worst: ReturnType<typeof badgeOf>["worst"] };
+}
+
+const nextFrame = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** How many linked entries are looked up for the encyclopedia check in one run. */
+const MAX_ENTRY_LOOKUPS = 30;
+
+export function useAuditRun(state: SessionState, work: ProjectWork | null): AuditRun {
+  const { inputs, frame, stages, busy, phase } = state;
+  const [all, setAll] = useState<Finding[]>([]);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [ms, setMs] = useState<number | null>(null);
+  const [again, setAgain] = useState(0);
+  const [checked, setChecked] = useState(false);
+  const entries = useRef<{ round: number; known: Map<string, boolean> }>({ round: -1, known: new Map() });
+
+  const stagesKey = stages.map((s) => `${s.id}:${s.status}`).join(",");
+  useEffect(() => {
+    if (phase !== "ready" || busy) return;
+    let stop = false;
+    const wait = setTimeout(async () => {
+      setRunning(true);
+      setProgress(0);
+      const t0 = performance.now();
+      // Whether linked entries are still in the library: looked up once for each manual run.
+      if (work && entries.current.round !== again) {
+        const known = new Map<string, boolean>();
+        const paths = [
+          ...new Set(
+            Object.values(inputs.featureMeta).flatMap((m) => (m.entryPath ? [m.entryPath] : [])),
+          ),
+        ].slice(0, MAX_ENTRY_LOOKUPS);
+        await Promise.all(paths.map(async (p) => known.set(p, await entryExists(work, p))));
+        entries.current = { round: again, known };
+      }
+      const ctx: AuditContext = {
+        inputs,
+        surface: frame ? { n: frame.n, rasters: frame.rasters, features: frame.features } : null,
+        stages: stages.map((s) => ({ id: s.id, title: s.title, status: s.status, reason: s.reason })),
+        ...(work ? { entryExists: entries.current.known } : {}),
+      };
+      const found = await runAuditSliced(ctx, nextFrame, (d, t) => !stop && setProgress(d / t), () => stop);
+      if (stop || !found) return;
+      setAll(found);
+      setChecked(!!frame);
+      setMs(Math.round(performance.now() - t0));
+      setRunning(false);
+    }, 350);
+    return () => {
+      stop = true;
+      clearTimeout(wait);
+    };
+    // The inputs and the maps are what the rules read; the frame's version changes when a map does.
+  }, [inputs, frame?.version, stagesKey, busy, phase, again, work]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rerun = useCallback(() => {
+    entries.current = { round: -1, known: new Map() };
+    setAgain((n) => n + 1);
+  }, []);
+  const open = useMemo(() => openFindings(inputs, all), [inputs, all]);
+  const aside = useMemo(() => setAside(inputs, all), [inputs, all]);
+  const badge = useMemo(() => badgeOf(open), [open]);
+  return {
+    all,
+    open,
+    aside,
+    running,
+    progress,
+    surfaceChecked: checked,
+    rulesRun: activeRules(inputs).length || AUDIT_RULES.length,
+    ms,
+    rerun,
+    badge,
+  };
+}
+
+/** What the badge and the panel share: the run, and whether the panel is open. */
+export interface AuditUi {
+  run: AuditRun;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+export const AuditCtx = createContext<AuditUi | null>(null);
+export const useAuditUi = (): AuditUi | null => useContext(AuditCtx);

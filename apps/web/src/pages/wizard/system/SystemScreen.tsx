@@ -50,6 +50,7 @@ import { SmallPanel } from "./SmallPanel.tsx";
 import { StarPanel } from "./StarPanel.tsx";
 import { type ScaleMode, viewScale } from "./orbitGeometry.ts";
 import "./system.css";
+import { LintBadge } from "../audit/LintBadge.tsx";
 
 type StageKey = "star" | "planets" | "card" | "moons" | "small" | "clock";
 
@@ -407,6 +408,7 @@ export function SystemScreen({
               >
                 <Icon icon={Dices} size="sm" /> Generate system
               </button>
+              <LintBadge />
               <div className="ww-undo">
                 <button
                   type="button"

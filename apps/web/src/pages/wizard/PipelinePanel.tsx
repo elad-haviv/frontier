@@ -21,6 +21,47 @@ export function StatusChip({ row, status = row.status }: { row: StageRow; status
   );
 }
 
+/** "Given": the author brought it; "Inferred": worked out from something the author brought. */
+export function GivenChip({ how }: { how: "given" | "inferred" | undefined }) {
+  if (!how) return null;
+  return (
+    <span
+      className={`ww-given is-${how}`}
+      data-given={how}
+      title={
+        how === "given"
+          ? "You brought this. A run never changes it."
+          : "Worked out from something you brought."
+      }
+    >
+      {how === "given" ? "Given" : "Inferred"}
+    </span>
+  );
+}
+
+/** What the author brought to an adopted world, marked given or inferred. */
+function BroughtCard({
+  brought,
+}: {
+  brought: readonly { id: string; label: string; how: "given" | "inferred" }[] | undefined;
+}) {
+  if (!brought || brought.length === 0) return null;
+  return (
+    <section className="ww-given-card" aria-label="What you brought" data-testid="brought-card">
+      <h3>What you brought</h3>
+      <ul>
+        {brought.map((g) => (
+          <li key={g.id} data-given-item={g.id}>
+            <GivenChip how={g.how} />
+            <span>{g.label}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="ww-hint">Given things are never changed by a run. The rest is made to fit them.</p>
+    </section>
+  );
+}
+
 const KEY: RowStatus[] = ["empty", "generated", "edited", "stale", "locked"];
 
 /** What each status looks like and means: the same dots and shapes as the rows, said in words. */
@@ -100,7 +141,13 @@ export function PipelinePanel({
   onPlanet,
   cross,
   platesOff,
+  given,
+  brought,
 }: {
+  /** Stages the author brought (adopting a world): given, or worked out from a given. */
+  given?: ReadonlyMap<string, "given" | "inferred">;
+  /** Everything the author brought, for the card that lists it. */
+  brought?: readonly { id: string; label: string; how: "given" | "inferred" }[] | undefined;
   /** The optional Tectonic plates stage is turned off in this world: its row says so. */
   platesOff?: boolean;
   stages: StageRow[];
@@ -210,6 +257,7 @@ export function PipelinePanel({
           </button>
         </div>
         {cross && <CrossLayers rows={cross} phone />}
+        <BroughtCard brought={brought} />
         {picked && (
           <div className="ww-picked">
             <p>
@@ -218,6 +266,8 @@ export function PipelinePanel({
               </b>
               <span className="ww-picked-status">
                 {STATUS_WORDS[statusOf(picked)]}
+                {given?.get(picked.id) === "given" ? " · Given by you" : ""}
+                {given?.get(picked.id) === "inferred" ? " · Inferred from what you gave" : ""}
                 {statusOf(picked) !== "off" && reasonOf(picked, stages, true)
                   ? ` · ${reasonOf(picked, stages, true)}`
                   : ""}
@@ -261,6 +311,7 @@ export function PipelinePanel({
                 <span className="ww-stage-title">{s.title}</span>
                 <span className="ww-stage-sub">
                   <StatusChip row={s} status={status} />
+                  <GivenChip how={given?.get(s.id)} />
                   {reason && <span className="ww-reason">{reason}</span>}
                 </span>
               </button>
@@ -270,6 +321,7 @@ export function PipelinePanel({
         })}
       </ol>
       {cross && <CrossLayers rows={cross} />}
+      <BroughtCard brought={brought} />
     </nav>
   );
 }

@@ -36,7 +36,7 @@ const KIND_LABEL: Record<ImportKind, string> = {
 
 const num = (s: string): number => (s.trim() === "" ? Number.NaN : Number(s));
 
-function AuditList({ items }: { items: AuditItem[] }) {
+export function AuditList({ items }: { items: AuditItem[] }) {
   return (
     <ul className="ww-audit" aria-label="What this picture implies">
       {items.map((a) => (
@@ -48,7 +48,7 @@ function AuditList({ items }: { items: AuditItem[] }) {
   );
 }
 
-function Preview({
+export function Preview({
   picture,
   kind,
   cut,

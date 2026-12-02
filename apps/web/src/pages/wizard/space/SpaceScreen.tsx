@@ -62,6 +62,7 @@ import { SkyChart } from "./SkyChart.tsx";
 import { Timeline } from "./Timeline.tsx";
 import "../system/system.css";
 import "./space.css";
+import { LintBadge } from "../audit/LintBadge.tsx";
 
 type View = "universe" | "galaxy" | "near" | "sky" | "planes" | "time";
 
@@ -329,6 +330,7 @@ export function SpaceScreen({
                 <Icon icon={Dices} size="sm" /> Make all of space
               </button>
               <span className="sp-tool-note">Locked stages and your own changes stay.</span>
+              <LintBadge />
               <div className="ww-undo">
                 <button
                   type="button"

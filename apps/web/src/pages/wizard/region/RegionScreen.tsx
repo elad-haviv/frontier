@@ -65,6 +65,7 @@ import {
 import { refAt } from "../story/refAt.ts";
 import { RegionMap } from "./RegionMap.tsx";
 import "./region.css";
+import { LintBadge } from "../audit/LintBadge.tsx";
 
 type Stage = RegionStageId | "story";
 
@@ -1014,6 +1015,7 @@ export function RegionScreen({
               />
             </h1>
             <div className="ww-head-row">
+              <LintBadge />
               <div className="ww-undo">
                 <button
                   type="button"

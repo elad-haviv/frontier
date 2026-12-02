@@ -18,6 +18,7 @@ import {
   type StageId,
   type Vec3,
   type ViewId,
+  latLonToVec,
   VIEW_IDS,
   makeGrid,
   platesSettingsSchema,
@@ -25,6 +26,10 @@ import {
 } from "../../wizard/index.ts";
 import { createEngine } from "../../wizard/engine/index.ts";
 import { PlanetCard } from "./PlanetCard.tsx";
+import { AuditHost, type GoRef } from "./audit/AuditHost.tsx";
+import type { Where } from "../../wizard/audit/index.ts";
+import { useAuditUi } from "./audit/auditStore.tsx";
+import { LintBadge } from "./audit/LintBadge.tsx";
 import { type CrossRow, PipelinePanel } from "./PipelinePanel.tsx";
 import { Seg } from "./Seg.tsx";
 import { CONTROLS, STAGE_ABOUT } from "./StageControls.tsx";
@@ -186,6 +191,16 @@ export function WizardPage() {
   return <Wizard key={id} session={session} />;
 }
 
+/** The screens of every level, inside the audit that spans them. */
+function Wizard({ session }: { session: WizardSession }) {
+  const goRef: GoRef = useRef(null);
+  return (
+    <AuditHost session={session} goRef={goRef}>
+      <WizardScreens session={session} goRef={goRef} />
+    </AuditHost>
+  );
+}
+
 /** A small menu opened by a button: closes on Escape, on a click elsewhere and on choosing. */
 function Menu({
   label,
@@ -266,7 +281,7 @@ function HowItWorks({ seed }: { seed: number }) {
   );
 }
 
-function Wizard({ session }: { session: WizardSession }) {
+function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRef }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const dialogs = useDialogs();
   const root = useRef<HTMLDivElement>(null);
@@ -370,6 +385,31 @@ function Wizard({ session }: { session: WizardSession }) {
     if (PICK_SHOWS_PLACES.has(s)) setOverlays((o) => (o.features ? o : { ...o, features: true }));
     if (s === "civilisations") setOverlays((o) => (o.routes ? o : { ...o, routes: true }));
   };
+
+  // World-lint's "Go to the place": opens the level, and on the surface the stage and the spot.
+  const audit = useAuditUi();
+  const goTo = (w: Where) => {
+    if (w.level === "space") setParams(w.stage ? { level: "space", stage: w.stage } : { level: "space" });
+    else if (w.level === "system") setParams({ level: "system" });
+    else if (w.level === "region" && w.region) openRegion(w.region);
+    else if (w.level === "site" && w.site) setParams({ level: "site", site: w.site });
+    else {
+      setParams({});
+      if (w.level === "story") openTool("story");
+      else if (w.stage) pick(w.stage as StageId);
+      if (w.lat !== undefined && w.lon !== undefined)
+        setTimeout(
+          () => fitMap([latLonToVec((w.lat! * Math.PI) / 180, (w.lon! * Math.PI) / 180)]),
+          50,
+        );
+    }
+  };
+  useEffect(() => {
+    goRef.current = goTo;
+    return () => {
+      goRef.current = null;
+    };
+  });
 
   // When a stage is picked its heading takes the focus, so a keyboard or screen-reader user lands
   // on what they chose (not on the first load).
@@ -868,6 +908,14 @@ function Wizard({ session }: { session: WizardSession }) {
       badge: inputs.regions.length ? String(inputs.regions.length) : undefined,
       onClick: () => openTool("regions"),
     },
+    {
+      id: "lint",
+      title: "World-lint",
+      selected: false,
+      action: true,
+      badge: audit && audit.run.badge.count > 0 ? String(audit.run.badge.count) : undefined,
+      onClick: () => audit?.setOpen(!audit.open),
+    },
   ];
   function openTool(t: "travel" | "story" | "regions") {
     setPicked(true);
@@ -991,6 +1039,9 @@ function Wizard({ session }: { session: WizardSession }) {
     await session.rerollSeed();
   }
 
+  const givenStages = new Map(
+    (inputs.adopt?.given ?? []).flatMap((g) => (g.level === "surface" ? [[g.where, g.how] as const] : [])),
+  );
   const pipeline = (
     <PipelinePanel
       stages={stages}
@@ -1001,6 +1052,8 @@ function Wizard({ session }: { session: WizardSession }) {
       onPlanet={() => pick("planet")}
       cross={cross}
       platesOff={platesOff}
+      given={givenStages}
+      brought={inputs.adopt?.given}
       onToggleLock={(s) => void session.toggleLock(s)}
     />
   );
@@ -1397,6 +1450,7 @@ function Wizard({ session }: { session: WizardSession }) {
                   <MakeMaps session={session} state={state} />
                 )}
               </div>
+              <LintBadge />
               <div className="ww-undo">
                 <button
                   type="button"

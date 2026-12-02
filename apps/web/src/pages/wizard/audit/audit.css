@@ -1,0 +1,479 @@
+/* World-lint: the badge in each level's header, the panel, and the adoption flow. */
+.ww-lint-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ww-lint-count {
+  min-width: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--rule);
+  text-align: center;
+  font-size: 0.8rem;
+}
+.ww-lint-badge.is-problem .ww-lint-count {
+  background: var(--danger-solid, #8a2c14);
+  color: #fff;
+}
+.ww-lint-badge.is-warning .ww-lint-count {
+  background: #b7791f;
+  color: #fff;
+}
+.ww-lint-badge.is-note .ww-lint-count {
+  background: #5b7a9a;
+  color: #fff;
+}
+.ww-lint-badge.is-open {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ww-audit-panel {
+  position: fixed;
+  z-index: var(--layer-side, 30);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(30rem, 100vw);
+  overflow-y: auto;
+  padding: 0.8rem 1rem 2rem;
+  background: var(--paper, #fff);
+  border-left: 1px solid var(--rule);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.12);
+  font-size: 0.9rem;
+}
+.ww-audit-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.ww-audit-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.15rem;
+}
+.ww-audit-head .ww-ghost {
+  margin: 0;
+}
+.ww-audit-summary {
+  margin: 0.6rem 0 0.4rem;
+  font-weight: 600;
+}
+.ww-audit-sub {
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+.ww-audit-bar {
+  height: 3px;
+  background: var(--rule);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 0.4rem;
+}
+.ww-audit-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.ww-audit-waiting,
+.ww-audit-note {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.ww-audit-filters {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+.ww-audit-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.ww-audit-levels button {
+  min-height: 2rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.ww-audit-levels button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.ww-audit-levels button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ww-audit-filters label {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+}
+.ww-audit-filters select {
+  min-height: 2.2rem;
+  width: 100%;
+  font: inherit;
+}
+@media (min-width: 40rem) {
+  .ww-audit-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ww-audit-levels {
+    grid-column: 1 / -1;
+  }
+}
+.ww-audit-clean {
+  padding: 0.8rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  color: var(--ink-soft);
+}
+.ww-findings,
+.ww-aside {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.ww-findings > li {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.ww-findings > li[data-severity="problem"] {
+  border-left: 4px solid var(--danger-solid, #8a2c14);
+}
+.ww-findings > li[data-severity="warning"] {
+  border-left: 4px solid #b7791f;
+}
+.ww-findings > li[data-severity="note"] {
+  border-left: 4px solid #5b7a9a;
+}
+.ww-finding-head {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: 0.2rem 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.ww-finding-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ww-finding-tags {
+  grid-column: 2 / -1;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+.ww-sev,
+.ww-mark {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  border: 1px solid var(--rule);
+}
+.ww-sev.is-problem {
+  color: var(--danger-solid, #8a2c14);
+  border-color: currentColor;
+}
+.ww-sev.is-warning {
+  color: #8a5a0b;
+  border-color: currentColor;
+}
+.ww-sev.is-note {
+  color: #3d5c7c;
+  border-color: currentColor;
+}
+.ww-finding-body {
+  padding: 0 0.7rem 0.7rem;
+}
+.ww-finding-body dl {
+  margin: 0 0 0.5rem;
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: 0.2rem 0.5rem;
+}
+.ww-finding-body dt {
+  color: var(--ink-soft);
+}
+.ww-finding-body dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ww-finding-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.ww-finding-choices > button {
+  margin: 0;
+  min-height: 2.4rem;
+  text-align: left;
+}
+.ww-finding-why {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.ww-finding-why input {
+  width: 100%;
+  min-height: 2.2rem;
+  font: inherit;
+}
+.ww-audit-fold {
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.5rem;
+}
+.ww-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+.ww-aside li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.5rem;
+  align-items: start;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.ww-aside li > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+}
+.ww-mark.is-intentional {
+  background: #efe6f4;
+  color: #5b2f70;
+}
+.ww-rules fieldset {
+  margin: 0 0 0.6rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.ww-rule {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  align-items: start;
+}
+.ww-rule input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.15rem;
+}
+.ww-rule small {
+  display: block;
+  color: var(--ink-soft);
+}
+.ww-audit-report h3 {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+.ww-audit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.ww-audit-actions .ww-ghost {
+  margin: 0;
+}
+@media (max-width: 48rem) {
+  .ww-audit-panel {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: 86vh;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18);
+    padding-bottom: 3rem;
+  }
+  .ww-lint-word {
+    display: none;
+  }
+}
+
+/* What the author brought: the chips on the stages and the card that lists them. */
+.ww-given {
+  margin-left: 0.3rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+.ww-given.is-inferred {
+  border-style: dashed;
+  color: var(--ink-soft);
+  border-color: var(--ink-soft);
+}
+.ww-given-card {
+  margin: 0.6rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.ww-given-card h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+}
+.ww-given-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+}
+.ww-given-card li {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+
+/* The adoption flow on the worlds page. */
+.ww-adopt {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+.ww-adopt-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+}
+.ww-adopt-steps li {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+.ww-adopt-steps li[aria-current="step"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.ww-adopt-card {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  display: grid;
+  gap: 0.6rem;
+}
+.ww-adopt-card label {
+  display: grid;
+  gap: 0.2rem;
+}
+.ww-adopt-card input[type="text"],
+.ww-adopt-card input[type="number"],
+.ww-adopt-card textarea,
+.ww-adopt-card select {
+  width: 100%;
+  min-height: 2.3rem;
+  font: inherit;
+}
+.ww-adopt-card textarea {
+  min-height: 8rem;
+}
+.ww-adopt-checks label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.ww-adopt-checks input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.15rem;
+}
+.ww-adopt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.ww-adopt-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.ww-adopt-nav button {
+  min-height: 2.6rem;
+}
+.ww-adopt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.ww-adopt-list li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.ww-adopt-found {
+  max-height: 11rem;
+  overflow-y: auto;
+}
+.ww-adopt-found button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  font: inherit;
+  cursor: pointer;
+}
+.ww-adopt-bad {
+  color: var(--warn);
+  margin: 0;
+}

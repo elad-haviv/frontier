@@ -71,6 +71,7 @@ import { fileName, saveFile } from "../features/png.ts";
 import { SiteMap, type SiteOverlays, type SitePick } from "./SiteMap.tsx";
 import { SiteTimeBar, yearShort, yearWords } from "./TimeBar.tsx";
 import "./site.css";
+import { LintBadge } from "../audit/LintBadge.tsx";
 
 type Stage = SiteStageId;
 const SPEED_STEPS = 400;
@@ -1143,6 +1144,7 @@ export function SiteScreen({
                   &lsaquo; {regionById(inputs, spec.regionId!)!.name} region
                 </button>
               )}
+              <LintBadge />
               <div className="ww-undo">
                 <button
                   type="button"
