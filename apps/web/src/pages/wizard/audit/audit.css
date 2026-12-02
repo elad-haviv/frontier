@@ -669,6 +669,7 @@
 /* On a phone the badge floats over the map's corner, so it adds no row to the header. */
 .ww-map > .ww-lint-badge {
   z-index: 4;
+  color: var(--ink);
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
