@@ -1,5 +1,5 @@
 /** `/worlds`: the project's worlds. Each is a few kilobytes of the author's inputs. */
-import { Globe2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Globe2, PackageOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, ApiFailure } from "../../api.ts";
 import { useDialogs } from "../../components/Dialogs.tsx";
@@ -12,6 +12,7 @@ import { ago } from "../../keepGoing/homeModel.ts";
 import { Link, useNavigate } from "../../nav.tsx";
 import { failureOf, useAsync } from "../../useAsync.ts";
 import { makeWorld } from "./newWorld.ts";
+import { AdoptFlow } from "./audit/AdoptFlow.tsx";
 import "./worlds.css";
 
 export function WorldsPage() {
@@ -20,6 +21,7 @@ export function WorldsPage() {
   const navigate = useNavigate();
   const canWrite = useCanWrite();
   const [problem, setProblem] = useState<string | null>(null);
+  const [adopting, setAdopting] = useState(false);
   const list = worlds.state === "ready" ? worlds.value.worlds : [];
 
   const say = (e: unknown) =>
@@ -77,11 +79,32 @@ export function WorldsPage() {
     }
   }
 
+  if (adopting)
+    return (
+      <article className="entry wide worlds-page">
+        <AdoptFlow
+          onCancel={() => setAdopting(false)}
+          onDone={(id) => navigate(`/world/${id}?adopt=1`)}
+        />
+      </article>
+    );
+
   return (
     <article className="entry wide worlds-page">
       <header className="worlds-head">
         <h1>Worlds</h1>
         <span className="worlds-grow" />
+        {canWrite && (
+          <button
+            type="button"
+            className="worlds-adopt"
+            data-testid="adopt-start"
+            title="Build a world around a map, places or facts you already have"
+            onClick={() => setAdopting(true)}
+          >
+            <Icon icon={PackageOpen} /> Bring an existing world
+          </button>
+        )}
         {canWrite && (
           <button type="button" className="primary worlds-new" onClick={() => void create()}>
             <Icon icon={Plus} /> New world

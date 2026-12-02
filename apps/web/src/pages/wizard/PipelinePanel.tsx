@@ -57,7 +57,9 @@ function BroughtCard({
           </li>
         ))}
       </ul>
-      <p className="ww-hint">Given things are never changed by a run. The rest is made to fit them.</p>
+      <p className="ww-hint">
+        Given things are never changed by a run. The rest is made to fit them.
+      </p>
     </section>
   );
 }

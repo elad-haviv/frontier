@@ -10,11 +10,15 @@
 .worlds-grow {
   flex: 1;
 }
-.worlds-new {
+.worlds-new,
+.worlds-adopt {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   min-height: 2.4rem;
+}
+.worlds-head {
+  flex-wrap: wrap;
 }
 .worlds-empty {
   margin: 2rem 0;

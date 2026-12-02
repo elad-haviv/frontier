@@ -3,7 +3,14 @@
  * level's header the badge. The level screens register how to go to a place (`go`), since only they
  * know how to open their own pickers.
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProjectWork } from "../../../projectWork.ts";
 import { placeWaiting, type Where } from "../../../wizard/audit/index.ts";

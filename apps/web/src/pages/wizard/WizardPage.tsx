@@ -389,7 +389,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   // World-lint's "Go to the place": opens the level, and on the surface the stage and the spot.
   const audit = useAuditUi();
   const goTo = (w: Where) => {
-    if (w.level === "space") setParams(w.stage ? { level: "space", stage: w.stage } : { level: "space" });
+    if (w.level === "space")
+      setParams(w.stage ? { level: "space", stage: w.stage } : { level: "space" });
     else if (w.level === "system") setParams({ level: "system" });
     else if (w.level === "region" && w.region) openRegion(w.region);
     else if (w.level === "site" && w.site) setParams({ level: "site", site: w.site });
@@ -1040,7 +1041,9 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   }
 
   const givenStages = new Map(
-    (inputs.adopt?.given ?? []).flatMap((g) => (g.level === "surface" ? [[g.where, g.how] as const] : [])),
+    (inputs.adopt?.given ?? []).flatMap((g) =>
+      g.level === "surface" ? [[g.where, g.how] as const] : [],
+    ),
   );
   const pipeline = (
     <PipelinePanel

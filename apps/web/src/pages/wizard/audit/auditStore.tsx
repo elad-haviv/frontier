@@ -3,7 +3,15 @@
  * It runs a rule at a time with the screen free to paint between them, again a moment after the world
  * changes, and on demand. Nothing here changes the world; the panel's buttons do, through `session.edit`.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type AuditContext,
   type Finding,
@@ -51,7 +59,10 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
   const [ms, setMs] = useState<number | null>(null);
   const [again, setAgain] = useState(0);
   const [checked, setChecked] = useState(false);
-  const entries = useRef<{ round: number; known: Map<string, boolean> }>({ round: -1, known: new Map() });
+  const entries = useRef<{ round: number; known: Map<string, boolean> }>({
+    round: -1,
+    known: new Map(),
+  });
 
   const stagesKey = stages.map((s) => `${s.id}:${s.status}`).join(",");
   useEffect(() => {
@@ -75,10 +86,20 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
       const ctx: AuditContext = {
         inputs,
         surface: frame ? { n: frame.n, rasters: frame.rasters, features: frame.features } : null,
-        stages: stages.map((s) => ({ id: s.id, title: s.title, status: s.status, reason: s.reason })),
+        stages: stages.map((s) => ({
+          id: s.id,
+          title: s.title,
+          status: s.status,
+          reason: s.reason,
+        })),
         ...(work ? { entryExists: entries.current.known } : {}),
       };
-      const found = await runAuditSliced(ctx, nextFrame, (d, t) => !stop && setProgress(d / t), () => stop);
+      const found = await runAuditSliced(
+        ctx,
+        nextFrame,
+        (d, t) => !stop && setProgress(d / t),
+        () => stop,
+      );
       if (stop || !found) return;
       setAll(found);
       setChecked(!!frame);
@@ -90,7 +111,7 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
       clearTimeout(wait);
     };
     // The inputs and the maps are what the rules read; the frame's version changes when a map does.
-  }, [inputs, frame?.version, stagesKey, busy, phase, again, work]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inputs, frame?.version, stagesKey, busy, phase, again, work]);
 
   const rerun = useCallback(() => {
     entries.current = { round: -1, known: new Map() };

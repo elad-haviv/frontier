@@ -92,8 +92,9 @@ export function AuditPanel({
   const mark = (f: Finding, as: "accepted" | "intentional", text = "") => {
     setWhy(null);
     setOpenKey("");
-    void session.edit(as === "intentional" ? "Mark a finding intentional" : "Accept a finding", (d) =>
-      markFinding(d, f, as, text),
+    void session.edit(
+      as === "intentional" ? "Mark a finding intentional" : "Accept a finding",
+      (d) => markFinding(d, f, as, text),
     );
   };
 
@@ -156,8 +157,8 @@ export function AuditPanel({
             : `${run.open.length} ${run.open.length === 1 ? "thing" : "things"} to look at.`}
         <span className="ww-audit-sub">
           {" "}
-          {run.rulesRun} checks{run.ms !== null ? `, ${run.ms} ms` : ""}. Nothing here changes
-          your world until you press a button.
+          {run.rulesRun} checks{run.ms !== null ? `, ${run.ms} ms` : ""}. Nothing here changes your
+          world until you press a button.
         </span>
       </p>
       {run.running && (
@@ -212,10 +213,7 @@ export function AuditPanel({
         </label>
         <label>
           <span>How serious</span>
-          <select
-            value={severity}
-            onChange={(e) => setSeverity(e.target.value as Severity | "")}
-          >
+          <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity | "")}>
             <option value="">Any</option>
             {(Object.keys(SEVERITY_TITLES) as Severity[]).map((s) => (
               <option key={s} value={s}>
@@ -298,7 +296,9 @@ export function AuditPanel({
                         Mark as intentional
                       </button>
                     </div>
-                    {f.fix && <p className="ww-hint">{f.fix.detail} One step; Undo takes it back.</p>}
+                    {f.fix && (
+                      <p className="ww-hint">{f.fix.detail} One step; Undo takes it back.</p>
+                    )}
                     {why?.key === f.key && (
                       <form
                         className="ww-finding-why"
@@ -342,7 +342,9 @@ export function AuditPanel({
         </button>
         {asideOpen &&
           (run.aside.length === 0 ? (
-            <p className="ww-hint">Nothing set aside. Findings you accept or mark intentional wait here.</p>
+            <p className="ww-hint">
+              Nothing set aside. Findings you accept or mark intentional wait here.
+            </p>
           ) : (
             <ul className="ww-aside" aria-label="Set aside" data-testid="aside-list">
               {run.aside.map(({ finding: f, mark: m }) => (
@@ -451,10 +453,10 @@ export function AuditPanel({
       </section>
 
       <div className="ww-later-box" data-testid="audit-later">
-        <b>Coming later:</b> a tension map of disputed resources, bottlenecks, religious fault
-        lines and non-state factions; checks of the places against the encyclopedia&rsquo;s
-        relationship trees and timelines; the checks of a region&rsquo;s own statements; fixes
-        that ask the wizard to add a ridge or an anomaly for you.
+        <b>Coming later:</b> a tension map of disputed resources, bottlenecks, religious fault lines
+        and non-state factions; checks of the places against the encyclopedia&rsquo;s relationship
+        trees and timelines; the checks of a region&rsquo;s own statements; fixes that ask the
+        wizard to add a ridge or an anomaly for you.
       </div>
     </aside>
   );
