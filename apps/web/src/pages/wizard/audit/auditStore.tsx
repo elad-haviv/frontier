@@ -71,7 +71,6 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
     const wait = setTimeout(async () => {
       setRunning(true);
       setProgress(0);
-      const t0 = performance.now();
       // Whether linked entries are still in the library: looked up once for each manual run.
       if (work && entries.current.round !== again) {
         const known = new Map<string, boolean>();
@@ -103,7 +102,7 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
       if (stop || !found) return;
       setAll(found);
       setChecked(!!frame);
-      setMs(Math.round(performance.now() - t0));
+      setMs(Math.max(1, Math.round(performance.now() - t1 - yielded)));
       setRunning(false);
     }, 350);
     return () => {
