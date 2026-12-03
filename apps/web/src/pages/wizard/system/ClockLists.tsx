@@ -135,9 +135,20 @@ function ZoneMap({
     ctx.stroke();
     // The words at the map's edges stay wholly inside it, clear of its rounded corners.
     const INSET = 12;
+    // The map is drawn twice as wide as it is shown, so the words are twice as big as they read:
+    // bold, bright, with a dark edge so that they read over the orange as well.
+    ctx.font = "600 19px sans-serif";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 4;
+    const words = (text: string, x: number, y: number) => {
+      ctx.strokeStyle = "rgba(14,18,26,0.85)";
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = "rgba(244,241,234,0.97)";
+      ctx.fillText(text, x, y);
+    };
     for (const la of LATS) {
       ctx.textAlign = "left";
-      ctx.fillText(
+      words(
         la === 0 ? "0°" : `${Math.abs(la)}°${la > 0 ? "N" : "S"}`,
         INSET,
         ((90 - la) / 180) * H - 3,
@@ -145,7 +156,7 @@ function ZoneMap({
     }
     for (const lo of LONS) {
       ctx.textAlign = lo === -180 ? "left" : lo === 180 ? "right" : "center";
-      ctx.fillText(
+      words(
         lo === 0 ? "0°" : `${Math.abs(lo)}°${lo < 0 ? "W" : "E"}`,
         lo === -180 ? INSET : lo === 180 ? W - INSET : ((lo + 180) / 360) * W,
         H - INSET / 2,
@@ -161,6 +172,7 @@ function ZoneMap({
     ctx.stroke();
     ctx.textAlign = x > W - 40 ? "right" : "left";
     ctx.fillStyle = "#fff";
+    ctx.font = "14px sans-serif";
     ctx.fillText("You", x > W - 40 ? x - 11 : x + 11, y + 5);
   }, [grid, lat, lon]);
   const seen = grid.data.reduce((n, v) => n + (v > 0.005 ? 1 : 0), 0);

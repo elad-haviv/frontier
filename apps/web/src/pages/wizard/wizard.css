@@ -2470,10 +2470,24 @@
   outline: 2px solid #ffd666;
   outline-offset: 2px;
 }
+.ww-plate-chip-short {
+  display: none;
+}
 @media (max-width: 720px) {
-  /* Under the map's caption (which can take two lines on a phone), not over it. */
   .ww-plate-chip {
     min-height: 2.75rem;
-    top: 3.6rem;
+    min-width: 2.75rem;
+  }
+  .ww-plate-chip-long {
+    display: none;
+  }
+  .ww-plate-chip-short {
+    display: inline;
+  }
+  /* The caption starts clear of the round Checks button that lies over the map's corner, and
+     stops short of the plate button in the other corner. */
+  .ww-tag-plates {
+    left: 4rem;
+    max-width: calc(100% - 4rem - 6.5rem);
   }
 }

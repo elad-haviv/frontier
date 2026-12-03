@@ -59,16 +59,24 @@ function along(
   }
 }
 
-/** A polyline moved sideways by `off` px (to the left of its direction of travel on screen). */
+/**
+ * A polyline moved sideways by `off` px (to the left of its direction of travel on screen). The
+ * direction at a point is taken from its nearest neighbours that are not the same point, so a
+ * repeated point does not turn the line to nothing (and a spike out to the side).
+ */
 function offset(run: readonly { p: PixelPoint }[], off: number): PixelPoint[] {
+  const same = (a: PixelPoint, b: PixelPoint) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-6;
   return run.map((_, i) => {
-    const a = run[Math.max(0, i - 1)]!.p;
-    const b = run[Math.min(run.length - 1, i + 1)]!.p;
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    return {
-      x: run[i]!.p.x - ((b.y - a.y) / len) * off,
-      y: run[i]!.p.y + ((b.x - a.x) / len) * off,
-    };
+    const here = run[i]!.p;
+    let lo = i;
+    while (lo > 0 && same(run[lo]!.p, here)) lo--;
+    let hi = i;
+    while (hi < run.length - 1 && same(run[hi]!.p, here)) hi++;
+    const a = run[lo]!.p;
+    const b = run[hi]!.p;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1e-6) return here;
+    return { x: here.x - ((b.y - a.y) / len) * off, y: here.y + ((b.x - a.x) / len) * off };
   });
 }
 
@@ -96,18 +104,21 @@ export function drawTectonics(
   ctx.lineWidth = unit * 2.4;
   for (const t of d.tracks) trace(ctx, t, mode, w, h, camera);
   ctx.setLineDash([]);
-  // The plate whose row is open in the panel: a thin white line just inside its edge, drawn before
-  // the boundaries so that they lie over it and keep their own patterns and colours.
+  // The plate whose row is open in the panel: a white band along its edge, centred on the edge (on
+  // the boundary line where it runs along one) and drawn before the boundaries, so that they lie
+  // over it and keep their own patterns and colours, and the band shows as a halo round them.
   for (const ring of d.outline) {
     for (const run of screenRuns(ring, mode, w, h, camera)) {
-      const inside = offset(run, -unit * 4.5);
       for (const [style, width] of [
-        ["rgba(10,12,16,0.7)", unit * 3.4],
-        ["rgba(255,255,255,0.95)", unit * 1.6],
+        ["rgba(10,12,16,0.7)", unit * 8],
+        ["rgba(255,255,255,0.95)", unit * 6],
       ] as const) {
         ctx.strokeStyle = style;
         ctx.lineWidth = width;
-        stroke(ctx, inside);
+        stroke(
+          ctx,
+          run.map((q) => q.p),
+        );
       }
     }
   }

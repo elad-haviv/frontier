@@ -16,16 +16,39 @@ export function PlateChip({ plate, name }: { plate: number | null; name: string 
   const [away, setAway] = useState(false);
   useEffect(() => {
     setAway(false);
-    if (plate === null) return;
-    const el = summaryOf(plate);
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (plate === null || typeof IntersectionObserver === "undefined") return;
     // The foot of the page has the Run bar over it: a row under it is out of sight too.
     const watch = new IntersectionObserver(([hit]) => setAway(!hit?.isIntersecting), {
       threshold: 1,
       rootMargin: "0px 0px -64px 0px",
     });
-    watch.observe(el);
-    return () => watch.disconnect();
+    // The row is watched where it is now. The list is drawn again as the plates change (and may
+    // not be there yet when the button is): when the page changes, the row is looked for again,
+    // and the one watched is let go if it has been replaced.
+    let watched: HTMLElement | null = null;
+    const attach = () => {
+      const el = summaryOf(plate);
+      if (el === watched) return;
+      if (watched) watch.unobserve(watched);
+      watched = el;
+      if (el) watch.observe(el);
+      else setAway(false);
+    };
+    attach();
+    let queued = 0;
+    const changes = new MutationObserver(() => {
+      if (queued) return;
+      queued = requestAnimationFrame(() => {
+        queued = 0;
+        attach();
+      });
+    });
+    changes.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      watch.disconnect();
+      if (queued) cancelAnimationFrame(queued);
+    };
   }, [plate]);
   if (plate === null || !away) return null;
   return (
@@ -33,6 +56,7 @@ export function PlateChip({ plate, name }: { plate: number | null; name: string 
       type="button"
       className="ww-plate-chip"
       data-testid="plate-chip"
+      aria-label={`${name} · see in list`}
       data-nodrag
       data-occupies
       onClick={() => {
@@ -42,7 +66,13 @@ export function PlateChip({ plate, name }: { plate: number | null; name: string 
         el.focus({ preventScroll: true });
       }}
     >
-      <span>{name} open · show in list</span>
+      {/* A phone's map is narrow: the short form there. */}
+      <span className="ww-plate-chip-long" aria-hidden="true">
+        {name} · see in list
+      </span>
+      <span className="ww-plate-chip-short" aria-hidden="true">
+        {name}
+      </span>
       <Icon icon={ArrowDown} size="sm" />
     </button>
   );

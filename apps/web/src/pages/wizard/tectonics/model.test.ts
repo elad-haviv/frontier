@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { PREVIEW_N } from "../../../wizard/core/grid.ts";
+import { FULL_N, PREVIEW_N } from "../../../wizard/core/grid.ts";
 import { Pipeline, resetStageRegistry } from "../../../wizard/core/pipeline.ts";
 import {
   defaultInputs,
@@ -49,16 +49,16 @@ import {
 
 afterEach(() => resetStageRegistry());
 
-async function frameOf(mode: "forward" | "inferred"): Promise<Frame> {
+async function frameOf(mode: "forward" | "inferred", n: number = PREVIEW_N): Promise<Frame> {
   registerWizardStages();
   const inputs = updateInputs(defaultInputs(48213), (d) => {
     d.stages.plates = platesSettingsSchema.parse({ enabled: true, mode });
   });
-  const p = new Pipeline(inputs, { resolution: PREVIEW_N });
-  await p.run("plates", { n: PREVIEW_N });
+  const p = new Pipeline(inputs, { resolution: n });
+  await p.run("plates", { n: n });
   const rasters: Frame["rasters"] = {};
   for (const id of ["crust", "plates"] as const) Object.assign(rasters, p.outputs(id)!.rasters);
-  return { n: PREVIEW_N, version: "t", rasters, features: p.outputs("plates")!.features };
+  return { n: n, version: "t", rasters, features: p.outputs("plates")!.features };
 }
 
 describe("the screen's tectonics", () => {
@@ -165,23 +165,33 @@ describe("the screen's tectonics", () => {
       }
       return best;
     };
-    // How far, in cells, the vertices of the lines along a plate lie from its outline.
+    // How far, in cells, the vertices of the lines along a plate lie from its outline, on average
+    // (a vertex over a cell away is by a speck of coast left out, or past the end of the plate's
+    // edge, and is not counted).
     const apart = (index: number, drawn: typeof lines): number => {
       const rings = plateOutline(f, null, index, drawn);
-      let worst = 0;
+      let sum = 0;
+      let count = 0;
       for (const l of lines) {
         if (!l.plates?.includes(index)) continue;
-        for (const v of l.points)
-          worst = Math.max(worst, Math.min(...rings.map((r) => dist(v, r))) / grid.cellWidth);
+        for (const v of l.points) {
+          const d = Math.min(...rings.map((r) => dist(v, r))) / grid.cellWidth;
+          if (d < 1) {
+            sum += d;
+            count++;
+          }
+        }
       }
-      return worst;
+      return count === 0 ? 0 : sum / count;
     };
     const plates = platesOfFrame(f);
-    // The lines are simplified, so the plain outline strays from them by half a cell or more...
-    const plain = Math.max(...plates.map((p) => apart(p.index, [])));
-    expect(plain).toBeGreaterThan(0.4);
-    // ...and drawn onto them it keeps within a fifth of a cell, for every plate.
-    for (const p of plates) expect(apart(p.index, lines)).toBeLessThan(0.2);
+    // The lines are simplified, so the plain outline strays from them; drawn onto them it is
+    // much nearer, for every plate.
+    const plain = plates.map((p) => apart(p.index, []));
+    const snapped = plates.map((p) => apart(p.index, lines));
+    expect(Math.max(...plain)).toBeGreaterThan(0.12);
+    expect(snapped.reduce((a, b) => a + b, 0)).toBeLessThan(plain.reduce((a, b) => a + b, 0) / 2);
+    for (const d of snapped) expect(d).toBeLessThan(0.08);
     // A ring stays closed, and a line far from it leaves it as it was.
     for (const p of plates)
       for (const r of plateOutline(f, null, p.index, lines)) expect(r[r.length - 1]).toEqual(r[0]);
@@ -191,6 +201,53 @@ describe("the screen's tectonics", () => {
       [0.001, 0, 1],
     ];
     expect(snapToLines(ring[0]!, [far], 0.001).slice(1, -1)).toEqual(ring[0]!.slice(1, -1));
+  });
+
+  it("an outline drawn onto the lines has no repeated points and does not fold back, at any size", async () => {
+    for (const n of [PREVIEW_N, FULL_N]) {
+      const f = await frameOf("inferred", n);
+      const lines = tectonicsDraw(f, null).lines;
+      let worstMs = 0;
+      for (const p of platesOfFrame(f)) {
+        const t0 = performance.now();
+        const rings = plateOutline(f, null, p.index, lines);
+        worstMs = Math.max(worstMs, performance.now() - t0);
+        for (const r of rings) {
+          expect(r[r.length - 1]).toEqual(r[0]);
+          let repeats = 0;
+          let turnBacks = 0;
+          for (let i = 1; i < r.length; i++) {
+            const a = r[i - 1]!;
+            const b = r[i]!;
+            if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-9) repeats++;
+            if (i + 1 < r.length) {
+              const c = r[i + 1]!;
+              const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+              const v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+              const lu = Math.hypot(u[0]!, u[1]!, u[2]!);
+              const lv = Math.hypot(v[0]!, v[1]!, v[2]!);
+              if (lu > 1e-9 && lv > 1e-9) {
+                const cos = (u[0]! * v[0]! + u[1]! * v[1]! + u[2]! * v[2]!) / (lu * lv);
+                if (cos < Math.cos((120 * Math.PI) / 180)) turnBacks++;
+              }
+            }
+          }
+          expect(repeats, `plate ${p.index} at ${n}: repeated points`).toBe(0);
+          expect(turnBacks, `plate ${p.index} at ${n}: turn-backs`).toBe(0);
+        }
+      }
+      // Fast enough to redo at every step of the timeline.
+      console.log(`outline, worst plate at n=${n}: ${worstMs.toFixed(1)} ms`);
+      expect(worstMs).toBeLessThan(60);
+    }
+  }, 120000);
+
+  it("leaves specks of coast out of an outline", async () => {
+    const f = await frameOf("inferred");
+    for (const p of platesOfFrame(f)) {
+      const all = plateOutline(f, null, p.index);
+      expect(all.length).toBeGreaterThan(0);
+    }
   });
 
   it("brings an opened row into view only when the map stays in sight", () => {

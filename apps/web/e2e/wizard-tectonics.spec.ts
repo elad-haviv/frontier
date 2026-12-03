@@ -322,7 +322,7 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
   if (!(await inSight())) {
     sawChip = true;
     await expect(chipBtn).toBeVisible();
-    await expect(chipBtn).toContainText(/^Plate \d+ open/);
+    await expect(chipBtn).toHaveAccessibleName(/^Plate \d+ · see in list$/);
     expect(await chipBtn.evaluate((el) => el.tagName)).toBe("BUTTON");
     const mapAt = (await page.locator(".ww-map").boundingBox())!;
     const chipAt = (await chipBtn.boundingBox())!;
@@ -331,6 +331,15 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
     expect(chipAt.x + chipAt.width).toBeLessThanOrEqual(mapAt.x + mapAt.width + 1);
     expect(chipAt.y).toBeGreaterThanOrEqual(mapAt.y - 1);
     expect(chipAt.y + chipAt.height).toBeLessThanOrEqual(mapAt.y + mapAt.height + 1);
+    // It does not lie over the map's caption (a phone's is narrow).
+    const capAt = (await page.getByTestId("plates-tag").boundingBox())!;
+    expect(
+      capAt.x < chipAt.x + chipAt.width &&
+        chipAt.x < capAt.x + capAt.width &&
+        capAt.y < chipAt.y + chipAt.height &&
+        chipAt.y < capAt.y + capAt.height,
+      JSON.stringify({ capAt, chipAt }),
+    ).toBe(false);
     await chipBtn.focus();
     await page.keyboard.press("Enter");
     await expect(summary).toBeFocused();
