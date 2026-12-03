@@ -475,10 +475,6 @@ export function SkyPanel({
       <button type="button" className="ww-ghost" onClick={onOpenSky} data-testid="open-sky">
         See this sky from the world
       </button>
-      <p className="ws-hint" data-testid="shared-line">
-        &ldquo;{HOME_CULTURE.name}&rdquo; is the set every people of this world knows. Make again,
-        above, remakes only that set. Each people&rsquo;s own set has its own button.
-      </p>
       <label className="sp-sel">
         <span>Whose constellations</span>
         <select
@@ -518,6 +514,18 @@ export function SkyPanel({
           )}
         </select>
       </label>
+      {isKept && (
+        <p className="ws-hint sp-kept" data-testid="kept-note">
+          {current.name} is no longer among the peoples of this world&rsquo;s history. Its
+          constellations are kept here, and nothing is deleted.
+        </p>
+      )}
+      {isShared && (
+        <p className="ws-hint" data-testid="shared-line">
+          &ldquo;{HOME_CULTURE.name}&rdquo; is the set every people of this world knows. Make again,
+          above, remakes only that set. Each people&rsquo;s own set has its own button.
+        </p>
+      )}
       {peoples.status === "absent" && (
         <p className="ws-hint" data-testid="peoples-note">
           Build the world to list its peoples.
@@ -531,20 +539,6 @@ export function SkyPanel({
       {peoples.status === "known" && choices.history.length === 0 && (
         <p className="ws-hint" data-testid="peoples-note">
           This world&rsquo;s history has no peoples yet.
-        </p>
-      )}
-      <AddCulture
-        onAdd={(name) =>
-          change("Add a people", (s) => {
-            const id = addCulture(s, name);
-            queueMicrotask(() => onCulture(id));
-          })
-        }
-      />
-      {isKept && (
-        <p className="ws-hint sp-kept" data-testid="kept-note">
-          {current.name} is no longer among the peoples of this world&rsquo;s history. Its
-          constellations are kept here, and nothing is deleted.
         </p>
       )}
       {list.length === 0 ? (
@@ -573,31 +567,33 @@ export function SkyPanel({
           <MoreRows count={list.length} />
         </>
       )}
-      {!isShared && (
-        <button
-          type="button"
-          className="ww-ghost"
-          data-testid={list.length === 0 ? "make-first-set" : "make-set-again"}
-          onClick={() =>
-            change(
-              list.length === 0
-                ? `Make a first set for ${current.name}`
-                : `Make again for ${current.name}`,
-              (s, d) => {
-                const id = setOf(s);
-                makePeopleSet(s, makeContextOf({ ...d, space: s }), id, list.length > 0);
-                queueMicrotask(() => {
-                  onCulture(id);
-                  onSelect("");
-                });
-              },
-            )
-          }
-        >
-          {list.length === 0
-            ? `Make a first set for ${current.name}`
-            : `Make again for ${current.name}`}
-        </button>
+      {!isShared && !isKept && (
+        <div className="sp-buttons">
+          <button
+            type="button"
+            className="ww-ghost"
+            data-testid={list.length === 0 ? "make-first-set" : "make-set-again"}
+            onClick={() =>
+              change(
+                list.length === 0
+                  ? `Make a first set for ${current.name}`
+                  : `Make again for ${current.name}`,
+                (s, d) => {
+                  const id = setOf(s);
+                  makePeopleSet(s, makeContextOf({ ...d, space: s }), id, list.length > 0);
+                  queueMicrotask(() => {
+                    onCulture(id);
+                    onSelect("");
+                  });
+                },
+              )
+            }
+          >
+            {list.length === 0
+              ? `Make a first set for ${current.name}`
+              : `Make again for ${current.name}`}
+          </button>
+        </div>
       )}
       <button
         type="button"
@@ -629,6 +625,14 @@ export function SkyPanel({
           hasLine={hasLine}
         />
       )}
+      <AddCulture
+        onAdd={(name) =>
+          change("Add a people", (s) => {
+            const id = addCulture(s, name);
+            queueMicrotask(() => onCulture(id));
+          })
+        }
+      />
       <ComingLater id="sky">
         a suggestion from the AI that reads each people's myths, the sky seen from other worlds of
         the neighbourhood (each world's sky differs), a map of the sky for each world, and the

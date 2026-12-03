@@ -309,7 +309,7 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
  * Makes the constellations of one people (the shared set is the people "home") from the seed. Only
  * that people's own seed-made figures are replaced: its hand-drawn and locked ones stay, and the
  * constellations of every other people are not touched. Each people draws on its own rng (from the
- * seed and its name), so the same people gets the same figures every time and two peoples differ.
+ * seed, its set's id and its own remake count), so the same people gets the same figures every time and two peoples differ.
  */
 export function makeSkySetFor(space: SpaceInputs, ctx: MakeContext, cultureId: string): boolean {
   if (cultureId === HOME_CULTURE.id) {
@@ -319,14 +319,9 @@ export function makeSkySetFor(space: SpaceInputs, ctx: MakeContext, cultureId: s
   const culture = space.sky.cultures.find((c) => c.id === cultureId);
   if (!culture) return false;
   const who = culture.name || "This people";
-  const key = (culture.people?.name || culture.name).trim().toLocaleLowerCase();
-  makeSkySet(
-    space,
-    ctx,
-    cultureId,
-    who,
-    makeRng(ctx.seed, `space-sky:${key}`, space.roll + culture.roll),
-  );
+  // Its own rng: from the set's id and its own roll only, so a rename, another people of the same
+  // name, or the shared set being made again never changes what this people draws.
+  makeSkySet(space, ctx, cultureId, who, makeRng(ctx.seed, `space-sky:${cultureId}`, culture.roll));
   return true;
 }
 

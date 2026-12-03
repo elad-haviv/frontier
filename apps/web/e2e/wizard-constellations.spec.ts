@@ -159,6 +159,19 @@ test("the chooser fills from the peoples of the History; a first set is made for
     );
     await page.getByRole("button", { name: `Make a first set for ${first}` }).click();
     await expect(page.getByTestId("make-set-again")).toHaveText(`Make again for ${first}`);
+    // The line about the shared set is for the shared set; the people's buttons are the top button's size.
+    await expect(page.getByTestId("shared-line")).toHaveCount(0);
+    const topH = (await page
+      .getByRole("button", { name: "Make again", exact: true })
+      .boundingBox())!;
+    const ownH = (await page.getByTestId("make-set-again").boundingBox())!;
+    expect(Math.abs(topH.height - ownH.height)).toBeLessThan(2);
+    // "Add a people" is below what the chooser shows, not between them.
+    const addPeople = (await page.getByText("+ Add a people").boundingBox())!;
+    const addFigure = (await page
+      .getByRole("button", { name: "Add a constellation" })
+      .boundingBox())!;
+    expect(addPeople.y).toBeGreaterThan(addFigure.y);
     const own = (await entries(groupOptions(page, HISTORY))).find((p) => p.name === first)!;
     expect(own.count).toBeGreaterThanOrEqual(3);
     const ownNames = await constellationNames(page);
@@ -171,6 +184,7 @@ test("the chooser fills from the peoples of the History; a first set is made for
 
     // Make again at the top remakes the shared set only: the people's own figures stay as they are.
     await chooser(page).selectOption("home");
+    await expect(page.getByTestId("shared-line")).toBeVisible();
     await page.getByRole("button", { name: "Make again", exact: true }).click();
     await chooser(page).selectOption({ label: `${first} (${own.count})` });
     expect(await constellationNames(page)).toEqual(ownNames);
@@ -228,6 +242,51 @@ test("the chooser fills from the peoples of the History; a first set is made for
       "Its constellations are kept here, and nothing is deleted",
     );
     expect((await constellationNames(page)).length).toBe(lastCount);
+    // The kept note sits right under the chooser; a people that is gone is not remade.
+    await expect(page.locator('label.sp-sel + [data-testid="kept-note"]')).toBeVisible();
+    await expect(page.getByTestId("make-set-again")).toHaveCount(0);
+    await expect(page.getByTestId("make-first-set")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add a constellation" })).toBeVisible();
     await noSidewaysScroll(page);
   });
+});
+
+test("a sky edit while the full-size History is still being built does not make a sketch's peoples known", async ({
+  page,
+}, info) => {
+  test.setTimeout(420_000);
+  const slug = await ownProject(page, `${info.project.name}-sketch`);
+  const id = await makeWorld(page, slug);
+  const url = proj(`/world/${id}`, slug);
+  await page.goto(url);
+  await expect(page.getByLabel("World name")).toBeVisible();
+  await build(page);
+  await openSpace(page);
+  await pickStage(page, SKY);
+  const full = await entries(groupOptions(page, HISTORY));
+  expect(full.length).toBeGreaterThanOrEqual(2);
+  await page
+    .getByTestId("whose-constellations")
+    .selectOption({ label: `${full[0]!.name} (none yet)` });
+  await page.getByRole("button", { name: "Surface", exact: true }).click();
+  await expect(page.locator(".ww-save").first()).toContainText(/Saved/, { timeout: 15_000 });
+
+  // Reopened: the world builds again, coarse first. Edit the sky meanwhile.
+  await page.goto(url);
+  await expect(page.getByLabel("World name")).toBeVisible();
+  await openSpace(page);
+  await pickStage(page, SKY);
+  await expect(page.getByTestId("peoples-note")).toContainText("still being built");
+  await expect(groupOptions(page, HISTORY)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Make (it for me|again)$/ }).click();
+  // The edit must not make the sketch's peoples look like the History: still none listed...
+  await expect(page.getByTestId("peoples-note")).toBeVisible();
+  // ...until the full size lands, and then they are the full run's, the same as before.
+  await page.getByRole("button", { name: "Surface", exact: true }).click();
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 150_000 });
+  await openSpace(page);
+  await pickStage(page, SKY);
+  await expect(page.getByTestId("peoples-note")).toHaveCount(0);
+  const after = (await entries(groupOptions(page, HISTORY))).map((p) => p.name);
+  expect(after).toEqual(full.map((p) => p.name));
 });

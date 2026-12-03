@@ -6,7 +6,7 @@
 import type { WorldInputs } from "../core/worldState.ts";
 import type { StageStatus } from "../core/pipeline.ts";
 import { type MakeContext, isStale, makeSkySetFor, nextId, systemForStar } from "./generate.ts";
-import { type WorldPeople, matchPeoples } from "./peoples.ts";
+import { PEOPLE_NAME_MAX, type WorldPeople, matchPeoples } from "./peoples.ts";
 import { defaultSpace, ensurePrime } from "./link.ts";
 import { metallicityAtRadius } from "./galaxy.ts";
 import { type NeighbourStar, HOME_STAR_ID } from "./neighbourhood.ts";
@@ -219,18 +219,15 @@ export function ensurePeopleCulture(
 ): string {
   const match = matchPeoples(s.sky.cultures, peoples);
   const have = s.sky.cultures.find((c) => match.get(c.id)?.id === people.id);
+  // The sky keeps at most 60 characters of a name (a longer one would be blanked when saved).
+  const name = people.name.slice(0, PEOPLE_NAME_MAX);
   if (have) {
-    have.people = { id: people.id, name: people.name };
-    have.name = people.name;
+    have.people = { id: people.id, name };
+    have.name = name;
     return have.id;
   }
   const id = nextId(s.sky.cultures, "c");
-  s.sky.cultures.push({
-    id,
-    name: people.name,
-    people: { id: people.id, name: people.name },
-    roll: 0,
-  });
+  s.sky.cultures.push({ id, name, people: { id: people.id, name }, roll: 0 });
   touch(s, "sky");
   return id;
 }

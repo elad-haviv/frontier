@@ -63,7 +63,11 @@ export function peoplesView(
   return { status: "known", peoples: peoplesOfRows(rows) };
 }
 
-const norm = (s: string): string => s.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+/** A name as stored: the sky keeps at most this many characters of it. */
+export const PEOPLE_NAME_MAX = 60;
+/** A name as compared: stored length, no case, one space between words. */
+const norm = (s: string): string =>
+  s.slice(0, PEOPLE_NAME_MAX).trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 /**
  * Which people each set that stands for one of the History's peoples is now, by the rule above.

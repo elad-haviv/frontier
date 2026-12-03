@@ -1,5 +1,6 @@
 /** The peoples of the world's History, for the sky's chooser and its sky view: read from the built world as it is now. */
 import { useMemo } from "react";
+import { FULL_N } from "../../../wizard/core/grid.ts";
 import { rowsOf } from "../../../wizard/features/model.ts";
 import { type PeoplesView, peoplesView } from "../../../wizard/space/index.ts";
 import type { SessionState } from "../session.ts";
@@ -17,7 +18,8 @@ export function usePeoplesView(state: SessionState): PeoplesView {
             )
           : null,
         built,
-        fullPending,
+        // The peoples of a sketch-size run are not the full run's: wait for the full size itself.
+        fullPending || !frame || frame.n < FULL_N,
       ),
     [frame, built, fullPending, inputs],
   );

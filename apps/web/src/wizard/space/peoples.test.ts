@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { defaultInputs, updateInputs, type WorldInputs } from "../core/worldState.ts";
+import {
+  defaultInputs,
+  parseInputs,
+  serialiseInputs,
+  updateInputs,
+  type WorldInputs,
+} from "../core/worldState.ts";
+import { editsOf } from "../core/edits.ts";
+import { Pipeline } from "../core/pipeline.ts";
+import { skySchema } from "./schema.ts";
 import { listStages } from "../core/pipeline.ts";
 import { projectOf } from "../engine/ran.ts";
 import { registerWizardStages } from "../stages/index.ts";
@@ -228,7 +237,7 @@ describe("making a people's own constellations", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("gives the same set for the same people every time, and another to another people", () => {
+  it("gives the same set to the same people every time, whatever it is called or where its homeland lies, and another to another set", () => {
     const make = (people: { id: string; name: string }) => {
       const w = updateInputs(world(), (d) =>
         editSpace(d, (s) => {
@@ -237,12 +246,71 @@ describe("making a people's own constellations", () => {
         }),
       );
       const id = w.space!.sky.cultures[0]!.id;
-      return setOf(w, id).map((c) => [c.name, c.stars, c.lines]);
+      return setOf(w, id).map((c) => [c.stars, c.lines]);
     };
     expect(make(OSKAVI)).toEqual(make(OSKAVI));
-    // The set follows the people's name, not the id its homeland gave it.
+    // The figures follow the set, not the id its homeland gave it nor the name it goes by.
     expect(make({ id: "p-moved", name: "Oskavi" })).toEqual(make(OSKAVI));
-    expect(make(THAREN)).not.toEqual(make(OSKAVI));
+    expect(make({ id: "p-a", name: "Renamed" })).toEqual(make(OSKAVI));
+  });
+
+  it("gives two peoples of the same name, or a made-up people named like one of the History, figures of their own", () => {
+    const w = updateInputs(world(), (d) =>
+      editSpace(d, (s) => {
+        const a = ensurePeopleCulture(s, OSKAVI, [OSKAVI]);
+        const twin = { id: "p-twin", name: "Oskavi" };
+        // The twin is found again by the name: put it in by hand, as a second set of that name.
+        s.sky.cultures.push({ id: "c9", name: "Oskavi", roll: 0 });
+        const ctx = makeContextOf({ ...d, space: s });
+        makePeopleSet(s, ctx, a, false);
+        makePeopleSet(s, ctx, "c9", false);
+        void twin;
+      }),
+    );
+    const figures = (id: string) =>
+      w.space!.sky.constellations.filter((c) => c.cultureId === id).map((c) => c.stars);
+    expect(figures("c9").length).toBeGreaterThan(0);
+    expect(figures("c9")).not.toEqual(figures("c1"));
+  });
+
+  it("is not changed by the shared set being made again, which moves the world's roll", () => {
+    const w0 = withTwo();
+    const mine = w0.space!.sky.cultures.find((c) => c.people?.id === "p-a")!;
+    const w1 = updateInputs(w0, (d) =>
+      editSpace(d, (s) => {
+        s.roll += 5;
+        s.sky.constellations = s.sky.constellations.filter((c) => c.cultureId !== mine.id);
+        makePeopleSet(s, makeContextOf({ ...d, space: s }), mine.id, false);
+      }),
+    );
+    expect(setOf(w1, mine.id)).toEqual(setOf(w0, mine.id));
+  });
+
+  it("keeps a name of more than 60 characters whole enough to find it again after saving", () => {
+    const long = { id: "p-long", name: "Oskavi ".repeat(12).trim() };
+    const w = updateInputs(world(), (d) =>
+      editSpace(d, (s) => {
+        const id = ensurePeopleCulture(s, long, [long]);
+        makePeopleSet(s, makeContextOf({ ...d, space: s }), id, false);
+      }),
+    );
+    const saved = parseInputs(serialiseInputs(w));
+    const c = saved.space!.sky.cultures[0]!;
+    expect(c.name.length).toBe(60);
+    expect(c.people!.name.length).toBe(60);
+    // The same people is matched to it, so it is not called kept, and no second set is made.
+    expect(matchPeoples(saved.space!.sky.cultures, [long]).get(c.id)).toEqual(long);
+    expect(
+      skyChoices(
+        saved.space!.sky.cultures,
+        saved.space!.sky.constellations,
+        known(["p-long", long.name]),
+      ).kept,
+    ).toEqual([]);
+    const again = updateInputs(saved, (d) =>
+      editSpace(d, (s) => void expect(ensurePeopleCulture(s, long, [long])).toBe(c.id)),
+    );
+    expect(again.space!.sky.cultures).toHaveLength(1);
   });
 
   it("makes the shared set again without touching any people's own set", () => {
@@ -334,6 +402,51 @@ describe("the sky never puts the History out of date", () => {
       expect(JSON.stringify(projectOf(changed, def.id)), def.id).toBe(
         JSON.stringify(projectOf(base, def.id)),
       );
+      // The hand edits and locks are part of what a stage was built from too.
+      expect(JSON.stringify(editsOf(changed, def.id)), def.id).toBe(
+        JSON.stringify(editsOf(base, def.id)),
+      );
     }
+  });
+
+  it("no stage reads the space level while it runs", async () => {
+    registerWizardStages();
+    const reads: string[] = [];
+    const watched = new Proxy(world(), {
+      get(target, key, receiver) {
+        if (key === "space") reads.push("space");
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const p = new Pipeline(watched, { resolution: 16 });
+    await p.runAll();
+    expect(listStages().filter((d) => p.outputs(d.id)).length).toBeGreaterThan(5);
+    expect(reads).toEqual([]);
+  }, 120_000);
+});
+
+describe("a world saved before sets belonged to peoples", () => {
+  it("reads its sky as it was: no roll, no people, and every figure still the shared set's", () => {
+    const raw = {
+      cultures: [{ id: "c1", name: "The sea-folk" }, { id: "c2" }],
+      constellations: [
+        {
+          id: "k1",
+          cultureId: "home",
+          name: "The Wolf",
+          stars: ["a", "b"],
+          lines: [["a", "b"]],
+          by: "seed",
+        },
+        { id: "k2", cultureId: "c1", name: "The Net", myth: "m", stars: [], lines: [], by: "hand" },
+      ],
+    };
+    const sky = skySchema.parse(raw);
+    expect(sky.cultures[0]).toEqual({ id: "c1", name: "The sea-folk", roll: 0 });
+    expect(sky.cultures[0]!.people).toBeUndefined();
+    expect(sky.constellations.map((c) => c.cultureId)).toEqual(["home", "c1"]);
+    const c = skyChoices(sky.cultures, sky.constellations, known(["p-a", "Oskavi"]));
+    expect(c.added.map((a) => a.name)).toEqual(["The sea-folk", ""]);
+    expect(c.shared.count).toBe(1);
   });
 });
