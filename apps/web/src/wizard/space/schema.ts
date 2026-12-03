@@ -503,8 +503,15 @@ export function unifyStarSystems(s: SpaceRecord): SpaceRecord {
       sys.star.massSolar = clampMass(added.massSolar);
       sys.star.ageGyr = added.ageGyr;
     } else if (edit) {
-      if (edit.massSolar !== undefined) sys.star.massSolar = clampMass(edit.massSolar);
-      if (edit.ageGyr !== undefined) sys.star.ageGyr = edit.ageGyr;
+      // The author's value, so it is marked as changed by hand: forgetting the system keeps it.
+      if (edit.massSolar !== undefined) {
+        sys.star.massSolar = clampMass(edit.massSolar);
+        sys.edited.star = true;
+      }
+      if (edit.ageGyr !== undefined) {
+        sys.star.ageGyr = edit.ageGyr;
+        sys.edited.star = true;
+      }
       delete edit.massSolar;
       delete edit.ageGyr;
       if (Object.keys(edit).length === 0) delete s.stars.edits[id];

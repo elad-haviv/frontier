@@ -67,10 +67,15 @@ export function upstreamOf(space: SpaceInputs, stage: SpaceStageId, ctx: MakeCon
     space.stars.removed,
     space.stars.edits,
     space.stars.added,
-    // A star with a system takes its mass and age from the system's star.
-    Object.entries(space.systems)
-      .map(([id, sys]) => [id, sys.star.massSolar, sys.star.ageGyr] as const)
-      .sort((a, b) => a[0].localeCompare(b[0])),
+    // A star with a system takes its mass and age from the system's star. (Left out when no star
+    // has a system, so a world without any keeps the stamps it was made with.)
+    ...(Object.keys(space.systems).length > 0
+      ? [
+          Object.entries(space.systems)
+            .map(([id, sys]) => [id, sys.star.massSolar, sys.star.ageGyr] as const)
+            .sort((a, b) => a[0].localeCompare(b[0])),
+        ]
+      : []),
   ];
   const withSystems = [starsKey, Object.keys(space.systems).sort()];
   switch (stage) {

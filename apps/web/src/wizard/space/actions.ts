@@ -185,17 +185,36 @@ export function defineSystem(
   touch(s, "stars");
 }
 
-/** Forgets a star's system. The star keeps the mass and age its system had, so it does not change on the map. */
+/** What the map holds for a star: a mass of 0.08 to 150 Suns and an age of 0 to 1000 billion years. */
+export const MAP_MASS_RANGE = [0.08, 150] as const;
+export const MAP_AGE_MAX_GYR = 1000;
+
+/** Whether a system's star has a mass or age the map cannot hold, so forgetting the system would round it. */
+export function starOutsideMap(sys: SystemInputs): boolean {
+  const { massSolar, ageGyr } = sys.star;
+  return (
+    massSolar < MAP_MASS_RANGE[0] ||
+    massSolar > MAP_MASS_RANGE[1] ||
+    (ageGyr !== null && ageGyr > MAP_AGE_MAX_GYR)
+  );
+}
+
+/**
+ * Forgets a star's system. The star keeps the mass and age its system had, so it does not change on
+ * the map; a value the map cannot hold is rounded to its nearest (see `starOutsideMap`, which the
+ * card uses to say so first).
+ */
 export function forgetSystem(s: SpaceInputs, id: string): void {
   const sys = s.systems[id];
   if (sys) {
-    const mass = Math.min(150, Math.max(0.08, sys.star.massSolar));
+    const mass = Math.min(MAP_MASS_RANGE[1], Math.max(MAP_MASS_RANGE[0], sys.star.massSolar));
+    const age = sys.star.ageGyr === null ? null : Math.min(MAP_AGE_MAX_GYR, sys.star.ageGyr);
     const added = s.stars.added.find((x) => x.id === id);
     if (added) {
       added.massSolar = mass;
-      added.ageGyr = sys.star.ageGyr;
+      added.ageGyr = age;
     } else if (sys.edited.star) {
-      s.stars.edits[id] = { ...s.stars.edits[id], massSolar: mass, ageGyr: sys.star.ageGyr };
+      s.stars.edits[id] = { ...s.stars.edits[id], massSolar: mass, ageGyr: age };
     }
   }
   delete s.systems[id];

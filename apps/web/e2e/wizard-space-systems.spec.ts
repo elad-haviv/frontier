@@ -63,6 +63,9 @@ test("another star's system: open it, change it, come back, and the home world i
     await expect(page.getByTestId("star-card")).toBeVisible();
     await expect(page.getByTestId("star-system")).toContainText("No system yet");
     await expect(page.getByTestId("make-and-open-system")).toContainText("Make its system");
+    // One button, not two.
+    await expect(page.getByTestId("make-system")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Make its system/ })).toHaveCount(1);
     await expect(page.getByTestId("open-star-system")).toHaveCount(0);
   });
   const starId = (await page
@@ -77,6 +80,12 @@ test("another star's system: open it, change it, come back, and the home world i
       page.getByRole("heading", { level: 1, name: `Solar system of ${starName}` }),
     ).toBeVisible();
     await expect(page.getByTestId("orbit-view")).toBeVisible();
+    // It opens at the top: the title and the strip are in view, not where the map was scrolled to.
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    await expect(page.getByTestId("other-star-note")).toBeInViewport();
+    // No locks (nothing can make this system again), no Worlds link, no lint badge.
+    await expect(page.locator(".ww-lock")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Worlds/ })).toHaveCount(0);
     await expect(page.getByTestId("other-star-note")).toContainText("another star");
     await expect(page.getByTestId("other-star-note")).toContainText("Nothing here changes Aldmere");
     // The home-only parts are not there.
@@ -94,6 +103,13 @@ test("another star's system: open it, change it, come back, and the home world i
       (b) => b && b !== "star" && b !== "companion",
     ) as string[];
   const first = (await planetIds())[0]!;
+
+  await test.step("making it was one named step", async () => {
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute(
+      "title",
+      new RegExp(`Undo ${starName}: make its system`),
+    );
+  });
 
   await test.step("the home world as saved before any change in that system", async () => {
     await expect

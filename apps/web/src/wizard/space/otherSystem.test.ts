@@ -29,6 +29,8 @@ import {
   patchNeighbour,
   spaceSchema,
   stampOf,
+  upstreamOf,
+  starOutsideMap,
   starStepLabel,
 } from "./index.ts";
 
@@ -153,6 +155,18 @@ describe("migrating a record that kept the star's mass twice", () => {
     expect(JSON.stringify(w.space!.systems[id]!.planets)).toBe(before);
   });
 
+  it("a migrated value counts as changed by hand: forgetting the system keeps it on the map", () => {
+    const { raw, id } = oldRecord();
+    raw.space.stars.edits[id] = { massSolar: 0.33 };
+    const w = parseInputs(raw);
+    expect(w.space!.systems[id]!.edited.star).toBe(true);
+    const forgotten = updateInputs(w, (d) => editSpace(d, (sp) => forgetSystem(sp, id)));
+    const star = neighbourhoodOf(forgotten.space!, makeContextOf(forgotten)).find(
+      (x) => x.id === id,
+    )!;
+    expect(star.massSolar).toBeCloseTo(0.33, 6);
+  });
+
   it("an added star's copy moves in as well", () => {
     const base = updateInputs(defaultInputs(5, "Aldmere"), (d) =>
       editSpace(d, (sp) => {
@@ -196,6 +210,38 @@ describe("migrating a record that kept the star's mass twice", () => {
     const empty = spaceSchema.parse({});
     expect(empty.unified).toBe(true);
     expect(Object.keys(empty.systems)).toHaveLength(0);
+  });
+});
+
+describe("forgetting a system keeps values the map can hold", () => {
+  it("rounds an age and a mass the map cannot hold, and the card can say so first", () => {
+    const { w, id } = worldWithSystem();
+    expect(starOutsideMap(w.space!.systems[id]!)).toBe(false);
+    const big = updateInputs(w, (d) => {
+      const s = d.space!.systems[id]!;
+      s.star.massSolar = 300;
+      s.star.ageGyr = 5000;
+      s.edited.star = true;
+    });
+    expect(starOutsideMap(big.space!.systems[id]!)).toBe(true);
+    const forgotten = updateInputs(big, (d) => editSpace(d, (sp) => forgetSystem(sp, id)));
+    expect(forgotten.space!.stars.edits[id]).toEqual({ massSolar: 150, ageGyr: 1000 });
+    // It survives a save and a load: the age is not silently dropped.
+    const again = parseInputs(JSON.parse(serialiseInputs(forgotten)));
+    expect(again.space!.stars.edits[id]).toEqual({ massSolar: 150, ageGyr: 1000 });
+  });
+});
+
+describe("the stage stamps of a world with no system for any star", () => {
+  it("have no extra entry, so they are the stamps the stages were made with", () => {
+    const { w } = worldWithSystem();
+    const none = updateInputs(w, (d) => {
+      d.space!.systems = {};
+    });
+    const key = (x: WorldInputs) =>
+      (upstreamOf(x.space!, "sky", makeContextOf(x)) as unknown[][])[1]!.length;
+    expect(key(none)).toBe(6);
+    expect(key(w)).toBe(7);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   neighbourhoodOf,
 } from "../../../wizard/space/index.ts";
 import { WizardSession, recordOf } from "../session.ts";
+import { removeWords } from "./OtherBodies.tsx";
 import { SystemScreen } from "./SystemScreen.tsx";
 
 async function session(): Promise<WizardSession> {
@@ -107,6 +108,85 @@ describe("another star's system screen", () => {
     expect(out).not.toContain("Sky and calendar");
     expect(out).not.toContain("Surface out of date");
     s.dispose();
+  });
+
+  it("star=home is the home system, with its locks, worlds link and this-world tag", async () => {
+    const s = await session();
+    const out = renderToStaticMarkup(
+      <MemoryRouter>
+        <SystemScreen
+          session={s}
+          state={s.state}
+          starId="home"
+          onSurface={() => undefined}
+          onSpace={() => undefined}
+          onOpenCard={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+    expect(out).toContain("Solar system of Aldmere");
+    expect(out).not.toContain("no system now");
+    expect(out).toContain("this world");
+    s.dispose();
+  });
+
+  it("has no locks, no Worlds link, and says only what is on this screen about the sky", async () => {
+    const s = await session();
+    await s.edit("space", (d) => editSpace(d, (sp) => makeStage(sp, "stars", makeContextOf(d))));
+    const star = neighbourhoodOf(s.state.inputs.space!, makeContextOf(s.state.inputs))[3]!;
+    await s.edit("sys", (d) => editSpace(d, (sp) => defineSystem(sp, star, d.seed, false)));
+    const out = otherHtml(s, star.id);
+    expect(out).not.toContain('class="ww-lock"');
+    expect(out).not.toContain("Worlds");
+    expect(out).not.toContain("and the sky come after");
+    expect(out).toContain("Moons, belts and comets come after the planets.");
+    s.dispose();
+  });
+
+  it("the remove button is off for the last planet of another star's system", async () => {
+    const { PlanetPanel } = await import("./PlanetPanel.tsx");
+    const { deriveSources, generateSystem } = await import("../../../wizard/system/index.ts");
+    const w = defaultInputs(9, "Gen");
+    const sys = generateSystem(w.seed, w.system!, false);
+    const render = (planets: typeof sys.planets) => {
+      const one = { ...sys, planets, hostId: planets[0]!.id, moons: [], rings: [] };
+      return renderToStaticMarkup(
+        <PlanetPanel
+          inputs={{ ...w, system: one }}
+          system={one}
+          sources={deriveSources(one)}
+          planet={planets[0]!}
+          simple={false}
+          stage="planets"
+          change={() => undefined}
+          hostLabel="Gen"
+          onRemoved={() => undefined}
+          onAdd={() => undefined}
+          onOpenCard={() => undefined}
+          home={false}
+        />,
+      );
+    };
+    const disabled = /<button[^>]*disabled=""[^>]*>[^]*?Remove planet/;
+    expect(render(sys.planets.slice(0, 1))).toMatch(disabled);
+    expect(render(sys.planets.slice(0, 2))).not.toMatch(
+      /<button[^>]*disabled=""[^>]*>(?:(?!<button)[^])*?Remove planet/,
+    );
+  });
+
+  it("a star that is not in the neighbourhood is said so in the heading", async () => {
+    const s = await session();
+    const out = otherHtml(s, "s0.9.9.9.0");
+    expect(out).toContain("This star is not in the neighbourhood now");
+    expect(out).not.toContain("Solar system of this star");
+    s.dispose();
+  });
+
+  it("the question before removing a planet reads well for one and for several", () => {
+    expect(removeWords(0, 1)).toBe("A ring goes with it. You can undo this.");
+    expect(removeWords(1, 0)).toBe("1 moon goes with it. You can undo this.");
+    expect(removeWords(2, 1)).toBe("2 moons and a ring go with it. You can undo this.");
+    expect(removeWords(0, 2)).toBe("2 rings go with it. You can undo this.");
   });
 
   it("a star with no system says so and offers to make one", async () => {

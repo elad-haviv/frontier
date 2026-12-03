@@ -40,6 +40,7 @@ import {
   defineSystem,
   editSpace,
   editStarSystem,
+  HOME_STAR_ID,
   neighbourhoodOf,
   skyCultures,
   skyFieldFor,
@@ -56,7 +57,7 @@ import { ClockPanel } from "./ClockPanel.tsx";
 import { MoonDiagram } from "./MoonDiagram.tsx";
 import { MoonsPanel } from "./MoonsPanel.tsx";
 import { OrbitView } from "./OrbitView.tsx";
-import { OtherMoons, OtherSmall, planetChoiceText } from "./OtherBodies.tsx";
+import { OtherMoons, OtherSmall, planetChoiceText, removeWords } from "./OtherBodies.tsx";
 import { type Change } from "./Parts.tsx";
 import { PlanetPanel } from "./PlanetPanel.tsx";
 import { SkyBlock, useClockPlay, useSkyState } from "./SkyBlock.tsx";
@@ -129,8 +130,17 @@ interface ScreenProps {
  * The solar-system screen: the home system, or (with `starId`) the system of another star of the
  * neighbourhood, which is a full system record of its own that the home world never reads.
  */
-export function SystemScreen(props: ScreenProps) {
-  const { starId, state, session, onSpace } = props;
+export function SystemScreen(allProps: ScreenProps) {
+  // `star=home` is the home system.
+  const starId = allProps.starId && allProps.starId !== HOME_STAR_ID ? allProps.starId : null;
+  const props = { ...allProps, starId };
+  const { state, session, onSpace } = props;
+  // The screen opens at its top, not where the Neighbourhood was scrolled to.
+  useEffect(() => {
+    if (!starId) return;
+    document.querySelector("main.content")?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  }, [starId]);
   const { inputs } = state;
   const star = useMemo<NeighbourStar | null>(
     () =>
@@ -202,10 +212,12 @@ function NoStarSystem({
       <div className="ws-page">
         <header className="ws-head">
           <div className="ws-nav">
-            <OtherCrumbs name={name} onSpace={onSpace} />
+            <OtherCrumbs name={star ? name : "Star"} onSpace={onSpace} />
           </div>
           <div className="ws-title">
-            <h1 className="ws-h1">Solar system of {name}</h1>
+            <h1 className="ws-h1">
+              {star ? `Solar system of ${name}` : "This star is not in the neighbourhood now"}
+            </h1>
             <div className="ws-tools">
               <div className="ww-undo">
                 <button
@@ -233,9 +245,7 @@ function NoStarSystem({
           </div>
         </header>
         <section className="ws-empty" data-testid="no-star-system">
-          <p>
-            {star ? "This star has no system now." : "This star is not in the neighbourhood now."}
-          </p>
+          {star && <p>This star has no system now.</p>}
           {star && (
             <button
               type="button"
@@ -521,20 +531,18 @@ function SystemBody({
           <span className="ww-stage-title">{r.title}</span>
           <span className="ww-stage-sub">{chip}</span>
         </button>
-        {r.id !== "card" && r.id !== "clock" && (
+        {/* Nothing can make an existing system of another star again, so a lock there would do
+            nothing: the locks are the home system's. */}
+        {isHome && r.id !== "card" && r.id !== "clock" && (
           <button
             type="button"
             className="ww-lock"
             aria-pressed={r.locked}
             aria-label={`${r.locked ? "Unlock" : "Lock"} ${r.title}`}
             title={
-              isHome
-                ? r.locked
-                  ? "Locked: Generate system leaves it alone"
-                  : "Lock: Generate system leaves it alone"
-                : r.locked
-                  ? "Locked: kept as it is if this star's system is made again"
-                  : "Lock: keep it as it is if this star's system is made again"
+              r.locked
+                ? "Locked: Generate system leaves it alone"
+                : "Lock: Generate system leaves it alone"
             }
             onClick={() =>
               change(r.locked ? "Unlock a stage" : "Lock a stage", (s) =>
@@ -590,9 +598,11 @@ function SystemBody({
       <div className="ws-page">
         <header className="ws-head">
           <div className="ws-nav">
-            <Link to="/worlds" className="ww-back ws-back">
-              &lsaquo; Worlds
-            </Link>
+            {isHome && (
+              <Link to="/worlds" className="ww-back ws-back">
+                &lsaquo; Worlds
+              </Link>
+            )}
             {other ? (
               <OtherCrumbs name={other.name} onSpace={onSpace} />
             ) : (
@@ -702,7 +712,10 @@ function SystemBody({
               <ol onKeyDown={onRovingKey}>{rows.map(stageButton)}</ol>
               <p className="ws-hint">
                 The frost line and habitable zone come from the star. The formation disc will use
-                them later. Moons, belts, comets and the sky come after the planets.
+                them later.{" "}
+                {isHome
+                  ? "Moons, belts, comets and the sky come after the planets."
+                  : "Moons, belts and comets come after the planets."}
               </p>
             </nav>
           )}
@@ -1021,6 +1034,7 @@ function SystemBody({
                 sources={sources}
                 planet={moonHost}
                 planetName={nameOf(moonHost)}
+                planetLabel={labelOf(moonHost)}
                 selId={moonShown}
                 onSelect={setMoonSel}
                 planetChoices={system.planets.map((p) => ({
@@ -1134,12 +1148,7 @@ function SystemBody({
                         confirmRemove: (name: string, moons: number, rings: number) =>
                           dialogs.confirm({
                             title: `Remove planet ${name}?`,
-                            body: `${[
-                              moons > 0 ? `${moons} ${moons === 1 ? "moon" : "moons"}` : "",
-                              rings > 0 ? `${rings === 1 ? "A ring" : `${rings} rings`}` : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" and ")} go with it. You can undo this.`,
+                            body: removeWords(moons, rings),
                             action: "Remove",
                             danger: true,
                           }),

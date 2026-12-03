@@ -114,7 +114,10 @@ test("the space level: skeleton, making it, the galaxy, stars, constellations, p
     await page.getByTestId("star-list").locator("button").nth(1).click();
     await expect(page.getByTestId("star-card")).toBeVisible();
     await expect(page.getByTestId("star-system")).toContainText("No system yet");
-    await page.getByTestId("make-system").click();
+    await page.getByTestId("make-and-open-system").click();
+    await expect(page.getByRole("heading", { level: 1, name: /Solar system of/ })).toBeVisible();
+    // The way back: Space, with the star still picked.
+    await page.locator(".ws-phone-back:visible, .ws-other-crumbs button:visible").first().click();
     await expect(page.getByTestId("star-system")).toContainText("Its system");
     await expect(page.getByTestId("star-count")).toContainText("1 with a system");
     await page.getByRole("checkbox", { name: "Could hold life" }).check();

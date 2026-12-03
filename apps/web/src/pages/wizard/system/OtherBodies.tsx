@@ -26,6 +26,7 @@ export function OtherMoons({
   sources,
   planet,
   planetName,
+  planetLabel,
   planetChoices,
   onPickPlanet,
   selId,
@@ -35,6 +36,8 @@ export function OtherMoons({
   sources: SystemSources;
   planet: PlanetBody;
   planetName: string;
+  /** The planet's short name, as the moon diagram calls it ("d"): moons are "d I". */
+  planetLabel: string;
   planetChoices: { id: string; label: string }[];
   onPickPlanet: (id: string) => void;
   selId: string;
@@ -75,7 +78,7 @@ export function OtherMoons({
                 aria-current={m.id === selId ? "true" : undefined}
                 onClick={() => onSelect(m.id)}
               >
-                <span className="ws-body-name">{moonLabel(system, m, planetName)}</span>
+                <span className="ws-body-name">{moonLabel(system, m, planetLabel)}</span>
                 <span className="ws-body-sub">
                   {MOON_TYPE_NAMES[m.type]}, {kmWords(m.semiMajorKm)} out
                 </span>
@@ -85,7 +88,7 @@ export function OtherMoons({
           {rings.map((r) => (
             <li key={r.id}>
               <span className="ws-readonly-ring">
-                <span className="ws-body-name">{ringLabel(system, r, planetName)}</span>
+                <span className="ws-body-name">{ringLabel(system, r, planetLabel)}</span>
                 <span className="ws-body-sub">
                   {f2(r.innerRadii)} to {f2(r.outerRadii)} planet radii
                 </span>
@@ -172,3 +175,15 @@ export function OtherSmall({
 /** A planet's type and distance in a line, for the planet chooser. */
 export const planetChoiceText = (name: string, p: PlanetBody): string =>
   `${name} (${PLANET_TYPE_NAMES[p.type].toLowerCase()}, ${Number(p.semiMajorAU.toPrecision(3))} AU)`;
+
+/** What the question before removing a planet says goes with it: "2 moons and a ring go with it." */
+export function removeWords(moons: number, rings: number): string {
+  const parts = [
+    moons > 0 ? (moons === 1 ? "1 moon" : `${moons} moons`) : "",
+    rings > 0 ? (rings === 1 ? "a ring" : `${rings} rings`) : "",
+  ].filter(Boolean);
+  const text = parts.join(" and ");
+  const one = moons + rings === 1 || (moons === 0 && rings === 1);
+  const first = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  return `${first} ${one ? "goes" : "go"} with it. You can undo this.`;
+}

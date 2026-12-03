@@ -24,6 +24,8 @@ import {
   addPortal,
   defineSystem,
   forgetSystem,
+  starOutsideMap,
+  starStepLabel,
   lyWords,
   patchConstellation,
   patchLane,
@@ -339,10 +341,20 @@ export function StarsPanel({
                 <button
                   type="button"
                   className="ww-ghost"
-                  onClick={() => change("Forget a system", (s) => forgetSystem(s, star.id))}
+                  onClick={() =>
+                    change(starStepLabel(star.name, "Forget its system"), (s) =>
+                      forgetSystem(s, star.id),
+                    )
+                  }
                 >
                   Forget this system
                 </button>
+                {starOutsideMap(sys) && (
+                  <p className="ws-hint" data-testid="forget-rounds">
+                    This star's mass or age is more than the map can hold (0.08 to 150 times the
+                    Sun; up to 1,000 billion years). Forgetting the system rounds it to the nearest.
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -354,21 +366,13 @@ export function StarsPanel({
                   className="ww-ghost"
                   data-testid="make-and-open-system"
                   onClick={() => {
-                    change("Make a system", (s, d) => defineSystem(s, star, d.seed, d.mythMode));
+                    change(starStepLabel(star.name, "Make its system"), (s, d) =>
+                      defineSystem(s, star, d.seed, d.mythMode),
+                    );
                     onOpenSystem(star.id);
                   }}
                 >
                   Make its system and open it &rsaquo;
-                </button>
-                <button
-                  type="button"
-                  className="ww-ghost"
-                  data-testid="make-system"
-                  onClick={() =>
-                    change("Make a system", (s, d) => defineSystem(s, star, d.seed, d.mythMode))
-                  }
-                >
-                  Make its system
                 </button>
               </>
             )}

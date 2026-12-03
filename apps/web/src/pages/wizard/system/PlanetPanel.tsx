@@ -309,6 +309,8 @@ export function PlanetPanel({
                       : "Remove this planet"
                   }
                   onClick={async () => {
+                    // Never a step for a change that is refused.
+                    if (isHost || system.planets.length <= 1) return;
                     const moons = system.moons.filter((m) => m.hostId === id).length;
                     const rings = system.rings.filter((r) => r.hostId === id).length;
                     if (!home && moons + rings > 0 && confirmRemove) {

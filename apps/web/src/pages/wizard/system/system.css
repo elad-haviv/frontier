@@ -1396,3 +1396,21 @@
   border: 1px solid var(--rule);
   border-radius: 8px;
 }
+
+/* A stage that is the home world's only: not "Coming later". Wide: its chip says so. Narrow: the
+   circle is solid and holds a house instead of the number. */
+@container ws (max-width: 39.99rem) {
+  .ws .ws-stage[data-home-only] .ww-stage-pick {
+    border-style: solid;
+    border-color: var(--ink-faint);
+    background: var(--paper);
+  }
+  .ws .ws-stage[data-home-only] .ww-num {
+    display: none;
+  }
+  .ws .ws-stage[data-home-only] .ww-stage-pick::after {
+    content: "\2302";
+    font-size: 1.3rem;
+    color: var(--ink-soft);
+  }
+}

@@ -17,7 +17,7 @@ world.
 - That opens the System screen on that star (`?level=system&star=<id>`), titled "Solar system of
   <star name>". A strip says this is another star's system, that nothing there changes the home world
   or its checks, and that moons, rings and belts are shown but cannot be changed yet (said once).
-- Changeable: the star and its planets, placing and removing planets, the time strip, the locks.
+- Changeable: the star and its planets, placing and removing planets, the time strip. (Review: no locks on this screen. Nothing can make an existing system of another star again, so a lock would do nothing.)
   Removing a planet that has moons or rings asks first. Moons, rings, belts and comets are shown
   (read only). The planet card, the sky and the calendar stay for the home world: their stages show
   "Home world only". The checks badge is left off the screen.
@@ -64,5 +64,4 @@ world.
 ## Later
 
 Changing moons, rings, belts and comets there; the planet card, sky and calendar for other stars'
-planets; surfaces on them; checks for other stars; "Generate system" for another star (the locks are
-kept in the record but have nothing to act on until then).
+planets; surfaces on them; checks for other stars; "Generate system" for another star, and with it the locks.
