@@ -117,7 +117,7 @@ export function stepWords(step: number, steps: number, spanMyr: number): string 
 
 export interface TectonicsDraw {
   /** `side` is 1 or -1: which side of the line (its left, looking along it, is 1) the plate that stays on top lies, for a subduction zone. */
-  lines: { kind: BoundaryKind; points: Vec3[]; side: 1 | -1 }[];
+  lines: { kind: BoundaryKind; points: Vec3[]; side: 1 | -1; plates?: [number, number] }[];
   arrows: { position: Vec3; direction: Vec3; speed: number; share: number }[];
   hotspots: Vec3[];
   tracks: Vec3[][];
@@ -215,8 +215,78 @@ export function smoothRing(ring: readonly Vec3[]): Vec3[] {
   return out;
 }
 
-/** The edge of one plate at a step of the timeline, as smooth closed rings to draw over the map. */
-export function plateOutline(frame: Frame | null, step: number | null, index: number): Vec3[][] {
+/** How far, in cell widths, a ring is drawn fully onto a boundary line (and as far again, it fades out). */
+const SNAP_REACH = 0.9;
+
+/**
+ * A ring drawn onto the lines that run along it. The boundary lines are simplified (a few points
+ * for a long stretch), so the plate's own edge, which keeps every bend of the grid, lies a little
+ * apart from them. A point of the ring within `reach` of a line is moved onto the line (its
+ * nearest point), and one a little farther is moved part of the way, so the ring joins the
+ * stretches it does not share with a line without a jump. `reach` is an angle in radians.
+ */
+export function snapToLines(
+  ring: readonly Vec3[],
+  lines: readonly (readonly Vec3[])[],
+  reach: number,
+): Vec3[] {
+  const unit = (v: Vec3): Vec3 => {
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / len, v[1] / len, v[2] / len];
+  };
+  const out = ring.map((p): Vec3 => {
+    let best: Vec3 | null = null;
+    let bestDot = -2;
+    for (const line of lines) {
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i]!;
+        const b = line[i + 1]!;
+        const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+        const t =
+          len2 < 1e-18
+            ? 0
+            : Math.max(
+                0,
+                Math.min(
+                  1,
+                  ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / len2,
+                ),
+              );
+        const q = unit([a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]);
+        const d = p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+        if (d > bestDot) {
+          bestDot = d;
+          best = q;
+        }
+      }
+    }
+    if (!best) return p;
+    const away = Math.acos(Math.max(-1, Math.min(1, bestDot)));
+    const w = away <= reach ? 1 : away >= 2 * reach ? 0 : 2 - away / reach;
+    if (w === 0) return p;
+    return unit([
+      p[0] + (best[0] - p[0]) * w,
+      p[1] + (best[1] - p[1]) * w,
+      p[2] + (best[2] - p[2]) * w,
+    ]);
+  });
+  // A closed ring: the last point is the first again.
+  if (out.length > 1) out[out.length - 1] = out[0]!;
+  return out;
+}
+
+/**
+ * The edge of one plate at a step of the timeline, as smooth closed rings to draw over the map.
+ * Given the boundary lines drawn at that step (`lines`, from `tectonicsDraw`), the ring is drawn
+ * onto those that run along this plate, so the outline and the line lie together.
+ */
+export function plateOutline(
+  frame: Frame | null,
+  step: number | null,
+  index: number,
+  lines: TectonicsDraw["lines"] = [],
+): Vec3[][] {
   if (!frame) return [];
   const map = plateMapAt(frame, step);
   if (!map) return [];
@@ -224,7 +294,11 @@ export function plateOutline(frame: Frame | null, step: number | null, index: nu
   const cells: number[] = [];
   for (let i = 0; i < grid.count; i++) if (map[i] === index) cells.push(i);
   if (cells.length === 0) return [];
-  return outlineOfCells(grid, cells).map(smoothRing);
+  const along = lines.filter((l) => l.plates?.includes(index)).map((l) => l.points);
+  const rings = outlineOfCells(grid, cells).map(smoothRing);
+  return along.length === 0
+    ? rings
+    : rings.map((r) => snapToLines(r, along, grid.cellWidth * SNAP_REACH));
 }
 
 /**
@@ -284,6 +358,7 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
         kind,
         points: f.points,
         side: over >= 0 && plateRaster ? sideOf(grid, plateRaster, f.points, over) : 1,
+        ...(pair && pair.length === 2 ? { plates: [pair[0]!, pair[1]!] as [number, number] } : {}),
       });
     }
   } else if (plateRaster && crustRaster) {
@@ -303,6 +378,7 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
         kind: l.kind,
         points: l.points,
         side: over >= 0 ? sideOf(grid, plateRaster, l.points, over) : 1,
+        plates: l.plates,
       });
     }
   }

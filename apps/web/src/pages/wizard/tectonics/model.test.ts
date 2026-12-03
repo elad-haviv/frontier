@@ -38,6 +38,7 @@ import {
   plateOutline,
   rowScroll,
   smoothRing,
+  snapToLines,
   platesOfFrame,
   presentStep,
   snapshotCount,
@@ -146,6 +147,50 @@ describe("the screen's tectonics", () => {
     expect(Math.max(...side) - Math.min(...side)).toBeLessThan(0.0005);
     const raw = stairs.slice(2, 10).map((p) => p[0] / p[2] - p[1] / p[2]);
     expect(Math.max(...raw) - Math.min(...raw)).toBeGreaterThan(0.009);
+  });
+
+  it("draws the open plate's outline onto the boundary lines that run along it", async () => {
+    const f = await frameOf("inferred");
+    const grid = makeGrid(f.n);
+    const lines = tectonicsDraw(f, null).lines;
+    const dist = (pt: readonly number[], ring: readonly (readonly number[])[]): number => {
+      let best = 9;
+      for (let i = 0; i + 1 < ring.length; i++) {
+        for (let t = 0; t <= 1; t += 0.1) {
+          const q = [0, 1, 2].map((k) => ring[i]![k]! * (1 - t) + ring[i + 1]![k]! * t);
+          const m = Math.hypot(q[0]!, q[1]!, q[2]!);
+          const d = (pt[0]! * q[0]! + pt[1]! * q[1]! + pt[2]! * q[2]!) / m;
+          best = Math.min(best, Math.acos(Math.max(-1, Math.min(1, d))));
+        }
+      }
+      return best;
+    };
+    // How far, in cells, the vertices of the lines along a plate lie from its outline.
+    const apart = (index: number, drawn: typeof lines): number => {
+      const rings = plateOutline(f, null, index, drawn);
+      let worst = 0;
+      for (const l of lines) {
+        if (!l.plates?.includes(index)) continue;
+        for (const v of l.points)
+          worst = Math.max(worst, Math.min(...rings.map((r) => dist(v, r))) / grid.cellWidth);
+      }
+      return worst;
+    };
+    const plates = platesOfFrame(f);
+    // The lines are simplified, so the plain outline strays from them by half a cell or more...
+    const plain = Math.max(...plates.map((p) => apart(p.index, [])));
+    expect(plain).toBeGreaterThan(0.4);
+    // ...and drawn onto them it keeps within a fifth of a cell, for every plate.
+    for (const p of plates) expect(apart(p.index, lines)).toBeLessThan(0.2);
+    // A ring stays closed, and a line far from it leaves it as it was.
+    for (const p of plates)
+      for (const r of plateOutline(f, null, p.index, lines)) expect(r[r.length - 1]).toEqual(r[0]);
+    const ring = plateOutline(f, null, plates[0]!.index);
+    const far: [number, number, number][] = [
+      [0, 0, 1],
+      [0.001, 0, 1],
+    ];
+    expect(snapToLines(ring[0]!, [far], 0.001).slice(1, -1)).toEqual(ring[0]!.slice(1, -1));
   });
 
   it("brings an opened row into view only when the map stays in sight", () => {

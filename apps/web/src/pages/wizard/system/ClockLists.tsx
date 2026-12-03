@@ -133,11 +133,13 @@ function ZoneMap({
       ctx.lineTo(x, H);
     }
     ctx.stroke();
+    // The words at the map's edges stay wholly inside it, clear of its rounded corners.
+    const INSET = 12;
     for (const la of LATS) {
       ctx.textAlign = "left";
       ctx.fillText(
         la === 0 ? "0°" : `${Math.abs(la)}°${la > 0 ? "N" : "S"}`,
-        3,
+        INSET,
         ((90 - la) / 180) * H - 3,
       );
     }
@@ -145,8 +147,8 @@ function ZoneMap({
       ctx.textAlign = lo === -180 ? "left" : lo === 180 ? "right" : "center";
       ctx.fillText(
         lo === 0 ? "0°" : `${Math.abs(lo)}°${lo < 0 ? "W" : "E"}`,
-        ((lo + 180) / 360) * W,
-        H - 4,
+        lo === -180 ? INSET : lo === 180 ? W - INSET : ((lo + 180) / 360) * W,
+        H - INSET / 2,
       );
     }
     // You are here.

@@ -82,6 +82,56 @@ const REACH_GAP = 0.2;
 /** How much the shadow's shape is blurred, in the picture's units: its feathered edge. */
 export const SHADOW_BLUR = 2.4;
 
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The room a path takes up, from its numbers (it is only moves and lines). The blur of the
+ * shadow is worked out over this and a little more, not over the whole picture, which is much
+ * less to draw each time the sky moves.
+ */
+function boxOf(path: string): Box | null {
+  const n = path.match(/-?\d+(?:\.\d+)?/g);
+  if (!n || n.length < 2) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < n.length; i += 2) {
+    const x = Number(n[i]);
+    const y = Number(n[i + 1]);
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  const pad = 3 * SHADOW_BLUR + 1;
+  return { x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad };
+}
+
+/** The part of a triangle where the darkness `ks` (at its corners, running evenly) is over a half. */
+function darkPart(ps: Pt[], ks: number[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    const a = ks[i]! - 0.5;
+    const b = ks[j]! - 0.5;
+    if (a >= 0) out.push(ps[i]!);
+    if (a >= 0 !== b >= 0) {
+      const t = a / (a - b);
+      out.push([
+        ps[i]![0] + (ps[j]![0] - ps[i]![0]) * t,
+        ps[i]![1] + (ps[j]![1] - ps[i]![1]) * t,
+      ]);
+    }
+  }
+  return out;
+}
+
 /**
  * The ring as screen paths: each strip whole (`d`, ends run down to the horizon), and one shape for
  * the part of the ring in the planet's shadow. The picture draws the strips and dims them through
@@ -95,7 +145,7 @@ export const SHADOW_BLUR = 2.4;
 export function ringShapes(
   ring: SkyRing,
   az0: number,
-): { strips: { from: number; to: number; d: string }[]; shadow: string } {
+): { strips: { from: number; to: number; d: string }[]; shadow: string; box: Box | null } {
   const inView = (p: SkyPoint) => Math.abs(wrap180(p.az - az0)) < 100;
   const fmt = (poly: Pt[]) =>
     poly.length < 3
@@ -154,22 +204,51 @@ export function ringShapes(
         if (!even) return plane;
         return plane + (mid - flat) * (1 - Math.abs(2 * u - 1)) * (1 - Math.abs(2 * w - 1));
       };
-      for (let a = 0; a < CUT_ALONG; a++) {
-        for (let c = 0; c < CUT_ACROSS; c++) {
-          const u0 = a / CUT_ALONG;
-          const u1 = (a + 1) / CUT_ALONG;
-          const v0 = lo + ((hi - lo) * c) / CUT_ACROSS;
-          const v1 = lo + ((hi - lo) * (c + 1)) / CUT_ACROSS;
-          if (depth((u0 + u1) / 2, (v0 + v1) / 2) < 0.5) continue;
-          shadow += fmt(
-            clipAboveHorizon([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], HORIZON_Y),
+      if (even) {
+        // A tip: cut small, each bit in or out by the darkness at its own middle.
+        for (let a = 0; a < CUT_ALONG; a++) {
+          for (let c = 0; c < CUT_ACROSS; c++) {
+            const u0 = a / CUT_ALONG;
+            const u1 = (a + 1) / CUT_ALONG;
+            const v0 = lo + ((hi - lo) * c) / CUT_ACROSS;
+            const v1 = lo + ((hi - lo) * (c + 1)) / CUT_ACROSS;
+            if (depth((u0 + u1) / 2, (v0 + v1) / 2) < 0.5) continue;
+            shadow += fmt(
+              clipAboveHorizon([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], HORIZON_Y),
+            );
+          }
+        }
+        continue;
+      }
+      // Otherwise the darkness runs evenly between the corners, so the edge is cut exactly: the
+      // piece is split into triangles (a row across the strip, and one over each rim and gap), and
+      // in each the shadow is the part where the darkness is over a half, a straight cut. Two
+      // pieces side by side meet on one point of their shared side, so the edge is one steady
+      // line, with no steps in it to show through the blur.
+      const vs = [lo, 0, 1, hi];
+      for (let c = 0; c < 3; c++) {
+        const [va, vb] = [vs[c]!, vs[c + 1]!];
+        const q: [number, number][] = [
+          [0, va],
+          [1, va],
+          [1, vb],
+          [0, vb],
+        ];
+        for (const tri of [
+          [q[0]!, q[1]!, q[2]!],
+          [q[0]!, q[2]!, q[3]!],
+        ] as [number, number][][]) {
+          const part = darkPart(
+            tri.map(([u, v]) => at(u, v)),
+            tri.map(([u, v]) => depth(u, v)),
           );
+          shadow += fmt(clipAboveHorizon(part, HORIZON_Y));
         }
       }
     }
     return { from: band.from, to: band.to, d };
   });
-  return { strips, shadow };
+  return { strips, shadow, box: boxOf(shadow) };
 }
 
 /** A moon's lit shape: the lit side faces up before it is turned by `limbDeg`. */
@@ -398,7 +477,7 @@ export function SkyPanorama({
     () =>
       sky.rings.map((r) => ({
         ring: r,
-        shapes: Math.abs(sky.latDeg) < 1 ? { strips: [], shadow: "" } : ringShapes(r, az0),
+        shapes: Math.abs(sky.latDeg) < 1 ? { strips: [], shadow: "", box: null } : ringShapes(r, az0),
       })),
     [sky.rings, sky.latDeg, az0],
   );
@@ -554,10 +633,7 @@ export function SkyPanorama({
                 <filter
                   id={`${shadeId}-blur`}
                   filterUnits="userSpaceOnUse"
-                  x={-20}
-                  y={-20}
-                  width={W + 40}
-                  height={H + 40}
+                  {...(bands.box ?? { x: 0, y: 0, width: W, height: H })}
                 >
                   <feGaussianBlur stdDeviation={SHADOW_BLUR} />
                 </filter>
