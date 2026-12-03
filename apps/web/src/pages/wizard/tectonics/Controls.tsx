@@ -5,6 +5,7 @@
  * and what follows it out of date, as on every stage.
  */
 import { Lock, LockOpen } from "lucide-react";
+import { useEffect, useRef } from "react";
 import {
   type PlateOverride,
   type PlatesSettings,
@@ -16,8 +17,15 @@ import { Icon } from "../../../components/ui/Icon.tsx";
 import { plateRgb, rgbHex } from "../../../wizard/index.ts";
 import { Choice, Slider, rand } from "../Fields.tsx";
 import type { ControlsProps } from "../StageControls.tsx";
-import { setTools } from "../tools/toolsStore.ts";
-import { type PlateInfo, landChange, platesOfFrame, plateLabel, tectonicsLines } from "./model.ts";
+import { setTools, useTools } from "../tools/toolsStore.ts";
+import {
+  type PlateInfo,
+  landChange,
+  platesOfFrame,
+  plateLabel,
+  rowScroll,
+  tectonicsLines,
+} from "./model.ts";
 import {
   headingAt,
   motionDegrees,
@@ -71,6 +79,12 @@ export function PlatesControls({ inputs, edit, frame, empty, run, remake }: Cont
   const plates = platesOfFrame(frame ?? null);
   const lines = tectonicsLines(frame ?? null);
   const land = landChange(frame ?? null);
+  // A new number of plates is a new set of plates: the row that was open is no longer that plate.
+  const count = useRef(plates.length);
+  useEffect(() => {
+    if (count.current !== plates.length) setTools({ openPlate: null });
+    count.current = plates.length;
+  }, [plates.length]);
   const turnOn = (mode: PlatesSettings["mode"]) => {
     edit(
       mode === "inferred" ? "Use tectonics: fit to my land" : "Use tectonics: move my land",
@@ -372,9 +386,49 @@ function PlateRow({
   };
   const key = `plate.${plate.index}`;
   const locked = override?.locked === true;
+  // One row is open at a time: the one picked here or by a click on the plate on the map, which
+  // outlines it. The focus stays where it was (on the map after a click there, so the arrow keys
+  // still turn it). The row is brought into view only when the map stays in sight (see `rowScroll`).
+  const open = useTools().openPlate === plate.index;
+  const row = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (!open || !el) return;
+    // The nearest thing that scrolls: the panel where it scrolls by itself, else the page.
+    let scroller: HTMLElement | null = el.parentElement;
+    while (scroller) {
+      const flow = getComputedStyle(scroller).overflowY;
+      if ((flow === "auto" || flow === "scroll") && scroller.scrollHeight > scroller.clientHeight)
+        break;
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) return;
+    const view = scroller.getBoundingClientRect();
+    const map = scroller.querySelector(".ww-map")?.getBoundingClientRect() ?? null;
+    const at = el.getBoundingClientRect();
+    // Room is left for the Run bar, which lies over the foot of the page.
+    const bar = scroller.querySelector(".ww-actions")?.getBoundingClientRect();
+    const foot =
+      bar && getComputedStyle(scroller.querySelector(".ww-actions")!).position === "sticky"
+        ? Math.min(view.bottom, bar.top)
+        : view.bottom;
+    const by = rowScroll(
+      { top: at.top - 8, bottom: at.bottom + 8 },
+      { top: view.top, bottom: foot },
+      map,
+    );
+    if (by !== 0) scroller.scrollTop += by;
+  }, [open]);
   return (
-    <li className="ww-plate">
-      <details>
+    <li className={`ww-plate${open ? " is-open" : ""}`} data-plate={plate.index}>
+      <details
+        ref={row}
+        open={open}
+        onToggle={(e) => {
+          const now = e.currentTarget.open;
+          if (now !== open) setTools({ openPlate: now ? plate.index : null });
+        }}
+      >
         <summary>
           <i
             className="ww-plate-swatch"

@@ -336,6 +336,9 @@ export function Legend({
     <details
       className="ww-legend"
       open={open}
+      // A press on the key is the key's own (it folds and opens it): the map under it neither
+      // turns nor takes it for a click on the ground.
+      data-nodrag
       data-occupies
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >

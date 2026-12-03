@@ -16,6 +16,7 @@ import {
   depositLine,
   describe as describeKind,
   detailLine,
+  givenNamesOf,
   groupRows,
   hiddenOf,
   kindOfId,
@@ -141,6 +142,86 @@ describe("naming", () => {
     expect(i.featureMeta[A.id]).toEqual({ note: "a note" });
     i = updateInputs(i, (d) => setNoteIn(d, A.id, ""));
     expect(i.featureMeta[A.id]).toBeUndefined();
+  });
+});
+
+describe("volcanoes are named from the start", () => {
+  const V = point("volcano-1a2b3c4d", "volcano", [0, 1, 0], { heightM: 4936, origin: "hotspot" });
+  const W = point("volcano-5e6f7a8b", "volcano", [1, 0, 0], { heightM: 6777 });
+
+  it("gives a volcano a made name without a press of Name, the same on every run", () => {
+    const rows = rowsOf([V, W, A], inputs());
+    const v = rows.find((r) => r.id === V.id)!;
+    const w = rows.find((r) => r.id === W.id)!;
+    expect(v.name).toMatch(/^[\p{L}][\p{L} '-]*$/u);
+    expect(v.label).toBe(v.name);
+    expect(w.name).not.toBe(v.name);
+    // Other landmarks still wait for the Name button.
+    expect(rows.find((r) => r.id === A.id)!.name).toBeNull();
+    // The same world gives the same names, whatever order the list is in; another seed gives others.
+    expect(rowsOf([W, V], inputs()).map((r) => r.name)).toEqual([w.name, v.name]);
+    expect(rowsOf([V], defaultInputs(6, "t"))[0]!.name).not.toBe(v.name);
+    expect(givenNamesOf([V, W, A], inputs())).toEqual(
+      new Map([
+        [V.id, v.name],
+        [W.id, w.name],
+      ]),
+    );
+  });
+
+  it("stores nothing, and the first press of Name keeps the very name that was shown", () => {
+    const before = inputs();
+    const kept = JSON.stringify(before);
+    const row = rowsOf([V], before)[0]!;
+    expect(JSON.stringify(before)).toBe(kept);
+    expect(before.featureMeta[V.id]).toBeUndefined();
+    expect(row.name).not.toBeNull();
+    // The row as the list shows it, name and all, is what the button is given.
+    const named = updateInputs(before, (d) => void nameOne(d, row, [row]));
+    expect(named.featureMeta[V.id]!.name).toBe(row.name);
+    expect(rowsOf([V], named)[0]!.name).toBe(row.name);
+    // The second press makes another name.
+    const again = updateInputs(named, (d) => void nameOne(d, rowsOf([V], d)[0]!));
+    expect(again.featureMeta[V.id]!.name).not.toBe(row.name);
+    expect(again.featureMeta[V.id]!.nameRoll).toBe(1);
+  });
+
+  it("never shares a name with another place: stored, made by a stage, or another volcano's", () => {
+    const alone = rowsOf([V], inputs())[0]!.name!;
+    // Another place already has that name stored: the volcano takes its next one.
+    const clash = edit((d) => setNameIn(d, A.id, alone));
+    const moved = rowsOf([V, A], clash).find((r) => r.id === V.id)!.name!;
+    expect(moved).not.toBe(alone);
+    // A stage made that name (a town): the same.
+    const town = point("settlement-cccccccc", "settlement", [0, 0, 1], { name: alone });
+    expect(rowsOf([V, town], inputs()).find((r) => r.id === V.id)!.name).not.toBe(alone);
+    // A new name made by the button avoids a volcano's name that is only on show.
+    const rows = rowsOf([V, A], inputs());
+    for (let k = 0; k < 40; k++) {
+      const one = updateInputs(inputs(), (d) => {
+        d.seed = k;
+        nameOne(d, { id: A.id, kind: "volcano", name: null }, [{ name: "taken" }]);
+      });
+      const shown = rowsOf([V], one)[0]!.name;
+      expect(one.featureMeta[A.id]!.name).not.toBe(shown);
+    }
+    expect(new Set(rows.map((r) => r.name)).size).toBe(rows.length);
+  });
+
+  it("follows the name flavour, gives way to the author's name, and comes back when that is cleared", () => {
+    const base = rowsOf([V], inputs())[0]!.name;
+    const north = edit((d) => void (d.stages.landmarks.nameFlavour = "northern"));
+    expect(rowsOf([V], north)[0]!.name).not.toBe(base);
+    const own = edit((d) => setNameIn(d, V.id, "Old Smoky"));
+    expect(rowsOf([V], own)[0]!.name).toBe("Old Smoky");
+    const cleared = updateInputs(own, (d) => setNameIn(d, V.id, ""));
+    expect(rowsOf([V], cleared)[0]!.name).toBe(base);
+    expect(unnamedCount(rowsOf([V, A], inputs()))).toBe(1);
+  });
+
+  it("makes no name when the list is built without the world's seed", () => {
+    const part = { featureMeta: {}, userFeatures: [], locks: [], edits: [] };
+    expect(rowsOf([V], part as never)[0]!.name).toBeNull();
   });
 });
 

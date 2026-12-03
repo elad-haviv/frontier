@@ -17,6 +17,7 @@ import {
   motionOf,
   snapLayer,
 } from "../../../wizard/stages/plates.ts";
+import { outlineOfCells } from "../../../wizard/stages/civ/outline.ts";
 
 export interface PlateInfo {
   index: number;
@@ -120,6 +121,8 @@ export interface TectonicsDraw {
   arrows: { position: Vec3; direction: Vec3; speed: number; share: number }[];
   hotspots: Vec3[];
   tracks: Vec3[][];
+  /** The edge of the plate whose row is open in the panel, as closed rings; empty when none is. */
+  outline: Vec3[][];
 }
 
 /**
@@ -159,7 +162,91 @@ export function sideOf(
   return vote >= 0 ? 1 : -1;
 }
 
-export const NO_TECTONICS: TectonicsDraw = { lines: [], arrows: [], hotspots: [], tracks: [] };
+export const NO_TECTONICS: TectonicsDraw = {
+  lines: [],
+  arrows: [],
+  hotspots: [],
+  tracks: [],
+  outline: [],
+};
+
+/** The plate map of a step of the timeline: today's at the present (or with no history), else that step's. */
+function plateMapAt(frame: Frame, step: number | null): ArrayLike<number> | undefined {
+  const steps = snapshotCount(frame);
+  const at = step === null || steps === 0 ? steps - 1 : Math.max(0, Math.min(steps - 1, step));
+  return steps === 0 || at === steps - 1
+    ? frame.rasters["plates.id"]
+    : frame.rasters[snapLayer("plate", at)];
+}
+
+/**
+ * The number of the plate under a point of the map at a step of the timeline, for a click on the
+ * map. Null before tectonics has run.
+ */
+export function plateAt(frame: Frame | null, step: number | null, at: Vec3): number | null {
+  if (!frame) return null;
+  const map = plateMapAt(frame, step);
+  if (!map) return null;
+  const index = map[cellAt(makeGrid(frame.n), at[0], at[1], at[2])];
+  return typeof index === "number" ? index : null;
+}
+
+/**
+ * A closed ring made smooth. The rings run along the edges of the grid's cells, in steps; taking
+ * the middle of every side turns a run of steps into a straight line, and one round of cutting the
+ * corners rounds what is left. The last point is the first again.
+ */
+export function smoothRing(ring: readonly Vec3[]): Vec3[] {
+  const unit = (v: Vec3): Vec3 => {
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / len, v[1] / len, v[2] / len];
+  };
+  const mix = (a: Vec3, b: Vec3, t: number): Vec3 =>
+    unit([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+  if (ring.length < 4) return [...ring, ring[0]!];
+  const mids = ring.map((p, i) => mix(p, ring[(i + 1) % ring.length]!, 0.5));
+  const out: Vec3[] = [];
+  for (let i = 0; i < mids.length; i++) {
+    const a = mids[i]!;
+    const b = mids[(i + 1) % mids.length]!;
+    out.push(mix(a, b, 0.25), mix(a, b, 0.75));
+  }
+  out.push(out[0]!);
+  return out;
+}
+
+/** The edge of one plate at a step of the timeline, as smooth closed rings to draw over the map. */
+export function plateOutline(frame: Frame | null, step: number | null, index: number): Vec3[][] {
+  if (!frame) return [];
+  const map = plateMapAt(frame, step);
+  if (!map) return [];
+  const grid = makeGrid(frame.n);
+  const cells: number[] = [];
+  for (let i = 0; i < grid.count; i++) if (map[i] === index) cells.push(i);
+  if (cells.length === 0) return [];
+  return outlineOfCells(grid, cells).map(smoothRing);
+}
+
+/**
+ * How far to scroll so that a plate's row, just opened, is in view: the least that shows it (its
+ * top wins when it is taller than the view), or 0 when that would push any of the map out of
+ * sight. The map matters only when it scrolls with the row (`map` is null when the panel scrolls
+ * by itself): a click on the map must leave the map, and the outline just drawn on it, on screen.
+ * All values are tops and bottoms on the screen; `view` is the part of the scroller that is seen.
+ */
+export function rowScroll(
+  row: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+  map: { top: number; bottom: number } | null,
+): number {
+  let by = 0;
+  if (row.top < view.top) by = row.top - view.top;
+  else if (row.bottom > view.bottom) by = Math.min(row.bottom - view.bottom, row.top - view.top);
+  if (by === 0 || !map) return by;
+  const top = map.top - by;
+  const bottom = map.bottom - by;
+  return top >= view.top - 1 && bottom <= view.bottom + 1 ? by : 0;
+}
 
 /**
  * What to draw over the map at a step of the timeline. The present reads the stage's own boundary
@@ -257,7 +344,9 @@ export function tectonicsDraw(frame: Frame | null, step: number | null): Tectoni
         f.kind === "hotspot-track" && f.geom === "path" ? [f.points] : [],
       )
     : [];
-  return { lines, arrows, hotspots, tracks };
+  // The open plate's outline is added by the page (see `plateOutline`), so opening a row does not
+  // work the boundaries out again.
+  return { lines, arrows, hotspots, tracks, outline: [] };
 }
 
 export { SNAPSHOT_STEPS };

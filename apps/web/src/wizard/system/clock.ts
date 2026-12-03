@@ -848,6 +848,19 @@ export interface SkyRingBand {
   to: number;
   inner: SkyPoint[];
   outer: SkyPoint[];
+  /**
+   * How deep in the planet's shadow each sample of the two edges lies: 0 in sunlight, 1 in the
+   * dark, between the two across the shadow's edge. Each strip has its own, since the shadow is a
+   * straight-sided column behind the planet and so covers a wider arc of an inner strip than of an
+   * outer one: its edge runs slantwise across the ring, not straight across it.
+   */
+  shadowInner: number[];
+  shadowOuter: number[];
+  /**
+   * The same in the middle of each piece of the strip (half way between two samples and between
+   * the two edges), so a tip of the shadow narrower than a piece is not missed.
+   */
+  shadowMid: number[];
 }
 
 export interface SkyRing {
@@ -1185,6 +1198,8 @@ export function skyAt(
   // The rings: the band of the equator plane seen from here.
   const rings: SkyRing[] = [];
   const RING_PIECES = 96;
+  /** Half the width of the soft edge of the planet's shadow on the rings, in planet radii. */
+  const SHADOW_EDGE = 0.14;
   const ringPoint = (radii: number, i: number): Vec3 => {
     const ps = (i / RING_PIECES) * TAU;
     return [
@@ -1223,6 +1238,19 @@ export function skyAt(
       return v;
     };
     const full = (f: number): (SkyPoint | null)[] => at(f).map((p) => (p.alt >= 0 ? p : null));
+    // How deep in the shadow the samples of one radius are. The true edge is knife-sharp at this
+    // scale; it is spread over a little of the planet's radius so the picture has no hard line.
+    const shadeAt = (f: number, half = 0): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i + half <= RING_PIECES; i++) {
+        const p = ringPoint(r.innerRadii + span * f, i + half);
+        const along = dot(p, sun.dir);
+        const off = norm(sub(p, scale(sun.dir, along)));
+        const depth = (c.radiusKm * (1 + SHADOW_EDGE) - off) / (2 * SHADOW_EDGE * c.radiusKm);
+        out.push(along < 0 ? Math.max(0, Math.min(1, depth)) : 0);
+      }
+      return out;
+    };
     const shadow: boolean[] = [];
     const midRadius = (r.innerRadii + r.outerRadii) / 2;
     for (let i = 0; i < RING_PIECES; i++) {
@@ -1242,7 +1270,15 @@ export function skyAt(
       gaps: r.gaps,
       material: r.material,
       density: r.density,
-      bands: cuts.map(([a, b]) => ({ from: a, to: b, inner: at(a), outer: at(b) })),
+      bands: cuts.map(([a, b]) => ({
+        from: a,
+        to: b,
+        inner: at(a),
+        outer: at(b),
+        shadowInner: shadeAt(a),
+        shadowOuter: shadeAt(b),
+        shadowMid: shadeAt((a + b) / 2, 0.5),
+      })),
       shadow,
     });
   }

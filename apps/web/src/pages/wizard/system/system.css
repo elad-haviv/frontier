@@ -1169,12 +1169,13 @@
 .ws-event-actions button {
   min-height: 2.4rem;
 }
+/* The map and its caption share one width: the caption wraps under the map, never past it. */
 .ws-zone {
   margin: 0.4rem 0 0;
+  max-width: 24rem;
 }
 .ws-zone canvas {
   width: 100%;
-  max-width: 24rem;
   height: auto;
   display: block;
   border-radius: 6px;
@@ -1317,8 +1318,12 @@
   .ws-sky-compass {
     font-size: 12.5px;
   }
+  /* The page scrolls in its own area under the app header, so the picture sticks at that area's
+     top (an offset here left a strip the page showed through). Its own paper and a little room
+     above the tools keep them clearly under the header's rule. */
   .ws-sky-sticky {
-    top: 3.5rem;
+    top: 0;
+    padding-top: 0.6rem;
   }
   .ws-sky-frame .ws-sky {
     max-height: 34vh;

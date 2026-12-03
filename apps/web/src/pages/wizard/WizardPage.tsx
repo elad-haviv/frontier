@@ -86,6 +86,8 @@ import {
   boundaryLengths,
   snapshotCount,
   stepWords,
+  plateAt,
+  plateOutline,
   tectonicsDraw,
   tectonicsLines,
 } from "./tectonics/model.ts";
@@ -690,10 +692,33 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const tectBrush = tools.brushOn && selected === "plates" && view === "plates" && tectSteps > 1;
   const tectAt = tectBrush ? 0 : Math.min(tectStep ?? tectLast, tectLast);
   const tectShown = view === "plates" || selected === "plates";
-  const tectDraw = useMemo(
+  // The plate whose row is open in the panel is outlined, while the panel is the one shown. The
+  // outline has its own memo: opening a row does not work the boundaries and arrows out again.
+  const openPlate = selected === "plates" ? tools.openPlate : null;
+  const tectBase = useMemo(
     () => (tectShown ? tectonicsDraw(shown, tectSteps > 1 ? tectAt : null) : undefined),
     [tectShown, shown, tectSteps, tectAt],
   );
+  const tectOutline = useMemo(
+    () =>
+      tectShown && openPlate !== null
+        ? plateOutline(shown, tectSteps > 1 ? tectAt : null, openPlate)
+        : null,
+    [tectShown, shown, tectSteps, tectAt, openPlate],
+  );
+  const tectDraw = useMemo(
+    () => (tectBase && tectOutline ? { ...tectBase, outline: tectOutline } : tectBase),
+    [tectBase, tectOutline],
+  );
+  // A click on a plate opens its row in the panel, and a click on the open plate folds it again
+  // (not while the brush paints or a point is being set).
+  const pickPlate =
+    selected === "plates" && tectDraw && !compare
+      ? (at: Vec3) => {
+          const index = plateAt(shown, tectSteps > 1 ? tectAt : null, at);
+          if (index !== null) setTools({ openPlate: index === tools.openPlate ? null : index });
+        }
+      : undefined;
   const tectTime = view === "plates" && tectSteps > 1;
   const platesOff = !(inputs.stages.plates?.enabled ?? false);
   const onPlates = view === "plates";
@@ -1622,6 +1647,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               travel={travelDraw}
               pick={mapPick}
               tectonics={tectDraw}
+              onGround={pickPlate}
               tectonicStep={tectTime ? tectAt : undefined}
             >
               {!compare && frame && view === "plates" && frame.rasters["plates.id"] && (

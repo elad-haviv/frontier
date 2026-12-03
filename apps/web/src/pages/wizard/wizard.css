@@ -2059,13 +2059,31 @@
   max-height: calc(100% - 24px);
   overflow-y: auto;
 }
-.ww-swatches.is-plates {
+/* The Plates key is a narrow column in the map's corner, so it leaves the globe in sight: its rows
+   are one under another and all of them show (these rules are written to beat the civilisations'
+   two columns and the short list a key with places has). Only when the map is too short for it
+   does the key scroll, as every key does; it then shows a scrollbar and a pale fade at its foot,
+   which goes when the last row is reached. */
+.ww-map .ww-legend:has(.ww-swatches.is-plates) {
+  max-width: min(14rem, calc(100% - 5rem));
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.55) transparent;
+  background:
+    linear-gradient(rgb(17 21 28), rgb(17 21 28)) bottom / 100% 1.1rem no-repeat local,
+    linear-gradient(transparent, rgb(255 255 255 / 0.3)) bottom / 100% 0.9rem no-repeat scroll,
+    rgb(17 21 28 / 0.92);
+}
+.ww-map .ww-legend .ww-swatches.is-plates {
   grid-template-columns: 1fr;
   max-height: none;
   overflow: visible;
 }
 .ww-swatches.is-plates li {
   align-items: flex-start;
+}
+/* The open plate's row, in the list of plates, is marked at its edge. */
+.ww-plate.is-open {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .ww-swatches .ww-mark {
   flex: none;

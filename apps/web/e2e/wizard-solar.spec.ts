@@ -334,6 +334,48 @@ test("the sky has a day and a night, moons with phases, and a time control that 
   // Facing another way and the close-up both draw.
   await page.getByRole("button", { name: "East", exact: true }).click();
   await expect(sky).toBeVisible();
+  // A moon's name is never cut off at the edge of the picture: through an evening, as the moon
+  // crosses the sky and leaves it, every name drawn lies inside the picture.
+  await page.getByRole("button", { name: "South", exact: true }).click();
+  for (let h = 18; h < 24; h += 0.5) {
+    await time.fill(String(h));
+    const out = await sky.evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      return [...svg.querySelectorAll("[data-sky=moon] text")]
+        .map((t) => t.getBoundingClientRect())
+        .filter(
+          (r) =>
+            r.left < box.left - 0.5 ||
+            r.right > box.right + 0.5 ||
+            r.top < box.top - 0.5 ||
+            r.bottom > box.bottom + 0.5,
+        ).length;
+    });
+    expect(out, `a moon's name is cut off at ${h} h`).toBe(0);
+  }
+  // The line under the picture follows the time control: it is held back for at most a second
+  // (it is read out by a screen reader), then says the time the slider is at.
+  await time.fill("16.5");
+  await expect(page.getByTestId("sky-summary")).toContainText("16:30");
+  // On a phone the picture and its tools stay in sight while the page scrolls: they stick right
+  // under the app header (nothing of the page shows between), with the tools clear of its rule.
+  if (info.project.name === "phone") {
+    const at = await page.evaluate(() => {
+      const main = document.querySelector("main.content")!;
+      const list = document.querySelector("[data-testid=sky-list]")!;
+      main.scrollTop += list.getBoundingClientRect().top - 420;
+      const top = (q: string) => document.querySelector(q)!.getBoundingClientRect().top;
+      return {
+        bar: document.querySelector(".phone-bar")!.getBoundingClientRect().bottom,
+        sticky: top(".ws-sky-sticky"),
+        tools: top(".ws-sky-tools"),
+        scrolled: main.scrollTop,
+      };
+    });
+    expect(at.scrolled).toBeGreaterThan(50);
+    expect(Math.abs(at.sticky - at.bar)).toBeLessThanOrEqual(1);
+    expect(at.tools - at.bar).toBeGreaterThanOrEqual(8);
+  }
   await page.getByRole("button", { name: "Close-up", exact: true }).click();
   await expect(page.getByTestId("sky-closeup")).toBeVisible();
   await noSidewaysScroll(page);
@@ -362,6 +404,12 @@ test("jumping to the next eclipse lands on it, and a solar eclipse can be watche
     .getByRole("button", { name: "Where it is seen" })
     .click();
   await expect(page.getByTestId("eclipse-zones")).toBeVisible();
+  // The map is as wide as its caption: the words wrap under it, never past it.
+  const zone = await page.getByTestId("eclipse-zones").evaluate((f) => ({
+    map: f.querySelector("canvas")!.getBoundingClientRect().width,
+    words: f.querySelector("figcaption")!.getBoundingClientRect().width,
+  }));
+  expect(zone.words).toBeLessThanOrEqual(zone.map + 1);
   // Next again goes on, and Previous comes back to the first one.
   const first = await page.getByTestId("sky-date").textContent();
   await page.getByTestId("next-event").click();

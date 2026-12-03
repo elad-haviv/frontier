@@ -17,7 +17,14 @@ import { MoonDiagram } from "./MoonDiagram.tsx";
 import { MoonsPanel } from "./MoonsPanel.tsx";
 import { SkyBlock, type SkyState } from "./SkyBlock.tsx";
 import { SmallPanel } from "./SmallPanel.tsx";
-import { SkyPanorama, clipAboveHorizon, placeLabels, ringShapes } from "./SkyView.tsx";
+import {
+  SkyPanorama,
+  clipAboveHorizon,
+  edgeLabel,
+  labelWidth,
+  placeLabels,
+  ringShapes,
+} from "./SkyView.tsx";
 
 const noop = () => undefined;
 function sky(over: Partial<SkyState> = {}): SkyState {
@@ -326,13 +333,125 @@ describe("the sky picture (fifth review)", () => {
     const { s, c } = ringed();
     const sky = skyAt(c, s, 28, 0, 0);
     const shapes = ringShapes(sky.rings[0]!, 180);
-    expect(shapes.length).toBe(sky.rings[0]!.bands.length);
+    expect(shapes.strips.length).toBe(sky.rings[0]!.bands.length);
     // Every drawn point is on or above the horizon (y 180).
-    const ys = shapes.flatMap((b) =>
-      [...(b.lit + b.dark).matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2])),
+    const ys = [...shapes.strips.map((b) => b.d), shapes.shadow].flatMap((d) =>
+      [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2])),
     );
     expect(ys.length).toBeGreaterThan(20);
     expect(Math.max(...ys)).toBeLessThanOrEqual(180.05);
+  });
+
+  it("the shadow on the ring is one feathered shape whose edge slants across the ring", () => {
+    const { s, c } = ringed();
+    // An evening hour: the shadow's edge is in the southern sky.
+    let found = false;
+    const xsOf = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    for (let h = 18; h <= 30 && !found; h += 1) {
+      const sky = skyAt(c, s, 28, 0, h % 24);
+      const ring = sky.rings[0]!;
+      const shapes = ringShapes(ring, 180);
+      const xs = xsOf(shapes.shadow);
+      const all = shapes.strips.flatMap((b) => xsOf(b.d));
+      // Part of the ring in view is in shadow and part is not.
+      if (xs.length === 0) continue;
+      if (Math.min(...xs) <= Math.min(...all) + 4 && Math.max(...xs) >= Math.max(...all) - 4)
+        continue;
+      found = true;
+      // The edge is not at one place for every strip: where the dark begins, going round, differs
+      // between the innermost and the outermost edge (it was the same for all, a straight cut).
+      const from = (edge: number[]) => {
+        for (let i = 1; i < edge.length; i++) if (edge[i]! >= 0.5 && edge[i - 1]! < 0.5) return i;
+        return -1;
+      };
+      const inner = ring.bands[0]!.shadowInner;
+      const outer = ring.bands[ring.bands.length - 1]!.shadowOuter;
+      expect(from(inner)).not.toBe(from(outer));
+      // The picture dims the ring through that shape, blurred: one mask, no tiles of in-between
+      // tints, and one path for each strip.
+      const out = renderToStaticMarkup(<SkyPanorama sky={sky} face="south" />);
+      const start = out.indexOf('data-sky="ring"');
+      const drawn = out.slice(start, out.indexOf("data-sky=", start + 10));
+      expect(drawn).toContain("<feGaussianBlur");
+      expect(drawn).toMatch(/<mask id="ws-ring-shade-[\w-]+"/);
+      expect(drawn).toMatch(/<g mask="url\(#ws-ring-shade-[\w-]+\)">/);
+      expect((drawn.match(/<path /g) ?? []).length).toBe(
+        shapes.strips.filter((b) => b.d).length + 1,
+      );
+    }
+    expect(found).toBe(true);
+  });
+
+  it("a tip of the shadow narrower than a piece of the ring is still drawn", () => {
+    const { s, c } = ringed();
+    const ring = structuredClone(skyAt(c, s, 28, 0, 12).rings[0]!);
+    // A ring all in the light, but for the middle of one piece in view.
+    for (const b of ring.bands) {
+      b.shadowInner = b.shadowInner.map(() => 0);
+      b.shadowOuter = b.shadowOuter.map(() => 0);
+      b.shadowMid = b.shadowMid.map(() => 0);
+    }
+    ring.shadow = ring.shadow.map(() => false);
+    expect(ringShapes(ring, 180).shadow).toBe("");
+    const band = ring.bands[0]!;
+    const piece = band.outer.findIndex(
+      (p, i) => i < 96 && p.alt > 5 && Math.abs(p.az - 180) < 40 && band.inner[i]!.alt > 5,
+    );
+    expect(piece).toBeGreaterThanOrEqual(0);
+    band.shadowMid[piece] = 1;
+    expect(ringShapes(ring, 180).shadow).not.toBe("");
+  });
+
+  it("keeps a moon's name inside the picture at every edge, and drops it when the moon is outside", () => {
+    const at = (x: number, y: number, text = "Aldmere I", r = 5) =>
+      edgeLabel({ x, y, r, text, gap: 9, size: 10, bottom: 180 });
+    const w = labelWidth("Aldmere I", 10);
+    // In the middle the name is centred under the moon.
+    expect(at(180, 60)).toEqual({ dx: 0, dy: 14, anchor: "middle", text: "Aldmere I" });
+    // At the right edge it ends 4 units inside the picture, wherever the moon is.
+    for (const x of [356, 362]) {
+      const spot = at(x, 60)!;
+      expect(spot.anchor).toBe("end");
+      expect(x + spot.dx).toBe(356);
+    }
+    // It turns exactly when its own width would cross the edge, not before.
+    expect(at(356 - w / 2 - 0.5, 60)!.anchor).toBe("middle");
+    expect(at(356 - w / 2 + 0.5, 60)!.anchor).toBe("end");
+    // At the left edge it starts 4 units inside.
+    for (const x of [-3, 2]) {
+      const spot = at(x, 60)!;
+      expect(spot.anchor).toBe("start");
+      expect(x + spot.dx).toBe(4);
+    }
+    // Low over the horizon there is no room under the moon: the name goes above it, all of it
+    // over the horizon line.
+    const low = at(180, 172)!;
+    expect(low.dy).toBeLessThan(0);
+    expect(172 + low.dy + 2.5).toBeLessThanOrEqual(179);
+    // At the top it never runs out of the picture either.
+    const high = edgeLabel({
+      x: 180,
+      y: 4,
+      r: 30,
+      text: "Aldmere I",
+      gap: 9,
+      size: 10,
+      bottom: 30,
+    })!;
+    expect(4 + high.dy - 8).toBeGreaterThanOrEqual(1);
+    // A name wider than the picture keeps its start and ends in an ellipsis.
+    const long = at(
+      180,
+      60,
+      "The exceedingly long and ceremonious name of a very small moon indeed",
+    )!;
+    expect(long.text.endsWith("…")).toBe(true);
+    expect(long.text.startsWith("The exceedingly")).toBe(true);
+    expect(labelWidth(long.text, 10)).toBeLessThanOrEqual(352);
+    // A moon wholly outside the picture, to a side or under the horizon, has no name.
+    expect(at(366, 60)).toBeNull();
+    expect(at(-6, 60)).toBeNull();
+    expect(at(180, 186)).toBeNull();
   });
 
   it("at the equator the ring is drawn as a thin line, with no filled strip", () => {

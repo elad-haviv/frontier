@@ -66,6 +66,7 @@ export const FLAVOUR_LABELS: Record<NameFlavour, string> = {
 const TEMPLATES: Record<string, readonly string[]> = {
   range: ["{n} Range", "The {n} Mountains", "Mount {n}"],
   peak: ["Mount {n}", "{n} Peak", "{n}"],
+  volcano: ["Mount {n}", "{n}", "The {n} Cone"],
   river: ["{n}", "River {n}", "The {n}"],
   "river-mouth": ["{n} Mouth", "{n} Delta", "{n}"],
   "river-source": ["{n} Springs", "{n} Head", "{n}"],
