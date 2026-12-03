@@ -7,3 +7,4 @@ export * from "./derive.ts";
 export * from "./link.ts";
 export * from "./generate.ts";
 export * from "./actions.ts";
+export * from "./peoples.ts";

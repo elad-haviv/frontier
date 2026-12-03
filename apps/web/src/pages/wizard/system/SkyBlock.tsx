@@ -440,7 +440,9 @@ export function SkyBlock({
   children?: ReactNode;
 }) {
   const [lines, setLines] = useState(true);
-  const [cultureId, setCultureId] = useState("home");
+  const [picked, setCultureId] = useState("home");
+  // Only peoples that have constellations are offered; if the one picked has none (any more), the first that has.
+  const cultureId = cultures.some((c) => c.id === picked) ? picked : (cultures[0]?.id ?? picked);
   const withLines = field?.constellations.some((k) => k.cultureId === cultureId) ?? false;
   const sky = useMemo(
     () =>

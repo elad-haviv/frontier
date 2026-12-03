@@ -20,6 +20,7 @@ import {
   starNameOf,
 } from "./neighbourhood.ts";
 import {
+  HOME_CULTURE,
   PRIME_PLANE,
   type Constellation,
   type Lane,
@@ -287,9 +288,59 @@ const MYTH = [
   "In the oldest songs of {c}, {n} is a warning: when it rises with the dawn, the sea turns.",
 ];
 
+/** A myth with the people and the figure put in; at the start of a sentence the people's name begins with a capital. */
+const mythOf = (template: string, who: string, name: string): string =>
+  template
+    .replace("{c}", template.startsWith("{c}") ? who.charAt(0).toUpperCase() + who.slice(1) : who)
+    .replace(/\{n\}/g, name);
+
+/** Makes the shared set: the figures every people of the world knows. The sets of other peoples stay as they are. */
 export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
-  const rng = makeRng(ctx.seed, "space-sky", space.roll);
-  const keep = space.sky.constellations.filter((c) => c.by === "hand" || c.locked);
+  makeSkySet(
+    space,
+    ctx,
+    HOME_CULTURE.id,
+    "the peoples of this world",
+    makeRng(ctx.seed, "space-sky", space.roll),
+  );
+}
+
+/**
+ * Makes the constellations of one people (the shared set is the people "home") from the seed. Only
+ * that people's own seed-made figures are replaced: its hand-drawn and locked ones stay, and the
+ * constellations of every other people are not touched. Each people draws on its own rng (from the
+ * seed and its name), so the same people gets the same figures every time and two peoples differ.
+ */
+export function makeSkySetFor(space: SpaceInputs, ctx: MakeContext, cultureId: string): boolean {
+  if (cultureId === HOME_CULTURE.id) {
+    makeSky(space, ctx);
+    return true;
+  }
+  const culture = space.sky.cultures.find((c) => c.id === cultureId);
+  if (!culture) return false;
+  const who = culture.name || "This people";
+  const key = (culture.people?.name || culture.name).trim().toLocaleLowerCase();
+  makeSkySet(
+    space,
+    ctx,
+    cultureId,
+    who,
+    makeRng(ctx.seed, `space-sky:${key}`, space.roll + culture.roll),
+  );
+  return true;
+}
+
+function makeSkySet(
+  space: SpaceInputs,
+  ctx: MakeContext,
+  cultureId: string,
+  who: string,
+  rng: ReturnType<typeof makeRng>,
+): void {
+  const others = space.sky.constellations.filter((c) => c.cultureId !== cultureId);
+  const keep = space.sky.constellations.filter(
+    (c) => c.cultureId === cultureId && (c.by === "hand" || c.locked),
+  );
   const field = skyFieldOf({ ...space, sky: { ...space.sky, constellations: [] } }, ctx);
   const pool = brightest(field, 160);
   const taken = new Set(keep.flatMap((c) => c.stars));
@@ -325,10 +376,10 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
       centres.push(seedStar.dir);
       made.push(
         constellationSchema.parse({
-          id: nextId([...keep, ...made], "k"),
-          cultureId: "home",
+          id: nextId([...others, ...keep, ...made], "k"),
+          cultureId,
           name,
-          myth: rng.pick(MYTH).replace("{c}", "The people of this world").replace(/\{n\}/g, name),
+          myth: mythOf(rng.pick(MYTH), who, name),
           stars: group.map((s) => s.id),
           lines,
           by: "seed",
@@ -336,7 +387,7 @@ export function makeSky(space: SpaceInputs, ctx: MakeContext): void {
       );
     }
   }
-  space.sky.constellations = [...keep, ...made];
+  space.sky.constellations = [...others, ...keep, ...made];
 }
 
 // ---- 6. Routes ------------------------------------------------------------------------------------------------------------------

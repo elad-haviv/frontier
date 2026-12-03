@@ -16,6 +16,7 @@ import {
 } from "./neighbourhood.ts";
 import { galaxyFacts, homePosition, wrapPi } from "./galaxy.ts";
 import { HOME_CULTURE, type SpaceInputs } from "./schema.ts";
+import { NO_PEOPLES, type PeoplesView, matchPeoples } from "./peoples.ts";
 
 export interface SkyStar {
   id: string;
@@ -180,10 +181,30 @@ export function skyFieldOf(
   };
 }
 
-/** The people whose constellations exist, the world's own first. */
-export function skyCultures(space: SpaceInputs): { id: string; name: string }[] {
-  const out = [HOME_CULTURE, ...space.sky.cultures.filter((c) => c.id !== HOME_CULTURE.id)];
-  return out.map((c) => ({ id: c.id, name: c.name || HOME_CULTURE.name }));
+/**
+ * The peoples that have a set, the shared one first. A set that stands for a people of the History
+ * goes by that people's name now when the History is known, else by the name copied when it was made.
+ */
+export function skyCultures(
+  space: SpaceInputs,
+  view: PeoplesView = NO_PEOPLES,
+): { id: string; name: string }[] {
+  const real = space.sky.cultures.filter((c) => c.id !== HOME_CULTURE.id);
+  const match = matchPeoples(real, view.status === "known" ? view.peoples : []);
+  return [
+    { id: HOME_CULTURE.id, name: HOME_CULTURE.name },
+    ...real.map((c) => ({ id: c.id, name: match.get(c.id)?.name || c.name || HOME_CULTURE.name })),
+  ];
+}
+
+/** Only the peoples that have drawn constellations: what the sky seen from the world offers. */
+export function skyCulturesWithFigures(
+  space: SpaceInputs,
+  view: PeoplesView = NO_PEOPLES,
+): { id: string; name: string }[] {
+  return skyCultures(space, view).filter((c) =>
+    space.sky.constellations.some((k) => k.cultureId === c.id),
+  );
 }
 
 /** The brightest stars first: those a person can pick for a constellation. */

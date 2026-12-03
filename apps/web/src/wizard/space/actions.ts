@@ -5,7 +5,8 @@
  */
 import type { WorldInputs } from "../core/worldState.ts";
 import type { StageStatus } from "../core/pipeline.ts";
-import { type MakeContext, isStale, nextId, systemForStar } from "./generate.ts";
+import { type MakeContext, isStale, makeSkySetFor, nextId, systemForStar } from "./generate.ts";
+import { type WorldPeople, matchPeoples } from "./peoples.ts";
 import { defaultSpace, ensurePrime } from "./link.ts";
 import { metallicityAtRadius } from "./galaxy.ts";
 import { type NeighbourStar, HOME_STAR_ID } from "./neighbourhood.ts";
@@ -202,9 +203,53 @@ export function removeObject(s: SpaceInputs, id: string): void {
 
 export function addCulture(s: SpaceInputs, name: string): string {
   const id = nextId(s.sky.cultures, "c");
-  s.sky.cultures.push({ id, name });
+  s.sky.cultures.push({ id, name, roll: 0 });
   touch(s, "sky");
   return id;
+}
+
+/**
+ * The set that stands for a people of the History: the one already matched to it (see
+ * `matchPeoples`), brought up to date with its id and name, or a new one with no constellations.
+ */
+export function ensurePeopleCulture(
+  s: SpaceInputs,
+  people: WorldPeople,
+  peoples: readonly WorldPeople[],
+): string {
+  const match = matchPeoples(s.sky.cultures, peoples);
+  const have = s.sky.cultures.find((c) => match.get(c.id)?.id === people.id);
+  if (have) {
+    have.people = { id: people.id, name: people.name };
+    have.name = people.name;
+    return have.id;
+  }
+  const id = nextId(s.sky.cultures, "c");
+  s.sky.cultures.push({
+    id,
+    name: people.name,
+    people: { id: people.id, name: people.name },
+    roll: 0,
+  });
+  touch(s, "sky");
+  return id;
+}
+
+/**
+ * Makes a people's own constellations from the seed ("Make a first set for Tharen", and "Make
+ * again" for a people that has some). Only that people's figures change.
+ */
+export function makePeopleSet(
+  s: SpaceInputs,
+  ctx: MakeContext,
+  cultureId: string,
+  again: boolean,
+): void {
+  const c = s.sky.cultures.find((x) => x.id === cultureId);
+  if (!c) return;
+  if (again) c.roll += 1;
+  makeSkySetFor(s, ctx, cultureId);
+  touch(s, "sky");
 }
 
 export function addConstellation(

@@ -33,7 +33,8 @@ import {
   systemStageRows,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
-import { skyCultures, skyFieldFor, spaceOf } from "../../../wizard/space/index.ts";
+import { skyCulturesWithFigures, skyFieldFor, spaceOf } from "../../../wizard/space/index.ts";
+import { usePeoplesView } from "../space/usePeoples.ts";
 import type { WizardSession, SessionState } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
@@ -152,7 +153,11 @@ export function SystemScreen({
   );
   // The space level's stars, once its sky stage has been made; before that the old random field.
   const skyField = useMemo(() => skyFieldFor(inputs), [inputs]);
-  const cultures = useMemo(() => skyCultures(spaceOf(inputs)), [inputs]);
+  const peoples = usePeoplesView(state);
+  const cultures = useMemo(
+    () => skyCulturesWithFigures(spaceOf(inputs), peoples),
+    [inputs, peoples],
+  );
   useClockPlay(clock, sky, reduced);
   const selectedPlanet = system.planets.find((p) => p.id === selected) ?? null;
   const planetSel = selectedPlanet ?? host;
