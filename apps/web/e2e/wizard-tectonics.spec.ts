@@ -297,19 +297,65 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
   await expect.poll(() => canvasBytes(page)).toBe(plain);
   // A click on a plate on the map opens its row (one row at a time) and outlines the plate; the
   // page does not scroll the map out of sight to show the row.
-  const globe = (await page.locator(".ww-canvas").boundingBox())!;
-  const spot = { x: globe.x + globe.width * 0.5, y: globe.y + globe.height * 0.3 };
+  const spotNow = async () => {
+    const globe = (await page.locator(".ww-canvas").boundingBox())!;
+    return { x: globe.x + globe.width * 0.5, y: globe.y + globe.height * 0.3 };
+  };
+  const spot = await spotNow();
   await page.mouse.click(spot.x, spot.y);
   const opened = page.locator(".ww-plate details[open]");
   await expect(opened).toHaveCount(1);
   await expect.poll(() => canvasBytes(page)).not.toBe(plain);
   await expect(page.locator(".ww-map")).toBeInViewport({ ratio: 0.99 });
   const outlined = await canvasBytes(page);
+  // The row is below the fold (the map stayed whole), and a small button on the map says so: it
+  // names the plate, it is a real button (so the keyboard reaches it), and it takes the person to
+  // the row, which is then in sight and has the focus; the button goes when the row is seen.
+  const summary = opened.locator("summary");
+  const inSight = () =>
+    summary.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight - 64;
+    });
+  const chipBtn = page.getByTestId("plate-chip");
+  let sawChip = false;
+  if (!(await inSight())) {
+    sawChip = true;
+    await expect(chipBtn).toBeVisible();
+    await expect(chipBtn).toHaveAccessibleName(/^Plate \d+ · see in list$/);
+    expect(await chipBtn.evaluate((el) => el.tagName)).toBe("BUTTON");
+    const mapAt = (await page.locator(".ww-map").boundingBox())!;
+    const chipAt = (await chipBtn.boundingBox())!;
+    // It sits on the map, inside it.
+    expect(chipAt.x).toBeGreaterThanOrEqual(mapAt.x - 1);
+    expect(chipAt.x + chipAt.width).toBeLessThanOrEqual(mapAt.x + mapAt.width + 1);
+    expect(chipAt.y).toBeGreaterThanOrEqual(mapAt.y - 1);
+    expect(chipAt.y + chipAt.height).toBeLessThanOrEqual(mapAt.y + mapAt.height + 1);
+    // It does not lie over the map's caption (a phone's is narrow).
+    const capAt = (await page.getByTestId("plates-tag").boundingBox())!;
+    expect(
+      capAt.x < chipAt.x + chipAt.width &&
+        chipAt.x < capAt.x + capAt.width &&
+        capAt.y < chipAt.y + chipAt.height &&
+        chipAt.y < capAt.y + capAt.height,
+      JSON.stringify({ capAt, chipAt }),
+    ).toBe(false);
+    await chipBtn.focus();
+    await page.keyboard.press("Enter");
+    await expect(summary).toBeFocused();
+    expect(await inSight()).toBe(true);
+    await expect(chipBtn).toHaveCount(0);
+    // Back to the map: the plate is still open, and the row is in sight, so there is no button.
+    await page.locator(".ww-map").scrollIntoViewIfNeeded();
+  } else await expect(chipBtn).toHaveCount(0);
+  if (info.project.name !== "phone") expect(sawChip, "the button shows on a desktop").toBe(true);
+  await page.locator(".ww-map").scrollIntoViewIfNeeded();
   // A click on the open plate folds its row and takes the outline away.
-  await page.mouse.click(spot.x, spot.y);
+  const again = await spotNow();
+  await page.mouse.click(again.x, again.y);
   await expect(page.locator(".ww-plate details[open]")).toHaveCount(0);
   await expect.poll(() => canvasBytes(page)).toBe(plain);
-  await page.mouse.click(spot.x, spot.y);
+  await page.mouse.click(again.x, again.y);
   await expect(opened).toHaveCount(1);
   await expect.poll(() => canvasBytes(page)).toBe(outlined);
   // Opening another row from the list closes the first and moves the outline.

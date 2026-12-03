@@ -382,6 +382,35 @@ describe("the sky picture (fifth review)", () => {
     expect(found).toBe(true);
   });
 
+  it("the shadow's edge across a piece is one straight cut, not steps", () => {
+    const { s, c } = ringed();
+    const ring = structuredClone(skyAt(c, s, 28, 0, 12).rings[0]!);
+    for (const b of ring.bands) {
+      b.shadowInner = b.shadowInner.map(() => 0);
+      b.shadowOuter = b.shadowOuter.map(() => 0);
+      b.shadowMid = b.shadowMid.map(() => 0);
+    }
+    ring.shadow = ring.shadow.map(() => false);
+    const band = ring.bands[0]!;
+    const piece = band.outer.findIndex(
+      (p, i) => i < 96 && p.alt > 5 && Math.abs(p.az - 180) < 40 && band.inner[i]!.alt > 5,
+    );
+    expect(piece).toBeGreaterThanOrEqual(0);
+    // The shadow covers the far end of the piece (and so the start of the next), evenly across the strip.
+    band.shadowOuter[piece + 1] = 1;
+    band.shadowInner[piece + 1] = 1;
+    band.shadowMid[piece] = 0.5;
+    const shadow = ringShapes(ring, 180).shadow;
+    // A few triangles for each of the two pieces the cut crosses (it was sixty small blocks each, which left a ripple in the edge).
+    const pieces = shadow.split("M").length - 1;
+    expect(pieces).toBeGreaterThanOrEqual(1);
+    expect(pieces).toBeLessThanOrEqual(12);
+    // Every point is a corner of the piece's own cut or lies on the line of the edge: none is
+    // left over from a staircase (those fall between the corners and the edge's own line).
+    const pts = [...shadow.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    expect(new Set(pts).size).toBeLessThanOrEqual(24);
+  });
+
   it("a tip of the shadow narrower than a piece of the ring is still drawn", () => {
     const { s, c } = ringed();
     const ring = structuredClone(skyAt(c, s, 28, 0, 12).rings[0]!);

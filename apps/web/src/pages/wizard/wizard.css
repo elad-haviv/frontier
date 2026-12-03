@@ -2441,3 +2441,53 @@
   overflow-y: auto;
   box-sizing: border-box;
 }
+
+/* A plate is open and its row is out of sight: a small button on the map that goes to the row. */
+.ww-plate-chip {
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  max-width: calc(100% - 1rem);
+  padding: 0 0.7rem;
+  border-radius: 99px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  background: var(--map-panel);
+  color: var(--map-ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ww-plate-chip:hover {
+  background: rgb(14 18 26 / 0.95);
+}
+.ww-plate-chip:focus-visible {
+  outline: 2px solid #ffd666;
+  outline-offset: 2px;
+}
+.ww-plate-chip-short {
+  display: none;
+}
+@media (max-width: 720px) {
+  .ww-plate-chip {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .ww-plate-chip-long {
+    display: none;
+  }
+  .ww-plate-chip-short {
+    display: inline;
+  }
+  /* The caption starts clear of the round Checks button that lies over the map's corner, and
+     stops short of the plate button in the other corner. */
+  .ww-tag-plates {
+    left: 4rem;
+    max-width: calc(100% - 4rem - 6.5rem);
+  }
+}

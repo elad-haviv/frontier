@@ -82,11 +82,13 @@ import { useCounts } from "../../components/shell/LeftBar.tsx";
 import { useWords } from "../../components/Shell.tsx";
 import { fitMap, flyOnly, flyTo, useFeaturesUi } from "./features/store.ts";
 import { TectonicsBar, TectonicsNoHistory } from "./tectonics/TimeBar.tsx";
+import { PlateChip } from "./tectonics/PlateChip.tsx";
 import {
   boundaryLengths,
   snapshotCount,
   stepWords,
   plateAt,
+  platesOfFrame,
   plateOutline,
   tectonicsDraw,
   tectonicsLines,
@@ -702,9 +704,9 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const tectOutline = useMemo(
     () =>
       tectShown && openPlate !== null
-        ? plateOutline(shown, tectSteps > 1 ? tectAt : null, openPlate)
+        ? plateOutline(shown, tectSteps > 1 ? tectAt : null, openPlate, tectBase?.lines)
         : null,
-    [tectShown, shown, tectSteps, tectAt, openPlate],
+    [tectShown, shown, tectSteps, tectAt, openPlate, tectBase],
   );
   const tectDraw = useMemo(
     () => (tectBase && tectOutline ? { ...tectBase, outline: tectOutline } : tectBase),
@@ -741,6 +743,13 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     [shown],
   );
   const platesSummary = tectonicsLines(shown)[0] ?? "";
+  const openPlateName = useMemo(
+    () =>
+      openPlate === null
+        ? "Plate"
+        : (platesOfFrame(shown).find((p) => p.index === openPlate)?.name ?? "Plate"),
+    [shown, openPlate],
+  );
   useEffect(() => {
     if (!tectPlaying) return;
     const t = window.setInterval(() => {
@@ -1678,6 +1687,12 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <p id="ww-plates-summary" className="ww-sr">
                     {platesSummary}
                   </p>
+                  {selected === "plates" && (
+                    <PlateChip
+                      plate={openPlate}
+                      name={openPlateName}
+                    />
+                  )}
                 </>
               )}
               {!compare && frame && (

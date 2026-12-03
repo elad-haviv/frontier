@@ -410,6 +410,26 @@ test("jumping to the next eclipse lands on it, and a solar eclipse can be watche
     words: f.querySelector("figcaption")!.getBoundingClientRect().width,
   }));
   expect(zone.words).toBeLessThanOrEqual(zone.map + 1);
+  // The longitude words at the left and right edges ("180°W", "180°E") are drawn whole, with a
+  // margin to the map's edge: no letter touches its first or last pixels.
+  const edges = await page.getByTestId("eclipse-zones").locator("canvas").evaluate((cv: HTMLCanvasElement) => {
+    const { width: w, height: h } = cv;
+    const px = cv.getContext("2d")!.getImageData(0, h - 28, w, 28).data;
+    let left = w;
+    let right = -1;
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i]! > 110 && px[i + 1]! > 110 && px[i + 2]! > 110) {
+        const x = (i / 4) % w;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+    }
+    return { left, right, w };
+  });
+  expect(edges.left, "the left label is drawn").toBeLessThan(40);
+  expect(edges.left, "the left label is clear of the edge").toBeGreaterThanOrEqual(8);
+  expect(edges.right, "the right label is drawn").toBeGreaterThan(edges.w - 40);
+  expect(edges.right, "the right label is clear of the edge").toBeLessThanOrEqual(edges.w - 8);
   // Next again goes on, and Previous comes back to the first one.
   const first = await page.getByTestId("sky-date").textContent();
   await page.getByTestId("next-event").click();
