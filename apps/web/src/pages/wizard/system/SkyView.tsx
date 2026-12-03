@@ -69,19 +69,36 @@ export function clipAboveHorizon(poly: Pt[], horizonY: number): Pt[] {
   return out;
 }
 
-/** The ring as screen paths, split into lit and shadowed pieces for each strip; ends run down to the horizon. */
+/** How many steps of darkness the shadow's soft edge is drawn in. */
+const SHADE_STEPS = 16;
+/** How finely a piece that the shadow's edge crosses is cut, along the ring and across it. */
+const CUT_ALONG = 10;
+const CUT_ACROSS = 6;
+
+/**
+ * The ring as screen paths for each strip: the pieces in full light, those in the planet's full
+ * shadow, and the pieces along the shadow's edge by how dark they are (`k`, between 0 and 1). The
+ * edge follows the shadow's own shape: a piece it crosses is cut small and each bit takes the
+ * darkness at its own middle, so the edge slants and fades instead of ending in a straight cut.
+ * Ends run down to the horizon.
+ */
 export function ringShapes(
   ring: SkyRing,
   az0: number,
-): { from: number; to: number; lit: string; dark: string }[] {
+): { from: number; to: number; lit: string; dark: string; soft: { k: number; d: string }[] }[] {
   const inView = (p: SkyPoint) => Math.abs(wrap180(p.az - az0)) < 100;
   const fmt = (poly: Pt[]) =>
     poly.length < 3
       ? ""
       : `M${poly.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z`;
+  const lerp = (a: Pt, b: Pt, t: number): Pt => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+  ];
   return ring.bands.map((band) => {
     let lit = "";
     let dark = "";
+    const soft = new Map<number, string>();
     for (let i = 0; i < band.inner.length - 1; i++) {
       const ps = [band.outer[i], band.outer[i + 1], band.inner[i + 1], band.inner[i]] as SkyPoint[];
       if (ps.some((p) => Math.abs(wrap180(p.az - ps[0]!.az)) > 45)) continue;
@@ -91,11 +108,51 @@ export function ringShapes(
         x0 + wrap180(p.az - ps[0]!.az) * PER_DEG,
         (ALT_TOP - p.alt) * PER_DEG,
       ]);
-      const d = fmt(clipAboveHorizon(poly, HORIZON_Y));
-      if (ring.shadow[i]) dark += d;
-      else lit += d;
+      // How dark the four corners are, in the corners' order. A sky made before the strips had
+      // their own shadow falls back on the ring's one yes-or-no for the whole piece.
+      const whole = ring.shadow[i] ? 1 : 0;
+      const ks = [
+        band.shadowOuter?.[i] ?? whole,
+        band.shadowOuter?.[i + 1] ?? whole,
+        band.shadowInner?.[i + 1] ?? whole,
+        band.shadowInner?.[i] ?? whole,
+      ];
+      if (ks.every((k) => k <= 0)) lit += fmt(clipAboveHorizon(poly, HORIZON_Y));
+      else if (ks.every((k) => k >= 1)) dark += fmt(clipAboveHorizon(poly, HORIZON_Y));
+      else {
+        // The shadow's edge crosses this piece.
+        const at = (u: number, v: number): Pt =>
+          lerp(lerp(poly[0]!, poly[1]!, u), lerp(poly[3]!, poly[2]!, u), v);
+        for (let a = 0; a < CUT_ALONG; a++) {
+          for (let c = 0; c < CUT_ACROSS; c++) {
+            const u0 = a / CUT_ALONG;
+            const u1 = (a + 1) / CUT_ALONG;
+            const v0 = c / CUT_ACROSS;
+            const v1 = (c + 1) / CUT_ACROSS;
+            const u = (u0 + u1) / 2;
+            const v = (v0 + v1) / 2;
+            const k =
+              (ks[0]! * (1 - u) + ks[1]! * u) * (1 - v) + (ks[3]! * (1 - u) + ks[2]! * u) * v;
+            const step = Math.round(k * SHADE_STEPS);
+            const d = fmt(
+              clipAboveHorizon([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], HORIZON_Y),
+            );
+            if (step <= 0) lit += d;
+            else if (step >= SHADE_STEPS) dark += d;
+            else soft.set(step, (soft.get(step) ?? "") + d);
+          }
+        }
+      }
     }
-    return { from: band.from, to: band.to, lit, dark };
+    return {
+      from: band.from,
+      to: band.to,
+      lit,
+      dark,
+      soft: [...soft.entries()]
+        .sort((p, q) => p[0] - q[0])
+        .map(([step, d]) => ({ k: step / SHADE_STEPS, d })),
+    };
   });
 }
 
@@ -144,6 +201,28 @@ export function MoonDisc({
 
 function project(p: SkyPoint, face: number): [number, number] {
   return [W / 2 + wrap180(p.az - face) * PER_DEG, (ALT_TOP - p.alt) * PER_DEG];
+}
+
+/**
+ * Where a label centred under a body at `x` (a disc `r` wide each way) goes so that it stays
+ * inside the picture: in the middle as a rule; near the left or right edge it is pinned to that
+ * edge and grows inwards, so it is never cut off, whatever size the letters are drawn at. `dx` is
+ * from the body to the label's anchor. Null when the body itself is wholly outside the picture:
+ * a name with nothing over it would only mislead.
+ */
+export function edgeLabel(
+  x: number,
+  r: number,
+  text: string,
+  width = W,
+): { dx: number; anchor: "start" | "middle" | "end" } | null {
+  if (x + r <= 0 || x - r >= width) return null;
+  const pad = 3;
+  // Half the label's width at the biggest size it is drawn (on a phone), so it turns in time.
+  const half = (text.length * 12.5 * 0.56) / 2;
+  if (x + half > width - pad) return { dx: width - pad - x, anchor: "end" };
+  if (x - half < pad) return { dx: pad - x, anchor: "start" };
+  return { dx: 0, anchor: "middle" };
 }
 
 const FACES = { north: 0, east: 90, south: 180, west: 270 } as const;
@@ -361,6 +440,14 @@ export function SkyPanorama({
               return (
                 <g key={i}>
                   {b.lit && <path d={b.lit} fill={mixed} opacity={lit * depth} />}
+                  {b.soft.map((p) => (
+                    <path
+                      key={p.k}
+                      d={p.d}
+                      fill={mixed}
+                      opacity={(lit + (dark - lit) * p.k) * depth}
+                    />
+                  ))}
                   {b.dark && <path d={b.dark} fill={mixed} opacity={dark * depth} />}
                 </g>
               );
@@ -463,6 +550,8 @@ export function SkyPanorama({
           const r = Math.max(4.2, (m.diameterDeg / 2) * PER_DEG * scaleSun);
           // Over the sun a moon is a black disc (its dark side faces us), so the bite shows.
           const onSun = m.coversSun > 0;
+          // The name stays inside the picture when the moon is at its edge.
+          const at = edgeLabel(x, r, m.label);
           return (
             <g
               key={m.id}
@@ -481,9 +570,11 @@ export function SkyPanorama({
                   shadowed={m.shadowed}
                 />
               )}
-              <text className="ws-sky-label" y={r + 9} textAnchor="middle">
-                {m.label}
-              </text>
+              {at && (
+                <text className="ws-sky-label" x={at.dx} y={r + 9} textAnchor={at.anchor}>
+                  {m.label}
+                </text>
+              )}
             </g>
           );
         })}
@@ -587,6 +678,7 @@ export function SkyCloseUp({
         const r = (m.diameterDeg / 2) * px;
         // Over the sun a moon is a black disc (its dark side faces us), whatever its phase.
         const onSun = m.coversSun > 0;
+        const label = edgeLabel(x, r, m.label);
         return (
           <g
             key={m.id}
@@ -605,9 +697,11 @@ export function SkyCloseUp({
                 shadowed={m.shadowed}
               />
             )}
-            <text className="ws-sky-label" y={r + 12} textAnchor="middle">
-              {m.label}
-            </text>
+            {label && (
+              <text className="ws-sky-label" x={label.dx} y={r + 12} textAnchor={label.anchor}>
+                {m.label}
+              </text>
+            )}
           </g>
         );
       })}

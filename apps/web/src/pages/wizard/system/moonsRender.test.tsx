@@ -17,7 +17,7 @@ import { MoonDiagram } from "./MoonDiagram.tsx";
 import { MoonsPanel } from "./MoonsPanel.tsx";
 import { SkyBlock, type SkyState } from "./SkyBlock.tsx";
 import { SmallPanel } from "./SmallPanel.tsx";
-import { SkyPanorama, clipAboveHorizon, placeLabels, ringShapes } from "./SkyView.tsx";
+import { SkyPanorama, clipAboveHorizon, edgeLabel, placeLabels, ringShapes } from "./SkyView.tsx";
 
 const noop = () => undefined;
 function sky(over: Partial<SkyState> = {}): SkyState {
@@ -329,10 +329,70 @@ describe("the sky picture (fifth review)", () => {
     expect(shapes.length).toBe(sky.rings[0]!.bands.length);
     // Every drawn point is on or above the horizon (y 180).
     const ys = shapes.flatMap((b) =>
-      [...(b.lit + b.dark).matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2])),
+      [
+        ...(b.lit + b.dark + b.soft.map((p) => p.d).join("")).matchAll(/(-?[\d.]+) (-?[\d.]+)/g),
+      ].map((m) => Number(m[2])),
     );
     expect(ys.length).toBeGreaterThan(20);
     expect(Math.max(...ys)).toBeLessThanOrEqual(180.05);
+  });
+
+  it("the shadow on the ring has a soft edge that slants across it, not one straight cut", () => {
+    const { s, c } = ringed();
+    // An evening hour: the shadow's edge is in the southern sky.
+    let found = false;
+    for (let h = 18; h <= 30 && !found; h += 1) {
+      const sky = skyAt(c, s, 28, 0, h % 24);
+      const shapes = ringShapes(sky.rings[0]!, 180);
+      if (!shapes.some((b) => b.soft.length > 0 && b.dark && b.lit)) continue;
+      found = true;
+      for (const b of shapes) {
+        // The steps between light and dark are in order and strictly between the two.
+        const ks = b.soft.map((p) => p.k);
+        expect([...ks].sort((p, q) => p - q)).toEqual(ks);
+        for (const k of ks) {
+          expect(k).toBeGreaterThan(0);
+          expect(k).toBeLessThan(1);
+        }
+      }
+      // The edge is not at one place for every strip: the left end of the dark part differs
+      // between the innermost and the outermost strip.
+      const leftOfDark = (d: string) =>
+        Math.min(...[...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1])));
+      const strips = shapes.filter((b) => b.dark);
+      const first = leftOfDark(strips[0]!.dark);
+      const last = leftOfDark(strips[strips.length - 1]!.dark);
+      expect(Math.abs(first - last)).toBeGreaterThan(1);
+      // And the picture draws the in-between steps, each fainter than the lit strip.
+      const out = renderToStaticMarkup(<SkyPanorama sky={sky} face="south" />);
+      const ring = out.slice(out.indexOf('data-sky="ring"'));
+      expect((ring.match(/<path /g) ?? []).length).toBeGreaterThan(shapes.length * 2);
+    }
+    expect(found).toBe(true);
+  });
+
+  it("keeps a moon's name inside the picture at its edges, and drops it when the moon is outside", () => {
+    // In the middle the name is centred under the moon.
+    expect(edgeLabel(180, 5, "Aldmere I")).toEqual({ dx: 0, anchor: "middle" });
+    // At the right edge it ends 3 units inside the picture, wherever the moon is.
+    for (const x of [345, 356, 362]) {
+      const at = edgeLabel(x, 5, "Aldmere I")!;
+      expect(at.anchor).toBe("end");
+      expect(x + at.dx).toBe(357);
+    }
+    // At the left edge it starts 3 units inside.
+    for (const x of [-3, 2, 20]) {
+      const at = edgeLabel(x, 5, "Aldmere I")!;
+      expect(at.anchor).toBe("start");
+      expect(x + at.dx).toBe(3);
+    }
+    // A longer name turns sooner; a moon wholly outside has no name.
+    expect(edgeLabel(300, 5, "A very long name of a moon")!.anchor).toBe("end");
+    expect(edgeLabel(300, 5, "Io")!.anchor).toBe("middle");
+    expect(edgeLabel(366, 5, "Aldmere I")).toBeNull();
+    expect(edgeLabel(-6, 5, "Aldmere I")).toBeNull();
+    // The close-up is the same picture size and uses the same rule.
+    expect(edgeLabel(359, 40, "Aldmere I")!.anchor).toBe("end");
   });
 
   it("at the equator the ring is drawn as a thin line, with no filled strip", () => {

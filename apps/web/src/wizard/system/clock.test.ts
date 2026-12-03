@@ -696,6 +696,35 @@ describe("fifth review: eclipse wording, the length of the year, the month calen
     expect(anyShadow).toBe(true);
   });
 
+  it("each strip of the ring has its own shadow: wider on the inner strips, with a soft edge", () => {
+    const { s, c } = ringed(0);
+    let soft = 0;
+    let wider = false;
+    for (let h = 0; h < 24; h += 3) {
+      const bands = skyAt(c, s, 28, 0, h).rings[0]!.bands;
+      for (const b of bands) {
+        expect(b.shadowInner).toHaveLength(97);
+        expect(b.shadowOuter).toHaveLength(97);
+        for (const k of [...b.shadowInner, ...b.shadowOuter]) {
+          expect(k).toBeGreaterThanOrEqual(0);
+          expect(k).toBeLessThanOrEqual(1);
+          if (k > 0 && k < 1) soft++;
+        }
+        // The ring is a closed loop: the last sample is the first again.
+        expect(b.shadowInner[96]).toBeCloseTo(b.shadowInner[0]!, 9);
+      }
+      // The shadow is a column as wide as the planet, so it covers more of a small circle than of
+      // a big one: the edge runs slantwise across the ring.
+      const sum = (a: number[]) => a.slice(0, 96).reduce((n, k) => n + k, 0);
+      const inner = sum(bands[0]!.shadowInner);
+      const outer = sum(bands[bands.length - 1]!.shadowOuter);
+      expect(inner).toBeGreaterThanOrEqual(outer);
+      if (inner > outer + 1) wider = true;
+    }
+    expect(wider).toBe(true);
+    expect(soft).toBeGreaterThan(0);
+  });
+
   it("at the equator the ring is seen edge-on: every point lies east or west of the zenith line", () => {
     const { s, c } = ringed(0);
     const sky = skyAt(c, s, 0, 0, 0);
