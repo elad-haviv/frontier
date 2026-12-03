@@ -103,6 +103,8 @@ export interface SessionState {
   inputs: WorldInputs;
   canUndo: boolean;
   canRedo: boolean;
+  /** The name of the step Undo would take back ("Nadaae: planet d distance"), or null. */
+  undoLabel: string | null;
   stages: StageRow[];
   /** What each stage that is out of date last ran with (saved with the world, see engine/ran.ts). */
   ran: RanRecord;
@@ -264,6 +266,7 @@ export class WizardSession {
       inputs,
       canUndo: false,
       canRedo: false,
+      undoLabel: null,
       stages: [],
       ran: EMPTY_RAN,
       built: false,
@@ -351,6 +354,7 @@ export class WizardSession {
       inputs,
       canUndo: false,
       canRedo: false,
+      undoLabel: null,
       stages: snap.stages,
       ran: snap.ran,
       built,
@@ -829,6 +833,7 @@ export class WizardSession {
       compare: null,
       canUndo: this.history.canUndo,
       canRedo: this.history.canRedo,
+      undoLabel: this.history.undoLabels.at(-1) ?? null,
     });
     return snap;
   }
@@ -842,7 +847,12 @@ export class WizardSession {
   edit(label: string, fn: (draft: WorldInputs) => void, coalesceKey?: string): Promise<void> {
     this.leave();
     const next = this.history.apply(label, fn, coalesceKey);
-    this.set({ inputs: next, canUndo: this.history.canUndo, canRedo: this.history.canRedo });
+    this.set({
+      inputs: next,
+      canUndo: this.history.canUndo,
+      canRedo: this.history.canRedo,
+      undoLabel: this.history.undoLabels.at(-1) ?? null,
+    });
     return this.queue(async () => {
       // A brush stroke makes many steps in a row: when a newer one is already waiting,
       // this one is skipped, since the newer one carries everything.

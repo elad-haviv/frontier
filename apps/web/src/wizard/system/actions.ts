@@ -86,9 +86,13 @@ export function addPlanet(
   return id;
 }
 
-/** Removes a planet. The world's own planet cannot be removed: choose another one first. */
-export function removePlanet(s: SystemInputs, id: string): boolean {
-  if (id === s.hostId || s.planets.length <= 1) return false;
+/**
+ * Removes a planet. The world's own planet cannot be removed: choose another one first. In another
+ * star's system (`anyPlanet`) no planet is the world's, so any one may go but the last (its moons
+ * and rings go with it).
+ */
+export function removePlanet(s: SystemInputs, id: string, anyPlanet = false): boolean {
+  if ((!anyPlanet && id === s.hostId) || s.planets.length <= 1) return false;
   s.planets = s.planets.filter((p) => p.id !== id);
   s.edited.planets = true;
   return true;

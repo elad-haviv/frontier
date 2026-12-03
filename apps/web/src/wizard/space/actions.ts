@@ -6,6 +6,8 @@
 import type { WorldInputs } from "../core/worldState.ts";
 import type { StageStatus } from "../core/pipeline.ts";
 import { type MakeContext, isStale, nextId, systemForStar } from "./generate.ts";
+import { normaliseSystem } from "../system/link.ts";
+import type { SystemInputs } from "../system/schema.ts";
 import { defaultSpace, ensurePrime } from "./link.ts";
 import { metallicityAtRadius } from "./galaxy.ts";
 import { type NeighbourStar, HOME_STAR_ID } from "./neighbourhood.ts";
@@ -100,8 +102,23 @@ export function patchStarsSettings(s: SpaceInputs, patch: Partial<StarsSettings>
 export function patchNeighbour(
   s: SpaceInputs,
   id: string,
-  patch: Partial<Omit<NbStar, "id">>,
+  full: Partial<Omit<NbStar, "id">>,
 ): void {
+  // A star with a system keeps its mass and age in the system: that is the one source for both.
+  const { massSolar, ageGyr, ...patch } = full;
+  const sys = s.systems[id];
+  if (sys) {
+    if (massSolar !== undefined) sys.star.massSolar = Math.min(500, Math.max(0.01, massSolar));
+    if (ageGyr !== undefined) sys.star.ageGyr = ageGyr;
+    if (massSolar !== undefined || ageGyr !== undefined) sys.edited.star = true;
+  } else {
+    if (massSolar !== undefined) (patch as Partial<NbStar>).massSolar = massSolar;
+    if (ageGyr !== undefined) (patch as Partial<NbStar>).ageGyr = ageGyr;
+  }
+  if (Object.keys(patch).length === 0) {
+    touch(s, "stars");
+    return;
+  }
   const added = s.stars.added.find((x) => x.id === id);
   if (added) Object.assign(added, patch);
   else s.stars.edits[id] = { ...s.stars.edits[id], ...patch };
@@ -168,9 +185,43 @@ export function defineSystem(
   touch(s, "stars");
 }
 
+/** Forgets a star's system. The star keeps the mass and age its system had, so it does not change on the map. */
 export function forgetSystem(s: SpaceInputs, id: string): void {
+  const sys = s.systems[id];
+  if (sys) {
+    const mass = Math.min(150, Math.max(0.08, sys.star.massSolar));
+    const added = s.stars.added.find((x) => x.id === id);
+    if (added) {
+      added.massSolar = mass;
+      added.ageGyr = sys.star.ageGyr;
+    } else if (sys.edited.star) {
+      s.stars.edits[id] = { ...s.stars.edits[id], massSolar: mass, ageGyr: sys.star.ageGyr };
+    }
+  }
   delete s.systems[id];
   touch(s, "stars");
+}
+
+/**
+ * Changes another star's system, and nothing else: the home system, the planet card and the
+ * surface are never touched (unlike `editSystem`, which writes the planet card). Returns false when
+ * the star has no system, so the screen can say so. Moons and belts are not edited here yet.
+ */
+export function editStarSystem(
+  d: WorldInputs,
+  starId: string,
+  fn: (system: SystemInputs) => void,
+): boolean {
+  const sys = d.space?.systems[starId];
+  if (!sys) return false;
+  fn(sys);
+  normaliseSystem(sys);
+  return true;
+}
+
+/** The name of an undo step in another star's system: "Nadaae: planet d distance". */
+export function starStepLabel(starName: string, label: string): string {
+  return `${starName}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 }
 
 // ---- 4. Objects ---------------------------------------------------------------------------------------------------------------

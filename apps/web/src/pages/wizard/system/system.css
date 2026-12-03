@@ -1346,3 +1346,53 @@
     min-height: 2.75rem;
   }
 }
+
+/* ---- Another star's system -------------------------------------------------------------- */
+/* On a phone the way back is one "Space" button; the breadcrumb is for the wider layouts. */
+.ws-phone-back {
+  display: none;
+}
+@container ws (max-width: 39.99rem) {
+  .ws-phone-back {
+    display: inline;
+  }
+  .ws-other-crumbs {
+    display: none;
+  }
+}
+.ws-other {
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+.ws-empty {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 1rem 0;
+}
+.ws-empty p {
+  margin: 0;
+}
+.ws-readonly-list {
+  margin: 0.5rem 0 0;
+}
+.ws-readonly-list button,
+.ws-readonly-ring {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ws-readonly-list .ws-body-sub {
+  grid-column: 1;
+}
+.ws-readonly-ring {
+  display: grid;
+  min-height: 2.75rem;
+  align-content: center;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}

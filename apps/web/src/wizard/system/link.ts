@@ -216,10 +216,12 @@ export function orbitRangeAU(
   system: SystemInputs,
   planet: PlanetBody,
   mythMode: boolean,
+  /** False for another star's system: no planet there is the world being built. */
+  home = true,
 ): [number, number] {
   const lim = systemLimits(mythMode);
   let [lo, hi] = lim.semiMajorAU;
-  if (planet.id === system.hostId && lim.hostFlux) {
+  if (home && planet.id === system.hostId && lim.hostFlux) {
     const s = deriveSources(system);
     const k = Math.pow(1 - planet.eccentricity ** 2, 0.25);
     lo = Math.max(lo, Math.sqrt(s.luminosity / lim.hostFlux[1]) / k);

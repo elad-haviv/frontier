@@ -131,6 +131,7 @@ export function SpaceScreen({
   onSurface,
   onOpenCard,
   onOpenSky,
+  onOpenStarSystem,
 }: {
   session: WizardSession;
   state: SessionState;
@@ -139,6 +140,8 @@ export function SpaceScreen({
   onOpenCard: () => void;
   /** To the solar system's sky view, to see the stars as the world sees them. */
   onOpenSky: () => void;
+  /** Open the system of another star of the neighbourhood. */
+  onOpenStarSystem: (starId: string) => void;
 }) {
   const { inputs } = state;
   const space = useMemo(() => spaceOf(inputs), [inputs]);
@@ -172,7 +175,10 @@ export function SpaceScreen({
   const [bandFocus, setBandFocus] = useState(false);
   const [showHeights, setShowHeights] = useState(false);
   const [selObject, setSelObject] = useState("");
-  const [selStar, setSelStar] = useState("");
+  // `?star=<id>` (back from that star's system) opens with the star picked.
+  const [selStar, setSelStar] = useState(
+    () => new URLSearchParams(window.location.search).get("star") ?? "",
+  );
   const [filter, setFilter] = useState<StarFilter>(NO_FILTER);
   const [placing, setPlacing] = useState(false);
   const [cultureId, setCultureId] = useState("home");
@@ -805,6 +811,7 @@ export function SpaceScreen({
                 placing={placing}
                 onPlacing={setPlacing}
                 onSystem={onSystem}
+                onOpenSystem={onOpenStarSystem}
               />
             )}
             {stage === "objects" && (

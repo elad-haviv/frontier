@@ -452,8 +452,15 @@ const systemsRecord = z.unknown().transform((v): Record<string, z.infer<typeof s
   return out;
 });
 
-export const spaceSchema = z.object({
+const spaceObject = z.object({
   v: z.literal(SPACE_VERSION).catch(SPACE_VERSION),
+  /**
+   * Whether a star's mass and age have one home. Once a star has a system, the system's star is
+   * the source for both and the neighbourhood reads them from it. Records saved before had a
+   * copy in the star's own record too; the first read moves the copy into the system (see
+   * `unifyStarSystems`) and sets this.
+   */
+  unified: z.boolean().catch(false),
   /** Each "Make space" moves this on, so the next roll differs and is repeatable. */
   roll: z.number().int().catch(0),
   universe: section(universeSchema),
@@ -477,4 +484,35 @@ export const spaceSchema = z.object({
   /** Which stages "Make space" leaves alone. */
   locks: flagsRecord,
 });
+
+type SpaceRecord = z.output<typeof spaceObject>;
+
+/**
+ * Migrates a record saved when a neighbour star kept its mass and age twice (on the map and in its
+ * system). The map's copy was the only one the author could change, so it is the newer one: it goes
+ * into the system's star and is dropped from the map's record. Runs once (`unified`), so a later
+ * change to the system is never overwritten by a stale copy.
+ */
+export function unifyStarSystems(s: SpaceRecord): SpaceRecord {
+  if (s.unified) return s;
+  const clampMass = (m: number) => Math.min(500, Math.max(0.01, m));
+  for (const [id, sys] of Object.entries(s.systems)) {
+    const added = s.stars.added.find((a) => a.id === id);
+    const edit = s.stars.edits[id];
+    if (added) {
+      sys.star.massSolar = clampMass(added.massSolar);
+      sys.star.ageGyr = added.ageGyr;
+    } else if (edit) {
+      if (edit.massSolar !== undefined) sys.star.massSolar = clampMass(edit.massSolar);
+      if (edit.ageGyr !== undefined) sys.star.ageGyr = edit.ageGyr;
+      delete edit.massSolar;
+      delete edit.ageGyr;
+      if (Object.keys(edit).length === 0) delete s.stars.edits[id];
+    }
+  }
+  s.unified = true;
+  return s;
+}
+
+export const spaceSchema = spaceObject.transform(unifyStarSystems);
 export type SpaceInputs = z.infer<typeof spaceSchema>;

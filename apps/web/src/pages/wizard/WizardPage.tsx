@@ -1048,6 +1048,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
           setLevel("surface");
         }}
         onOpenSky={() => setParams({ level: "system", view: "sky" })}
+        onOpenStarSystem={(id) => setParams({ level: "system", star: id })}
       />
     );
   }
@@ -1055,14 +1056,20 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   if (level === "system") {
     return (
       <SystemScreen
-        key={`${params.get("stage") ?? ""}:${params.get("ref") ?? ""}`}
+        key={`${params.get("stage") ?? ""}:${params.get("ref") ?? ""}:${params.get("star") ?? ""}`}
         session={session}
         state={state}
+        starId={params.get("star")}
         startSky={params.get("view") === "sky"}
         startStage={params.get("stage")}
         startRef={params.get("ref")}
         onSurface={() => setLevel("surface")}
-        onSpace={() => setLevel("space")}
+        onSpace={() => {
+          // Back from another star's system: the Neighbourhood, with that star still picked.
+          const star = params.get("star");
+          if (star) setParams({ level: "space", stage: "stars", star });
+          else setLevel("space");
+        }}
         onEditSky={() => setParams({ level: "space", stage: "sky" })}
         onOpenCard={() => {
           pick("planet");

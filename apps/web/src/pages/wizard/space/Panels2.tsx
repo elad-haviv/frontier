@@ -86,8 +86,11 @@ export function StarsPanel({
   placing,
   onPlacing,
   onSystem,
+  onOpenSystem,
 }: PanelProps & {
   onSystem: () => void;
+  /** Open another star's system on the System screen. */
+  onOpenSystem: (starId: string) => void;
   selected: string;
   onSelect: (id: string) => void;
   filter: StarFilter;
@@ -309,6 +312,14 @@ export function StarsPanel({
             ) : sys ? (
               <>
                 <h5>Its system</h5>
+                <button
+                  type="button"
+                  className="ww-ghost"
+                  data-testid="open-star-system"
+                  onClick={() => onOpenSystem(star.id)}
+                >
+                  Open its system &rsaquo;
+                </button>
                 <ul className="sp-sentences" aria-label="Planets of this star">
                   {sys.planets.map((p) => (
                     <li key={p.id}>
@@ -322,9 +333,8 @@ export function StarsPanel({
                   </li>
                 </ul>
                 <p className="ws-hint">
-                  Made from this star's mass and age and the iron at home's place. You can read its
-                  planets here. Editing it as a full solar system comes later, because a world holds
-                  one solar system for now.
+                  Made from this star's mass and age and the iron at home's place. Its star's mass
+                  and age are kept in the system. Open it to change the star and its planets.
                 </p>
                 <button
                   type="button"
@@ -342,12 +352,23 @@ export function StarsPanel({
                 <button
                   type="button"
                   className="ww-ghost"
+                  data-testid="make-and-open-system"
+                  onClick={() => {
+                    change("Make a system", (s, d) => defineSystem(s, star, d.seed, d.mythMode));
+                    onOpenSystem(star.id);
+                  }}
+                >
+                  Make its system and open it &rsaquo;
+                </button>
+                <button
+                  type="button"
+                  className="ww-ghost"
                   data-testid="make-system"
                   onClick={() =>
                     change("Make a system", (s, d) => defineSystem(s, star, d.seed, d.mythMode))
                   }
                 >
-                  Make this star's system
+                  Make its system
                 </button>
               </>
             )}
@@ -386,7 +407,7 @@ export function StarsPanel({
       <ComingLater id="stars">
         brown dwarfs, white dwarfs and double stars in the neighbourhood, stars drawn from a density
         map of the whole galaxy rather than a bubble round home, the stars of a million-star view,
-        and opening another star's system to edit it like your own.
+        and changing the moons and belts of another star's system (shown there, not yet changed).
       </ComingLater>
     </div>
   );

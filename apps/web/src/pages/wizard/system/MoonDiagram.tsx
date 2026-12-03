@@ -43,7 +43,7 @@ export function MoonDiagram({
   selected: string;
   onSelect: (id: string) => void;
   /** A moon was dragged: its new distance in km. */
-  onDistance: (id: string, km: number) => void;
+  onDistance?: (id: string, km: number) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<string | null>(null);
@@ -97,11 +97,12 @@ export function MoonDiagram({
         const id = (e.target as Element).closest<SVGElement>("[data-moon]")?.dataset.moon;
         if (!id) return;
         onSelect(id);
+        if (!onDistance) return;
         drag.current = id;
         svg.current?.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
-        if (!drag.current) return;
+        if (!drag.current || !onDistance) return;
         const [x, y] = local(e);
         onDistance(drag.current, toKm(Math.hypot(x, y)));
       }}
@@ -156,7 +157,7 @@ export function MoonDiagram({
             No moons yet
           </text>
           <text className="ws-label" x={0} y={R0 + 30} textAnchor="middle">
-            Make moons from the seed, or add one by hand
+            {onDistance ? "Make moons from the seed, or add one by hand" : "This planet has none"}
           </text>
         </g>
       )}

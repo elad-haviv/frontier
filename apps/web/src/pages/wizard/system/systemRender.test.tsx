@@ -4,6 +4,13 @@ import { describe, expect, it } from "vitest";
 import { createEngine } from "../../../wizard/engine/index.ts";
 import { defaultInputs } from "../../../wizard/index.ts";
 import { addCompanion, editSystem, patchStar } from "../../../wizard/system/index.ts";
+import {
+  defineSystem,
+  editSpace,
+  makeContextOf,
+  makeStage,
+  neighbourhoodOf,
+} from "../../../wizard/space/index.ts";
 import { WizardSession, recordOf } from "../session.ts";
 import { SystemScreen } from "./SystemScreen.tsx";
 
@@ -64,6 +71,51 @@ describe("the system screen renders", () => {
     const out = html(s);
     expect(out).toContain("Second star");
     expect(out).toContain('data-body="companion"');
+    s.dispose();
+  });
+});
+
+describe("another star's system screen", () => {
+  const otherHtml = (s: WizardSession, starId: string) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <SystemScreen
+          session={s}
+          state={s.state}
+          starId={starId}
+          onSurface={() => undefined}
+          onSpace={() => undefined}
+          onOpenCard={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+  it("is titled for the star, says it is another star's, and leaves the home-only parts out", async () => {
+    const s = await session();
+    await s.edit("space", (d) => editSpace(d, (sp) => makeStage(sp, "stars", makeContextOf(d))));
+    const star = neighbourhoodOf(s.state.inputs.space!, makeContextOf(s.state.inputs))[3]!;
+    await s.edit("sys", (d) => editSpace(d, (sp) => defineSystem(sp, star, d.seed, false)));
+    const out = otherHtml(s, star.id);
+    expect(out).toContain(`Solar system of ${star.name}`);
+    expect(out).toContain('data-testid="other-star-note"');
+    expect(out).toContain("Nothing here changes Aldmere or its checks");
+    expect(out).toContain("Home world only");
+    expect(out).toContain("Back to the neighbourhood");
+    expect(out).not.toContain("this world");
+    expect(out).not.toContain("Generate system");
+    expect(out).not.toContain("Myth mode");
+    expect(out).not.toContain("Sky and calendar");
+    expect(out).not.toContain("Surface out of date");
+    s.dispose();
+  });
+
+  it("a star with no system says so and offers to make one", async () => {
+    const s = await session();
+    await s.edit("space", (d) => editSpace(d, (sp) => makeStage(sp, "stars", makeContextOf(d))));
+    const star = neighbourhoodOf(s.state.inputs.space!, makeContextOf(s.state.inputs))[3]!;
+    const out = otherHtml(s, star.id);
+    expect(out).toContain("This star has no system now.");
+    expect(out).toContain("Make its system");
     s.dispose();
   });
 });

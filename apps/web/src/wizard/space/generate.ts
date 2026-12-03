@@ -67,6 +67,10 @@ export function upstreamOf(space: SpaceInputs, stage: SpaceStageId, ctx: MakeCon
     space.stars.removed,
     space.stars.edits,
     space.stars.added,
+    // A star with a system takes its mass and age from the system's star.
+    Object.entries(space.systems)
+      .map(([id, sys]) => [id, sys.star.massSolar, sys.star.ageGyr] as const)
+      .sort((a, b) => a[0].localeCompare(b[0])),
   ];
   const withSystems = [starsKey, Object.keys(space.systems).sort()];
   switch (stage) {

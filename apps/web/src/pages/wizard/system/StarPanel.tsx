@@ -29,6 +29,7 @@ export function StarPanel({
   simple,
   change,
   which,
+  home = true,
 }: {
   inputs: WorldInputs;
   system: SystemInputs;
@@ -36,6 +37,8 @@ export function StarPanel({
   simple: boolean;
   change: Change;
   which: "star" | "companion";
+  /** False for another star's system: the myth switch is the whole world's, so it is left to home. */
+  home?: boolean;
 }) {
   const lim = systemLimits(inputs.mythMode);
   const seed = inputs.seed;
@@ -289,7 +292,7 @@ export function StarPanel({
       )}
       {!simple && which === "star" && c && <p className="ws-note">{sources.description}</p>}
 
-      {!simple && which === "star" && (
+      {home && !simple && which === "star" && (
         <label className="ww-check ws-lock">
           <input
             type="checkbox"
@@ -299,12 +302,14 @@ export function StarPanel({
           <span>Lock the star: Generate system leaves it alone</span>
         </label>
       )}
-      <Check
-        label="Myth mode"
-        checked={inputs.mythMode}
-        note="Physics limits off: any star, any orbit, any amount of light"
-        onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
-      />
+      {home && (
+        <Check
+          label="Myth mode"
+          checked={inputs.mythMode}
+          note="Physics limits off: any star, any orbit, any amount of light"
+          onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
+        />
+      )}
     </div>
   );
 }

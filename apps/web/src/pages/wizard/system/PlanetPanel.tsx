@@ -48,6 +48,8 @@ export function PlanetPanel({
   onRemoved,
   onAdd,
   onOpenCard,
+  home = true,
+  confirmRemove,
 }: {
   inputs: WorldInputs;
   system: SystemInputs;
@@ -61,17 +63,28 @@ export function PlanetPanel({
   onRemoved: () => void;
   onAdd: () => void;
   onOpenCard: () => void;
+  /**
+   * False for a planet of another star's system: none of them is the world being built, so there is
+   * no "this world", no planet card, no surface range on the orbit and no myth switch (that is the
+   * whole world's, set at home).
+   */
+  home?: boolean;
+  /** Asked before a planet that has moons or rings goes (another star's system only). */
+  confirmRemove?: (planetName: string, moons: number, rings: number) => Promise<boolean>;
 }) {
   const myth = inputs.mythMode;
   const seed = inputs.seed;
   const f = derivePlanet(system, planet, sources);
-  const isHost = planet.id === system.hostId;
+  const isHost = home && planet.id === system.hostId;
   const id = planet.id;
-  const [aLo, aHi] = orbitRangeAU(system, planet, myth);
+  const [aLo, aHi] = orbitRangeAU(system, planet, myth, home);
   const eMax = myth ? 0.95 : isHost ? 0.5 : 0.9;
   const [mLo, mHi] = myth ? [0.001, 20000] : MASS_RANGE[planet.type];
+  // In another star's system a step names the planet: "planet d distance".
+  const stepName = (label: string) =>
+    home ? label : `Planet ${planet.name || id} ${label.replace(/^planet /i, "").toLowerCase()}`;
   const set = (label: string, patch: Partial<PlanetBody>, key?: string) =>
-    change(label, (s) => patchPlanet(s, id, patch), key ? `${key}.${id}` : undefined);
+    change(stepName(label), (s) => patchPlanet(s, id, patch), key ? `${key}.${id}` : undefined);
   const rnd = (key: Parameters<typeof randomValue>[0]) => () =>
     randomValue(key, seed, system, planet);
   const warnings = warningsFor(system, id);
@@ -271,7 +284,7 @@ export function PlanetPanel({
           {!simple && (
             <>
               <div className="ws-actions">
-                {!isHost && (
+                {home && !isHost && (
                   <button
                     type="button"
                     className="ww-ghost"
@@ -295,8 +308,15 @@ export function PlanetPanel({
                       ? "This is the world you are building. Make another planet the world first."
                       : "Remove this planet"
                   }
-                  onClick={() => {
-                    change("Remove a planet", (s) => void removePlanet(s, id));
+                  onClick={async () => {
+                    const moons = system.moons.filter((m) => m.hostId === id).length;
+                    const rings = system.rings.filter((r) => r.hostId === id).length;
+                    if (!home && moons + rings > 0 && confirmRemove) {
+                      if (!(await confirmRemove(planet.name || id, moons, rings))) return;
+                    }
+                    change(home ? "Remove a planet" : stepName("Removed"), (s) => {
+                      removePlanet(s, id, !home);
+                    });
                     onRemoved();
                   }}
                 >
@@ -306,25 +326,31 @@ export function PlanetPanel({
                   <Icon icon={Plus} size="sm" /> Add a planet
                 </button>
               </div>
-              <p className="ws-note">
-                One world holds one surface for now: the planet marked &ldquo;this world&rdquo; is
-                the one the Surface level builds. Other planets are drawn here but have no surface
-                yet.
-              </p>
-              <label className="ww-check ws-lock">
-                <input
-                  type="checkbox"
-                  checked={system.locks.planets}
-                  onChange={() => change("Lock the planets", (s) => toggleStageLock(s, "planets"))}
-                />
-                <span>Lock the planets: Generate system leaves them alone</span>
-              </label>
+              {home && (
+                <>
+                  <p className="ws-note">
+                    One world holds one surface for now: the planet marked &ldquo;this world&rdquo;
+                    is the one the Surface level builds. Other planets are drawn here but have no
+                    surface yet.
+                  </p>
+                  <label className="ww-check ws-lock">
+                    <input
+                      type="checkbox"
+                      checked={system.locks.planets}
+                      onChange={() =>
+                        change("Lock the planets", (s) => toggleStageLock(s, "planets"))
+                      }
+                    />
+                    <span>Lock the planets: Generate system leaves them alone</span>
+                  </label>
+                </>
+              )}
             </>
           )}
         </>
       )}
 
-      {(simple || stage === "card") && (
+      {home && (simple || stage === "card") && (
         <>
           <Slider
             label="Axial tilt"
@@ -422,8 +448,8 @@ export function PlanetPanel({
             Without air: {tempWords(f.eqTempK)}
             {planet.eccentricity > 0.02 &&
               `, from ${tempWords(f.eqTempAphelionK)} to ${tempWords(f.eqTempPerihelionK)} over the year`}
-            . Air warms Earth&rsquo;s from −18 °C to about +15 °C; set this world&rsquo;s greenhouse
-            on the planet card.
+            . Air warms Earth&rsquo;s from −18 °C to about +15 °C
+            {home ? "; set this world\u2019s greenhouse on the planet card." : "."}
           </Fact>
           <Fact k="Moons">
             Moons can orbit out to: {kmWords(f.hillAU * 149597870.7)} (Earth&rsquo;s: 1.5 million
@@ -431,12 +457,14 @@ export function PlanetPanel({
           </Fact>
         </dl>
       )}
-      <Check
-        label="Myth mode"
-        checked={myth}
-        note="Physics limits off: any star, any orbit, any amount of light"
-        onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
-      />
+      {home && (
+        <Check
+          label="Myth mode"
+          checked={myth}
+          note="Physics limits off: any star, any orbit, any amount of light"
+          onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
+        />
+      )}
     </div>
   );
 }

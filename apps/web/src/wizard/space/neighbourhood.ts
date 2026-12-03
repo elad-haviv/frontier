@@ -202,6 +202,12 @@ function mergeEdit(s: NbStar, e: NbEdit): NbStar {
   return out;
 }
 
+/** A star with a system takes its mass and age from the system's star: the one source for both. */
+function fromSystem(space: SpaceInputs, s: NbStar): NbStar {
+  const sys = space.systems[s.id];
+  return sys ? { ...s, massSolar: sys.star.massSolar, ageGyr: sys.star.ageGyr } : s;
+}
+
 /**
  * Home and the stars around it, nearest first: those the seed made within the radius, minus those
  * the author removed, with their changes, plus those they added.
@@ -229,13 +235,19 @@ export function neighbourhoodOf(space: SpaceInputs, ctx: NeighbourContext): Neig
   for (const s of generated(space, ctx)) {
     if (removed.has(s.id)) continue;
     const e = space.stars.edits[s.id];
-    const merged = e ? mergeEdit(s, e) : s;
+    const merged = fromSystem(space, e ? mergeEdit(s, e) : s);
     out.push(
       make(merged, { defined: defined(s.id), home: false, added: false, edited: !!e }, e?.entry),
     );
   }
   for (const s of space.stars.added)
-    out.push(make(s, { defined: defined(s.id), home: false, added: true, edited: false }, s.entry));
+    out.push(
+      make(
+        fromSystem(space, s),
+        { defined: defined(s.id), home: false, added: true, edited: false },
+        s.entry,
+      ),
+    );
   const first = out.shift()!;
   out.sort((a, b) => a.distLy - b.distLy || a.id.localeCompare(b.id));
   return [first, ...out];

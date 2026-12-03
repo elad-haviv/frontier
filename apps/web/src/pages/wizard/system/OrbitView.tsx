@@ -50,6 +50,8 @@ export interface OrbitViewProps {
   onSelectSmall?: (id: string) => void;
   /** A belt's edge was dragged: which edge and its new distance in AU. */
   onBeltEdge?: (id: string, edge: "inner" | "outer", au: number) => void;
+  /** Mark the planet the world's surface is built on (false on another star's system). */
+  showHost?: boolean;
 }
 
 const starRadius = (mass: number) => 3 + 4.2 * Math.pow(Math.max(mass, 0.05), 0.35);
@@ -73,7 +75,7 @@ export function OrbitView(props: OrbitViewProps) {
 
   const hz = sources.habitableZoneAU;
   const frost = radiusOfAU(sources.frostLineAU, scale);
-  const hostId = system.hostId;
+  const hostId = props.showHost === false ? "" : system.hostId;
   const c = system.companion;
   const binary = c && sources.mode === "both" ? binaryPositions(sources, c, t) : null;
 
@@ -100,7 +102,7 @@ export function OrbitView(props: OrbitViewProps) {
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const handle = (e.target as Element).closest<SVGElement>("[data-handle]")?.dataset.handle;
-    if (handle) {
+    if (handle && props.onBeltEdge) {
       drag.current = `handle:${handle}`;
       svg.current?.setPointerCapture(e.pointerId);
       return;
@@ -240,7 +242,7 @@ export function OrbitView(props: OrbitViewProps) {
             <title>{beltLabel(system, b)}</title>
             {sel && (
               <>
-                {(["inner", "outer"] as const).map((edge) => {
+                {(props.onBeltEdge ? (["inner", "outer"] as const) : []).map((edge) => {
                   const r = radiusOfAU(edge === "inner" ? b.innerAU : b.outerAU, scale);
                   const a = -0.7;
                   return (

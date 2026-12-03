@@ -13,6 +13,7 @@ import { Link } from "../../../nav.tsx";
 import {
   type BuiltSystemStage,
   type PlanetBody,
+  type SystemInputs,
   PLANET_TYPE_NAMES,
   addPlanet,
   dateOf,
@@ -33,7 +34,19 @@ import {
   systemStageRows,
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
-import { skyCultures, skyFieldFor, spaceOf } from "../../../wizard/space/index.ts";
+import {
+  type NeighbourStar,
+  contextOf,
+  defineSystem,
+  editSpace,
+  editStarSystem,
+  neighbourhoodOf,
+  skyCultures,
+  skyFieldFor,
+  spaceOf,
+  starStepLabel,
+} from "../../../wizard/space/index.ts";
+import { useOptionalDialogs } from "../../../components/Dialogs.tsx";
 import type { WizardSession, SessionState } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
@@ -43,6 +56,7 @@ import { ClockPanel } from "./ClockPanel.tsx";
 import { MoonDiagram } from "./MoonDiagram.tsx";
 import { MoonsPanel } from "./MoonsPanel.tsx";
 import { OrbitView } from "./OrbitView.tsx";
+import { OtherMoons, OtherSmall, planetChoiceText } from "./OtherBodies.tsx";
 import { type Change } from "./Parts.tsx";
 import { PlanetPanel } from "./PlanetPanel.tsx";
 import { SkyBlock, useClockPlay, useSkyState } from "./SkyBlock.tsx";
@@ -84,17 +98,14 @@ function useReducedMotion(): boolean {
   return on;
 }
 
-export function SystemScreen({
-  session,
-  state,
-  onSurface,
-  onSpace,
-  onEditSky,
-  onOpenCard,
-  startSky = false,
-  startStage,
-  startRef,
-}: {
+/** Another star's system, as the screen is given it. */
+interface OtherStar {
+  id: string;
+  name: string;
+  system: SystemInputs;
+}
+
+interface ScreenProps {
   session: WizardSession;
   state: SessionState;
   /** Back to the surface level. */
@@ -110,9 +121,164 @@ export function SystemScreen({
   startRef?: string | null;
   /** To the surface level's planet card. */
   onOpenCard: () => void;
-}) {
+  /** Open the system of this other star of the neighbourhood (the home system when absent). */
+  starId?: string | null;
+}
+
+/**
+ * The solar-system screen: the home system, or (with `starId`) the system of another star of the
+ * neighbourhood, which is a full system record of its own that the home world never reads.
+ */
+export function SystemScreen(props: ScreenProps) {
+  const { starId, state, session, onSpace } = props;
   const { inputs } = state;
-  const system = useMemo(() => systemOf(inputs), [inputs]);
+  const star = useMemo<NeighbourStar | null>(
+    () =>
+      starId
+        ? (neighbourhoodOf(spaceOf(inputs), contextOf(inputs)).find((x) => x.id === starId) ?? null)
+        : null,
+    [starId, inputs],
+  );
+  if (!starId) return <SystemBody {...props} other={null} />;
+  const system = inputs.space?.systems[starId];
+  const name = star?.name ?? "this star";
+  if (!system) {
+    return (
+      <NoStarSystem session={session} state={state} name={name} star={star} onSpace={onSpace} />
+    );
+  }
+  return <SystemBody key={starId} {...props} other={{ id: starId, name, system }} />;
+}
+
+/** The breadcrumb of another star's system: Space, then the star. One "Space" button on a phone. */
+function OtherCrumbs({ name, onSpace }: { name: string; onSpace: () => void }) {
+  return (
+    <>
+      <button
+        type="button"
+        className="ww-back ww-back-btn ws-phone-back"
+        data-testid="back-to-space-phone"
+        onClick={onSpace}
+      >
+        &lsaquo; Space
+      </button>
+      <nav className="ww-crumbs ws-other-crumbs" aria-label="Where you are">
+        <ol>
+          <li>
+            <button
+              type="button"
+              className="ww-crumb"
+              title={`Back to the neighbourhood, with ${name} picked`}
+              onClick={onSpace}
+            >
+              Space
+            </button>
+          </li>
+          <li>
+            <b aria-current="page">{name}</b>
+          </li>
+        </ol>
+      </nav>
+    </>
+  );
+}
+
+/** A star whose system is gone (removed, or its making undone): say so and offer to make one. */
+function NoStarSystem({
+  session,
+  state,
+  name,
+  star,
+  onSpace,
+}: {
+  session: WizardSession;
+  state: SessionState;
+  name: string;
+  star: NeighbourStar | null;
+  onSpace: () => void;
+}) {
+  return (
+    <div className="ww ws" data-level="system" data-other="" data-planet-count={0}>
+      <div className="ws-page">
+        <header className="ws-head">
+          <div className="ws-nav">
+            <OtherCrumbs name={name} onSpace={onSpace} />
+          </div>
+          <div className="ws-title">
+            <h1 className="ws-h1">Solar system of {name}</h1>
+            <div className="ws-tools">
+              <div className="ww-undo">
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label="Undo"
+                  title={state.undoLabel ? `Undo ${state.undoLabel} (Ctrl+Z)` : "Undo (Ctrl+Z)"}
+                  disabled={!state.canUndo}
+                  onClick={() => void session.undo()}
+                >
+                  <Icon icon={Undo2} size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="ww-icon"
+                  aria-label="Redo"
+                  title="Redo (Ctrl+Shift+Z)"
+                  disabled={!state.canRedo}
+                  onClick={() => void session.redo()}
+                >
+                  <Icon icon={Redo2} size="sm" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+        <section className="ws-empty" data-testid="no-star-system">
+          <p>
+            {star ? "This star has no system now." : "This star is not in the neighbourhood now."}
+          </p>
+          {star && (
+            <button
+              type="button"
+              className="ww-ghost"
+              data-testid="make-star-system"
+              onClick={() =>
+                void session.edit(starStepLabel(name, "Make its system"), (d) =>
+                  editSpace(d, (sp) => defineSystem(sp, star, d.seed, d.mythMode)),
+                )
+              }
+            >
+              Make its system
+            </button>
+          )}
+          <button type="button" className="ww-ghost" onClick={onSpace}>
+            Back to Space
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SystemBody({
+  session,
+  state,
+  onSurface,
+  onSpace,
+  onEditSky,
+  onOpenCard,
+  startSky: startSkyProp = false,
+  startStage: startStageProp,
+  startRef: startRefProp,
+  other,
+}: ScreenProps & { other: OtherStar | null }) {
+  const { inputs } = state;
+  const isHome = other === null;
+  // Another star's system has no sky view or planet card, and is not opened from a "go to" link.
+  const startSky = isHome && startSkyProp;
+  const startStage = isHome ? startStageProp : null;
+  const startRef = isHome ? startRefProp : null;
+  const dialogs = useOptionalDialogs();
+  const system = useMemo(() => (other ? other.system : systemOf(inputs)), [inputs, other]);
   const sources = useMemo(() => deriveSources(system), [system]);
   const host = hostOf(system);
   const rows = systemStageRows(system);
@@ -142,13 +308,14 @@ export function SystemScreen({
   const reduced = useReducedMotion();
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const labelOf = (p: PlanetBody) => (p.id === system.hostId ? inputs.name : p.name || p.id);
+  const isWorld = (p: PlanetBody) => isHome && p.id === system.hostId;
+  const labelOf = (p: PlanetBody) => (isWorld(p) ? inputs.name : p.name || p.id);
   /** What a planet is called in a heading or a list: its name, or "planet g" while it is only a letter. */
-  const nameOf = (p: PlanetBody) =>
-    p.id === system.hostId ? inputs.name : planetSkyName(p.name || p.id);
+  const nameOf = (p: PlanetBody) => (isWorld(p) ? inputs.name : planetSkyName(p.name || p.id));
+  // The sky and the calendar are the home world's: another star's system has no clock here.
   const clock = useMemo(
-    () => deriveClock(system, system.hostId, inputs.seed, inputs.name),
-    [system, inputs.seed, inputs.name],
+    () => (isHome ? deriveClock(system, system.hostId, inputs.seed, inputs.name) : null),
+    [isHome, system, inputs.seed, inputs.name],
   );
   // The space level's stars, once its sky stage has been made; before that the old random field.
   const skyField = useMemo(() => skyFieldFor(inputs), [inputs]);
@@ -189,16 +356,36 @@ export function SystemScreen({
   }, [system, sources]);
 
   /** One undoable change; every change also moves the roll counter on, so Random gives a new value each time. */
-  const change: Change = (label, fn, key) =>
+  const change: Change = (label, fn, key) => {
+    if (!other) {
+      void session.edit(
+        label,
+        (d) =>
+          editSystem(d, (s) => {
+            fn(s, d);
+            s.seedOffset += 1;
+          }),
+        key,
+      );
+      return;
+    }
+    // Another star's system: only that system changes (no planet card, no tides, no surface), the
+    // step is named for the star, and a run of changes merges only within the same star.
+    const scoped = key?.startsWith("stroke:")
+      ? `stroke:${other.id}.${key.slice(7)}`
+      : key
+        ? `${other.id}.${key}`
+        : undefined;
     void session.edit(
-      label,
+      starStepLabel(other.name, label),
       (d) =>
-        editSystem(d, (s) => {
-          fn(s, d);
+        void editStarSystem(d, other.id, (s) => {
+          fn(s, { ...d });
           s.seedOffset += 1;
         }),
-      key,
+      scoped,
     );
+  };
 
   const select = (id: string) => {
     setSelected(id);
@@ -236,12 +423,23 @@ export function SystemScreen({
 
   const addAt = (at?: { aAU?: number; phaseDeg?: number }) => {
     let created = "";
-    void session.edit("Add a planet", (d) =>
-      editSystem(d, (s) => {
-        created = addPlanet(s, d.seed, at);
-        s.seedOffset += 1;
-      }),
-    );
+    if (other) {
+      void session.edit(
+        starStepLabel(other.name, "Add a planet"),
+        (d) =>
+          void editStarSystem(d, other.id, (s) => {
+            created = addPlanet(s, d.seed, at);
+            s.seedOffset += 1;
+          }),
+      );
+    } else {
+      void session.edit("Add a planet", (d) =>
+        editSystem(d, (s) => {
+          created = addPlanet(s, d.seed, at);
+          s.seedOffset += 1;
+        }),
+      );
+    }
     // The id is known once the edit has run (it runs at once).
     if (created) select(created);
     setStage("planets");
@@ -274,15 +472,30 @@ export function SystemScreen({
         <span className="ww-chip-word">{STATUS_WORDS[r.status]}</span>
       </span>
     );
-    if (!r.built) {
+    if (!r.built || (!isHome && (r.id === "card" || r.id === "clock"))) {
+      const homeOnly = r.built;
       return (
-        <li key={r.id} className="ww-stage is-later ws-stage" data-stage={r.id}>
-          <span className="ww-stage-pick" title="Comes in a later version">
+        <li
+          key={r.id}
+          className="ww-stage is-later ws-stage"
+          data-stage={r.id}
+          data-home-only={homeOnly ? "" : undefined}
+        >
+          <span
+            className="ww-stage-pick"
+            title={
+              homeOnly
+                ? "The planet card, the sky and the calendar are for the home world only"
+                : "Comes in a later version"
+            }
+          >
             <b className="ww-num" aria-hidden="true">
               {r.number}
             </b>
             <span className="ww-stage-title">{r.title}</span>
-            <span className="ww-chip is-later">Coming later</span>
+            <span className="ww-chip is-later">
+              {homeOnly ? "Home world only" : "Coming later"}
+            </span>
           </span>
         </li>
       );
@@ -315,9 +528,13 @@ export function SystemScreen({
             aria-pressed={r.locked}
             aria-label={`${r.locked ? "Unlock" : "Lock"} ${r.title}`}
             title={
-              r.locked
-                ? "Locked: Generate system leaves it alone"
-                : "Lock: Generate system leaves it alone"
+              isHome
+                ? r.locked
+                  ? "Locked: Generate system leaves it alone"
+                  : "Lock: Generate system leaves it alone"
+                : r.locked
+                  ? "Locked: kept as it is if this star's system is made again"
+                  : "Lock: keep it as it is if this star's system is made again"
             }
             onClick={() =>
               change(r.locked ? "Unlock a stage" : "Lock a stage", (s) =>
@@ -354,7 +571,7 @@ export function SystemScreen({
       label: labelOf(p),
       sub: `${PLANET_TYPE_NAMES[p.type]}, ${Number(p.semiMajorAU.toPrecision(3))} AU`,
       colour: planetColor(p),
-      ...(p.id === system.hostId ? { tag: "this world" } : {}),
+      ...(isWorld(p) ? { tag: "this world" } : {}),
     })),
   ];
   const stop = Math.max(
@@ -366,6 +583,7 @@ export function SystemScreen({
     <div
       className="ww ws"
       data-level="system"
+      data-other={other ? "" : undefined}
       data-simple={simple ? "" : undefined}
       data-planet-count={system.planets.length}
     >
@@ -375,62 +593,68 @@ export function SystemScreen({
             <Link to="/worlds" className="ww-back ws-back">
               &lsaquo; Worlds
             </Link>
-            <nav className="ww-crumbs" aria-label="Where you are">
-              <ol>
-                <li>
-                  <button
-                    type="button"
-                    className="ww-crumb"
-                    title="Open the space level: the galaxy, the stars round home and the planes"
-                    onClick={onSpace}
-                  >
-                    Space
-                  </button>
-                </li>
-                <li>
-                  <b aria-current="page">System</b>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    className="ww-crumb"
-                    title="Open the planet card"
-                    onClick={onOpenCard}
-                  >
-                    {inputs.name}
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="ww-crumb" onClick={onSurface}>
-                    Surface
-                  </button>
-                </li>
-              </ol>
-            </nav>
+            {other ? (
+              <OtherCrumbs name={other.name} onSpace={onSpace} />
+            ) : (
+              <nav className="ww-crumbs" aria-label="Where you are">
+                <ol>
+                  <li>
+                    <button
+                      type="button"
+                      className="ww-crumb"
+                      title="Open the space level: the galaxy, the stars round home and the planes"
+                      onClick={onSpace}
+                    >
+                      Space
+                    </button>
+                  </li>
+                  <li>
+                    <b aria-current="page">System</b>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className="ww-crumb"
+                      title="Open the planet card"
+                      onClick={onOpenCard}
+                    >
+                      {inputs.name}
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" className="ww-crumb" onClick={onSurface}>
+                      Surface
+                    </button>
+                  </li>
+                </ol>
+              </nav>
+            )}
           </div>
           <div className="ws-title">
-            <h1 className="ws-h1">Solar system of {inputs.name}</h1>
+            <h1 className="ws-h1">Solar system of {other ? other.name : inputs.name}</h1>
             <div className="ws-tools">
-              <button
-                type="button"
-                className="ww-ghost ws-generate"
-                disabled={allLocked}
-                title={
-                  allLocked
-                    ? "The star and the planets are locked"
-                    : "Make the star and the planets from the seed. Locked stages are left alone; this world keeps its own values."
-                }
-                onClick={generate}
-              >
-                <Icon icon={Dices} size="sm" /> Generate system
-              </button>
-              <LintBadge />
+              {isHome && (
+                <button
+                  type="button"
+                  className="ww-ghost ws-generate"
+                  disabled={allLocked}
+                  title={
+                    allLocked
+                      ? "The star and the planets are locked"
+                      : "Make the star and the planets from the seed. Locked stages are left alone; this world keeps its own values."
+                  }
+                  onClick={generate}
+                >
+                  <Icon icon={Dices} size="sm" /> Generate system
+                </button>
+              )}
+              {isHome && <LintBadge />}
               <div className="ww-undo">
                 <button
                   type="button"
                   className="ww-icon"
                   aria-label="Undo"
-                  title="Undo (Ctrl+Z)"
+                  title={state.undoLabel ? `Undo ${state.undoLabel} (Ctrl+Z)` : "Undo (Ctrl+Z)"}
                   disabled={!state.canUndo}
                   onClick={() => void session.undo()}
                 >
@@ -454,7 +678,13 @@ export function SystemScreen({
           </div>
         </header>
 
-        {staleN > 0 && (
+        {other && (
+          <p className="ws-other" role="note" data-testid="other-star-note">
+            This is the solar system of another star. Nothing here changes {inputs.name} or its
+            checks. Moons, rings and belts are shown but cannot be changed yet.
+          </p>
+        )}
+        {isHome && staleN > 0 && (
           <p className="ws-stale" role="status" data-testid="surface-stale">
             <span className="ws-stale-text">
               Surface out of date{staleWhy ? `: ${staleWhy.toLowerCase()}` : ""}.
@@ -515,20 +745,24 @@ export function SystemScreen({
                   onClick: () => pickStage("small"),
                   title: "Small bodies: asteroid belts and comets, drawn in the orbit view",
                 },
-                {
-                  id: "sky",
-                  text: (
-                    <>
-                      <span className="ws-tab-long">Sky and calendar</span>
-                      <span className="ws-tab-short" aria-hidden="true">
-                        Sky
-                      </span>
-                    </>
-                  ),
-                  on: stage === "clock",
-                  onClick: () => pickStage("clock"),
-                  title: "The sky from a place on this world, and its clock",
-                },
+                ...(isHome
+                  ? [
+                      {
+                        id: "sky",
+                        text: (
+                          <>
+                            <span className="ws-tab-long">Sky and calendar</span>
+                            <span className="ws-tab-short" aria-hidden="true">
+                              Sky
+                            </span>
+                          </>
+                        ),
+                        on: stage === "clock",
+                        onClick: () => pickStage("clock"),
+                        title: "The sky from a place on this world, and its clock",
+                      },
+                    ]
+                  : []),
               ]}
             />
             {stage === "clock" && clock ? (
@@ -555,24 +789,30 @@ export function SystemScreen({
                     hours={sky.hours}
                     selected={moonShown}
                     onSelect={setMoonSel}
-                    onDistance={(id, km) => {
-                      const m = system.moons.find((x) => x.id === id);
-                      if (!m) return;
-                      const v = Number(Math.max(100, km).toPrecision(4));
-                      if (v === m.semiMajorKm) return;
-                      change(
-                        "Moon distance",
-                        (sys) => patchMoon(sys, id, { semiMajorKm: v }),
-                        `stroke:system.moondist.${id}`,
-                      );
-                    }}
+                    {...(isHome
+                      ? {
+                          onDistance: (id: string, km: number) => {
+                            const m = system.moons.find((x) => x.id === id);
+                            if (!m) return;
+                            const v = Number(Math.max(100, km).toPrecision(4));
+                            if (v === m.semiMajorKm) return;
+                            change(
+                              "Moon distance",
+                              (sys) => patchMoon(sys, id, { semiMajorKm: v }),
+                              `stroke:system.moondist.${id}`,
+                            );
+                          },
+                        }
+                      : {})}
                   />
                 </div>
-                <p className="ws-hint">
-                  Drag a moon toward or away from the planet to change its distance. Where it is on
-                  its orbit follows the time set in the sky view (year{" "}
-                  {clock ? dateOf(clock, sky.hours).year : 1}).
-                </p>
+                {isHome && (
+                  <p className="ws-hint">
+                    Drag a moon toward or away from the planet to change its distance. Where it is
+                    on its orbit follows the time set in the sky view (year{" "}
+                    {clock ? dateOf(clock, sky.hours).year : 1}).
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -584,6 +824,7 @@ export function SystemScreen({
                     t={t}
                     selected={selected}
                     hostLabel={inputs.name}
+                    showHost={isHome}
                     unstable={unstable}
                     placing={placing}
                     labelOf={labelOf}
@@ -591,11 +832,11 @@ export function SystemScreen({
                     onDistance={(id, au) => {
                       const p = system.planets.find((x) => x.id === id);
                       if (!p) return;
-                      const [lo, hi] = orbitRangeAU(system, p, inputs.mythMode);
+                      const [lo, hi] = orbitRangeAU(system, p, inputs.mythMode, isHome);
                       const v = Number(Math.min(hi, Math.max(lo, au)).toPrecision(3));
                       if (v === p.semiMajorAU) return;
                       change(
-                        "Planet distance",
+                        isHome ? "Planet distance" : `Planet ${p.name || p.id} distance`,
                         (s) => patchPlanet(s, id, { semiMajorAU: v }),
                         `stroke:system.dist.${id}`,
                       );
@@ -606,18 +847,26 @@ export function SystemScreen({
                       setSmallSel(id);
                       setStage("small");
                     }}
-                    onBeltEdge={(id, edge, au) => {
-                      const b = system.belts.find((x) => x.id === id);
-                      if (!b) return;
-                      const v = Number(Math.max(0.005, au).toPrecision(3));
-                      if (v === (edge === "inner" ? b.innerAU : b.outerAU)) return;
-                      change(
-                        "Belt edge",
-                        (sys) =>
-                          patchBelt(sys, id, edge === "inner" ? { innerAU: v } : { outerAU: v }),
-                        `stroke:system.belt.${id}.${edge}`,
-                      );
-                    }}
+                    {...(isHome
+                      ? {
+                          onBeltEdge: (id: string, edge: "inner" | "outer", au: number) => {
+                            const b = system.belts.find((x) => x.id === id);
+                            if (!b) return;
+                            const v = Number(Math.max(0.005, au).toPrecision(3));
+                            if (v === (edge === "inner" ? b.innerAU : b.outerAU)) return;
+                            change(
+                              "Belt edge",
+                              (sys) =>
+                                patchBelt(
+                                  sys,
+                                  id,
+                                  edge === "inner" ? { innerAU: v } : { outerAU: v },
+                                ),
+                              `stroke:system.belt.${id}.${edge}`,
+                            );
+                          },
+                        }
+                      : {})}
                   />
                   <ul className="ws-keys" aria-label="Key to the picture">
                     <li>
@@ -626,9 +875,11 @@ export function SystemScreen({
                     <li>
                       <i className="ws-key-frost" aria-hidden="true" /> Frost line
                     </li>
-                    <li>
-                      <i className="ws-key-host" aria-hidden="true" /> This world
-                    </li>
+                    {isHome && (
+                      <li>
+                        <i className="ws-key-host" aria-hidden="true" /> This world
+                      </li>
+                    )}
                   </ul>
                 </div>
                 <div className="ws-strip" role="group" aria-label="Time and view">
@@ -763,7 +1014,32 @@ export function SystemScreen({
                         ? "4. Planet card"
                         : "3. Planets"}
             </h2>
-            {stage === "moons" ? (
+            {stage === "moons" && other ? (
+              <OtherMoons
+                key={moonHost.id}
+                system={system}
+                sources={sources}
+                planet={moonHost}
+                planetName={nameOf(moonHost)}
+                selId={moonShown}
+                onSelect={setMoonSel}
+                planetChoices={system.planets.map((p) => ({
+                  id: p.id,
+                  label: planetChoiceText(nameOf(p), p),
+                }))}
+                onPickPlanet={(id) => {
+                  setSelected(id);
+                  setMoonSel("");
+                }}
+              />
+            ) : stage === "small" && other ? (
+              <OtherSmall
+                system={system}
+                sources={sources}
+                selId={smallShown}
+                onSelect={setSmallSel}
+              />
+            ) : stage === "moons" ? (
               <MoonsPanel
                 key={moonHost.id}
                 inputs={inputs}
@@ -816,26 +1092,29 @@ export function SystemScreen({
                 simple={simple}
                 change={change}
                 which={selected === "companion" ? "companion" : "star"}
+                home={isHome}
               />
             ) : (
               <>
-                <Seg
-                  label="Part of the planet"
-                  items={[
-                    {
-                      id: "planets",
-                      text: "Orbit and size",
-                      on: stage !== "card",
-                      onClick: () => setStage("planets"),
-                    },
-                    {
-                      id: "card",
-                      text: "Planet card",
-                      on: stage === "card",
-                      onClick: () => setStage("card"),
-                    },
-                  ]}
-                />
+                {isHome && (
+                  <Seg
+                    label="Part of the planet"
+                    items={[
+                      {
+                        id: "planets",
+                        text: "Orbit and size",
+                        on: stage !== "card",
+                        onClick: () => setStage("planets"),
+                      },
+                      {
+                        id: "card",
+                        text: "Planet card",
+                        on: stage === "card",
+                        onClick: () => setStage("card"),
+                      },
+                    ]}
+                  />
+                )}
                 <PlanetPanel
                   key={planetSel.id}
                   inputs={inputs}
@@ -849,6 +1128,23 @@ export function SystemScreen({
                   onRemoved={() => setSelected(host.id)}
                   onAdd={() => addAt()}
                   onOpenCard={onOpenCard}
+                  home={isHome}
+                  {...(dialogs
+                    ? {
+                        confirmRemove: (name: string, moons: number, rings: number) =>
+                          dialogs.confirm({
+                            title: `Remove planet ${name}?`,
+                            body: `${[
+                              moons > 0 ? `${moons} ${moons === 1 ? "moon" : "moons"}` : "",
+                              rings > 0 ? `${rings === 1 ? "A ring" : `${rings} rings`}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" and ")} go with it. You can undo this.`,
+                            action: "Remove",
+                            danger: true,
+                          }),
+                      }
+                    : {})}
                 />
               </>
             )}

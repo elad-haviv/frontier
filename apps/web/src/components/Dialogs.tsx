@@ -52,6 +52,11 @@ export function useDialogs(): Dialogs {
   return dialogs;
 }
 
+/** The dialogs when there are any, else null (a screen drawn on its own, as in a test, asks nothing). */
+export function useOptionalDialogs(): Dialogs | null {
+  return useContext(Context);
+}
+
 /** What can take the focus inside a dialog, for keeping Tab inside it. */
 const FOCUSABLE = 'input, button, select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 
