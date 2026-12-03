@@ -625,8 +625,11 @@ export function MapView(props: MapViewProps) {
         moved: false,
       };
     } else press.current = null;
+    // Only a press on the map itself: one on the key or another control over the map is for that
+    // control, and never reaches the ground under it.
+    const onMap = e.target === e.currentTarget || e.target === canvas.current;
     groundPress.current =
-      onGround && !pick?.on && !paint?.on && pointers.current.size === 1 && e.button === 0
+      onGround && onMap && !pick?.on && !paint?.on && pointers.current.size === 1 && e.button === 0
         ? { x: e.clientX, y: e.clientY, moved: false }
         : null;
     if (paint?.on && pointers.current.size === 1 && (e.button === 0 || e.pointerType === "touch")) {

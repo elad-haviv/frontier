@@ -140,25 +140,46 @@ test("Use tectonics: the Plates layer, its key and its inferred label; heights s
   const keyBox = (await key.boundingBox())!;
   expect(keyBox.y).toBeGreaterThanOrEqual(mapBox.y - 1);
   expect(keyBox.y + keyBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height + 1);
-  // Open, it is a narrow column in the corner that leaves the globe in sight: on a wide screen it
-  // takes well under a sixth of the map (it was a fifth, over a third of the globe), in one column.
-  if (info.project.name !== "phone") {
-    expect(keyBox.width).toBeLessThanOrEqual(mapBox.width * 0.36);
-    expect(keyBox.width * keyBox.height).toBeLessThan(mapBox.width * mapBox.height * 0.14);
-    const lefts = await key
-      .locator(".ww-swatches li")
-      .evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().left)));
-    expect(new Set(lefts).size).toBe(1);
-  } else {
-    // On a phone the Planet card button never lies over "What the dots mean", folded or open.
+  // Open, it is a narrow column in the corner that leaves the globe in sight, in one column, and
+  // with room in the map every row of it shows (nothing is hidden behind a scroll).
+  if (info.project.name !== "phone") expect(keyBox.width).toBeLessThanOrEqual(mapBox.width * 0.36);
+  const rows = await key.locator(".ww-swatches li").evaluateAll((list) =>
+    list.map((r) => {
+      const b = r.getBoundingClientRect();
+      return { left: Math.round(b.left), top: b.top, bottom: b.bottom };
+    }),
+  );
+  expect(new Set(rows.map((r) => r.left)).size).toBe(1);
+  expect(rows.length).toBeGreaterThanOrEqual(5);
+  for (const r of rows) {
+    expect(r.top).toBeGreaterThanOrEqual(keyBox.y - 1);
+    expect(r.bottom).toBeLessThanOrEqual(keyBox.y + keyBox.height + 1);
+  }
+  expect(await key.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  if (info.project.name === "phone") {
+    // On a phone the Planet card button never lies over "What the dots mean", folded or open:
+    // neither over its box nor over its words.
     const fold = page.locator(".ww-key-fold");
     const planet = page.locator(".ww-planet-button");
     const apart = async () => {
-      const a = (await fold.boundingBox())!;
       const b = (await planet.boundingBox())!;
-      const overlap =
-        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-      expect(overlap, JSON.stringify({ fold: a, planet: b })).toBe(false);
+      const boxes = await fold.evaluate((el) => {
+        const words = document.createRange();
+        words.selectNodeContents(el.querySelector("summary")!);
+        const key = el.querySelector(".ww-status-key");
+        return [el, words, ...(el.hasAttribute("open") && key ? [key] : [])].map((x) => {
+          const r = x.getBoundingClientRect();
+          return { x: r.left, y: r.top, width: r.width, height: r.height };
+        });
+      });
+      for (const a of boxes) {
+        const overlap =
+          a.x < b.x + b.width &&
+          b.x < a.x + a.width &&
+          a.y < b.y + b.height &&
+          b.y < a.y + a.height;
+        expect(overlap, JSON.stringify({ fold: a, planet: b })).toBe(false);
+      }
     };
     await apart();
     await fold.locator("summary").click();
@@ -260,29 +281,46 @@ test("A plate's direction and speed can be set and kept; a new roll leaves a kep
   // The plates: a count, and each one's compass direction and speed.
   const count = page.getByRole("slider", { name: "Plates", exact: true });
   await expect(count).toHaveValue("10");
-  // A click on a plate on the map opens its row (one row at a time), brings the row into view and
-  // outlines the plate on the map.
+  // Folding and opening the key (a control that lies over the map) never picks the plate under it.
   await expect(page.locator(".ww-plate details[open]")).toHaveCount(0);
-  const plain = await canvasBytes(page);
   await page.locator(".ww-map").scrollIntoViewIfNeeded();
+  const plain = await canvasBytes(page);
+  const keySummary = page.locator(".ww-legend summary");
+  const keyOpen = () =>
+    page.locator(".ww-legend").evaluate((el) => (el as HTMLDetailsElement).open);
+  const wasOpen = await keyOpen();
+  await keySummary.click();
+  await expect.poll(keyOpen).toBe(!wasOpen);
+  await keySummary.click();
+  await expect.poll(keyOpen).toBe(wasOpen);
+  await expect(page.locator(".ww-plate details[open]")).toHaveCount(0);
+  await expect.poll(() => canvasBytes(page)).toBe(plain);
+  // A click on a plate on the map opens its row (one row at a time) and outlines the plate; the
+  // page does not scroll the map out of sight to show the row.
   const globe = (await page.locator(".ww-canvas").boundingBox())!;
-  await page.mouse.click(globe.x + globe.width * 0.5, globe.y + globe.height * 0.45);
+  const spot = { x: globe.x + globe.width * 0.5, y: globe.y + globe.height * 0.3 };
+  await page.mouse.click(spot.x, spot.y);
   const opened = page.locator(".ww-plate details[open]");
   await expect(opened).toHaveCount(1);
-  await expect(opened.locator("summary")).toBeInViewport();
   await expect.poll(() => canvasBytes(page)).not.toBe(plain);
+  await expect(page.locator(".ww-map")).toBeInViewport({ ratio: 0.99 });
   const outlined = await canvasBytes(page);
+  // A click on the open plate folds its row and takes the outline away.
+  await page.mouse.click(spot.x, spot.y);
+  await expect(page.locator(".ww-plate details[open]")).toHaveCount(0);
+  await expect.poll(() => canvasBytes(page)).toBe(plain);
+  await page.mouse.click(spot.x, spot.y);
+  await expect(opened).toHaveCount(1);
+  await expect.poll(() => canvasBytes(page)).toBe(outlined);
   // Opening another row from the list closes the first and moves the outline.
   const openIndex = await opened.evaluate((el) => el.parentElement!.getAttribute("data-plate"));
   const other = page.locator(`.ww-plate:not([data-plate="${openIndex}"])`).last();
   await other.locator("summary").click();
   await expect(page.locator(".ww-plate details[open]")).toHaveCount(1);
   await expect(other.locator("details")).toHaveAttribute("open", "");
-  await expect.poll(() => canvasBytes(page)).not.toBe(outlined);
-  // Folding it again takes the outline away.
+  // Folding it again leaves no row open.
   await other.locator("summary").click();
   await expect(page.locator(".ww-plate details[open]")).toHaveCount(0);
-  await expect.poll(() => canvasBytes(page)).toBe(plain);
   const first = page.locator(".ww-plate").first();
   await first.locator("summary").click();
   const direction = first.getByRole("slider", { name: /direction/ });

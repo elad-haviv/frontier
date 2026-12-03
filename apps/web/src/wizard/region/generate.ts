@@ -40,6 +40,7 @@ import { fertilityOf } from "../stages/civ/habitat.ts";
 import { MinHeap, Scratch, shortestPath, spreadFrom } from "../stages/civ/spatial.ts";
 import { foodFallback, landEdgeCosts, landMask } from "../stages/civ/terrain.ts";
 import type { FoodMaps } from "../stages/civ/types.ts";
+import { givenNamesOf } from "../features/model.ts";
 import { makeName } from "../features/names.ts";
 import { type SurfaceData, monthlyFrom, placesOf } from "../travel/world.ts";
 import type { TravelWorld } from "../travel/model.ts";
@@ -1420,6 +1421,8 @@ function surfaceNames(surface: SurfaceData, inputs: WorldInputs): Set<string> {
     add(f.props["name"]);
     add(inputs.featureMeta[f.id]?.name);
   }
+  // The names volcanoes show before the author stores one are in use too.
+  for (const name of givenNamesOf(surface.features, inputs).values()) add(name);
   for (const u of inputs.userFeatures) add(u.props["name"]);
   for (const m of Object.values(inputs.featureMeta)) add(m?.name);
   for (const r of inputs.regions) add(r.name);

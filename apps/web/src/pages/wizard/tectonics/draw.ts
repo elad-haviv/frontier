@@ -96,6 +96,21 @@ export function drawTectonics(
   ctx.lineWidth = unit * 2.4;
   for (const t of d.tracks) trace(ctx, t, mode, w, h, camera);
   ctx.setLineDash([]);
+  // The plate whose row is open in the panel: a thin white line just inside its edge, drawn before
+  // the boundaries so that they lie over it and keep their own patterns and colours.
+  for (const ring of d.outline) {
+    for (const run of screenRuns(ring, mode, w, h, camera)) {
+      const inside = offset(run, -unit * 4.5);
+      for (const [style, width] of [
+        ["rgba(10,12,16,0.7)", unit * 3.4],
+        ["rgba(255,255,255,0.95)", unit * 1.6],
+      ] as const) {
+        ctx.strokeStyle = style;
+        ctx.lineWidth = width;
+        stroke(ctx, inside);
+      }
+    }
+  }
   for (const l of d.lines) {
     const runs = screenRuns(l.points, mode, w, h, camera);
     const colour = css(BOUNDARY_RGB[l.kind]);
@@ -154,16 +169,6 @@ export function drawTectonics(
         });
       }
     }
-  }
-  // The plate whose row is open in the panel: a white line with a dark edge round it, over the
-  // boundaries (which keep their own patterns under it) and under the arrows.
-  for (const [style, width] of [
-    ["rgba(10,12,16,0.85)", unit * 5.5],
-    ["rgba(255,255,255,0.95)", unit * 2.6],
-  ] as const) {
-    ctx.strokeStyle = style;
-    ctx.lineWidth = width;
-    for (const ring of d.outline) trace(ctx, ring, mode, w, h, camera);
   }
   for (const a of d.arrows) {
     const from = project(mode, a.position, w, h, camera);

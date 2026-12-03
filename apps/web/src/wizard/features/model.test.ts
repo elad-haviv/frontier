@@ -16,7 +16,7 @@ import {
   depositLine,
   describe as describeKind,
   detailLine,
-  givenName,
+  givenNamesOf,
   groupRows,
   hiddenOf,
   kindOfId,
@@ -158,21 +158,54 @@ describe("volcanoes are named from the start", () => {
     expect(w.name).not.toBe(v.name);
     // Other landmarks still wait for the Name button.
     expect(rows.find((r) => r.id === A.id)!.name).toBeNull();
-    // The same world gives the same names; another seed gives others.
-    expect(rowsOf([V, W], inputs()).map((r) => r.name)).toEqual([v.name, w.name]);
+    // The same world gives the same names, whatever order the list is in; another seed gives others.
+    expect(rowsOf([W, V], inputs()).map((r) => r.name)).toEqual([w.name, v.name]);
     expect(rowsOf([V], defaultInputs(6, "t"))[0]!.name).not.toBe(v.name);
-    expect(givenName(inputs(), V.id, "volcano")).toBe(v.name);
-    expect(givenName(inputs(), A.id, "range")).toBeNull();
+    expect(givenNamesOf([V, W, A], inputs())).toEqual(
+      new Map([
+        [V.id, v.name],
+        [W.id, w.name],
+      ]),
+    );
   });
 
-  it("is the name the Name button makes first, so nothing is stored and a saved world is unchanged", () => {
+  it("stores nothing, and the first press of Name keeps the very name that was shown", () => {
     const before = inputs();
     const kept = JSON.stringify(before);
-    const shown = rowsOf([V], before)[0]!.name;
+    const row = rowsOf([V], before)[0]!;
     expect(JSON.stringify(before)).toBe(kept);
     expect(before.featureMeta[V.id]).toBeUndefined();
-    const named = edit((d) => void nameOne(d, { id: V.id, kind: "volcano", name: null }));
-    expect(named.featureMeta[V.id]!.name).toBe(shown);
+    expect(row.name).not.toBeNull();
+    // The row as the list shows it, name and all, is what the button is given.
+    const named = updateInputs(before, (d) => void nameOne(d, row, [row]));
+    expect(named.featureMeta[V.id]!.name).toBe(row.name);
+    expect(rowsOf([V], named)[0]!.name).toBe(row.name);
+    // The second press makes another name.
+    const again = updateInputs(named, (d) => void nameOne(d, rowsOf([V], d)[0]!));
+    expect(again.featureMeta[V.id]!.name).not.toBe(row.name);
+    expect(again.featureMeta[V.id]!.nameRoll).toBe(1);
+  });
+
+  it("never shares a name with another place: stored, made by a stage, or another volcano's", () => {
+    const alone = rowsOf([V], inputs())[0]!.name!;
+    // Another place already has that name stored: the volcano takes its next one.
+    const clash = edit((d) => setNameIn(d, A.id, alone));
+    const moved = rowsOf([V, A], clash).find((r) => r.id === V.id)!.name!;
+    expect(moved).not.toBe(alone);
+    // A stage made that name (a town): the same.
+    const town = point("settlement-cccccccc", "settlement", [0, 0, 1], { name: alone });
+    expect(rowsOf([V, town], inputs()).find((r) => r.id === V.id)!.name).not.toBe(alone);
+    // A new name made by the button avoids a volcano's name that is only on show.
+    const rows = rowsOf([V, A], inputs());
+    for (let k = 0; k < 40; k++) {
+      const one = updateInputs(inputs(), (d) => {
+        d.seed = k;
+        nameOne(d, { id: A.id, kind: "volcano", name: null }, [{ name: "taken" }]);
+      });
+      const shown = rowsOf([V], one)[0]!.name;
+      expect(one.featureMeta[A.id]!.name).not.toBe(shown);
+    }
+    expect(new Set(rows.map((r) => r.name)).size).toBe(rows.length);
   });
 
   it("follows the name flavour, gives way to the author's name, and comes back when that is cleared", () => {
@@ -183,9 +216,6 @@ describe("volcanoes are named from the start", () => {
     expect(rowsOf([V], own)[0]!.name).toBe("Old Smoky");
     const cleared = updateInputs(own, (d) => setNameIn(d, V.id, ""));
     expect(rowsOf([V], cleared)[0]!.name).toBe(base);
-    // Name pressed on a volcano that shows its first name gives another one.
-    const again = edit((d) => void nameOne(d, rowsOf([V], d)[0]!));
-    expect(again.featureMeta[V.id]!.name).not.toBe(base);
     expect(unnamedCount(rowsOf([V, A], inputs()))).toBe(1);
   });
 

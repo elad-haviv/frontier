@@ -191,7 +191,31 @@ export function plateAt(frame: Frame | null, step: number | null, at: Vec3): num
   return typeof index === "number" ? index : null;
 }
 
-/** The edge of one plate at a step of the timeline, as closed rings to draw over the map. */
+/**
+ * A closed ring made smooth. The rings run along the edges of the grid's cells, in steps; taking
+ * the middle of every side turns a run of steps into a straight line, and one round of cutting the
+ * corners rounds what is left. The last point is the first again.
+ */
+export function smoothRing(ring: readonly Vec3[]): Vec3[] {
+  const unit = (v: Vec3): Vec3 => {
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / len, v[1] / len, v[2] / len];
+  };
+  const mix = (a: Vec3, b: Vec3, t: number): Vec3 =>
+    unit([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+  if (ring.length < 4) return [...ring, ring[0]!];
+  const mids = ring.map((p, i) => mix(p, ring[(i + 1) % ring.length]!, 0.5));
+  const out: Vec3[] = [];
+  for (let i = 0; i < mids.length; i++) {
+    const a = mids[i]!;
+    const b = mids[(i + 1) % mids.length]!;
+    out.push(mix(a, b, 0.25), mix(a, b, 0.75));
+  }
+  out.push(out[0]!);
+  return out;
+}
+
+/** The edge of one plate at a step of the timeline, as smooth closed rings to draw over the map. */
 export function plateOutline(frame: Frame | null, step: number | null, index: number): Vec3[][] {
   if (!frame) return [];
   const map = plateMapAt(frame, step);
@@ -200,7 +224,28 @@ export function plateOutline(frame: Frame | null, step: number | null, index: nu
   const cells: number[] = [];
   for (let i = 0; i < grid.count; i++) if (map[i] === index) cells.push(i);
   if (cells.length === 0) return [];
-  return outlineOfCells(grid, cells).map((ring) => [...ring, ring[0]!]);
+  return outlineOfCells(grid, cells).map(smoothRing);
+}
+
+/**
+ * How far to scroll so that a plate's row, just opened, is in view: the least that shows it (its
+ * top wins when it is taller than the view), or 0 when that would push any of the map out of
+ * sight. The map matters only when it scrolls with the row (`map` is null when the panel scrolls
+ * by itself): a click on the map must leave the map, and the outline just drawn on it, on screen.
+ * All values are tops and bottoms on the screen; `view` is the part of the scroller that is seen.
+ */
+export function rowScroll(
+  row: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+  map: { top: number; bottom: number } | null,
+): number {
+  let by = 0;
+  if (row.top < view.top) by = row.top - view.top;
+  else if (row.bottom > view.bottom) by = Math.min(row.bottom - view.bottom, row.top - view.top);
+  if (by === 0 || !map) return by;
+  const top = map.top - by;
+  const bottom = map.bottom - by;
+  return top >= view.top - 1 && bottom <= view.bottom + 1 ? by : 0;
 }
 
 /**
@@ -208,11 +253,7 @@ export function plateOutline(frame: Frame | null, step: number | null, index: nu
  * features; an earlier step works the boundaries out again from that step's plate map, with the
  * plates' motions (which do not change over the history).
  */
-export function tectonicsDraw(
-  frame: Frame | null,
-  step: number | null,
-  openPlate: number | null = null,
-): TectonicsDraw {
+export function tectonicsDraw(frame: Frame | null, step: number | null): TectonicsDraw {
   if (!frame) return NO_TECTONICS;
   const plates = platesOfFrame(frame);
   if (plates.length === 0) return NO_TECTONICS;
@@ -303,8 +344,9 @@ export function tectonicsDraw(
         f.kind === "hotspot-track" && f.geom === "path" ? [f.points] : [],
       )
     : [];
-  const outline = openPlate === null ? [] : plateOutline(frame, step, openPlate);
-  return { lines, arrows, hotspots, tracks, outline };
+  // The open plate's outline is added by the page (see `plateOutline`), so opening a row does not
+  // work the boundaries out again.
+  return { lines, arrows, hotspots, tracks, outline: [] };
 }
 
 export { SNAPSHOT_STEPS };

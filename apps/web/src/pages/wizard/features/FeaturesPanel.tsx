@@ -344,7 +344,7 @@ function FeatureDetail({
           type="button"
           className="ww-ghost"
           title={row.name ? "Another name" : "Make a name"}
-          onClick={() => void session.edit("Name a place", (d) => void nameOne(d, row))}
+          onClick={() => void session.edit("Name a place", (d) => void nameOne(d, row, data.rows))}
         >
           <Icon icon={Dices} size="sm" /> Name
         </button>

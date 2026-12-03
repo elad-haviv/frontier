@@ -211,27 +211,50 @@ const madeName = (props: Record<string, unknown>): string | null =>
 const NAMED_FROM_THE_START = new Set(["volcano"]);
 
 /**
- * The name a volcano has before the author gives it one: the one the Name button would make first,
- * from the world's seed and the volcano's stable id. It is worked out when the list is made and
- * never stored, so a world saved before volcanoes had names gets them with nothing else changed,
- * and the same world always shows the same names.
+ * The names volcanoes have before the author gives them one, by feature id: for each, the name the
+ * Name button would make first, from the world's seed and the volcano's stable id. They are worked
+ * out when the list is made and never stored, so a world saved before volcanoes had names gets
+ * them with nothing else changed, and the same world always shows the same names. No two places
+ * share a name: a made name steps aside for every name already stored or made by a stage, and for
+ * the volcanoes before it (in the order of their ids, so the order of the list does not matter).
  */
-export function givenName(
-  inputs: Pick<WorldInputs, "seed" | "stages" | "featureMeta">,
-  id: string,
-  kind: string,
-): string | null {
-  if (!NAMED_FROM_THE_START.has(kind)) return null;
+export function givenNamesOf(
+  features: readonly Pick<Feature, "id" | "kind" | "props">[],
+  inputs: Pick<WorldInputs, "seed" | "stages" | "featureMeta"> &
+    Partial<Pick<WorldInputs, "userFeatures">>,
+): Map<string, string> {
+  const out = new Map<string, string>();
   // Lists built without the whole of the inputs (some tests) have no seed to make a name from.
   const flavour = inputs.stages?.landmarks?.nameFlavour;
-  if (typeof inputs.seed !== "number" || !flavour) return null;
-  return makeName({
-    seed: inputs.seed,
-    id,
-    kind,
-    flavour,
-    roll: inputs.featureMeta[id]?.nameRoll ?? 0,
-  });
+  if (typeof inputs.seed !== "number" || !flavour) return out;
+  const stored = (id: string): string => inputs.featureMeta[id]?.name?.trim() ?? "";
+  const wanting = features
+    .filter((f) => NAMED_FROM_THE_START.has(f.kind) && !stored(f.id) && !madeName(f.props))
+    .map((f) => ({ id: f.id, kind: f.kind }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (wanting.length === 0) return out;
+  const taken = namesInUse(inputs);
+  for (const f of features) {
+    const made = madeName(f.props);
+    if (made) taken.add(made.toLowerCase());
+  }
+  for (const u of inputs.userFeatures ?? []) {
+    const made = madeName(u.props);
+    if (made) taken.add(made.toLowerCase());
+  }
+  for (const f of wanting) {
+    const name = makeName({
+      seed: inputs.seed,
+      id: f.id,
+      kind: f.kind,
+      flavour,
+      roll: inputs.featureMeta[f.id]?.nameRoll ?? 0,
+      taken,
+    });
+    taken.add(name.toLowerCase());
+    out.set(f.id, name);
+  }
+  return out;
 }
 
 /**
@@ -240,6 +263,7 @@ export function givenName(
  */
 export function rowsOf(features: readonly Feature[], inputs: WorldInputs): FeatureRow[] {
   const locked = new Set(inputs.locks.flatMap((l) => (l.kind === "feature" ? [l.featureId] : [])));
+  const given = givenNamesOf(features, inputs);
   const row = (
     id: string,
     kind: string,
@@ -251,9 +275,7 @@ export function rowsOf(features: readonly Feature[], inputs: WorldInputs): Featu
     span?: FeatureRow["span"],
   ): FeatureRow => {
     const meta = inputs.featureMeta[id];
-    const name = meta?.name?.trim()
-      ? meta.name.trim()
-      : (madeName(props) ?? givenName(inputs, id, kind));
+    const name = meta?.name?.trim() ? meta.name.trim() : (madeName(props) ?? given.get(id) ?? null);
     return {
       id,
       kind,
@@ -382,27 +404,41 @@ function setMeta(d: WorldInputs, id: string, meta: WorldInputs["featureMeta"][st
   else d.featureMeta[id] = meta;
 }
 
-/** Every name now in use, lower case, so a new name can avoid them. */
-export const namesInUse = (inputs: WorldInputs): Set<string> =>
+/** Every name the author has stored, lower case, so a new name can avoid them. */
+export const namesInUse = (inputs: Pick<WorldInputs, "featureMeta">): Set<string> =>
   new Set(Object.values(inputs.featureMeta).flatMap((m) => (m.name ? [m.name.toLowerCase()] : [])));
 
 /**
  * Makes the Name button's name for a feature: the first roll when it has no name, the next roll
  * when it has one (so pressing again gives another). Returns the name.
+ *
+ * A volcano shows a made name before anything is stored. The first press on it stores the very
+ * name that was on show, so the name the author saw is the one that is kept; the next press makes
+ * another. `rows` are the places of the list, whose names on show (stored or not) a new name
+ * avoids.
  */
 export function nameOne(
   d: WorldInputs,
   row: Pick<FeatureRow, "id" | "kind" | "name"> & { props?: Record<string, unknown> },
+  rows: readonly Pick<FeatureRow, "name">[] = [],
 ): string {
   const meta = { ...d.featureMeta[row.id] };
+  if (!meta.name?.trim() && row.name && NAMED_FROM_THE_START.has(row.kind)) {
+    meta.name = row.name;
+    meta.nameRoll = meta.nameRoll ?? 0;
+    setMeta(d, row.id, meta);
+    return row.name;
+  }
   const roll = row.name ? (meta.nameRoll ?? 0) + 1 : (meta.nameRoll ?? 0);
+  const taken = namesInUse(d);
+  for (const r of rows) if (r.name) taken.add(r.name.toLowerCase());
   const name = makeName({
     seed: d.seed,
     id: row.id,
     kind: row.kind,
     flavour: d.stages.landmarks.nameFlavour,
     roll,
-    taken: namesInUse(d),
+    taken,
     ...(typeof row.props?.["form"] === "string" ? { form: row.props["form"] } : {}),
   });
   meta.name = name;
@@ -416,7 +452,7 @@ export function nameAllIn(d: WorldInputs, rows: readonly FeatureRow[]): number {
   let n = 0;
   for (const r of rows) {
     if (r.name || SKIP_NAMING.has(r.kind)) continue;
-    nameOne(d, r);
+    nameOne(d, r, rows);
     n++;
   }
   return n;

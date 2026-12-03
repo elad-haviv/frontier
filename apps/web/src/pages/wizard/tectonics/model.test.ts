@@ -36,6 +36,8 @@ import {
   plateAt,
   plateLabel,
   plateOutline,
+  rowScroll,
+  smoothRing,
   platesOfFrame,
   presentStep,
   snapshotCount,
@@ -116,14 +118,50 @@ describe("the screen's tectonics", () => {
     expect(JSON.stringify(plateOutline(f, 0, plates[2]!.index))).not.toBe(
       JSON.stringify(plateOutline(f, null, plates[2]!.index)),
     );
-    // No row open: nothing is outlined. A row open: its plate is, and nothing else changes.
-    const plain = tectonicsDraw(f, null);
-    const open = tectonicsDraw(f, null, plates[2]!.index);
-    expect(plain.outline).toEqual([]);
-    expect(open.outline).toEqual(plateOutline(f, null, plates[2]!.index));
-    expect(open.lines).toEqual(plain.lines);
+    // The draw of the boundaries carries no outline of its own: the page adds the open plate's.
+    expect(tectonicsDraw(f, null).outline).toEqual([]);
     expect(plateAt(null, null, [0, 0, 1])).toBeNull();
     expect(plateOutline(f, null, 99)).toEqual([]);
+  });
+
+  it("smooths an outline: a run of steps becomes a straight line, and the ring stays closed", () => {
+    // A staircase of unit steps round a small square patch of the sphere, near the pole.
+    const stairs: [number, number, number][] = [];
+    const at = (x: number, y: number): [number, number, number] => {
+      const len = Math.hypot(x, y, 1);
+      return [x / len, y / len, 1 / len];
+    };
+    for (let k = 0; k < 6; k++) stairs.push(at(k * 0.01, k * 0.01), at((k + 1) * 0.01, k * 0.01));
+    stairs.push(at(0.06, 0.2), at(0, 0.2));
+    const smooth = smoothRing(stairs);
+    expect(smooth[smooth.length - 1]).toEqual(smooth[0]);
+    for (const p of smooth) expect(Math.hypot(...p)).toBeCloseTo(1, 9);
+    // Along the staircase the smoothed points lie on one line (x - y is the same for all), where
+    // the raw corners swing a whole step from side to side.
+    const along = smooth
+      .map((p) => [p[0] / p[2], p[1] / p[2]] as const)
+      .filter(([x, y]) => x > 0.012 && x < 0.048 && y < 0.05);
+    expect(along.length).toBeGreaterThan(6);
+    const side = along.map(([x, y]) => x - y);
+    expect(Math.max(...side) - Math.min(...side)).toBeLessThan(0.0005);
+    const raw = stairs.slice(2, 10).map((p) => p[0] / p[2] - p[1] / p[2]);
+    expect(Math.max(...raw) - Math.min(...raw)).toBeGreaterThan(0.009);
+  });
+
+  it("brings an opened row into view only when the map stays in sight", () => {
+    const view = { top: 0, bottom: 800 };
+    // In view already: nothing to do.
+    expect(rowScroll({ top: 300, bottom: 500 }, view, { top: 10, bottom: 400 })).toBe(0);
+    // Below the fold, and the map scrolls with it: showing the row would cut the map, so stay.
+    expect(rowScroll({ top: 900, bottom: 1300 }, view, { top: 10, bottom: 426 })).toBe(0);
+    // A little below the fold with room above the map: scroll just enough.
+    expect(rowScroll({ top: 700, bottom: 840 }, view, { top: 60, bottom: 476 })).toBe(40);
+    expect(rowScroll({ top: 700, bottom: 840 }, view, { top: 30, bottom: 446 })).toBe(0);
+    // The panel scrolls by itself (the map is not inside it): the row is always shown.
+    expect(rowScroll({ top: 900, bottom: 1300 }, view, null)).toBe(500);
+    expect(rowScroll({ top: -120, bottom: 80 }, view, null)).toBe(-120);
+    // A row taller than the view shows its top.
+    expect(rowScroll({ top: 400, bottom: 1500 }, view, null)).toBe(400);
   });
 
   it("is a layer with a key, shown where there is data, and drawn from the plates and their crust", async () => {
