@@ -705,7 +705,9 @@ describe("fifth review: eclipse wording, the length of the year, the month calen
       for (const b of bands) {
         expect(b.shadowInner).toHaveLength(97);
         expect(b.shadowOuter).toHaveLength(97);
-        for (const k of [...b.shadowInner, ...b.shadowOuter]) {
+        // One more for the middle of each of the 96 pieces.
+        expect(b.shadowMid).toHaveLength(96);
+        for (const k of [...b.shadowInner, ...b.shadowOuter, ...b.shadowMid]) {
           expect(k).toBeGreaterThanOrEqual(0);
           expect(k).toBeLessThanOrEqual(1);
           if (k > 0 && k < 1) soft++;

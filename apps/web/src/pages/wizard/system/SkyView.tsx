@@ -4,7 +4,7 @@
  * stars; or a close-up on the sun or a moon at true size, where an eclipse can be watched. The
  * picture is for the eye; the list under it says the same in words, and the time control moves it.
  */
-import { useMemo } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   type SkyDisc,
   type SkyMoon,
@@ -69,23 +69,33 @@ export function clipAboveHorizon(poly: Pt[], horizonY: number): Pt[] {
   return out;
 }
 
-/** How many steps of darkness the shadow's soft edge is drawn in. */
-const SHADE_STEPS = 16;
 /** How finely a piece that the shadow's edge crosses is cut, along the ring and across it. */
 const CUT_ALONG = 10;
 const CUT_ACROSS = 6;
+/**
+ * How far past a strip's edges its part of the shadow's shape reaches, in strip widths: well past
+ * the ring's two rims, and only over the gap to the next strip elsewhere (further would paint
+ * over the next strip's own edge of the shadow).
+ */
+const REACH_RIM = 0.8;
+const REACH_GAP = 0.2;
+/** How much the shadow's shape is blurred, in the picture's units: its feathered edge. */
+export const SHADOW_BLUR = 2.4;
 
 /**
- * The ring as screen paths for each strip: the pieces in full light, those in the planet's full
- * shadow, and the pieces along the shadow's edge by how dark they are (`k`, between 0 and 1). The
- * edge follows the shadow's own shape: a piece it crosses is cut small and each bit takes the
- * darkness at its own middle, so the edge slants and fades instead of ending in a straight cut.
- * Ends run down to the horizon.
+ * The ring as screen paths: each strip whole (`d`, ends run down to the horizon), and one shape for
+ * the part of the ring in the planet's shadow. The picture draws the strips and dims them through
+ * that shape, blurred, so the shadow's edge is one smooth feathered line with no tiles in it.
+ *
+ * The shape follows the shadow's own edge: a piece the edge crosses is cut small and each bit is
+ * in or out by the darkness at its own middle, so the edge slants across the ring instead of
+ * ending in a straight cut. The shape reaches a little past each strip's edges, so the blur does
+ * not let light in along the rims of the ring and of its gaps.
  */
 export function ringShapes(
   ring: SkyRing,
   az0: number,
-): { from: number; to: number; lit: string; dark: string; soft: { k: number; d: string }[] }[] {
+): { strips: { from: number; to: number; d: string }[]; shadow: string } {
   const inView = (p: SkyPoint) => Math.abs(wrap180(p.az - az0)) < 100;
   const fmt = (poly: Pt[]) =>
     poly.length < 3
@@ -95,10 +105,12 @@ export function ringShapes(
     a[0] + (b[0] - a[0]) * t,
     a[1] + (b[1] - a[1]) * t,
   ];
-  return ring.bands.map((band) => {
-    let lit = "";
-    let dark = "";
-    const soft = new Map<number, string>();
+  let shadow = "";
+  const strips = ring.bands.map((band, n) => {
+    // Across the strip, `v` runs from the outer edge (0) to the inner one (1).
+    const lo = -(n === ring.bands.length - 1 ? REACH_RIM : REACH_GAP);
+    const hi = 1 + (n === 0 ? REACH_RIM : REACH_GAP);
+    let d = "";
     for (let i = 0; i < band.inner.length - 1; i++) {
       const ps = [band.outer[i], band.outer[i + 1], band.inner[i + 1], band.inner[i]] as SkyPoint[];
       if (ps.some((p) => Math.abs(wrap180(p.az - ps[0]!.az)) > 45)) continue;
@@ -108,8 +120,10 @@ export function ringShapes(
         x0 + wrap180(p.az - ps[0]!.az) * PER_DEG,
         (ALT_TOP - p.alt) * PER_DEG,
       ]);
-      // How dark the four corners are, in the corners' order. A sky made before the strips had
-      // their own shadow falls back on the ring's one yes-or-no for the whole piece.
+      d += fmt(clipAboveHorizon(poly, HORIZON_Y));
+      // How dark the four corners are, in the corners' order, and the piece's middle (a tip of the
+      // shadow narrower than a piece can lie between the corners). A sky made before the strips
+      // had their own shadow falls back on the ring's one yes-or-no for the whole piece.
       const whole = ring.shadow[i] ? 1 : 0;
       const ks = [
         band.shadowOuter?.[i] ?? whole,
@@ -117,43 +131,45 @@ export function ringShapes(
         band.shadowInner?.[i + 1] ?? whole,
         band.shadowInner?.[i] ?? whole,
       ];
-      if (ks.every((k) => k <= 0)) lit += fmt(clipAboveHorizon(poly, HORIZON_Y));
-      else if (ks.every((k) => k >= 1)) dark += fmt(clipAboveHorizon(poly, HORIZON_Y));
-      else {
-        // The shadow's edge crosses this piece.
-        const at = (u: number, v: number): Pt =>
-          lerp(lerp(poly[0]!, poly[1]!, u), lerp(poly[3]!, poly[2]!, u), v);
-        for (let a = 0; a < CUT_ALONG; a++) {
-          for (let c = 0; c < CUT_ACROSS; c++) {
-            const u0 = a / CUT_ALONG;
-            const u1 = (a + 1) / CUT_ALONG;
-            const v0 = c / CUT_ACROSS;
-            const v1 = (c + 1) / CUT_ACROSS;
-            const u = (u0 + u1) / 2;
-            const v = (v0 + v1) / 2;
-            const k =
-              (ks[0]! * (1 - u) + ks[1]! * u) * (1 - v) + (ks[3]! * (1 - u) + ks[2]! * u) * v;
-            const step = Math.round(k * SHADE_STEPS);
-            const d = fmt(
-              clipAboveHorizon([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], HORIZON_Y),
-            );
-            if (step <= 0) lit += d;
-            else if (step >= SHADE_STEPS) dark += d;
-            else soft.set(step, (soft.get(step) ?? "") + d);
-          }
+      const flat = (ks[0]! + ks[1]! + ks[2]! + ks[3]!) / 4;
+      const mid = band.shadowMid?.[i] ?? flat;
+      if (mid <= 0 && ks.every((k) => k <= 0)) continue;
+      // A point of the piece, `u` along the ring and `v` across the strip (outer edge 0, inner 1;
+      // less than 0 and more than 1 reach past the strip's edges).
+      const at = (u: number, v: number): Pt =>
+        lerp(lerp(poly[0]!, poly[1]!, u), lerp(poly[3]!, poly[2]!, u), v);
+      if (mid >= 1 && ks.every((k) => k >= 1)) {
+        shadow += fmt(clipAboveHorizon([at(0, lo), at(1, lo), at(1, hi), at(0, hi)], HORIZON_Y));
+        continue;
+      }
+      // The shadow's edge crosses this piece.
+      // Where the corners differ, the darkness runs evenly between them. Where they agree (all in
+      // the light, or all in the dark) and the middle does not, a tip of the shadow or of the
+      // light lies inside the piece: the middle's own value, fading to the corners' at the sides.
+      const even = ks.every((k) => k === ks[0]);
+      const depth = (u: number, v: number): number => {
+        const w = Math.max(0, Math.min(1, v));
+        const plane =
+          (ks[0]! * (1 - u) + ks[1]! * u) * (1 - w) + (ks[3]! * (1 - u) + ks[2]! * u) * w;
+        if (!even) return plane;
+        return plane + (mid - flat) * (1 - Math.abs(2 * u - 1)) * (1 - Math.abs(2 * w - 1));
+      };
+      for (let a = 0; a < CUT_ALONG; a++) {
+        for (let c = 0; c < CUT_ACROSS; c++) {
+          const u0 = a / CUT_ALONG;
+          const u1 = (a + 1) / CUT_ALONG;
+          const v0 = lo + ((hi - lo) * c) / CUT_ACROSS;
+          const v1 = lo + ((hi - lo) * (c + 1)) / CUT_ACROSS;
+          if (depth((u0 + u1) / 2, (v0 + v1) / 2) < 0.5) continue;
+          shadow += fmt(
+            clipAboveHorizon([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], HORIZON_Y),
+          );
         }
       }
     }
-    return {
-      from: band.from,
-      to: band.to,
-      lit,
-      dark,
-      soft: [...soft.entries()]
-        .sort((p, q) => p[0] - q[0])
-        .map(([step, d]) => ({ k: step / SHADE_STEPS, d })),
-    };
+    return { from: band.from, to: band.to, d };
   });
+  return { strips, shadow };
 }
 
 /** A moon's lit shape: the lit side faces up before it is turned by `limbDeg`. */
@@ -203,26 +219,120 @@ function project(p: SkyPoint, face: number): [number, number] {
   return [W / 2 + wrap180(p.az - face) * PER_DEG, (ALT_TOP - p.alt) * PER_DEG];
 }
 
+let measurer: CanvasRenderingContext2D | null | undefined;
+
 /**
- * Where a label centred under a body at `x` (a disc `r` wide each way) goes so that it stays
- * inside the picture: in the middle as a rule; near the left or right edge it is pinned to that
- * edge and grows inwards, so it is never cut off, whatever size the letters are drawn at. `dx` is
- * from the body to the label's anchor. Null when the body itself is wholly outside the picture:
- * a name with nothing over it would only mislead.
+ * How wide a label is drawn, in the picture's units, for the size and face of its letters: measured
+ * where there is a canvas to measure with, else reckoned from the number of letters.
  */
-export function edgeLabel(
-  x: number,
-  r: number,
-  text: string,
-  width = W,
-): { dx: number; anchor: "start" | "middle" | "end" } | null {
-  if (x + r <= 0 || x - r >= width) return null;
-  const pad = 3;
-  // Half the label's width at the biggest size it is drawn (on a phone), so it turns in time.
-  const half = (text.length * 12.5 * 0.56) / 2;
-  if (x + half > width - pad) return { dx: width - pad - x, anchor: "end" };
-  if (x - half < pad) return { dx: pad - x, anchor: "start" };
-  return { dx: 0, anchor: "middle" };
+export function labelWidth(text: string, size: number, family = "sans-serif"): number {
+  if (measurer === undefined) {
+    try {
+      measurer =
+        typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+    } catch {
+      measurer = null;
+    }
+  }
+  if (measurer) {
+    measurer.font = `${size}px ${family}`;
+    const w = measurer.measureText(text).width;
+    if (w > 0) return w;
+  }
+  return text.length * size * 0.56;
+}
+
+export interface LabelSpot {
+  /** From the body's middle to the label's anchor. */
+  dx: number;
+  /** From the body's middle to the label's baseline. */
+  dy: number;
+  anchor: "start" | "middle" | "end";
+  /** The words to draw: the name, or its start and an ellipsis when it is wider than the picture. */
+  text: string;
+}
+
+/**
+ * Where a body's name goes so that all of it stays inside the picture. As a rule it is centred
+ * under the body (a disc `r` wide each way, the baseline `gap` under it). Near the left or right
+ * edge it is pinned to that edge and grows inwards; where there is no room under the body (the
+ * horizon, the picture's foot) it goes above it, and never past the top. A name wider than the
+ * picture is cut at its end with an ellipsis. Null when the body itself is wholly outside the
+ * picture: a name with nothing by it would only mislead.
+ */
+export function edgeLabel(o: {
+  x: number;
+  y: number;
+  r: number;
+  text: string;
+  gap: number;
+  /** The size of the letters, in the picture's units, and their face. */
+  size?: number;
+  family?: string;
+  width?: number;
+  top?: number;
+  bottom?: number;
+}): LabelSpot | null {
+  const { x, y, r, gap, size = 12.5, family, width = W, top = 0, bottom = H } = o;
+  if (x + r <= 0 || x - r >= width || y + r <= top || y - r >= bottom) return null;
+  // Room for the dark edge round the letters.
+  const pad = 4;
+  let text = o.text;
+  let w = labelWidth(text, size, family);
+  if (w > width - 2 * pad) {
+    let keep = text.length;
+    do {
+      keep--;
+      text = `${o.text.slice(0, keep).trimEnd()}…`;
+      w = labelWidth(text, size, family);
+    } while (keep > 1 && w > width - 2 * pad);
+  }
+  const spot: LabelSpot = { dx: 0, dy: r + gap, anchor: "middle", text };
+  if (x + w / 2 > width - pad) {
+    spot.dx = width - pad - x;
+    spot.anchor = "end";
+  } else if (x - w / 2 < pad) {
+    spot.dx = pad - x;
+    spot.anchor = "start";
+  }
+  // Letters stand about four fifths of their size over the baseline and hang a quarter under it.
+  const up = size * 0.8;
+  const down = size * 0.25;
+  if (y + spot.dy + down > bottom - 1) spot.dy = -(r + gap - up);
+  if (y + spot.dy - up < top + 1) spot.dy = top + 1 + up - y;
+  if (y + spot.dy + down > bottom - 1) spot.dy = bottom - 1 - down - y;
+  return spot;
+}
+
+/**
+ * The size and face the picture's labels are drawn at. The style sheet sets them (bigger on a
+ * phone), so they are read from a hidden label of the picture and read again when it is resized.
+ */
+function useLabelFont(): [RefObject<SVGTextElement | null>, { size: number; family: string }] {
+  const probe = useRef<SVGTextElement>(null);
+  // Until read (and where there is no page): the biggest size, so a label turns in time.
+  const [font, setFont] = useState({ size: 12.5, family: "sans-serif" });
+  useEffect(() => {
+    const el = probe.current;
+    if (!el) return;
+    const read = () => {
+      const style = getComputedStyle(el);
+      const size = parseFloat(style.fontSize);
+      if (!(size > 0)) return;
+      setFont((f) =>
+        f.size === size && f.family === style.fontFamily
+          ? f
+          : { size, family: style.fontFamily || "sans-serif" },
+      );
+    };
+    read();
+    const svg = el.ownerSVGElement;
+    if (!svg || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(svg);
+    return () => watch.disconnect();
+  }, []);
+  return [probe, font];
 }
 
 const FACES = { north: 0, east: 90, south: 180, west: 270 } as const;
@@ -288,7 +398,7 @@ export function SkyPanorama({
     () =>
       sky.rings.map((r) => ({
         ring: r,
-        shapes: Math.abs(sky.latDeg) < 1 ? [] : ringShapes(r, az0),
+        shapes: Math.abs(sky.latDeg) < 1 ? { strips: [], shadow: "" } : ringShapes(r, az0),
       })),
     [sky.rings, sky.latDeg, az0],
   );
@@ -302,6 +412,7 @@ export function SkyPanorama({
       return { p, x, y, r, w: r + 2.5 };
     });
   const labelled = placeLabels(planets);
+  const [probe, font] = useLabelFont();
   return (
     <svg
       className="ws-sky"
@@ -327,6 +438,8 @@ export function SkyPanorama({
         </linearGradient>
       </defs>
       <rect width={W} height={HORIZON_Y} fill="url(#ws-sky-g)" />
+      {/* Never seen: the labels' size and face are read from it. */}
+      <text ref={probe} className="ws-sky-label" visibility="hidden" aria-hidden="true" />
       <rect width={W} height={HORIZON_Y} fill="url(#ws-sky-glow)" />
       {night &&
         sky.stars.filter(inView).map((s, i) => {
@@ -428,6 +541,7 @@ export function SkyPanorama({
         const mixed = rgb(mix(base, colours.lowRgb, 0.6 * k));
         const lit = (0.45 + 0.45 * ring.density) * (1 - k) + (0.25 + 0.35 * ring.density) * k;
         const dark = 0.08 + (lit - 0.08) * k;
+        const shadeId = `ws-ring-shade-${ring.id.replace(/[^\w-]/g, "")}`;
         return (
           <g
             key={ring.id}
@@ -435,23 +549,36 @@ export function SkyPanorama({
             data-id={ring.id}
             data-edge-on={edgeOn ? "true" : undefined}
           >
-            {bands.map((b, i) => {
-              const depth = 0.7 + 0.3 * ((b.from + b.to) / 2);
-              return (
-                <g key={i}>
-                  {b.lit && <path d={b.lit} fill={mixed} opacity={lit * depth} />}
-                  {b.soft.map((p) => (
-                    <path
-                      key={p.k}
-                      d={p.d}
-                      fill={mixed}
-                      opacity={(lit + (dark - lit) * p.k) * depth}
-                    />
-                  ))}
-                  {b.dark && <path d={b.dark} fill={mixed} opacity={dark * depth} />}
-                </g>
-              );
-            })}
+            {bands.shadow && (
+              <defs>
+                <filter
+                  id={`${shadeId}-blur`}
+                  filterUnits="userSpaceOnUse"
+                  x={-20}
+                  y={-20}
+                  width={W + 40}
+                  height={H + 40}
+                >
+                  <feGaussianBlur stdDeviation={SHADOW_BLUR} />
+                </filter>
+                {/* White lets the ring through as it is; the shadow's shape lets less through. */}
+                <mask id={shadeId} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+                  <rect width={W} height={H} fill="#fff" />
+                  <path
+                    d={bands.shadow}
+                    fill="#000"
+                    fillOpacity={Math.max(0, Math.min(1, 1 - dark / lit))}
+                    filter={`url(#${shadeId}-blur)`}
+                  />
+                </mask>
+              </defs>
+            )}
+            <g mask={bands.shadow ? `url(#${shadeId})` : undefined}>
+              {bands.strips.map((b, i) => {
+                const depth = 0.7 + 0.3 * ((b.from + b.to) / 2);
+                return b.d ? <path key={i} d={b.d} fill={mixed} opacity={lit * depth} /> : null;
+              })}
+            </g>
             {edgeOn &&
               ([90, 270] as const).map((az) =>
                 Math.abs(wrap180(az - az0)) < 100 ? (
@@ -551,7 +678,15 @@ export function SkyPanorama({
           // Over the sun a moon is a black disc (its dark side faces us), so the bite shows.
           const onSun = m.coversSun > 0;
           // The name stays inside the picture when the moon is at its edge.
-          const at = edgeLabel(x, r, m.label);
+          const at = edgeLabel({
+            x,
+            y,
+            r,
+            text: m.label,
+            gap: 9,
+            ...font,
+            bottom: HORIZON_Y,
+          });
           return (
             <g
               key={m.id}
@@ -571,8 +706,8 @@ export function SkyPanorama({
                 />
               )}
               {at && (
-                <text className="ws-sky-label" x={at.dx} y={r + 9} textAnchor={at.anchor}>
-                  {m.label}
+                <text className="ws-sky-label" x={at.dx} y={at.dy} textAnchor={at.anchor}>
+                  {at.text}
                 </text>
               )}
             </g>
@@ -639,6 +774,7 @@ export function SkyCloseUp({
   ];
   const colours = skyColours(centre.alt, sky.sunHidden);
   const hidden = sky.sunHidden;
+  const [probe, font] = useLabelFont();
   return (
     <svg
       className="ws-sky"
@@ -653,6 +789,8 @@ export function SkyCloseUp({
       data-testid="sky-closeup"
     >
       <rect width={W} height={H} fill={sky.daylight > 0.2 ? colours.low : "#04070f"} />
+      {/* Never seen: the labels' size and face are read from it. */}
+      <text ref={probe} className="ws-sky-label" visibility="hidden" aria-hidden="true" />
       {/* The ground, when the horizon is in view. */}
       {centre.alt < fov * 0.6 && (
         <rect
@@ -678,7 +816,7 @@ export function SkyCloseUp({
         const r = (m.diameterDeg / 2) * px;
         // Over the sun a moon is a black disc (its dark side faces us), whatever its phase.
         const onSun = m.coversSun > 0;
-        const label = edgeLabel(x, r, m.label);
+        const label = edgeLabel({ x, y, r, text: m.label, gap: 12, ...font });
         return (
           <g
             key={m.id}
@@ -698,8 +836,8 @@ export function SkyCloseUp({
               />
             )}
             {label && (
-              <text className="ws-sky-label" x={label.dx} y={r + 12} textAnchor={label.anchor}>
-                {m.label}
+              <text className="ws-sky-label" x={label.dx} y={label.dy} textAnchor={label.anchor}>
+                {label.text}
               </text>
             )}
           </g>

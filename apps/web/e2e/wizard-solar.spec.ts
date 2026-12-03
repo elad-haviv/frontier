@@ -343,10 +343,20 @@ test("the sky has a day and a night, moons with phases, and a time control that 
       const box = svg.getBoundingClientRect();
       return [...svg.querySelectorAll("[data-sky=moon] text")]
         .map((t) => t.getBoundingClientRect())
-        .filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length;
+        .filter(
+          (r) =>
+            r.left < box.left - 0.5 ||
+            r.right > box.right + 0.5 ||
+            r.top < box.top - 0.5 ||
+            r.bottom > box.bottom + 0.5,
+        ).length;
     });
     expect(out, `a moon's name is cut off at ${h} h`).toBe(0);
   }
+  // The line under the picture follows the time control: it is held back for at most a second
+  // (it is read out by a screen reader), then says the time the slider is at.
+  await time.fill("16.5");
+  await expect(page.getByTestId("sky-summary")).toContainText("16:30");
   // On a phone the picture and its tools stay in sight while the page scrolls: they stick right
   // under the app header (nothing of the page shows between), with the tools clear of its rule.
   if (info.project.name === "phone") {

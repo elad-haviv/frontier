@@ -856,6 +856,11 @@ export interface SkyRingBand {
    */
   shadowInner: number[];
   shadowOuter: number[];
+  /**
+   * The same in the middle of each piece of the strip (half way between two samples and between
+   * the two edges), so a tip of the shadow narrower than a piece is not missed.
+   */
+  shadowMid: number[];
 }
 
 export interface SkyRing {
@@ -1235,10 +1240,10 @@ export function skyAt(
     const full = (f: number): (SkyPoint | null)[] => at(f).map((p) => (p.alt >= 0 ? p : null));
     // How deep in the shadow the samples of one radius are. The true edge is knife-sharp at this
     // scale; it is spread over a little of the planet's radius so the picture has no hard line.
-    const shadeAt = (f: number): number[] => {
+    const shadeAt = (f: number, half = 0): number[] => {
       const out: number[] = [];
-      for (let i = 0; i <= RING_PIECES; i++) {
-        const p = ringPoint(r.innerRadii + span * f, i);
+      for (let i = 0; i + half <= RING_PIECES; i++) {
+        const p = ringPoint(r.innerRadii + span * f, i + half);
         const along = dot(p, sun.dir);
         const off = norm(sub(p, scale(sun.dir, along)));
         const depth = (c.radiusKm * (1 + SHADOW_EDGE) - off) / (2 * SHADOW_EDGE * c.radiusKm);
@@ -1272,6 +1277,7 @@ export function skyAt(
         outer: at(b),
         shadowInner: shadeAt(a),
         shadowOuter: shadeAt(b),
+        shadowMid: shadeAt((a + b) / 2, 0.5),
       })),
       shadow,
     });
