@@ -5,9 +5,10 @@
  */
 import type { WorldInputs } from "../core/worldState.ts";
 import type { StageStatus } from "../core/pipeline.ts";
-import { type MakeContext, isStale, nextId, systemForStar } from "./generate.ts";
+import { type MakeContext, isStale, makeSkySetFor, nextId, systemForStar } from "./generate.ts";
 import { normaliseSystem } from "../system/link.ts";
 import type { SystemInputs } from "../system/schema.ts";
+import { PEOPLE_NAME_MAX, type WorldPeople, matchPeoples } from "./peoples.ts";
 import { defaultSpace, ensurePrime } from "./link.ts";
 import { metallicityAtRadius } from "./galaxy.ts";
 import { type NeighbourStar, HOME_STAR_ID } from "./neighbourhood.ts";
@@ -270,11 +271,60 @@ export function removeObject(s: SpaceInputs, id: string): void {
 
 // ---- 5. Sky ----------------------------------------------------------------------------------------------------------------------
 
+/** A new id for a set of constellations: never one that was used before, because a set draws from its id. */
+function newCultureId(s: SpaceInputs): string {
+  const used = s.sky.cultures.map((c) => Number(/^c(\d+)$/.exec(c.id)?.[1] ?? 0));
+  const n = Math.max(s.sky.serial, s.sky.cultures.length, ...used) + 1;
+  s.sky.serial = n;
+  return `c${n}`;
+}
+
 export function addCulture(s: SpaceInputs, name: string): string {
-  const id = nextId(s.sky.cultures, "c");
-  s.sky.cultures.push({ id, name });
+  const id = newCultureId(s);
+  s.sky.cultures.push({ id, name, roll: 0 });
   touch(s, "sky");
   return id;
+}
+
+/**
+ * The set that stands for a people of the History: the one already matched to it (see
+ * `matchPeoples`), brought up to date with its id and name, or a new one with no constellations.
+ */
+export function ensurePeopleCulture(
+  s: SpaceInputs,
+  people: WorldPeople,
+  peoples: readonly WorldPeople[],
+): string {
+  const match = matchPeoples(s.sky.cultures, peoples);
+  const have = s.sky.cultures.find((c) => match.get(c.id)?.id === people.id);
+  // The sky keeps at most 60 characters of a name (a longer one would be blanked when saved).
+  const name = people.name.slice(0, PEOPLE_NAME_MAX);
+  if (have) {
+    have.people = { id: people.id, name };
+    have.name = name;
+    return have.id;
+  }
+  const id = newCultureId(s);
+  s.sky.cultures.push({ id, name, people: { id: people.id, name }, roll: 0 });
+  touch(s, "sky");
+  return id;
+}
+
+/**
+ * Makes a people's own constellations from the seed ("Make a first set for Tharen", and "Make
+ * again" for a people that has some). Only that people's figures change.
+ */
+export function makePeopleSet(
+  s: SpaceInputs,
+  ctx: MakeContext,
+  cultureId: string,
+  again: boolean,
+): void {
+  const c = s.sky.cultures.find((x) => x.id === cultureId);
+  if (!c) return;
+  if (again) c.roll += 1;
+  makeSkySetFor(s, ctx, cultureId);
+  touch(s, "sky");
 }
 
 export function addConstellation(

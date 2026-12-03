@@ -46,6 +46,7 @@ import type { SessionState, WizardSession } from "../session.ts";
 import { Check } from "../Fields.tsx";
 import { Seg, onRovingKey } from "../Seg.tsx";
 import { STATUS_HELP, STATUS_WORDS } from "../viewModel.ts";
+import { usePeoplesView } from "./usePeoples.ts";
 import { GalaxyMap, ObjectSymbol } from "./GalaxyMap.tsx";
 import { NO_FILTER, NeighbourMap, type StarFilter } from "./NeighbourMap.tsx";
 import {
@@ -149,7 +150,8 @@ export function SpaceScreen({
   const rows = useMemo(() => spaceStageRows(space, ctx), [space, ctx]);
   const stars = useMemo(() => neighbourhoodOf(space, contextOf(inputs)), [space, inputs]);
   const field = useMemo(() => skyFieldOf(space, contextOf(inputs), stars), [space, inputs, stars]);
-  const cultures = skyCultures(space);
+  const peoples = usePeoplesView(state);
+  const cultures = skyCultures(space, peoples);
   const unreachable = useMemo(() => new Set(unreachablePlanes(space).map((p) => p.id)), [space]);
   const places = useMemo(() => {
     if (!state.frame) return [];
@@ -821,7 +823,12 @@ export function SpaceScreen({
               <SkyPanel
                 {...panel}
                 field={field}
-                cultureId={cultures.some((c) => c.id === cultureId) ? cultureId : "home"}
+                cultureId={
+                  cultures.some((c) => c.id === cultureId) || cultureId.startsWith("people:")
+                    ? cultureId
+                    : "home"
+                }
+                peoples={peoples}
                 onCulture={(id) => {
                   setCultureId(id);
                   setSelK("");

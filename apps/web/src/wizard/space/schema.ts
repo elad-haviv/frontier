@@ -216,7 +216,21 @@ export type SpaceObject = z.infer<typeof objectSchema>;
 
 // ---- 5. The sky and constellations --------------------------------------------------------------------------------
 
-export const cultureSchema = z.object({ id: z.string(), name: text(60) });
+/**
+ * A people whose constellations exist. One that stands for a people of the world's History keeps
+ * that people's feature id and a copy of its name (`people`), because the History is not saved and
+ * is absent until the world is built again; matching it to the History again is in `peoples.ts`.
+ */
+export const cultureSchema = z.object({
+  id: z.string(),
+  name: text(60),
+  people: z
+    .object({ id: z.string(), name: text(60) })
+    .optional()
+    .catch(undefined),
+  /** Each "make again" of this people's own set moves this on, so the next set differs and is repeatable. */
+  roll: z.number().int().catch(0),
+});
 export type SkyCulture = z.infer<typeof cultureSchema>;
 
 export const constellationSchema = z.object({
@@ -236,11 +250,13 @@ export type Constellation = z.infer<typeof constellationSchema>;
 
 export const skySchema = z.object({
   cultures: lenient(cultureSchema),
+  /** The highest number a set's id ever had ("c7"), so an id is never given twice, even after a set is gone. */
+  serial: z.number().int().catch(0),
   constellations: lenient(constellationSchema),
 });
 export type SkySettings = z.infer<typeof skySchema>;
-/** The people every constellation belongs to until the author adds their own cultures. */
-export const HOME_CULTURE: SkyCulture = { id: "home", name: "The people of this world" };
+/** The set every people shares: where every constellation belongs until the author adds a people's own. */
+export const HOME_CULTURE: SkyCulture = { id: "home", name: "Shared by all peoples", roll: 0 };
 
 // ---- 6. Routes and travel ---------------------------------------------------------------------------------------------
 

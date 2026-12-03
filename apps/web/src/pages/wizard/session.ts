@@ -475,6 +475,8 @@ export class WizardSession {
 
   /** Builds the full resolution of every stage that is up to date, in the background. */
   private startRefine(): void {
+    // Never two full-size builds at once: a new one takes the place of one still running.
+    if (this.refineJob) this.cancelRefine();
     if (this.o.refine === false || this.disposed) {
       if (this.state.fullPending) this.set({ fullPending: false });
       return;
@@ -524,7 +526,9 @@ export class WizardSession {
         } else this.set({ refining: null, fullPending: false });
       },
       (e: unknown) => {
-        if (this.refineJob === job) this.refineJob = null;
+        // A build that was replaced or cancelled says nothing about the one that took its place.
+        if (this.refineJob !== job) return;
+        this.refineJob = null;
         this.set({
           refining: null,
           fullPending: false,
@@ -811,6 +815,7 @@ export class WizardSession {
 
   /** Applies new inputs to the engine and refreshes what the page shows from it. */
   private async push(next: WorldInputs): Promise<Snapshot> {
+    const wasRefining = this.refineJob !== null;
     this.cancelRefine();
     const snap = await this.o.engine.setInputs(next);
     let frame = this.state.frame;
@@ -820,6 +825,9 @@ export class WizardSession {
     if (snap.version !== this.dataVersion && this.state.built) {
       frame = await this.o.engine.frame(PREVIEW_N);
       pending = this.o.refine !== false;
+      this.scheduleCatchUp();
+    } else if (wasRefining && this.state.built) {
+      // An edit that changes no data (the sky, say) still stopped the full-size build: start it again.
       this.scheduleCatchUp();
     }
     this.dataVersion = snap.version;

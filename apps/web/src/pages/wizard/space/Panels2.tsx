@@ -16,8 +16,17 @@ import {
   type Plane,
   type Portal,
   type SkyField,
+  HOME_CULTURE,
+  type PeoplesView,
+  type SpaceInputs,
   addConstellation,
   addCulture,
+  choiceFor,
+  countWords,
+  ensurePeopleCulture,
+  makeContextOf,
+  makePeopleSet,
+  skyChoices,
   addLane,
   addPlane,
   defaultPortalEnds,
@@ -44,7 +53,6 @@ import {
   removePortal,
   setEntry,
   setRoutes,
-  skyCultures,
   starSentence,
   timeFlowWords,
   toggleLine,
@@ -426,6 +434,7 @@ export function SkyPanel({
   change,
   field,
   cultureId,
+  peoples,
   onCulture,
   selected,
   onSelect,
@@ -436,7 +445,9 @@ export function SkyPanel({
   onOpenSky,
 }: PanelProps & {
   field: SkyField;
+  /** The set shown: a set's id, or `people:<id>` for a people of the History that has none yet. */
   cultureId: string;
+  peoples: PeoplesView;
   onCulture: (id: string) => void;
   selected: string;
   onSelect: (id: string) => void;
@@ -446,8 +457,19 @@ export function SkyPanel({
   onTo: (id: string) => void;
   onOpenSky: () => void;
 }) {
-  const cultures = skyCultures(space);
-  const list = space.sky.constellations.filter((c) => c.cultureId === cultureId);
+  const choices = useMemo(
+    () => skyChoices(space.sky.cultures, space.sky.constellations, peoples),
+    [space.sky.cultures, space.sky.constellations, peoples],
+  );
+  const current = choiceFor(choices, cultureId) ?? choices.shared;
+  const isShared = current.cultureId === HOME_CULTURE.id;
+  const list = current.cultureId
+    ? space.sky.constellations.filter((c) => c.cultureId === current.cultureId)
+    : [];
+  const isKept = choices.kept.some((k) => k.value === current.value);
+  /** The set of the person shown, made on the spot for a people of the History that has none yet. */
+  const setOf = (s: SpaceInputs): string =>
+    current.people ? ensurePeopleCulture(s, current.people, peoples.peoples) : current.cultureId!;
   const c = list.find((x) => x.id === selected) ?? null;
   const bright = useMemo(
     () => [...field.stars].sort((a, b) => a.mag - b.mag).slice(0, 60),
@@ -480,26 +502,81 @@ export function SkyPanel({
       </button>
       <label className="sp-sel">
         <span>Whose constellations</span>
-        <select value={cultureId} onChange={(e) => onCulture(e.target.value)}>
-          {cultures.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.name}
-            </option>
-          ))}
+        <select
+          value={current.value}
+          onChange={(e) => onCulture(e.target.value)}
+          data-testid="whose-constellations"
+        >
+          <option value={choices.shared.value}>
+            {choices.shared.name} {countWords(choices.shared.count)}
+          </option>
+          {choices.history.length > 0 && (
+            <optgroup label="From this world's history">
+              {choices.history.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.name} {countWords(k.count)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {choices.added.length > 0 && (
+            <optgroup label="Added by you">
+              {choices.added.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.name} {countWords(k.count)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {choices.kept.length > 0 && (
+            <optgroup label="Kept from an earlier history">
+              {choices.kept.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.name} ({k.count}), kept
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </label>
-      <AddCulture
-        onAdd={(name) =>
-          change("Add a people", (s) => {
-            const id = addCulture(s, name);
-            queueMicrotask(() => onCulture(id));
-          })
-        }
-      />
+      {isKept && (
+        <p className="ws-hint sp-kept" data-testid="kept-note">
+          {current.name} is no longer among the peoples of this world&rsquo;s history. Its
+          constellations are kept here, and nothing is deleted.
+        </p>
+      )}
+      {isShared && (
+        <p className="ws-hint" data-testid="shared-line">
+          &ldquo;{HOME_CULTURE.name}&rdquo; is the set every people of this world knows. Make again,
+          above, remakes only that set. Each people&rsquo;s own set has its own button.
+        </p>
+      )}
+      {peoples.status === "absent" && (
+        <p className="ws-hint" data-testid="peoples-note">
+          Build the world to list its peoples.
+        </p>
+      )}
+      {peoples.status === "building" && (
+        <p className="ws-hint" data-testid="peoples-note">
+          The world is still being built. Its peoples are listed when it is done.
+        </p>
+      )}
+      {choices.sketch && (
+        <p className="ws-hint" data-testid="peoples-note">
+          These peoples come from a quick sketch of the history, not the full-size one. Run the
+          History again to list the real ones.
+        </p>
+      )}
+      {peoples.status === "known" && !choices.sketch && choices.history.length === 0 && (
+        <p className="ws-hint" data-testid="peoples-note">
+          This world&rsquo;s history has no peoples yet.
+        </p>
+      )}
       {list.length === 0 ? (
         <p className="ws-hint sp-empty" data-testid="empty-constellations">
-          This people has drawn no constellations. Make a first set from the seed, or add one and
-          join stars with lines.
+          {isShared
+            ? "No constellations are shared by all peoples yet. Make them from the seed with the button above, or add one and join stars with lines."
+            : `${current.name} has no constellations yet. Make a first set from the seed, or add one and join stars with lines.`}
         </p>
       ) : (
         <>
@@ -521,13 +598,51 @@ export function SkyPanel({
           <MoreRows count={list.length} />
         </>
       )}
+      {!isShared && !isKept && (
+        <div className="sp-buttons">
+          <button
+            type="button"
+            className="ww-ghost"
+            data-testid={list.length === 0 ? "make-first-set" : "make-set-again"}
+            disabled={choices.sketch && list.length === 0}
+            title={
+              choices.sketch && list.length === 0
+                ? "Wait for the full-size history: this people is only in its sketch"
+                : undefined
+            }
+            onClick={() =>
+              change(
+                list.length === 0
+                  ? `Make a first set for ${current.name}`
+                  : `Make again for ${current.name}`,
+                (s, d) => {
+                  const id = setOf(s);
+                  makePeopleSet(s, makeContextOf({ ...d, space: s }), id, list.length > 0);
+                  queueMicrotask(() => {
+                    onCulture(id);
+                    onSelect("");
+                  });
+                },
+              )
+            }
+          >
+            {list.length === 0
+              ? `Make a first set for ${current.name}`
+              : `Make again for ${current.name}`}
+          </button>
+        </div>
+      )}
       <button
         type="button"
         className="ww-ghost"
         onClick={() =>
           change("Add a constellation", (s) => {
-            const id = addConstellation(s, cultureId, { name: "A new figure" });
-            queueMicrotask(() => onSelect(id));
+            const set = setOf(s);
+            const id = addConstellation(s, set, { name: "A new figure" });
+            queueMicrotask(() => {
+              onCulture(set);
+              onSelect(id);
+            });
           })
         }
       >
@@ -547,6 +662,14 @@ export function SkyPanel({
           hasLine={hasLine}
         />
       )}
+      <AddCulture
+        onAdd={(name) =>
+          change("Add a people", (s) => {
+            const id = addCulture(s, name);
+            queueMicrotask(() => onCulture(id));
+          })
+        }
+      />
       <ComingLater id="sky">
         a suggestion from the AI that reads each people's myths, the sky seen from other worlds of
         the neighbourhood (each world's sky differs), a map of the sky for each world, and the
