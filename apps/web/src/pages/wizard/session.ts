@@ -471,6 +471,8 @@ export class WizardSession {
 
   /** Builds the full resolution of every stage that is up to date, in the background. */
   private startRefine(): void {
+    // Never two full-size builds at once: a new one takes the place of one still running.
+    if (this.refineJob) this.cancelRefine();
     if (this.o.refine === false || this.disposed) {
       if (this.state.fullPending) this.set({ fullPending: false });
       return;
@@ -520,7 +522,9 @@ export class WizardSession {
         } else this.set({ refining: null, fullPending: false });
       },
       (e: unknown) => {
-        if (this.refineJob === job) this.refineJob = null;
+        // A build that was replaced or cancelled says nothing about the one that took its place.
+        if (this.refineJob !== job) return;
+        this.refineJob = null;
         this.set({
           refining: null,
           fullPending: false,

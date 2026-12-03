@@ -250,6 +250,8 @@ export type Constellation = z.infer<typeof constellationSchema>;
 
 export const skySchema = z.object({
   cultures: lenient(cultureSchema),
+  /** The highest number a set's id ever had ("c7"), so an id is never given twice, even after a set is gone. */
+  serial: z.number().int().catch(0),
   constellations: lenient(constellationSchema),
 });
 export type SkySettings = z.infer<typeof skySchema>;

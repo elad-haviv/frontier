@@ -32,6 +32,12 @@ export interface WorldPeople {
 export interface PeoplesView {
   status: "known" | "building" | "absent";
   peoples: WorldPeople[];
+  /**
+   * The peoples come from a quick sketch of the History, because the full-size run never landed
+   * (stopped, failed, or the world has no full size). They are listed, but a set is never called
+   * kept on their word: only the full-size History can say a people is gone.
+   */
+  sketch?: boolean;
 }
 
 export const NO_PEOPLES: PeoplesView = { status: "absent", peoples: [] };
@@ -51,16 +57,17 @@ export function peoplesOfRows(rows: readonly FeatureRow[]): WorldPeople[] {
 /**
  * What the peoples are, from the rows of a built world: `rows` is null before anything is built,
  * `historyBuilt` says the History stage has results, `fullPending` that the full-size run is still
- * on its way.
+ * on its way, `fullSize` that the rows come from the full-size run (not a quick sketch).
  */
 export function peoplesView(
   rows: readonly FeatureRow[] | null,
   historyBuilt: boolean,
   fullPending: boolean,
+  fullSize = true,
 ): PeoplesView {
   if (!rows || !historyBuilt) return NO_PEOPLES;
   if (fullPending) return { status: "building", peoples: [] };
-  return { status: "known", peoples: peoplesOfRows(rows) };
+  return { status: "known", peoples: peoplesOfRows(rows), ...(fullSize ? {} : { sketch: true }) };
 }
 
 /** A name as stored: the sky keeps at most this many characters of it. */
@@ -136,6 +143,8 @@ export interface SkyChoices {
   /** Sets of a people no longer in the History: kept, not deleted. */
   kept: SkyChoice[];
   status: PeoplesView["status"];
+  /** The peoples listed come from a sketch of the History. */
+  sketch: boolean;
 }
 
 const countOf = (cs: readonly Constellation[], id: string): number =>
@@ -154,6 +163,8 @@ export function skyChoices(
 ): SkyChoices {
   const real = cultures.filter((c) => c.id !== HOME_CULTURE.id);
   const known = view.status === "known";
+  // Only the full-size History can say that a people is gone.
+  const sure = known && view.sketch !== true;
   const match = matchPeoples(real, known ? view.peoples : []);
   const choiceOf = (c: SkyCulture, people: WorldPeople | null, name: string): SkyChoice => ({
     value: c.id,
@@ -173,12 +184,12 @@ export function skyChoices(
     }
     const p = match.get(c.id) ?? null;
     if (p) used.add(p.id);
-    if (known && !p) {
+    if (p) {
+      history.push(choiceOf(c, p, p.name));
+    } else if (sure) {
       if (countOf(constellations, c.id) > 0) kept.push(choiceOf(c, null, c.people.name || c.name));
-    } else if (!known) {
-      history.push(choiceOf(c, null, c.people.name || c.name));
     } else {
-      history.push(choiceOf(c, p, p!.name));
+      history.push(choiceOf(c, null, c.people.name || c.name));
     }
   }
   if (known) {
@@ -204,6 +215,7 @@ export function skyChoices(
     added,
     kept,
     status: view.status,
+    sketch: view.sketch === true,
   };
 }
 

@@ -450,3 +450,80 @@ describe("a world saved before sets belonged to peoples", () => {
     expect(c.shared.count).toBe(1);
   });
 });
+
+describe("peoples listed from a quick sketch of the History", () => {
+  const cs = [culture("c1", "p-a", "Oskavi"), culture("c2", "p-b", "Zorvan")];
+  const sets = ["c1", "c2"].map((id) => ({
+    id: `k-${id}`,
+    cultureId: id,
+    name: "K",
+    myth: "",
+    stars: [],
+    lines: [],
+    by: "seed" as const,
+    locked: false,
+  }));
+  const sketch: PeoplesView = {
+    status: "known",
+    sketch: true,
+    peoples: [{ id: "q", name: "Dren" }],
+  };
+
+  it("is 'building' only while the full size is on its way, a sketch when it never arrives, known when it is the full size", () => {
+    const rows = [] as never[];
+    expect(peoplesView(rows, true, true, false).status).toBe("building");
+    expect(peoplesView(rows, true, false, false)).toMatchObject({ status: "known", sketch: true });
+    expect(peoplesView(rows, true, false, true).sketch).toBeUndefined();
+  });
+
+  it("lists them, but never calls a set kept on a sketch's word", () => {
+    const c = skyChoices(cs, sets, sketch);
+    expect(c.kept).toEqual([]);
+    expect(c.sketch).toBe(true);
+    expect(c.history.map((h) => h.name).sort()).toEqual(["Dren", "Oskavi", "Zorvan"]);
+    // Nothing of what was made is lost to the sketch.
+    expect(c.history.filter((h) => h.cultureId).map((h) => h.count)).toEqual([1, 1]);
+    // The full-size History does call a missing one kept.
+    const full = skyChoices(cs, sets, {
+      status: "known",
+      peoples: [{ id: "p-a", name: "Oskavi" }],
+    });
+    expect(full.kept.map((k) => k.name)).toEqual(["Zorvan"]);
+    expect(full.sketch).toBe(false);
+  });
+});
+
+describe("a set's id is never given twice", () => {
+  it("does not hand a deleted set's id to the next people, so it does not draw that set's figures", () => {
+    const w = updateInputs(world(), (d) =>
+      editSpace(d, (s) => {
+        const a = addCulture(s, "Sea-folk");
+        makePeopleSet(s, makeContextOf({ ...d, space: s }), a, false);
+        s.sky.cultures = s.sky.cultures.filter((c) => c.id !== a);
+        s.sky.constellations = s.sky.constellations.filter((c) => c.cultureId !== a);
+        const b = addCulture(s, "Sea-folk");
+        expect(b).not.toBe(a);
+        expect(s.sky.serial).toBeGreaterThanOrEqual(2);
+      }),
+    );
+    expect(w.space!.sky.cultures.map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("reads a sky saved before the counter as 0 and carries on from its sets", () => {
+    const sky = skySchema.parse({
+      cultures: [
+        { id: "c1", name: "A" },
+        { id: "c4", name: "B" },
+      ],
+      constellations: [],
+    });
+    expect(sky.serial).toBe(0);
+    const w = updateInputs(world(), (d) =>
+      editSpace(d, (s) => {
+        s.sky = sky;
+        expect(addCulture(s, "C")).toBe("c5");
+      }),
+    );
+    expect(w.space!.sky.serial).toBe(5);
+  });
+});

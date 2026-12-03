@@ -18,8 +18,9 @@ export function usePeoplesView(state: SessionState): PeoplesView {
             )
           : null,
         built,
-        // The peoples of a sketch-size run are not the full run's: wait for the full size itself.
-        fullPending || !frame || frame.n < FULL_N,
+        fullPending,
+        // A sketch-size run's peoples are not the full run's: listed, but never taken as the History.
+        !!frame && frame.n >= FULL_N,
       ),
     [frame, built, fullPending, inputs],
   );

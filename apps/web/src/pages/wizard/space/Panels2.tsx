@@ -536,7 +536,13 @@ export function SkyPanel({
           The world is still being built. Its peoples are listed when it is done.
         </p>
       )}
-      {peoples.status === "known" && choices.history.length === 0 && (
+      {choices.sketch && (
+        <p className="ws-hint" data-testid="peoples-note">
+          These peoples come from a quick sketch of the history, not the full-size one. Run the
+          History again to list the real ones.
+        </p>
+      )}
+      {peoples.status === "known" && !choices.sketch && choices.history.length === 0 && (
         <p className="ws-hint" data-testid="peoples-note">
           This world&rsquo;s history has no peoples yet.
         </p>
@@ -573,6 +579,12 @@ export function SkyPanel({
             type="button"
             className="ww-ghost"
             data-testid={list.length === 0 ? "make-first-set" : "make-set-again"}
+            disabled={choices.sketch && list.length === 0}
+            title={
+              choices.sketch && list.length === 0
+                ? "Wait for the full-size history: this people is only in its sketch"
+                : undefined
+            }
             onClick={() =>
               change(
                 list.length === 0

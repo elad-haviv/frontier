@@ -201,8 +201,16 @@ export function removeObject(s: SpaceInputs, id: string): void {
 
 // ---- 5. Sky ----------------------------------------------------------------------------------------------------------------------
 
+/** A new id for a set of constellations: never one that was used before, because a set draws from its id. */
+function newCultureId(s: SpaceInputs): string {
+  const used = s.sky.cultures.map((c) => Number(/^c(\d+)$/.exec(c.id)?.[1] ?? 0));
+  const n = Math.max(s.sky.serial, s.sky.cultures.length, ...used) + 1;
+  s.sky.serial = n;
+  return `c${n}`;
+}
+
 export function addCulture(s: SpaceInputs, name: string): string {
-  const id = nextId(s.sky.cultures, "c");
+  const id = newCultureId(s);
   s.sky.cultures.push({ id, name, roll: 0 });
   touch(s, "sky");
   return id;
@@ -226,7 +234,7 @@ export function ensurePeopleCulture(
     have.name = name;
     return have.id;
   }
-  const id = nextId(s.sky.cultures, "c");
+  const id = newCultureId(s);
   s.sky.cultures.push({ id, name, people: { id: people.id, name }, roll: 0 });
   touch(s, "sky");
   return id;
