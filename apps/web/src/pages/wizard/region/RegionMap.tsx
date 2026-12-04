@@ -16,7 +16,16 @@ import {
 import type { Feature } from "../../../wizard/index.ts";
 import type { Vec3 } from "../../../wizard/index.ts";
 import { dot, normalise } from "../../../wizard/index.ts";
-import { type RegionBuild, type RegionLayer, regionPicture } from "../../../wizard/region/index.ts";
+import {
+  type RegionBuild,
+  type RegionLayer,
+  type WindowPlan,
+  planKey,
+  planWindow,
+  regionColours,
+  regionPicture,
+  regionRows,
+} from "../../../wizard/region/index.ts";
 import { placeIcons } from "../../../wizard/markers/place.ts";
 import {
   PLACE_KINDS,
@@ -63,6 +72,81 @@ interface Marker {
 }
 
 const ZOOM_MAX = 12;
+
+/**
+ * What share of the unnamed villages and hamlets is drawn where a kilometre is `kmPx` pixels. A
+ * realm (a thousand kilometres on a screen) has thousands, a speckle that hides the land and the
+ * roads, so zoomed out only a share of the dots is drawn, growing with the zoom to all of them from
+ * about 3 px to the kilometre (a province on a screen), never fewer than one in twelve.
+ */
+export function hamletShare(kmPx: number): number {
+  return clamp(Math.pow(kmPx / 3, 1.5), 1 / 12, 1);
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** The places whose names are always written: rank 0 and 1, a capital and a city. */
+export const MUST_NAME_RANK = 1;
+
+/**
+ * Where a place's name goes: to the right of its mark, or if something is there (a name, an icon,
+ * the mark of a place as important or more) to the left, then above, below, and at the four
+ * corners. The marks of less important places (`rank` higher than the place's own) are not
+ * dodged: a capital's name does not give way to a hamlet. Null if there is no room anywhere, and
+ * the name is left out; a name that `must` be written (the picked place, a capital or a city) is
+ * written to the right whatever is there. `at` is the place (`r` the reach of its mark), `w` by `h`
+ * the name's box; the result is the box's top left.
+ */
+export function placeName(
+  at: {
+    x: number;
+    y: number;
+    r: number;
+    w: number;
+    h: number;
+    must?: boolean;
+    rank?: number;
+  },
+  written: readonly Rect[],
+  marks: readonly (Rect & { rank?: number })[],
+): { x: number; y: number } | null {
+  const gap = at.r + 3;
+  const spots = [
+    { x: at.x + gap, y: at.y - at.h / 2 },
+    { x: at.x - gap - at.w, y: at.y - at.h / 2 },
+    { x: at.x - at.w / 2, y: at.y - gap - at.h },
+    { x: at.x - at.w / 2, y: at.y + gap },
+    { x: at.x + gap, y: at.y - gap - at.h + 4 },
+    { x: at.x + gap, y: at.y + gap - 4 },
+    { x: at.x - gap - at.w, y: at.y - gap - at.h + 4 },
+    { x: at.x - gap - at.w, y: at.y + gap - 4 },
+  ];
+  const rank = at.rank;
+  const dodge = marks.filter((m) => rank === undefined || m.rank === undefined || m.rank <= rank);
+  const free = spots.find((s) => {
+    const box = { x: s.x, y: s.y, w: at.w, h: at.h };
+    return !written.some((o) => overlaps(box, o)) && !dodge.some((o) => overlaps(box, o));
+  });
+  return free ?? (at.must ? spots[0]! : null);
+}
+
+/** A place's fixed position in 0 to 1 in the order its dot is shown as the zoom grows. */
+export function hamletRank(index: number): number {
+  const h = Math.imul(index + 1, 2654435761) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** How thick roads are drawn where a kilometre is `kmPx` pixels: slimmer zoomed out, so they do not heap up. */
+export function roadScale(kmPx: number): number {
+  return clamp(0.55 + kmPx / 2, 0.6, 1);
+}
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** A point of the sphere in the region's own coordinates (0..1 from the west, 0..1 from the north). */
@@ -153,8 +237,9 @@ export function RegionMap({
   useIconsLoaded();
 
   // The picture: a few pixels to a cell, the edges between kinds of ground bent.
+  const cells = useMemo(() => regionColours(build, layer), [build, layer]);
   const picture = useMemo(() => {
-    const pic = regionPicture(build, layer);
+    const pic = regionPicture(build, layer, cells);
     const el = document.createElement("canvas");
     el.width = pic.width;
     el.height = pic.height;
@@ -165,7 +250,23 @@ export function RegionMap({
       ctx.putImageData(img, 0, 0);
     }
     return el;
-  }, [build, layer]);
+  }, [build, layer, cells]);
+  // The sharp picture: of the part on the screen, at the screen's own pixels, made a moment after
+  // the view stops (see `makeSharp`) and drawn over the whole-region picture, which stays under it.
+  const sharp = useRef<{
+    picture: HTMLCanvasElement;
+    plan: WindowPlan;
+    zoom: number;
+    canvas: HTMLCanvasElement;
+    /** When it was finished, for the fade-in. */
+    at: number;
+  } | null>(null);
+  // The picture being waited for or made: asked for again on every paint, but only started over
+  // when the plan (the picture, the zoom, the part shown) really changes, so a hover, which
+  // repaints, never keeps it from finishing.
+  const sharpPending = useRef<{ key: string; picture: HTMLCanvasElement } | null>(null);
+  const sharpTimer = useRef(0);
+  const sharpJob = useRef(0);
 
   const geometry = () => {
     const { w, h } = size.current;
@@ -200,6 +301,27 @@ export function RegionMap({
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(picture, ox, oy, fit, fit);
+    const sh = sharp.current;
+    if (sh && sh.picture === picture) {
+      const ratio = view.current.zoom / sh.zoom;
+      if (ratio > 0.9 && ratio < 1.12) {
+        const win = sh.plan.window;
+        // It comes in over about 120 ms: the shapes are the same as the picture under it, so
+        // only the focus changes.
+        const fade = Math.min(1, (performance.now() - sh.at) / 120);
+        ctx.globalAlpha = fade;
+        ctx.drawImage(
+          sh.canvas,
+          ox + win.x0 * fit,
+          oy + win.y0 * fit,
+          (win.x1 - win.x0) * fit,
+          (win.y1 - win.y0) * fit,
+        );
+        ctx.globalAlpha = 1;
+        if (fade < 1) kick();
+      }
+    }
+    queueSharp(dpr);
     const g = build.grid;
     const kmPx = fit / g.widthKm;
 
@@ -207,8 +329,13 @@ export function RegionMap({
     if (overlays.roads) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
+      const rs = roadScale(kmPx);
       const roads = build.features.filter(
-        (f): f is Extract<Feature, { geom: "path" }> => f.kind === "road" && f.geom === "path",
+        (f): f is Extract<Feature, { geom: "path" }> =>
+          f.kind === "road" &&
+          f.geom === "path" &&
+          // The footpaths wait for a zoom: zoomed out they are a net over everything.
+          (kmPx >= 1.2 || f.props["class"] === "main" || f.props["class"] === "secondary"),
       );
       for (const pass of [0, 1] as const) {
         for (const f of roads) {
@@ -227,11 +354,11 @@ export function RegionMap({
           }
           if (pass === 0) {
             ctx.strokeStyle = "rgba(34,24,14,0.78)";
-            ctx.lineWidth = 1.4 + cls * 1.1;
+            ctx.lineWidth = (1.4 + cls * 1.1) * rs;
             ctx.setLineDash([]);
           } else {
             ctx.strokeStyle = cls === 3 ? "#f1e2b0" : cls === 2 ? "#e2cf9a" : "#d6c394";
-            ctx.lineWidth = 0.6 + cls * 0.7;
+            ctx.lineWidth = (0.6 + cls * 0.7) * rs;
             ctx.setLineDash(cls === 1 ? [4, 3] : []);
           }
           ctx.stroke();
@@ -273,10 +400,14 @@ export function RegionMap({
     // Villages and hamlets with no name: small dots under the places.
     if (overlays.places && hamlets && hamlets.length > 0) {
       const r = Math.max(1.1, Math.min(2.2, kmPx * 0.55));
-      ctx.fillStyle = "rgba(250,244,230,0.92)";
+      const keep = hamletShare(kmPx);
+      ctx.fillStyle = keep < 1 ? "rgba(250,244,230,0.78)" : "rgba(250,244,230,0.92)";
       ctx.strokeStyle = "rgba(14,18,26,0.7)";
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = keep < 1 ? 0.5 : 0.8;
       for (let k = 0; k + 2 < hamlets.length; k += 3) {
+        // Zoomed out, only some of the dots are drawn: the same ones each time, so sliding the map
+        // never changes which, and zooming in only adds (see `hamletShare`).
+        if (hamletRank(k / 3) >= keep) continue;
         const q = project([hamlets[k]!, hamlets[k + 1]!, hamlets[k + 2]!]);
         if (!q || q.x < -4 || q.y < -4 || q.x > cssW + 4 || q.y > cssH + 4) continue;
         ctx.beginPath();
@@ -326,7 +457,10 @@ export function RegionMap({
     const hasPicture = new Set(withPicture.map((x) => x.f.id));
     const kinds = new Set<PlaceKind>();
     let dots = false;
-    const toName: { name: string; x: number; y: number; sel: boolean }[] = [];
+    const toName: { name: string; x: number; y: number; r: number; sel: boolean; rank: number }[] =
+      [];
+    // Where every mark of a place is, so a name is kept off the marks of its neighbours.
+    const marks: { x: number; y: number; w: number; h: number; rank: number }[] = [];
     ctx.font = "600 11px system-ui, sans-serif";
     ctx.textBaseline = "middle";
     // Dots first, so an icon or a shape is never under one.
@@ -338,7 +472,16 @@ export function RegionMap({
         const isFort = f.kind === "fort";
         const sel = f.id === selected;
         const picture = asIcon.has(f.id) ? pictureFor(place) : null;
-        let r = rank <= 2 ? 5.5 : isFort ? 4.5 : rank === 5 && size !== "village" ? 3.2 : 3.6;
+        let r =
+          rank <= 2
+            ? 5.5
+            : isFort
+              ? kmPx < 1.2
+                ? 4
+                : 4.5
+              : rank === 5 && size !== "village"
+                ? 3.2
+                : 3.6;
         if (dot) {
           dots = true;
           r = 2.6;
@@ -363,7 +506,7 @@ export function RegionMap({
           ctx.fillStyle = isFort ? "#3b3f4a" : rank <= 2 ? "#fff6dc" : "#f3ede0";
           ctx.fill();
           ctx.lineWidth = rank === 0 ? 2.4 : 1.6;
-          ctx.strokeStyle = sel ? "#ffd666" : "rgba(14,18,26,0.95)";
+          ctx.strokeStyle = sel ? "#ffd666" : isFort ? "#ffffff" : "rgba(14,18,26,0.95)";
           if (sel) ctx.lineWidth = 3;
           ctx.stroke();
           if (isFort) {
@@ -384,6 +527,7 @@ export function RegionMap({
           ctx.strokeStyle = "#ffd666";
           ctx.stroke();
         }
+        marks.push({ x: q.x - r - 1, y: q.y - r - 1, w: 2 * r + 2, h: 2 * r + 2, rank });
         const name = names.get(f.id) ?? "";
         // What the pointer shows and a screen reader hears: the place and its kind.
         const kindWord = markerSet && place && name ? `, ${PLACE_WORDS[place].toLowerCase()}` : "";
@@ -395,27 +539,34 @@ export function RegionMap({
         });
         // A place that became a dot has no name beside it until it is zoomed to (or picked).
         if (name && (sel || (showName(rank) && !dot)))
-          toName.push({ name, x: q.x + r + 3, y: q.y, sel });
+          toName.push({ name, x: q.x, y: q.y, r, sel, rank });
       }
     }
-    // The names go on last, over the marks, and never over an icon or another name.
+    // The names go on last, over the marks, and never over an icon, another place's mark or another
+    // name (see `placeName`).
     for (const t of toName) {
-      const tw = ctx.measureText(t.name).width;
-      const bx = { x: t.x, y: t.y - 7, w: tw + 4, h: 14 };
-      if (
-        !t.sel &&
-        boxes.some(
-          (o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y,
-        )
-      )
-        continue;
-      boxes.push(bx);
+      const tw = ctx.measureText(t.name).width + 4;
+      const at = placeName(
+        {
+          x: t.x,
+          y: t.y,
+          r: t.r,
+          w: tw,
+          h: 14,
+          must: t.sel || t.rank <= MUST_NAME_RANK,
+          rank: t.rank,
+        },
+        boxes,
+        marks,
+      );
+      if (!at) continue;
+      boxes.push({ x: at.x, y: at.y, w: tw, h: 14 });
       ctx.textAlign = "left";
       ctx.lineWidth = 3.2;
       ctx.strokeStyle = "rgba(10,14,20,0.85)";
-      ctx.strokeText(t.name, bx.x + 2, t.y);
+      ctx.strokeText(t.name, at.x + 2, at.y + 7);
       ctx.fillStyle = t.sel ? "#ffd666" : "#fff";
-      ctx.fillText(t.name, bx.x + 2, t.y);
+      ctx.fillText(t.name, at.x + 2, at.y + 7);
     }
     const seen: PlacesSeen =
       markerSet && overlays.places
@@ -469,6 +620,105 @@ export function RegionMap({
     ctx.fillText("N ↑", bx, by - 8);
   };
 
+  /** The plan for the view now, or null while the whole-region picture is as sharp as the screen. */
+  const planNow = (dpr: number): WindowPlan | null => {
+    const { w, h, fit } = geometry();
+    return planWindow({
+      side: build.grid.side,
+      fit,
+      cx: view.current.cx,
+      cy: view.current.cy,
+      cssW: w,
+      cssH: h,
+      dpr,
+    });
+  };
+  /** True if the sharp picture on hand still covers what the view shows, at about this zoom. */
+  const sharpServes = (dpr: number): boolean => {
+    if (!planNow(dpr)) return true;
+    const sh = sharp.current;
+    if (!sh || sh.picture !== picture) return false;
+    const ratio = view.current.zoom / sh.zoom;
+    if (ratio < 0.9 || ratio > 1.12) return false;
+    const { w, h, fit } = geometry();
+    const v = view.current;
+    const win = sh.plan.window;
+    const hw = w / 2 / fit;
+    const hh = h / 2 / fit;
+    const eps = 1e-3;
+    return (
+      Math.max(0, v.cx - hw) >= win.x0 - eps &&
+      Math.min(1, v.cx + hw) <= win.x1 + eps &&
+      Math.max(0, v.cy - hh) >= win.y0 - eps &&
+      Math.min(1, v.cy + hh) <= win.y1 + eps
+    );
+  };
+  /** Asks for a sharp picture of the view, to be made once the view has been still a moment. */
+  const queueSharp = (dpr: number) => {
+    if (sharpServes(dpr)) return;
+    const plan = planNow(dpr);
+    if (!plan) return;
+    const key = planKey(view.current.zoom, plan.window, dpr);
+    const waiting = sharpPending.current;
+    // Already waiting for, or making, this very picture: leave it be.
+    if (waiting && waiting.picture === picture && waiting.key === key) return;
+    sharpPending.current = { key, picture };
+    if (sharpTimer.current) window.clearTimeout(sharpTimer.current);
+    sharpJob.current++;
+    sharpTimer.current = window.setTimeout(() => {
+      sharpTimer.current = 0;
+      makeSharp(dpr);
+    }, 140);
+  };
+  /**
+   * Makes the sharp picture in slices (about 12 ms each) so the screen stays alive, and drops it
+   * if the view moved on meanwhile. The time it took is on the canvas (`data-sharp`).
+   */
+  const makeSharp = (dpr: number) => {
+    const plan = planNow(dpr);
+    if (!plan) return;
+    const job = ++sharpJob.current;
+    const zoom = view.current.zoom;
+    const el = document.createElement("canvas");
+    el.width = plan.width;
+    el.height = plan.height;
+    const img = new ImageData(plan.width, plan.height);
+    const started = performance.now();
+    let row = 0;
+    const step = () => {
+      if (job !== sharpJob.current) return;
+      const t0 = performance.now();
+      while (row < plan.height && performance.now() - t0 < 12) {
+        const to = Math.min(plan.height, row + 16);
+        // The pixels are a fraction of a cell: a faint grain in the colour is worth having.
+        regionRows(
+          build,
+          layer,
+          cells,
+          plan.window,
+          plan.width,
+          plan.height,
+          img.data,
+          row,
+          to,
+          true,
+        );
+        row = to;
+      }
+      if (row < plan.height) {
+        window.setTimeout(step, 0);
+        return;
+      }
+      el.getContext("2d")?.putImageData(img, 0, 0);
+      sharp.current = { picture, plan, zoom, canvas: el, at: performance.now() };
+      sharpPending.current = null;
+      const ms = Math.round(performance.now() - started);
+      if (canvas.current) canvas.current.dataset["sharp"] = `${plan.width}x${plan.height} ${ms}ms`;
+      kick();
+    };
+    step();
+  };
+
   const paintRef = useRef(paint);
   paintRef.current = paint;
   const kick = () => {
@@ -494,6 +744,8 @@ export function RegionMap({
     return () => {
       ro.disconnect();
       cancelAnimationFrame(raf.current);
+      window.clearTimeout(sharpTimer.current);
+      sharpJob.current++;
     };
   }, []);
 

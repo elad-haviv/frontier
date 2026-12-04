@@ -70,10 +70,11 @@ export function paintCells(
   colours: Uint8ClampedArray,
   camera: Camera,
   smooth: boolean,
+  detail = false,
 ): PixelBuffer {
   const buf = bufferFor(slot, w, h);
-  if (mode === "globe") renderGlobe(buf, grid, colours, camera.globe, { smooth });
-  else renderFlat(buf, grid, colours, camera.flat, { smooth });
+  if (mode === "globe") renderGlobe(buf, grid, colours, camera.globe, { smooth, detail });
+  else renderFlat(buf, grid, colours, camera.flat, { smooth, detail });
   return buf;
 }
 

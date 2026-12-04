@@ -30,7 +30,78 @@ export interface PixelPoint {
 export interface RenderOptions {
   /** Blend between neighbouring cells (bilinear) instead of showing square-ish cells. */
   smooth?: boolean;
+  /**
+   * Make up finer detail where a cell is many pixels across (a zoomed-in picture), instead of a
+   * soft blend of a few cells: the point looked up is moved a little by noise, so an edge between
+   * two kinds of ground runs in a curve, the blend between cells stays soft, and a faint grain
+   * is added. Only for pictures of kinds of ground (the satellite view), never for a measured
+   * quantity. Does nothing until a cell is wider than `DETAIL_FROM` pixels.
+   */
+  detail?: boolean;
 }
+
+/** How much of the made-up detail water gets: a little, so the sea stays smooth. */
+export const WATER_DETAIL = 0.15;
+
+/** How much of the bending of the cell edges water gets (the blend there stays the soft bilinear one). */
+export const WATER_BEND = 0.6;
+
+/** A cell this many pixels across or less is drawn as it is; wider, detail is made up. */
+export const DETAIL_FROM = 6;
+
+/** How much made-up detail a picture gets: 0 up to `DETAIL_FROM` pixels to a cell, 1 from 2.5 times as wide. */
+export function detailAmount(cellPixels: number): number {
+  return Math.max(0, Math.min(1, (cellPixels - DETAIL_FROM) / (DETAIL_FROM * 1.5)));
+}
+
+/** How many pixels a cell is across where a view is magnified: `pixelsPerRadian` times the cell's angle. */
+export const cellPixels = (grid: Grid, pixelsPerRadian: number): number =>
+  (pixelsPerRadian * (Math.PI / 2)) / grid.n;
+
+/** Three noise values in -1..1 from one hash of a lattice point. */
+function lattice(ix: number, iy: number, iz: number, out: Float64Array, k: number): void {
+  let h = Math.imul(ix, 0x27d4eb2d) + Math.imul(iy, 0x165667b1) + Math.imul(iz, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  out[k] = (h & 1023) / 511.5 - 1;
+  out[k + 1] = ((h >>> 10) & 1023) / 511.5 - 1;
+  out[k + 2] = ((h >>> 20) & 1023) / 511.5 - 1;
+}
+
+const corner = new Float64Array(24);
+
+/** Smooth value noise in 3D with three independent channels, written into `out[0..2]`. */
+function noise3(x: number, y: number, z: number, out: Float64Array): void {
+  const fx = Math.floor(x);
+  const fy = Math.floor(y);
+  const fz = Math.floor(z);
+  const tx = x - fx;
+  const ty = y - fy;
+  const tz = z - fz;
+  const u = tx * tx * (3 - 2 * tx);
+  const v = ty * ty * (3 - 2 * ty);
+  const w = tz * tz * (3 - 2 * tz);
+  for (let c = 0; c < 8; c++)
+    lattice(fx + (c & 1), fy + ((c >> 1) & 1), fz + (c >> 2), corner, c * 3);
+  for (let ch = 0; ch < 3; ch++) {
+    const c0 = corner[ch]!;
+    const x0 = c0 + (corner[3 + ch]! - c0) * u;
+    const c2 = corner[6 + ch]!;
+    const x1 = c2 + (corner[9 + ch]! - c2) * u;
+    const c4 = corner[12 + ch]!;
+    const x2 = c4 + (corner[15 + ch]! - c4) * u;
+    const c6 = corner[18 + ch]!;
+    const x3 = c6 + (corner[21 + ch]! - c6) * u;
+    const y0 = x0 + (x1 - x0) * v;
+    const y1 = x2 + (x3 - x2) * v;
+    out[ch] = y0 + (y1 - y0) * w;
+  }
+}
+
+const noiseA = new Float64Array(3);
+const noiseB = new Float64Array(3);
 
 // ---- Smooth sampling -----------------------------------------------------------------------------------
 
@@ -49,8 +120,32 @@ function lookup(
   smooth: boolean,
   data: Uint8ClampedArray,
   o: number,
+  detail = 0,
 ): void {
-  const c = cellAt(grid, x, y, z);
+  let grain = 1;
+  let c = cellAt(grid, x, y, z);
+  if (detail > 0) {
+    // The point is bent by smooth noise of about a cell, so a boundary between two cells is a curve
+    // and not a straight line along the grid. Water bends a little less (and keeps a soft blend).
+    // (A cell is water where it is clearly more blue than red.)
+    const k0 = c * 4;
+    const water = colours[k0 + 2]! - colours[k0]! > 40;
+    const cell = Math.PI / 2 / grid.n;
+    const f1 = 0.7 / cell;
+    const f2 = 1.9 / cell;
+    noise3(x * f1, y * f1, z * f1, noiseA);
+    noise3(x * f2 + 17.3, y * f2 - 4.1, z * f2 + 9.7, noiseB);
+    const amp = detail * cell * (water ? WATER_BEND : 1);
+    x += amp * (0.75 * noiseA[0]! + 0.4 * noiseB[0]!);
+    y += amp * (0.75 * noiseA[1]! + 0.4 * noiseB[1]!);
+    z += amp * (0.75 * noiseA[2]! + 0.4 * noiseB[2]!);
+    const len = Math.hypot(x, y, z);
+    x /= len;
+    y /= len;
+    z /= len;
+    grain = 1 + detail * (water ? WATER_DETAIL : 1) * 0.05 * noiseA[2]!;
+    c = cellAt(grid, x, y, z);
+  }
   if (!smooth) {
     const k = c * 4;
     data[o] = colours[k]!;
@@ -97,6 +192,11 @@ function lookup(
       colours[k1 + ch]! * w1 +
       colours[k2 + ch]! * w2 +
       colours[k3 + ch]! * w3;
+  }
+  if (grain !== 1) {
+    data[o] = data[o]! * grain;
+    data[o + 1] = data[o + 1]! * grain;
+    data[o + 2] = data[o + 2]! * grain;
   }
 }
 
@@ -147,6 +247,7 @@ export function renderGlobe(
   const { width: w, height: h, data } = target;
   const smooth = opts.smooth === true;
   const R = globeRadius(w, h, camera);
+  const detail = smooth && opts.detail === true ? detailAmount(cellPixels(grid, R)) : 0;
   const { f, e, n } = basisOf(camera);
   for (let py = 0; py < h; py++) {
     const sy = (h / 2 - (py + 0.5)) / R;
@@ -176,7 +277,7 @@ export function renderGlobe(
       const vx = f[0] * mu + e[0] * sx + n[0] * y;
       const vy = f[1] * mu + e[1] * sx + n[1] * y;
       const vz = f[2] * mu + e[2] * sx + n[2] * y;
-      lookup(grid, cellColours, vx, vy, vz, smooth, data, o);
+      lookup(grid, cellColours, vx, vy, vz, smooth, data, o, detail);
       const limb = 0.4 + 0.6 * Math.sqrt(mu);
       data[o] = data[o]! * limb;
       data[o + 1] = data[o + 1]! * limb;
@@ -306,6 +407,7 @@ export function renderFlat(
     return;
   }
   const s = flatScale(w, h, view);
+  const detail = opts.detail === true ? detailAmount(cellPixels(grid, s)) : 0;
   const centreLat = view.centreLat ?? 0;
   const sinLon = new Float64Array(w);
   const cosLon = new Float64Array(w);
@@ -326,7 +428,7 @@ export function renderFlat(
     const sl = Math.sin(lat);
     for (let px = 0; px < w; px++) {
       const o = row + px * 4;
-      lookup(grid, cellColours, cl * sinLon[px]!, sl, cl * cosLon[px]!, true, data, o);
+      lookup(grid, cellColours, cl * sinLon[px]!, sl, cl * cosLon[px]!, true, data, o, detail);
       data[o + 3] = 255;
     }
   }

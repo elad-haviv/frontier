@@ -71,9 +71,20 @@ function shade(b: RegionBuild, i: number): number {
 const SEA_DEEP: Rgb = [16, 46, 86];
 const SEA_SHALLOW: Rgb = [58, 120, 170];
 
+/**
+ * How strongly fields, forests and meadows show on the terrain and states pictures. A province or
+ * a kingdom (500 km or less) shows them fully; a realm (1,000 km) is a speckle of them cell by
+ * cell that hides the land and the states, so they fade to 40% there. The Land use layer, which
+ * is about them, always shows them in full.
+ */
+export function landUseShare(widthKm: number): number {
+  return clamp(1 - ((widthKm - 500) / 500) * 0.6, 0.4, 1);
+}
+
 /** One RGBA colour per cell for a layer of the region. */
 export function regionColours(b: RegionBuild, layer: RegionLayer): Uint8ClampedArray {
   const n = b.grid.count;
+  const calm = landUseShare(b.grid.widthKm);
   const out = new Uint8ClampedArray(n * 4);
   const sea = b.seaLevelM;
   const s = b.grid.side;
@@ -110,10 +121,10 @@ export function regionColours(b: RegionBuild, layer: RegionLayer): Uint8ClampedA
       // Terrain (and the base of States): the satellite colours, with the fields and forests on them.
       let base: Rgb = SAT_BIOME_RGB[b.biome[i]!] ?? SAT_BIOME_RGB[7]!;
       const u = b.landuse[i]!;
-      if (u === USE_FOREST) base = mix(base, FOREST_C, 0.5);
-      else if (u === USE_FIELD) base = mix(base, FIELD, 0.55);
-      else if (u === USE_MEADOW) base = mix(base, MEADOW, 0.35);
-      else if (u === USE_BUILT) base = mix(base, BUILT, 0.8);
+      if (u === USE_FOREST) base = mix(base, FOREST_C, 0.5 * calm);
+      else if (u === USE_FIELD) base = mix(base, FIELD, 0.55 * calm);
+      else if (u === USE_MEADOW) base = mix(base, MEADOW, 0.35 * calm);
+      else if (u === USE_BUILT) base = mix(base, BUILT, 0.8 * Math.max(calm, 0.6));
       const sh = shade(b, i);
       c = [base[0] * sh, base[1] * sh, base[2] * sh];
       if (layer === "states" && b.state[i]) {
@@ -172,24 +183,41 @@ export interface RegionPicture {
   data: Uint8ClampedArray;
 }
 
+/** A part of the region, in its own coordinates: 0 to 1 from the west and from the north. */
+export interface RegionWindow {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 /**
- * The layer as a picture a few pixels to a cell, with the edges between kinds of ground bent
- * instead of stepped: each pixel takes the colour of a cell near it, picked through a little noise,
- * so a coast or a field edge runs in a curve. The heights are a continuous ramp and are blended.
+ * Rows `rowFrom` to `rowTo` (exclusive) of a picture of `window`, `width` by `height` pixels, written
+ * into `data` (RGBA, north at the top). Each pixel takes the colour of a cell near it, picked through
+ * a little noise, so a coast or a field edge runs in a curve instead of stepping; the heights are a
+ * continuous ramp and are blended. `fine` adds a faint grain to the colour (never to where a cell is read, so the shapes
+ * are the same at every size), for a picture whose pixels are a fraction of a cell.
  */
-export function regionPicture(b: RegionBuild, layer: RegionLayer): RegionPicture {
+export function regionRows(
+  b: RegionBuild,
+  layer: RegionLayer,
+  cells: Uint8ClampedArray,
+  window: RegionWindow,
+  width: number,
+  height: number,
+  data: Uint8ClampedArray,
+  rowFrom: number,
+  rowTo: number,
+  fine = false,
+): void {
   const side = b.grid.side;
-  const f = Math.max(2, Math.ceil(480 / side));
-  const w = side * f;
-  const cells = regionColours(b, layer);
-  const data = new Uint8ClampedArray(w * w * 4);
   const smooth = layer === "heights";
-  for (let py = 0; py < w; py++) {
+  for (let py = rowFrom; py < rowTo; py++) {
     // Row 0 of the picture is the north edge; row 0 of the cells is the south.
-    const cy = (w - 1 - py + 0.5) / f;
-    for (let px = 0; px < w; px++) {
-      const cx = (px + 0.5) / f;
-      const o = (py * w + px) * 4;
+    const cy = (1 - (window.y0 + ((py + 0.5) / height) * (window.y1 - window.y0))) * side;
+    for (let px = 0; px < width; px++) {
+      const cx = (window.x0 + ((px + 0.5) / width) * (window.x1 - window.x0)) * side;
+      const o = (py * width + px) * 4;
       if (smooth) {
         const gx = Math.max(0, Math.min(side - 1.001, cx - 0.5));
         const gy = Math.max(0, Math.min(side - 1.001, cy - 0.5));
@@ -214,13 +242,104 @@ export function regionPicture(b: RegionBuild, layer: RegionLayer): RegionPicture
       const sx = Math.max(0, Math.min(side - 1, Math.floor(cx + 0.7 * nx)));
       const sy = Math.max(0, Math.min(side - 1, Math.floor(cy + 0.7 * ny)));
       const i = (sy * side + sx) * 4;
-      data[o] = cells[i]!;
-      data[o + 1] = cells[i + 1]!;
-      data[o + 2] = cells[i + 2]!;
+      // The fine detail is in the colour only, never in which cell is read, so the shapes of the
+      // coasts and fields are the same as in the whole-region picture: only the focus changes.
+      const grain = fine ? 1 + 0.07 * valueNoise(cx * 9.3, cy * 9.3, 7) : 1;
+      data[o] = cells[i]! * grain;
+      data[o + 1] = cells[i + 1]! * grain;
+      data[o + 2] = cells[i + 2]! * grain;
       data[o + 3] = 255;
     }
   }
+}
+
+export interface RegionPicture {
+  width: number;
+  height: number;
+  /** RGBA, north at the top. */
+  data: Uint8ClampedArray;
+}
+
+const WHOLE: RegionWindow = { x0: 0, y0: 0, x1: 1, y1: 1 };
+
+/** The pixels to a side of the picture of the whole region: a few to a cell. */
+export const pictureSize = (side: number): number => side * Math.max(2, Math.ceil(480 / side));
+
+/**
+ * The layer as a picture a few pixels to a cell (about 480 across), with the edges between kinds of
+ * ground bent instead of stepped (see `regionRows`).
+ */
+export function regionPicture(
+  b: RegionBuild,
+  layer: RegionLayer,
+  cells: Uint8ClampedArray = regionColours(b, layer),
+): RegionPicture {
+  const w = pictureSize(b.grid.side);
+  const data = new Uint8ClampedArray(w * w * 4);
+  regionRows(b, layer, cells, WHOLE, w, w, data, 0, w);
   return { width: w, height: w, data };
+}
+
+/**
+ * What makes one window picture different from another: the zoom, the part and the pixel ratio, to
+ * three decimals. A screen that repaints with the view where it was (a hover) has the same key, so
+ * the picture being made for it is not started over.
+ */
+export function planKey(zoom: number, window: RegionWindow, dpr: number): string {
+  return [zoom, window.x0, window.y0, window.x1, window.y1, dpr].map((n) => n.toFixed(3)).join("|");
+}
+
+/** The most pixels a window picture may have: it is made in the background, row by row. */
+export const WINDOW_MAX_PIXELS = 2_600_000;
+/** How much more than the screen shows a window picture covers, each side, so a pan stays inside it. */
+export const WINDOW_MARGIN = 0.25;
+
+export interface WindowPlan {
+  window: RegionWindow;
+  width: number;
+  height: number;
+  /** The picture's pixels to a pixel of the screen (the screen's own, with its device ratio). */
+  pixelsPerPixel: number;
+}
+
+/**
+ * What to draw so a zoomed-in region is sharp: a picture of the part on the screen (and a margin),
+ * at the screen's own pixels (`dpr` to a CSS pixel), not the whole region's few hundred pixels
+ * stretched. `fit` is the CSS pixels the whole region spans at this zoom, `cx` and `cy` the middle of
+ * the view in region coordinates. Null while the whole-region picture already has a pixel for every
+ * screen pixel (zoomed out): nothing is gained. Larger than `WINDOW_MAX_PIXELS`, the picture is made
+ * coarser, not larger.
+ */
+export function planWindow(p: {
+  side: number;
+  fit: number;
+  cx: number;
+  cy: number;
+  cssW: number;
+  cssH: number;
+  dpr: number;
+}): WindowPlan | null {
+  const need = p.fit * p.dpr;
+  if (need <= pictureSize(p.side) * 1.05) return null;
+  const halfW = p.cssW / 2 / p.fit;
+  const halfH = p.cssH / 2 / p.fit;
+  const mx = halfW * 2 * WINDOW_MARGIN;
+  const my = halfH * 2 * WINDOW_MARGIN;
+  const window: RegionWindow = {
+    x0: Math.max(0, p.cx - halfW - mx),
+    y0: Math.max(0, p.cy - halfH - my),
+    x1: Math.min(1, p.cx + halfW + mx),
+    y1: Math.min(1, p.cy + halfH + my),
+  };
+  let scale = need;
+  const area = (window.x1 - window.x0) * (window.y1 - window.y0) * scale * scale;
+  if (area > WINDOW_MAX_PIXELS) scale *= Math.sqrt(WINDOW_MAX_PIXELS / area);
+  return {
+    window,
+    width: Math.max(1, Math.round((window.x1 - window.x0) * scale)),
+    height: Math.max(1, Math.round((window.y1 - window.y0) * scale)),
+    pixelsPerPixel: scale / need,
+  };
 }
 
 export interface LegendItem {

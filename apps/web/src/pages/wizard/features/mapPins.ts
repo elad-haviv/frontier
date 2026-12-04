@@ -338,6 +338,40 @@ export interface IconMemo {
 }
 
 /**
+ * Where the marks of the pins will be, as boxes in the canvas' pixels: what the names of states
+ * (written before the pins) are kept off, so a pin never lies over a name. A box is a little larger
+ * than the mark it stands for (an icon with its ring, a shape with its edge).
+ */
+export function pinMarkBoxes(
+  mode: MapMode,
+  w: number,
+  h: number,
+  camera: Camera,
+  pins: Pick<MapPins, "points" | "selected">,
+  unit: number,
+  drag: { id: string; position: Vec3 } | null,
+  markers: MarkerDraw | null = null,
+): LabelBox[] {
+  const size = (markers?.size ?? 0) * unit;
+  const out: LabelBox[] = [];
+  for (const p of pins.points) {
+    const at = drag && drag.id === p.id ? drag.position : p.position;
+    const q = project(mode, at, w, h, camera);
+    if (!q || q.x < -20 * unit || q.y < -20 * unit || q.x > w + 20 * unit || q.y > h + 20 * unit)
+      continue;
+    const selected = pins.selected === p.id;
+    let r = 6.5 * unit;
+    if (markers && pictureOf(markers, p.place, size)) {
+      if (mode === "globe" && limbState(at, camera.globe) === "hidden" && !selected) continue;
+      r = size / 2 + (p.brought ? 7 : 3) * unit;
+    }
+    if (selected) r = Math.max(r, 12 * unit);
+    out.push({ id: `mark:${p.id}`, x: q.x - r, y: q.y - r, w: 2 * r, h: 2 * r, rank: -2 });
+  }
+  return out;
+}
+
+/**
  * Draws the pins (the selected one with a ring, a dragged one at `drag`'s place) and returns where
  * each is, in the canvas' own pixels, for hit testing.
  *

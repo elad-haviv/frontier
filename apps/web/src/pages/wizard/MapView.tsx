@@ -24,7 +24,9 @@ import {
   PREVIEW_N,
   type Vec3,
   airlessOf,
+  cellPixels,
   colourCells,
+  detailAmount,
   flatScale,
   globeRadius,
   makeGrid,
@@ -58,6 +60,7 @@ import {
   type LabelBox,
   type MapPins,
   drawPins,
+  pinMarkBoxes,
   lookAt,
   nearestPin,
   pressOutcome,
@@ -156,6 +159,23 @@ export interface MapViewProps {
 }
 
 const ZOOM_MAX = 8;
+/** The most pixels a drawing of the map may have (about 1500 x 2400: a laptop at 1.5x), less with made-up detail, which costs more. */
+const PIXEL_BUDGET = 3_600_000;
+const DETAIL_PIXEL_BUDGET = 1_800_000;
+
+/**
+ * The device pixels to a CSS pixel to draw the map at: the screen's own up to 2, but never more
+ * pixels than the budget, so a dense screen's redraw costs about what it always did; the budget
+ * shrinks smoothly as detail (0 to 1) comes in, so zooming never makes the picture jump in size.
+ */
+export function pixelRatioFor(cssW: number, cssH: number, device: number, detail: number): number {
+  const budget = PIXEL_BUDGET + (DETAIL_PIXEL_BUDGET - PIXEL_BUDGET) * detail;
+  const fits = Math.sqrt(budget / Math.max(1, cssW * cssH));
+  return Math.max(1, Math.min(device, 2, fits));
+}
+
+/** The views that are a picture of kinds of ground: zoomed in, they get made-up detail, not a soft blend of cells. */
+export const DETAIL_VIEWS: ReadonlySet<ViewId> = new Set<ViewId>(["satellite", "biomes"]);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 function worldFor(frame: Frame, seaM: number): RenderWorld {
@@ -277,12 +297,22 @@ export function MapView(props: MapViewProps) {
     };
   }, [compare, seaM, view, viewOptions, civPair]);
 
+  /** How much made-up detail the map shows now (0 to 1), by its zoom, in the CSS pixels (about). */
+  const detailNow = (): number => {
+    const g = main?.world.grid;
+    if (!g || !DETAIL_VIEWS.has(view)) return 0;
+    const { w, h } = size.current;
+    const cam = camera.current;
+    const perRadian = mode === "globe" ? globeRadius(w, h, cam.globe) : flatScale(w, h, cam.flat);
+    return detailAmount(cellPixels(g, perRadian * 1.5));
+  };
+
   const draw = (quality: "fast" | "good") => {
     const cv = canvas.current;
     if (!cv) return;
     const { w: cssW, h: cssH } = size.current;
     if (cssW < 4 || cssH < 4) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = pixelRatioFor(cssW, cssH, window.devicePixelRatio || 1, detailNow());
     const scale = quality === "fast" ? 0.5 : dpr;
     const w = Math.max(2, Math.round(cssW * scale));
     const h = Math.max(2, Math.round(cssH * scale));
@@ -306,14 +336,35 @@ export function MapView(props: MapViewProps) {
         pair.before.colours,
         cam,
         smooth,
+        DETAIL_VIEWS.has(view),
       );
-      const b = paintCells("b", mode, w, h, pair.after.world.grid, pair.after.colours, cam, smooth);
+      const b = paintCells(
+        "b",
+        mode,
+        w,
+        h,
+        pair.after.world.grid,
+        pair.after.colours,
+        cam,
+        smooth,
+        DETAIL_VIEWS.has(view),
+      );
       const from = show === "before" ? w : show === "after" ? 0 : split * w;
       pixels = splitBuffers(a, b, from);
       source = pair.after;
     } else {
       const grid = main?.world.grid ?? makeGrid(PREVIEW_N);
-      pixels = paintCells("a", mode, w, h, grid, main?.colours ?? GREY(grid), cam, smooth);
+      pixels = paintCells(
+        "a",
+        mode,
+        w,
+        h,
+        grid,
+        main?.colours ?? GREY(grid),
+        cam,
+        smooth,
+        DETAIL_VIEWS.has(view),
+      );
       if (civ.hatch) {
         const m = paintCells(
           "hatch",
@@ -359,6 +410,19 @@ export function MapView(props: MapViewProps) {
       // What lies over the map (the key, the pickers) is not written under.
       const occupied = occupiedBoxes(box.current, scale);
       let civBoxes: LabelBox[] = [];
+      // The pins drawn (all, or only the picked one), so the names of states are kept off them.
+      const shownPins = pins
+        ? {
+            points: overlays.features
+              ? pins.points
+              : pins.points.filter((p) => p.id === pins.selected),
+            selected: pins.selected,
+          }
+        : null;
+      const pinMarks =
+        shownPins && !compare
+          ? pinMarkBoxes(mode, w, h, cam, shownPins, scale, dragPin.current, markerSet)
+          : [];
       if (compare && civPair) {
         // Both halves keep their borders and names, each on its own side of the split.
         const from = show === "before" ? w : show === "after" ? 0 : split * w;
@@ -371,26 +435,22 @@ export function MapView(props: MapViewProps) {
           ctx.beginPath();
           ctx.rect(x0, 0, x1 - x0, h);
           ctx.clip();
-          drawCiv(ctx, mode, w, h, cam, half.draw, scale, occupied);
+          drawCiv(ctx, mode, w, h, cam, half.draw, scale, occupied, "dark", pinMarks);
           ctx.restore();
         }
-      } else if (!compare) civBoxes = drawCiv(ctx, mode, w, h, cam, civ, scale, occupied);
+      } else if (!compare)
+        civBoxes = drawCiv(ctx, mode, w, h, cam, civ, scale, occupied, "dark", pinMarks);
       ctx.save();
       ctx.globalAlpha = overlayAlpha;
       const placed =
-        pins && !compare
+        pins && shownPins && !compare
           ? drawPins(
               ctx,
               mode,
               w,
               h,
               cam,
-              {
-                points: overlays.features
-                  ? pins.points
-                  : pins.points.filter((p) => p.id === pins.selected),
-                selected: pins.selected,
-              },
+              shownPins,
               scale,
               dragPin.current,
               [...civBoxes, ...occupied],
