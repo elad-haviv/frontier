@@ -33,7 +33,7 @@ export interface RenderOptions {
   /**
    * Make up finer detail where a cell is many pixels across (a zoomed-in picture), instead of a
    * soft blend of a few cells: the point looked up is moved a little by noise, so an edge between
-   * two kinds of ground runs in a curve, the blend between cells is tightened, and a faint grain
+   * two kinds of ground runs in a curve, the blend between cells stays soft, and a faint grain
    * is added. Only for pictures of kinds of ground (the satellite view), never for a measured
    * quantity. Does nothing until a cell is wider than `DETAIL_FROM` pixels.
    */
@@ -42,6 +42,9 @@ export interface RenderOptions {
 
 /** How much of the made-up detail water gets: a little, so the sea stays smooth. */
 export const WATER_DETAIL = 0.15;
+
+/** How much of the bending of the cell edges water gets (the blend there stays the soft bilinear one). */
+export const WATER_BEND = 0.6;
 
 /** A cell this many pixels across or less is drawn as it is; wider, detail is made up. */
 export const DETAIL_FROM = 6;
@@ -98,6 +101,7 @@ function noise3(x: number, y: number, z: number, out: Float64Array): void {
 }
 
 const noiseA = new Float64Array(3);
+const noiseB = new Float64Array(3);
 
 // ---- Smooth sampling -----------------------------------------------------------------------------------
 
@@ -121,23 +125,25 @@ function lookup(
   let grain = 1;
   let c = cellAt(grid, x, y, z);
   if (detail > 0) {
-    // Water is left nearly as it is: a deep sea with mottled blobs and a torn shore look wrong.
+    // The point is bent by smooth noise of about a cell, so a boundary between two cells is a curve
+    // and not a straight line along the grid. Water bends a little less (and keeps a soft blend).
     // (A cell is water where it is clearly more blue than red.)
     const k0 = c * 4;
-    if (colours[k0 + 2]! - colours[k0]! > 40) detail *= WATER_DETAIL;
-    // The cell's width as a length on the unit sphere: the noise is a cell or two across.
+    const water = colours[k0 + 2]! - colours[k0]! > 40;
     const cell = Math.PI / 2 / grid.n;
-    const f1 = 1.4 / cell;
+    const f1 = 0.7 / cell;
+    const f2 = 1.9 / cell;
     noise3(x * f1, y * f1, z * f1, noiseA);
-    const amp = detail * cell * 0.6;
-    x += amp * noiseA[0]!;
-    y += amp * noiseA[1]!;
-    z += amp * noiseA[2]!;
+    noise3(x * f2 + 17.3, y * f2 - 4.1, z * f2 + 9.7, noiseB);
+    const amp = detail * cell * (water ? WATER_BEND : 1);
+    x += amp * (0.75 * noiseA[0]! + 0.4 * noiseB[0]!);
+    y += amp * (0.75 * noiseA[1]! + 0.4 * noiseB[1]!);
+    z += amp * (0.75 * noiseA[2]! + 0.4 * noiseB[2]!);
     const len = Math.hypot(x, y, z);
     x /= len;
     y /= len;
     z /= len;
-    grain = 1 + detail * 0.05 * noiseA[2]!;
+    grain = 1 + detail * (water ? WATER_DETAIL : 1) * 0.05 * noiseA[2]!;
     c = cellAt(grid, x, y, z);
   }
   if (!smooth) {
@@ -167,15 +173,8 @@ function lookup(
   const nz = gz[north]! - gz[south]!;
   const a = (2 * (dx * ex + dy * ey + dz * ez)) / (ex * ex + ey * ey + ez * ez + 1e-30);
   const b = (2 * (dx * nx + dy * ny + dz * nz)) / (nx * nx + ny * ny + nz * nz + 1e-30);
-  let ta = Math.min(1, Math.abs(a));
-  let tb = Math.min(1, Math.abs(b));
-  if (detail > 0) {
-    // The blend between two cells is narrowed to its middle, so the edge between two kinds of
-    // ground is a line and not a smear (the noise above bends it).
-    const k = 1 + 1.6 * detail;
-    ta = Math.max(0, Math.min(1, (ta - 0.5) * k + 0.5));
-    tb = Math.max(0, Math.min(1, (tb - 0.5) * k + 0.5));
-  }
+  const ta = Math.min(1, Math.abs(a));
+  const tb = Math.min(1, Math.abs(b));
   const sideX = a >= 0 ? east : west;
   const sideY = b >= 0 ? north : south;
   const diag = grid.nbr8[c * 8 + (a >= 0 ? (b >= 0 ? 4 : 6) : b >= 0 ? 5 : 7)]!;
