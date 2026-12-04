@@ -33,6 +33,7 @@ import {
 import type { ImportPicture } from "../tools/importModel.ts";
 import { decodePicture, decodeRgba, keepPicture, maskToPng } from "../tools/importPicture.ts";
 import { SeaReader } from "../tools/SeaReaderUi.tsx";
+import { PartPlacer } from "../tools/PartPlacerUi.tsx";
 import {
   DEFAULT_READER,
   type ReaderSettings,
@@ -99,6 +100,9 @@ export function AdoptFlow({
   const [partial, setPartial] = useState(false);
   const [box, setBox] = useState({ latMin: "-45", latMax: "45", lonMin: "-90", lonMax: "90" });
   const [takeMask, setTakeMask] = useState(true);
+  // A part of the world: placed by its scale (or by typing the edges).
+  const [partReady, setPartReady] = useState(false);
+  const [edgesTyped, setEdgesTyped] = useState(false);
 
   // The places.
   const [text, setText] = useState("");
@@ -159,6 +163,15 @@ export function AdoptFlow({
         : rawPicture,
     [pick, rgba, readCls, rawPicture],
   );
+
+  // What the scale bar is drawn on and what is laid on the small world: the picture as it is read.
+  const partPixels = useMemo(() => {
+    if (pick === "painted" && rgba)
+      return { width: rgba.width, height: rgba.height, data: rgba.data as Uint8ClampedArray };
+    if (!picture) return { width: 2, height: 1, data: new Uint8ClampedArray(8) };
+    const p = previewPixels(picture, kind, kind === "landmask" ? threshold : seaGrey, 560);
+    return { width: p.width, height: p.height, data: p.data };
+  }, [pick, rgba, picture, kind, threshold, seaGrey]);
 
   const parsed = useMemo(() => parsePlaces(text), [text]);
   const havePicture = have.picture && !!picture;
@@ -362,6 +375,8 @@ export function AdoptFlow({
       if (pick === "painted" && !reader.seed) return "Click the sea on the picture first.";
       if (!picture) return "Choose a picture.";
       if (boxBad) return boxBad;
+      if (partial && !partReady && !edgesTyped)
+        return "Say where the map lies: draw its scale bar and type the length, or type the four edges.";
       if (kind === "heightmap" && !heightsOk) return "White must be higher than black.";
     }
     if (step === "places") {
@@ -537,7 +552,7 @@ export function AdoptFlow({
             </fieldset>
             <p className="ww-hint">
               <b>Coming later:</b> adopting a world&rsquo;s relationship trees, timelines and values
-              from the library, and importing a map file with its own projection and colour key.
+              from the library, and laying a map in its own projection on the globe.
             </p>
           </>
         )}
@@ -789,25 +804,48 @@ export function AdoptFlow({
                   </div>
                 )}
                 {partial && (
-                  <div className="ww-adopt-grid">
-                    {(
-                      [
-                        ["latMin", "South edge (latitude)"],
-                        ["latMax", "North edge (latitude)"],
-                        ["lonMin", "West edge (longitude)"],
-                        ["lonMax", "East edge (longitude)"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <label key={k}>
-                        <span>{label}</span>
-                        <input
-                          type="number"
-                          value={box[k]}
-                          onChange={(e) => setBox({ ...box, [k]: e.target.value })}
-                        />
-                      </label>
-                    ))}
-                  </div>
+                  <>
+                    <PartPlacer
+                      pixels={partPixels}
+                      start={boxNums}
+                      onReady={setPartReady}
+                      onBox={(b) => {
+                        if (!b) return;
+                        setBox({
+                          latMin: String(b.latMinDeg),
+                          latMax: String(b.latMaxDeg),
+                          lonMin: String(b.lonMinDeg),
+                          lonMax: String(b.lonMaxDeg),
+                        });
+                        setEdgesTyped(false);
+                      }}
+                    />
+                    <details className="ww-part-edges" open={edgesTyped || undefined}>
+                      <summary>Or type the four edges</summary>
+                      <div className="ww-adopt-grid">
+                        {(
+                          [
+                            ["latMin", "South edge (latitude)"],
+                            ["latMax", "North edge (latitude)"],
+                            ["lonMin", "West edge (longitude)"],
+                            ["lonMax", "East edge (longitude)"],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <label key={k}>
+                            <span>{label}</span>
+                            <input
+                              type="number"
+                              value={box[k]}
+                              onChange={(e) => {
+                                setBox({ ...box, [k]: e.target.value });
+                                setEdgesTyped(true);
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  </>
                 )}
                 {boxBad && <p className="ww-adopt-bad">{boxBad}</p>}
                 {audit && <AuditList items={audit} />}

@@ -893,8 +893,8 @@ to with a ring.
   story constraints" below for what is built).
 - Of import and audit: the tension map (disputed resources, bottlenecks, religious fault lines and
   non-state factions); adopting a world's relationship trees, timelines and values from the library
-  (only places and entries as places are adopted); an import wizard for a map file's own projection,
-  hemisphere and colour key (the picture is read as greys over a latitude and longitude band); the
+  (only places and entries as places are adopted); laying a map in its own projection on the globe (a painted map's sea, a part's size and place are built:
+  see `stage-36-map-file-import.md`); the
   region's own story statements in the audit; fixes that add a ridge or an anomaly; auditing the
   sites' own contents (streets, buildings); a ruled audit of the civilisations' history. SVG export.
 

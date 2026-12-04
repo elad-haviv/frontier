@@ -123,10 +123,7 @@ function darkPart(ps: Pt[], ks: number[]): Pt[] {
     if (a >= 0) out.push(ps[i]!);
     if (a >= 0 !== b >= 0) {
       const t = a / (a - b);
-      out.push([
-        ps[i]![0] + (ps[j]![0] - ps[i]![0]) * t,
-        ps[i]![1] + (ps[j]![1] - ps[i]![1]) * t,
-      ]);
+      out.push([ps[i]![0] + (ps[j]![0] - ps[i]![0]) * t, ps[i]![1] + (ps[j]![1] - ps[i]![1]) * t]);
     }
   }
   return out;
@@ -477,7 +474,8 @@ export function SkyPanorama({
     () =>
       sky.rings.map((r) => ({
         ring: r,
-        shapes: Math.abs(sky.latDeg) < 1 ? { strips: [], shadow: "", box: null } : ringShapes(r, az0),
+        shapes:
+          Math.abs(sky.latDeg) < 1 ? { strips: [], shadow: "", box: null } : ringShapes(r, az0),
       })),
     [sky.rings, sky.latDeg, az0],
   );

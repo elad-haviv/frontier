@@ -263,3 +263,103 @@ test("line art works with 'only what touches'; a height map beside a painted map
   await expect(page.getByTestId("brought-card")).toContainText("book-map.png");
   await expect(page.getByTestId("brought-looked")).toBeVisible();
 });
+
+test("a part of the world: size from the scale bar, placed by dragging on a small world that zooms", async ({
+  page,
+}, info) => {
+  test.setTimeout(480_000);
+  const phone = info.project.name === "phone";
+  const slug = await ownProject(page, info.project.name, "part");
+  await startPainted(page, slug, paintedPng(), "istandir-like.png");
+  await clickAt(page, 0.03, 0.62);
+  await expect(page.getByTestId("sea-words")).toContainText("Land is");
+
+  await test.step("saying it is one part asks for its size, and says what is missing", async () => {
+    await page.getByTestId("frame-part").check();
+    await expect(page.getByTestId("part-placer")).toBeVisible();
+    await expect(page.getByTestId("scale-missing")).toBeVisible();
+    await page.getByTestId("adopt-next").click();
+    await expect(page.getByRole("alert")).toContainText("Say where the map lies");
+  });
+
+  await test.step("a line along the scale bar and its length give the size", async () => {
+    const canvas = page.getByTestId("scale-canvas");
+    await canvas.scrollIntoViewIfNeeded();
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.95);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.95);
+    await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.95);
+    await page.mouse.up();
+    await page.getByTestId("scale-length").fill("800");
+    // 25% of the width is 800 km: the picture is 3,200 km wide and 1,600 km tall.
+    await expect(page.getByTestId("part-words")).toContainText("3,200 km across and 1,600 km tall");
+    await shot(page, "b2-scale-bar", info.project.name);
+  });
+
+  let centre = "";
+  await test.step("dragging on the small world moves the map, and it zooms in where it is dropped", async () => {
+    const world = page.getByTestId("world-canvas");
+    await world.scrollIntoViewIfNeeded();
+    centre = await page.getByTestId("part-words").innerText();
+    const box = (await world.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4);
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.3);
+    await page.mouse.up();
+    await expect(page.getByTestId("part-words")).not.toHaveText(centre);
+    await expect(page.getByTestId("part-words")).toContainText("N");
+    await page.getByTestId("world-zoom-out").click();
+    await page.getByTestId("world-zoom-in").click();
+    await shot(page, "b2-part-placed", info.project.name);
+    if (phone) await noSidewaysScroll(page);
+  });
+
+  await test.step("the keyboard moves the map a degree at a time", async () => {
+    const world = page.getByTestId("world-canvas");
+    await world.focus();
+    const before = await page.getByTestId("part-words").innerText();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("part-words")).not.toHaveText(before);
+  });
+
+  await test.step("the world is made with the part where it was placed, and the rest stays generated", async () => {
+    const words = await page.getByTestId("part-words").innerText();
+    const m = /centred on (\d+(?:\.\d+)?)°([NS]) (\d+(?:\.\d+)?)°([EW])/.exec(words)!;
+    const lat = Number(m[1]) * (m[2] === "S" ? -1 : 1);
+    const lon = Number(m[3]) * (m[4] === "W" ? -1 : 1);
+    await page.getByTestId("adopt-next").click();
+    await page.getByTestId("adopt-create").click();
+    await expect(page.locator(".ww")).toBeVisible({ timeout: 60_000 });
+    const id = new URL(page.url()).pathname.split("/").pop()!;
+    await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", {
+      timeout: 300_000,
+    });
+    await expect(page.locator(".ww-save").first()).toContainText(/Saved/, { timeout: 30_000 });
+    const saved = await page.request.get(`/api/p/${slug}/worlds/${id}`);
+    const ref = (
+      (await saved.json()) as {
+        world: {
+          inputs: {
+            stages: {
+              crust: {
+                import: {
+                  latMinDeg: number;
+                  latMaxDeg: number;
+                  lonMinDeg: number;
+                  lonMaxDeg: number;
+                };
+              };
+            };
+          };
+        };
+      }
+    ).world.inputs.stages.crust.import;
+    expect((ref.latMinDeg + ref.latMaxDeg) / 2).toBeCloseTo(lat, 0);
+    expect((ref.lonMinDeg + ref.lonMaxDeg) / 2).toBeCloseTo(lon, 0);
+    // 1,600 km tall is about 14 degrees of latitude.
+    expect(ref.latMaxDeg - ref.latMinDeg).toBeGreaterThan(13);
+    expect(ref.latMaxDeg - ref.latMinDeg).toBeLessThan(16);
+  });
+});
