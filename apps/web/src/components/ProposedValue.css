@@ -1,0 +1,131 @@
+/* A property's value the AI proposed (stage 38): in an empty field of the Properties panel and
+   in the inbox. It uses the proposal blue of ProposedRelation.css. */
+.pv {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.pv.is-current {
+  margin-left: -0.8rem;
+  padding-left: 0.65rem;
+  border-left: 3px solid var(--accent);
+}
+.pv-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+}
+.pv-tag {
+  border-color: var(--proposed);
+  color: var(--proposed);
+}
+/* The value itself: proposal blue, dotted, with a ? mark. */
+.pv-value {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px dashed var(--proposed);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--proposed) 7%, transparent);
+  color: var(--proposed);
+  font: inherit;
+  font-style: italic;
+  text-align: left;
+  cursor: pointer;
+}
+.pv-value:hover,
+.pv-value:focus-visible {
+  background: color-mix(in srgb, var(--proposed) 14%, transparent);
+}
+.pv-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pv-q {
+  display: inline-grid;
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--proposed);
+  color: var(--paper);
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 700;
+}
+.pv-open {
+  font-size: 0.82rem;
+}
+.pv-choice strong {
+  color: var(--ink);
+}
+.pv-also::before {
+  content: "↔ ";
+}
+.pv.is-inline {
+  grid-column: 2 / -1;
+}
+.pv.is-inline .pv-actions {
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.pv.is-inline .pv-actions button {
+  min-height: 1.8rem;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+}
+.pv.is-inline .rp-quote {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.pv.is-inline .rp-flag {
+  font-size: 0.78rem;
+}
+.given-prop.has-proposal {
+  align-items: start;
+}
+.given-prop.has-proposal .given-prop-name {
+  padding-top: 0.35rem;
+}
+.pv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin: -0.2rem 0 0.4rem;
+}
+.pv-head:empty {
+  display: none;
+}
+.pv-propose,
+.pv-said {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.pv-clear {
+  min-height: 1.8rem;
+  font-size: 0.82rem;
+}
+
+/* On a phone, a proposed property is two lines: its name, then the value. */
+@media (max-width: 47.99rem) {
+  .given-prop.has-proposal {
+    grid-template-columns: 1fr;
+  }
+  .pv.is-inline {
+    grid-column: 1 / -1;
+  }
+}
+
+::highlight(prop-proposed) {
+  background-color: color-mix(in srgb, var(--proposed) 18%, transparent);
+  text-decoration: underline dashed var(--proposed);
+}

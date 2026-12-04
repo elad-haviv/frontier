@@ -1,0 +1,64 @@
+/* A type's "Fill from the text" (stage 38), drawn like Find relations' cost and bar. */
+.fill-text {
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.fill-text h4 {
+  margin-top: 0;
+}
+.fill-text p {
+  margin: 0.4rem 0;
+}
+.fill-cost {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+.fill-cost > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.fill-cost b {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.fill-cost span {
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+.fill-bar {
+  height: 8px;
+  margin: 0.5rem 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.fill-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill-bar i {
+    transition: none;
+  }
+}
+.fill-status a {
+  white-space: nowrap;
+}
+@media (max-width: 47.99rem) {
+  .fill-cost {
+    grid-template-columns: 1fr;
+  }
+}

@@ -35,8 +35,25 @@ function When({ item }: { item: EntryFields["time"][number] }) {
   return <>{parts}</>;
 }
 
+/** A proposed value in words: a checkbox as yes or no, a list joined (stage 38). */
+const proposedText = (value: string | number | boolean | string[]) =>
+  typeof value === "boolean"
+    ? value
+      ? "Yes"
+      : "No"
+    : Array.isArray(value)
+      ? value.join(", ")
+      : String(value);
+
 /** The entry's type and dates, shown under its title. Nothing is drawn for an entry without any. */
-export function Fields({ fields }: { fields: EntryFields }) {
+export function Fields({
+  fields,
+  proposedHref,
+}: {
+  fields: EntryFields;
+  /** Stage 38: where a writer decides a proposed property, in the editor's Properties panel. */
+  proposedHref?: ((key: string) => string) | undefined;
+}) {
   const showType = fields.type !== null && (fields.typeFrom === "field" || fields.time.length > 0);
   if (
     !showType &&
@@ -69,7 +86,7 @@ export function Fields({ fields }: { fields: EntryFields }) {
       ))}
       {fields.proposed
         // Proposed relations show in the Relations tab (stage 33).
-        .filter((p) => p.op !== "add_relation")
+        .filter((p) => p.op !== "add_relation" && p.op !== "set_prop")
         .map((p) => (
           <div key={p.id} className="field-proposed">
             <dt>{p.op === "add_time" ? p.what : "Type"}</dt>
@@ -81,6 +98,25 @@ export function Fields({ fields }: { fields: EntryFields }) {
             </dd>
           </div>
         ))}
+      {fields.proposed.map(
+        (p) =>
+          // A type's property (stage 38): a writer's click opens the editor at that field.
+          p.op === "set_prop" && (
+            <div key={p.id} className="field-proposed">
+              <dt>{SYSTEM_PROPS[p.key.toLowerCase()]?.label ?? p.key}</dt>
+              <dd>
+                {proposedText(p.notChoice ?? p.value)}{" "}
+                {proposedHref ? (
+                  <Link to={proposedHref(p.key)} className="field-mark">
+                    proposed
+                  </Link>
+                ) : (
+                  <span className="field-mark">proposed</span>
+                )}
+              </dd>
+            </div>
+          ),
+      )}
       {fields.problems.map((p) => (
         <div key={p} className="field-problem">
           <dt>Cannot be read</dt>
