@@ -337,6 +337,31 @@ function relationsIn(lines) {
   return out;
 }
 
+// Property values the stand-in "reads" (stage 38): for each property the instructions list, a
+// sentence "Her <property> was <value>." gives the value, with the words "<property> was <value>".
+// A sentence with "perhaps" in it only lets the value be worked out.
+function propsIn(system, lines) {
+  const keys = [...system.matchAll(/^- property "([^"]+)":/gm)].map((m) => m[1]);
+  const out = [];
+  for (const line of lines) {
+    for (const sentence of line.split(/(?<=[.!?])\s+/)) {
+      for (const key of keys) {
+        const m = new RegExp(`\\b${key} was ([^.,;]+)`, "i").exec(sentence);
+        if (m) {
+          out.push({
+            key,
+            value: m[1].replace(/^perhaps /, "").trim(),
+            quote: sentence,
+            words: m[0],
+            stated: !/perhaps/i.test(sentence),
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 // A stand-in for the AI provider. For any entry it "finds" one dated fact and quotes the entry's
 // first line of text, so the answer passes the check that a quote must be in the entry.
 const ai = createServer((req, res) => {
@@ -429,6 +454,7 @@ const ai = createServer((req, res) => {
           type: null,
           time: [{ what: "happened", when: "in the year of the test", quote }],
           relations: relationsIn(lines),
+          props: propsIn(asked.messages[0].content, lines),
         }
       : user.includes("\nWhat to propose: ")
         ? generated(user)

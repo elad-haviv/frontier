@@ -133,3 +133,54 @@ to an entry not yet written, which then shows under Keep going's Wanted.**
 - **Open note:** `mother`/`father` as link properties say what `relations` already say. Both are
   proposed from the same sentence; the field says "Also proposed as a relation". A later stage
   could offer to use relations for them instead.
+
+## As built
+
+What was built follows the design above; where they disagree, this section is right.
+
+**Files.**
+- `packages/schema`: the `set_prop` operation and its rejection (`state.ts`); `AcceptProps`,
+  `TypeUnreadResponse`, `EntryFields.proposalId` and the inbox item's `type` (`api.ts`).
+- `apps/server/src/ai/propProposals.ts` (new): the checks, as pure functions: the nearest choice,
+  numbers and dates in the words, yes or no for a checkbox, link matching with the property's type
+  first and "Is this …?" by first name, and which properties may be asked (`askable`).
+- `apps/server/src/ai/fields.ts`: the same request now carries the type's properties; the answer
+  has `props`; `PROMPT_VERSION` is 3, and the cache key holds the type and the properties asked, so
+  adding a property asks again. `unreadFor` counts a type's entries not yet read for its properties.
+- `apps/server/src/proposals/store.ts`: `set_prop` kept, one per property; rejections by property
+  and sentence; `acceptProps`, which writes all the accepted values to the draft at once and is
+  undone with the same Undo as relations; which entries were read for which properties
+  (`read-for-props.json`).
+- Routes: `POST /api/proposals/:id/props` and `GET /api/types/:name/unread` (both writers).
+- Web: `components/ProposedValue.tsx` and `.css` (new, the one component for the panel and the
+  inbox), additions in `CustomProperties.tsx`, `Properties.tsx`, `Fields.tsx`, `Edit.tsx`
+  (`?props=key` opens the panel at that field), `Entry.tsx`, `Inbox.tsx`;
+  `pages/settings/FillFromText.tsx` and `fillFromText.css` (new), shown in `Types.tsx`.
+- Tests: `apps/server/test/aiProps.test.ts`; `apps/web/e2e/aiprops.spec.ts`; the e2e stand-in
+  reads "Her <property> was <value>." and treats "perhaps" as not said directly.
+
+**Differs from the design.**
+- **Phone:** a tap on a proposed value opens it in place, under the field (the sentence, the match,
+  Accept, Edit, Reject), not in a separate sheet: the Properties panel is already a sheet on a phone.
+- **"Accept the N clear ones"** shows only when two or more are clear; for one, its Accept is enough.
+- **Accepting in the panel** writes the value into the editor's text like any field, then tells the
+  server the proposal was decided. Offline, the value is still written; a proposal whose value the
+  entry now has is dropped when it is next listed, so the decision is not lost.
+- **The inbox's "Accept the clear ones"** accepts an entry's clear properties and relations
+  together, with one Undo.
+- **The inbox's type filter** is a select beside the chips, shown when more than one type has
+  proposals, or when the inbox is opened on a type.
+- **"Not read for"** on the type page is grouped by count ("3 not read for title, age and rank, 2
+  not read for house"), and says "none read for these yet" when nothing has been read.
+- **The run** is the folder run, named "<type> entries"; a stopped run is continued from Settings ›
+  Propose for a folder, as the design says.
+- **A choice not in the list** is kept as the proposal's word (`notChoice`), with the nearest choice
+  as its value. "Add '…' to the choices" saves the type and then accepts the word.
+- **A reader** sees proposed values in the panel and on the entry's page, without buttons.
+
+**Not built in this stage.**
+- "Read again" for a type whose entries were all read.
+- A spending limit per type run; the cost shown is an estimate.
+- The type's usual dates still show as dates, not inside the "As a …" section.
+- Using relations for `mother`/`father` instead of link properties (the open note above): both are
+  proposed, and the field says "Also proposed as a relation".
