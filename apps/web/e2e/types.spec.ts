@@ -57,6 +57,16 @@ test("a type gives its entries properties, and a rename reaches into them (stage
   await detail.getByLabel("Add a usual date").selectOption("created");
   await expect(detail.locator(".types-chip", { hasText: "created" })).toBeVisible();
   await expect(settings.getByRole("status")).toContainText("Kept");
+  // "Kept" means kept on the device; wait until the server has the usual date too, so the editor
+  // below cannot read the file between the queue's send and the server's answer.
+  await expect
+    .poll(async () => {
+      const file = (await (await page.request.get(api("/library-files/types"))).json()) as {
+        file: { types: { name: string; dates?: string[] }[] };
+      };
+      return file.file.types.find((t) => t.name === type)?.dates ?? [];
+    })
+    .toContain("created");
 
   // An entry of the type shows the type's properties as fields, empty until filled.
   await page.goto(`${edit(path)}?new=1`);
