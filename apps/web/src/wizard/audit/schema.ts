@@ -127,5 +127,10 @@ export type Unplaced = z.infer<typeof unplacedSchema>;
 export const adoptSchema = z.object({
   given: z.array(givenSchema).catch([]),
   unplaced: z.array(unplacedSchema).catch([]),
+  /** Pictures kept with the world to look at, not read: a painted map brought beside a height map. */
+  looked: z
+    .array(z.object({ assetId: z.string().max(400), name: text(160) }))
+    .optional()
+    .catch(undefined),
 });
 export type AdoptRecord = z.infer<typeof adoptSchema>;

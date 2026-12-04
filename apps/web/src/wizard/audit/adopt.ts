@@ -249,6 +249,8 @@ export interface AdoptPlan {
    * world: it is what the stage shows as its land share, so step 2 and the built world agree.
    */
   landShare?: number | undefined;
+  /** A picture kept with the world to look at, not read (the painted map beside a height map). */
+  lookAt?: { assetId: string; name: string } | undefined;
   places: readonly PlaceLine[];
   facts: KnownFacts;
 }
@@ -442,7 +444,11 @@ export function adoptWorld(plan: AdoptPlan): Adopted {
         label: `${words(plan.places.length, "place")} you named${waiting.length ? ` (${waiting.length} waiting for a position)` : ""}`,
         how: "given",
       });
-    d.adopt = { given, unplaced: waiting };
+    d.adopt = {
+      given,
+      unplaced: waiting,
+      ...(plan.lookAt ? { looked: [plan.lookAt] } : {}),
+    };
   });
   return { inputs, given };
 }

@@ -141,6 +141,11 @@ export function BroughtCard({
           );
         })}
       </ul>
+      {(inputs.adopt?.looked ?? []).map((l) => (
+        <p className="ww-hint" key={l.assetId} data-testid="brought-looked">
+          Kept with the world to look at, not read: {l.name || l.assetId}.
+        </p>
+      ))}
       <p className="ww-hint">
         <b>Given</b>: what you brought. It is kept exactly and locked; no run changes it, and the
         wizard asks before any fix touches it. <b>Inferred</b>: worked out from what you brought,

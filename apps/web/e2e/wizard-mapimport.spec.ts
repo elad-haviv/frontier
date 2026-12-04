@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { compareButton } from "./wizardHelpers.ts";
 import { noSidewaysScroll, proj } from "./helpers.ts";
-import { maskPng } from "./mapFiles.ts";
+import { heightPng, lineArtPng, maskPng, paintedPng } from "./mapFiles.ts";
 
 /**
  * FW-30, bringing a map file in: replacing a Given picture (the stage stays locked, is made again
@@ -116,4 +116,150 @@ test("replacing a Given picture: it stays locked, is made again once, shows befo
     await expect.poll(share).toBe(before);
     await expect(page.getByTestId("unlock-land")).toBeVisible();
   });
+});
+
+/** Starts the bringing flow on the picture step with "A painted map" chosen and a file given. */
+async function startPainted(page: Page, slug: string, file: Buffer, name: string): Promise<void> {
+  await page.goto(proj("/worlds", slug));
+  await page.getByTestId("adopt-start").click();
+  await page.getByTestId("adopt-name").fill("Painted world");
+  await page.getByTestId("have-picture").check();
+  await page.getByTestId("adopt-next").click();
+  await page.getByTestId("pick-painted").click();
+  await page.getByTestId("adopt-file").setInputFiles({ name, mimeType: "image/png", buffer: file });
+  await expect(page.getByTestId("sea-canvas")).toBeVisible();
+  await expect(page.getByTestId("sea-first")).toBeVisible();
+}
+
+/** Clicks the sea picture at shares across and down. */
+async function clickAt(page: Page, u: number, v: number): Promise<void> {
+  await page.getByTestId("sea-canvas").scrollIntoViewIfNeeded();
+  const box = (await page.getByTestId("sea-canvas").boundingBox())!;
+  await page.mouse.click(box.x + box.width * u, box.y + box.height * v);
+}
+async function dragAt(page: Page, a: [number, number], b: [number, number]): Promise<void> {
+  await page.getByTestId("sea-canvas").scrollIntoViewIfNeeded();
+  const box = (await page.getByTestId("sea-canvas").boundingBox())!;
+  await page.mouse.move(box.x + box.width * a[0], box.y + box.height * a[1]);
+  await page.mouse.down();
+  await page.mouse.move(
+    box.x + box.width * ((a[0] + b[0]) / 2),
+    box.y + box.height * ((a[1] + b[1]) / 2),
+  );
+  await page.mouse.move(box.x + box.width * b[0], box.y + box.height * b[1]);
+  await page.mouse.up();
+}
+const landShareOf = async (page: Page): Promise<number> =>
+  Number(/Land is ([\d.]+)%/.exec(await page.getByTestId("sea-words").innerText())![1]);
+
+test("a painted map: click the sea, leave out the title, paint over the lettering, and the world is built from it", async ({
+  page,
+}, info) => {
+  test.setTimeout(480_000);
+  const phone = info.project.name === "phone";
+  const slug = await ownProject(page, info.project.name, "painted");
+  await startPainted(page, slug, paintedPng(), "ezob-like.png");
+
+  await test.step("nothing is read until the sea is clicked", async () => {
+    await expect(page.getByTestId("sea-first")).toBeVisible();
+    await page.getByTestId("adopt-next").click();
+    await expect(page.getByRole("alert")).toContainText("Click the sea");
+    await shot(page, "b1-find-the-sea-start", info.project.name);
+  });
+
+  let first = 0;
+  await test.step("a click on the sea finds the coast; the slider and 'only what touches' change what is found", async () => {
+    await clickAt(page, 0.03, 0.62);
+    await expect(page.getByTestId("sea-words")).toContainText("Land is");
+    first = await landShareOf(page);
+    // The made-up map has about 28% land by area: the lettering and the title are still read as land.
+    expect(first).toBeGreaterThan(15);
+    expect(first).toBeLessThan(60);
+    await shot(page, "b1-find-the-sea-after-click", info.project.name);
+    await page.getByTestId("sea-tolerance").fill("1");
+    await expect.poll(() => landShareOf(page)).toBeGreaterThan(first + 5);
+    await page.getByTestId("sea-tolerance").fill("10");
+    await expect.poll(() => landShareOf(page)).toBeCloseTo(first, 0);
+  });
+
+  await test.step("a title box is left out: it counts as neither sea nor land", async () => {
+    await page.getByTestId("tool-box").click();
+    await dragAt(page, [0.01, 0.02], [0.3, 0.16]);
+    await expect(page.getByTestId("sea-boxes")).toContainText("1 box");
+    await expect(page.getByTestId("sea-words")).toContainText("left out");
+    await shot(page, "b1-leave-out-a-box", info.project.name);
+  });
+
+  await test.step("brushes paint sea over lettering and not-the-map over the compass", async () => {
+    const before = await landShareOf(page);
+    await page.getByTestId("tool-water").click();
+    await dragAt(page, [0.08, 0.905], [0.36, 0.905]);
+    await dragAt(page, [0.55, 0.8], [0.7, 0.8]);
+    await expect.poll(() => landShareOf(page)).toBeLessThan(before);
+    await page.getByTestId("tool-gap").click();
+    await dragAt(page, [0.9, 0.8], [0.92, 0.95]);
+    await shot(page, "b1-brushes", info.project.name);
+    if (phone) await noSidewaysScroll(page);
+  });
+
+  await test.step("the keyboard works the same: a cross moves with the arrows and Enter paints", async () => {
+    await page.getByTestId("tool-land").click();
+    await page.getByTestId("sea-canvas").focus();
+    const marks = page.getByTestId("sea-undo");
+    await expect(marks).toBeEnabled();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await marks.click();
+  });
+
+  await test.step("the world is built from the sea that was read, and the painted map is kept", async () => {
+    await page.getByTestId("adopt-next").click();
+    await expect(
+      page.getByTestId("adopt-review").locator('[data-given-item="crust"]'),
+    ).toContainText("sea read");
+    await page.getByTestId("adopt-create").click();
+    await expect(page.locator(".ww")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", {
+      timeout: 300_000,
+    });
+    await page.locator(".ww-stage-pick", { hasText: "Land and sea" }).first().click();
+    const built = Number(
+      /Land share: ([\d.]+)%/.exec(await page.getByTestId("given-land").innerText())![1],
+    );
+    expect(built).toBeGreaterThan(10);
+    expect(built).toBeLessThan(first);
+  });
+});
+
+test("line art works with 'only what touches'; a height map beside a painted map is read, the painted map kept to look at", async ({
+  page,
+}, info) => {
+  test.setTimeout(480_000);
+  const slug = await ownProject(page, info.project.name, "lineart");
+  await startPainted(page, slug, lineArtPng(), "book-map.png");
+  await clickAt(page, 0.03, 0.62);
+  await expect(page.getByTestId("sea-words")).toContainText("Land is");
+  const touching = await landShareOf(page);
+  expect(touching).toBeGreaterThan(15);
+  expect(touching).toBeLessThan(45);
+  await shot(page, "b1-line-art", info.project.name);
+  // Without it the paper inside the coast is sea too, and nearly no land is left.
+  await page.getByTestId("sea-touching").uncheck();
+  await expect.poll(() => landShareOf(page)).toBeLessThan(touching / 3);
+  await page.getByTestId("sea-touching").check();
+
+  await page.getByTestId("adopt-heights-file").setInputFiles({
+    name: "heights.png",
+    mimeType: "image/png",
+    buffer: heightPng(),
+  });
+  await expect(page.getByTestId("look-note")).toContainText("book-map.png");
+  await expect(page.getByTestId("pick-heightmap")).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "b1-height-map-first", info.project.name);
+  await page.getByTestId("adopt-next").click();
+  await page.getByTestId("adopt-create").click();
+  await expect(page.locator(".ww")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".ww")).toHaveAttribute("data-resolution", "96", { timeout: 300_000 });
+  await expect(page.getByTestId("brought-card")).toContainText("book-map.png");
+  await expect(page.getByTestId("brought-looked")).toBeVisible();
 });

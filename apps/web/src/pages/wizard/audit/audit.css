@@ -1177,3 +1177,78 @@
 .ww-adopt .ww-seg {
   justify-self: start;
 }
+
+/* ---- Find the sea (map-file import) ------------------------------------------------------ */
+.ww-reader {
+  display: grid;
+  gap: 0.6rem;
+}
+.ww-reader-tools {
+  flex-wrap: wrap;
+}
+.ww-reader-stage {
+  position: relative;
+  width: 100%;
+}
+.ww-reader-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: none;
+  background: #11151c;
+}
+.ww-reader-canvas:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.ww-reader-cross {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  pointer-events: none;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #0b3d91,
+    inset 0 0 0 2px #0b3d91;
+}
+.ww-reader-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.ww-reader-swatch {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+.ww-reader-swatch.is-sea {
+  background: #2f6fcf;
+}
+.ww-reader-swatch.is-land {
+  background: #c9b98f;
+}
+.ww-reader-swatch.is-gap {
+  background: repeating-linear-gradient(45deg, #787878 0 3px, #bebebe 3px 6px);
+}
+.ww-filelink {
+  position: relative;
+  display: inline-block;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ww-filelink:focus-within {
+  outline: 3px solid var(--accent);
+}
+.ww-adopt-card .ww-reader .ww-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
