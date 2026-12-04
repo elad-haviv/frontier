@@ -9,7 +9,7 @@ import { LIFE_MAPS, type SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
 import type { CivMap } from "../../wizard/render/civ.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
-import { onRovingKey } from "./Seg.tsx";
+import { Seg, onRovingKey } from "./Seg.tsx";
 import { PlacesKey } from "./features/MarkersControl.tsx";
 import type { MarkerDraw, PlacesSeen } from "./features/markerIcons.ts";
 import {
@@ -516,6 +516,45 @@ export function LifePick({
         ))}
       </select>
     </label>
+  );
+}
+
+/**
+ * The time-of-day control of an airless world, in the place of the months (a moon has almost no
+ * seasons, but a day that bakes and freezes): 0 the average, 1 noon, 2 midnight.
+ */
+export function DayBar({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  disabled: string | null;
+}) {
+  const items = [
+    { v: 0, text: "Average", title: "The temperature averaged over a whole day" },
+    { v: 1, text: "Noon", title: "The ground at local noon, at the hottest time of the year" },
+    {
+      v: 2,
+      text: "Midnight",
+      title: "The ground at local midnight, at the coldest time of the year",
+    },
+  ];
+  return (
+    <div className="ww-months ww-daybar" title={disabled ?? undefined} data-testid="day-bar">
+      <Seg
+        label="Time of day"
+        items={items.map((it) => ({
+          id: String(it.v),
+          text: it.text,
+          title: it.title,
+          on: value === it.v,
+          ariaDisabled: !!disabled,
+          onClick: () => !disabled && onChange(it.v),
+        }))}
+      />
+    </div>
   );
 }
 

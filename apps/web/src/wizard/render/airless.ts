@@ -112,8 +112,16 @@ export function airlessCells(
     case "satellite":
     case "crust": {
       if (!mask && !field && !heights) return grey(world);
+      const nb = grid.nbr8;
       for (let i = 0; i < grid.count; i++) {
-        const high = mask ? (mask[i]! > 0 ? 1 : 0) : field ? (field[i]! > 0.5 ? 1 : 0) : 0.5;
+        // The edge between highland and plain is one cell wide at most: blend each cell with its
+        // neighbours (centre 4, sides 2, corners 1, out of 16) so it is not a staircase of cells.
+        let high = 0.5;
+        if (mask) {
+          let sum = 4 * (mask[i]! > 0 ? 1 : 0);
+          for (let k = 0; k < 8; k++) sum += (k < 4 ? 2 : 1) * (mask[nb[i * 8 + k]!]! > 0 ? 1 : 0);
+          high = sum / 16;
+        } else if (field) high = field[i]! > 0.5 ? 1 : 0;
         mixTo(PLAIN, HIGHLAND, high, c);
         const rise = heights ? 0.9 + 0.2 * (heights[i]! / info.reliefM) : 1;
         const f = view === "satellite" ? rise * (1 + 0.55 * (light ? light[i]! : 0)) : 1;
@@ -131,9 +139,12 @@ export function airlessCells(
       return out;
     }
     case "temperature": {
+      // On an airless world the control under the map is the time of day, not the month (the
+      // months of a moon barely differ): "year" is the average, 1 is noon, 2 is midnight.
       const m = opts.month;
       const t =
-        (m !== "year" ? world.raster(`climate.temp.${String(m).padStart(2, "0")}`) : undefined) ??
+        (m === 1 ? world.raster("climate.temp.max") : undefined) ??
+        (m === 2 ? world.raster("climate.temp.min") : undefined) ??
         world.raster("climate.temp.mean");
       if (!t) return grey(world);
       for (let i = 0; i < grid.count; i++) {
@@ -181,7 +192,12 @@ export function airlessLegend(
     }
     case "temperature":
       return {
-        title: month === "year" ? "Mean temperature (°C)" : "Temperature this month (°C)",
+        title:
+          month === 1
+            ? "Noon, at the hottest of the year (°C)"
+            : month === 2
+              ? "Midnight, at the coldest of the year (°C)"
+              : "Average over a whole day (°C)",
         kind: "ramp",
         stops: [-200, -150, -100, -50, 0, 50, 100].map((v) => ({
           value: v,

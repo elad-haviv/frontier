@@ -5,6 +5,7 @@
  * edit. Myth mode widens the ranges; the warnings stay, because an author should know.
  */
 import { Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { Icon } from "../../../components/ui/Icon.tsx";
 import { type WorldInputs } from "../../../wizard/index.ts";
 import {
@@ -42,6 +43,9 @@ import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
 import { SurfaceBlock } from "../moon/MoonUi.tsx";
 import { type Change, ColorField, Fact, NumberField, f2 } from "./Parts.tsx";
 
+/** The moon list's "nothing picked": after a moon is removed the editor must not show another one. */
+export const NO_MOON = "-";
+
 const days = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
 
 export function MoonsPanel({
@@ -60,7 +64,15 @@ export function MoonsPanel({
   surface,
 }: {
   /** Opening a moon as a world (the home system's moons only). */
-  surface?: { has: (moonId: string) => boolean; open: (moonId: string) => void } | undefined;
+  surface?:
+    | {
+        has: (moonId: string) => boolean;
+        open: (moonId: string) => void;
+        undo: () => void;
+        /** Asks before moons with a surface that is not kept are thrown away. */
+        confirmLoss?: (names: string[]) => Promise<boolean>;
+      }
+    | undefined;
   inputs: WorldInputs;
   system: SystemInputs;
   sources: SystemSources;
@@ -78,6 +90,8 @@ export function MoonsPanel({
   simple: boolean;
 }) {
   const myth = inputs.mythMode;
+  // What was just removed with its surface, until something else is picked: said, with Undo.
+  const [removed, setRemoved] = useState<{ text: string; id: string } | null>(null);
   const host = hostFacts(system, hostId, sources);
   const moons = system.moons.filter((m) => m.hostId === hostId);
   const rings = system.rings.filter((r) => r.hostId === hostId);
@@ -155,12 +169,21 @@ export function MoonsPanel({
               ? "Moons and rings are locked"
               : "Make moons and rings for this planet from the seed. Locked ones stay."
           }
-          onClick={() =>
+          onClick={async () => {
+            // A moon whose surface has work on it but is not kept would go with the others.
+            const lost = moons.filter((m) => !m.locked && surface?.has(m.id));
+            if (lost.length > 0 && surface?.confirmLoss) {
+              const ok = await surface.confirmLoss(
+                lost.map((m) => moonLabel(system, m, planetLabel)),
+              );
+              if (!ok) return;
+            }
+            setRemoved(null);
             change("Make moons and rings", (s, d) => {
               generateMoonsInto(d.seed, s, hostId);
               s.edited.moons = false;
-            })
-          }
+            });
+          }}
         >
           Make moons
         </button>
@@ -193,6 +216,23 @@ export function MoonsPanel({
         </button>
       </div>
 
+      {removed && (
+        <p className="ws-note ws-removed" role="status" data-testid="moon-removed">
+          {removed.text}{" "}
+          <button
+            type="button"
+            className="ww-ghost"
+            onClick={() => {
+              const back = removed.id;
+              setRemoved(null);
+              onSelect(back);
+              surface?.undo();
+            }}
+          >
+            Undo
+          </button>
+        </p>
+      )}
       {moons.length === 0 && rings.length === 0 && (
         <p className="ws-hint" data-testid="no-moons">
           {system.made.moons ? (
@@ -221,7 +261,10 @@ export function MoonsPanel({
                   data-moon-id={m.id}
                   aria-current={selId === m.id ? "true" : undefined}
                   className={selId === m.id ? "is-selected" : ""}
-                  onClick={() => onSelect(m.id)}
+                  onClick={() => {
+                    setRemoved(null);
+                    onSelect(m.id);
+                  }}
                 >
                   <i style={{ background: moonColor(m) }} aria-hidden="true" />
                   <span className="ws-body-name">{moonLabel(system, m, planetLabel)}</span>
@@ -482,8 +525,14 @@ export function MoonsPanel({
               type="button"
               className="ww-ghost"
               onClick={() => {
+                const had = !!surface?.has(moon.id);
+                const name = moonLabel(system, moon, planetLabel);
                 change("Remove a moon", (s) => removeMoon(s, moon.id));
-                onSelect("");
+                if (had) {
+                  // The editor shows nothing rather than the next moon as if it were this one.
+                  setRemoved({ text: `${name} and its surface removed.`, id: moon.id });
+                  onSelect(NO_MOON);
+                } else onSelect("");
               }}
             >
               <Icon icon={Trash2} size="sm" /> Remove moon

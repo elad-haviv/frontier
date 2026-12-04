@@ -460,6 +460,10 @@ export class History {
       .concat(this.head.label)
       .slice(1);
   }
+  /** Labels of the steps that can be redone, the next one last. */
+  get redoLabels(): string[] {
+    return this.future.map((e) => e.label);
+  }
   /** The number of steps held (undo steps only). */
   get size(): number {
     return this.past.length;

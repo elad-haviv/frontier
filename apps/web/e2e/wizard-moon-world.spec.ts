@@ -54,8 +54,14 @@ async function saved(page: Page, slug: string, id: string): Promise<Saved> {
 const shot = async (page: Page, name: string, phone: boolean): Promise<void> => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: `${SHOTS}/${phone ? "phone" : "desktop"}-${name}.png` });
+  await page.screenshot({ path: `${SHOTS}/r2-${phone ? "phone" : "desktop"}-${name}.png` });
 };
+
+/** The button that opens the menu of bodies: in the breadcrumb, and under the title on a phone. */
+const bodyMenu = (page: Page, phone: boolean) =>
+  phone
+    ? page.getByRole("button", { name: /^Switch body/ })
+    : page.getByRole("button", { name: /^(Selene|Brevia|Aldoria)/ }).first();
 
 /** A stage's button in the pipeline (a row on a wide screen, a numbered dot on a phone). */
 const stageButton = (page: Page, title: string) =>
@@ -105,6 +111,8 @@ test("a moon is opened as a world, has four stages and says why the others are n
     }
     // The planet's own stages that a moon has no use for are shown, dashed, with why.
     const water = page.locator('[data-unavailable="water"]');
+    // On a phone the seven are folded into one line until it is opened.
+    if (phone) await page.getByTestId("not-here-fold").locator("summary").click();
     await expect(water).toBeVisible();
     await expect(water).toContainText("With no air there is no rain, so no rivers or seas.");
     await expect(page.locator('[data-unavailable="biomes"]')).toContainText("nothing grows");
@@ -147,12 +155,9 @@ test("a moon is opened as a world, has four stages and says why the others are n
   });
 
   await test.step("the switcher goes back to the planet, whose surface is exactly as it was", async () => {
-    await page
-      .getByRole("button", { name: /^Selene/ })
-      .first()
-      .click();
+    await bodyMenu(page, phone).click();
     await shot(page, "4-switcher", phone);
-    await page.getByRole("menuitem", { name: /Aldoria \(planet\)/ }).click();
+    await page.getByRole("menuitemradio", { name: /Aldoria \(planet\)/ }).click();
     await expect(page).not.toHaveURL(/moon=/);
     await expect(page.getByLabel("World name")).toBeVisible();
     await expect(page.locator(".ww-stage", { hasText: "Land and sea" }).first()).toBeVisible();
@@ -173,5 +178,168 @@ test("a moon is opened as a world, has four stages and says why the others are n
     await page.goto(`${url}${sep}moon=m99`);
     await expect(page.getByLabel("World name")).toBeVisible();
     await expect(page).not.toHaveURL(/moon=/);
+  });
+});
+
+/** Two round moons: Selene and Phobe. */
+function twoMoons(): Record<string, unknown> {
+  const w = updateInputs(defaultInputs(27182, "Brevia"), (d) => {
+    editSystem(d, (s) => {
+      const a = addMoon(s, d.seed, s.hostId, { semiMajorKm: 384400 })!;
+      const b = addMoon(s, d.seed, s.hostId, { semiMajorKm: 700000 })!;
+      patchMoon(s, a, { name: "Selene", radiusKm: 1737 });
+      patchMoon(s, b, { name: "Phobe", radiusKm: 900, type: "rocky" });
+    });
+  });
+  return JSON.parse(serialiseInputs(w)) as Record<string, unknown>;
+}
+
+test("a moon's screens say what is true of a moon, and keep the shared history honest", async ({
+  page,
+}, info) => {
+  test.setTimeout(300_000);
+  const phone = info.project.name === "phone";
+  const slug = await ownProject(page, `${info.project.name}-r2`);
+  const res = await page.request.post(`/api/p/${slug}/worlds`, {
+    data: { name: "Brevia", inputs: twoMoons() },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const id = ((await res.json()) as { world: { id: string } }).world.id;
+  const url = proj(`/world/${id}`, slug);
+  const sep = url.includes("?") ? "&" : "?";
+
+  await test.step("opening a surface says it keeps the moon, and no longer says 'first release'", async () => {
+    await page.goto(`${url}${sep}level=system&stage=moons`);
+    await page.locator("[data-moon-id]", { hasText: "Selene" }).click();
+    const block = page.getByTestId("moon-surface");
+    await expect(block).toContainText("Air and water come later");
+    await expect(block).not.toContainText("First release");
+    await expect(page.getByTestId("moon-keep-note")).toContainText("Keep this moon");
+    await page.getByRole("button", { name: "Open as a world" }).click();
+    await expect(page).toHaveURL(/moon=/);
+    await expect(stageButton(page, "Ground")).toContainText(/Generated|Edited/, {
+      timeout: 60_000,
+    });
+  });
+
+  await test.step("an address with a level the wizard does not have is the surface, and says so", async () => {
+    const moonId = new URL(page.url()).searchParams.get("moon")!;
+    await page.goto(`${url}${sep}moon=${moonId}&level=regions`);
+    await expect(page.getByTestId("moon-name")).toHaveText("Selene");
+    await expect(page).not.toHaveURL(/level=/);
+    await expect(page).toHaveURL(/moon=/);
+  });
+
+  await test.step("the not-for-this-world stages fold into one line on a phone", async () => {
+    const fold = page.getByTestId("not-here-fold");
+    if (phone) {
+      await expect(fold).toBeVisible();
+      await expect(fold.locator("summary")).toHaveText("7 stages not for this world");
+      await expect(page.locator('[data-unavailable="water"]')).toBeHidden();
+      await fold.locator("summary").click();
+      await expect(page.locator('[data-unavailable="water"]')).toBeVisible();
+      await fold.locator("summary").click();
+    } else {
+      await expect(fold).toHaveCount(0);
+      await expect(page.locator('[data-unavailable="water"]')).toBeVisible();
+    }
+  });
+
+  await test.step("Heat and cold shows noon and midnight, not seasons", async () => {
+    await stageButton(page, "Heat and cold").click();
+    await expect(stageButton(page, "Heat and cold")).toContainText(/Generated|Edited/, {
+      timeout: 60_000,
+    });
+    const day = page.getByTestId("day-bar");
+    await expect(day).toBeVisible();
+    await expect(page.getByLabel("Season")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Play through the months" })).toHaveCount(0);
+    await expect(page.getByText("Average over a whole day")).toBeVisible();
+    await shot(page, "heat-average", phone);
+    await day.getByRole("button", { name: "Noon" }).click();
+    await expect(page.getByText(/Noon, at the hottest/)).toBeVisible();
+    await shot(page, "heat-noon", phone);
+    await day.getByRole("button", { name: "Midnight" }).click();
+    await expect(page.getByText(/Midnight, at the coldest/)).toBeVisible();
+    await shot(page, "heat-midnight", phone);
+    await day.getByRole("button", { name: "Average" }).click();
+  });
+
+  await test.step("the Landmarks stage does not point to a Name button a moon has not got", async () => {
+    await stageButton(page, "Landmarks").click();
+    await expect(page.getByText(/Naming the moon's landmarks comes later/).first()).toBeVisible();
+    await expect(page.getByText(/Places panel/)).toHaveCount(0);
+  });
+
+  await test.step("the flat map of a moon", async () => {
+    await page.getByRole("button", { name: "Flat", exact: true }).click();
+    await stageButton(page, "Ground").click();
+    await page.waitForTimeout(800);
+    await shot(page, "flat-map", phone);
+    await page.getByRole("button", { name: "Globe", exact: true }).click();
+  });
+
+  await test.step("undo names the step and the body it was on", async () => {
+    await stageButton(page, "Ground").click();
+    await page.getByRole("group", { name: "Craters" }).getByText("Few", { exact: true }).click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect(undo).toHaveAttribute("title", /Undo: Selene: Craters/);
+    // Back on the planet, undoing a step that was on the moon says so.
+    await bodyMenu(page, phone).click();
+    await page.getByRole("menuitemradio", { name: /Brevia \(planet\)/ }).click();
+    await expect(page.getByLabel("World name")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator('.ww-sr[role="status"]')).toContainText("Undone: Selene: Craters");
+    await expect(page.locator('.ww-sr[role="status"]')).toContainText("That step was on a moon");
+    await page.getByRole("button", { name: "Redo" }).click();
+  });
+
+  await test.step("the switcher is a menu: it takes the keys in, marks where you are, moves with arrows", async () => {
+    const moonId = Object.keys((await saved(page, slug, id)).moonWorlds ?? {})[0]!;
+    await page.goto(`${url}${sep}moon=${moonId}`);
+    await expect(page.getByTestId("moon-name")).toHaveText("Selene");
+    const open = bodyMenu(page, phone);
+    await open.click();
+    const here = page.getByRole("menuitemradio", { name: /Selene/ });
+    await expect(here).toHaveAttribute("aria-checked", "true");
+    await expect(here).toBeFocused();
+    await expect(page.getByRole("menuitemradio", { name: /Brevia \(planet\)/ })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitemradio", { name: /Brevia \(planet\)/ })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(here).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+    await expect(open).toBeFocused();
+  });
+
+  await test.step("making moons again asks first when a moon with a surface is not kept", async () => {
+    await page.goto(`${url}${sep}level=system&stage=moons`);
+    await page.locator("[data-moon-id]", { hasText: "Selene" }).click();
+    const keep = page.getByRole("checkbox", { name: /Keep this moon/ });
+    await expect(keep).toBeChecked();
+    await keep.uncheck();
+    await page.getByRole("button", { name: "Make moons", exact: true }).click();
+    const ask = page.getByRole("dialog", { name: "Make moons again?" });
+    await expect(ask).toContainText("Selene");
+    await expect(ask).toContainText("its surface");
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator("[data-moon-id]", { hasText: "Selene" })).toBeVisible();
+    await keep.check();
+  });
+
+  await test.step("removing a moon with a surface says so, offers Undo and does not open another moon", async () => {
+    await page.locator("[data-moon-id]", { hasText: "Selene" }).click();
+    await page.getByRole("button", { name: "Remove moon" }).click();
+    const said = page.getByTestId("moon-removed");
+    await expect(said).toContainText("Selene and its surface removed.");
+    await expect(page.getByTestId("moon-surface")).toHaveCount(0);
+    await shot(page, "moon-removed", phone);
+    await said.getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator("[data-moon-id]", { hasText: "Selene" })).toBeVisible();
+    await expect(said).toHaveCount(0);
   });
 });

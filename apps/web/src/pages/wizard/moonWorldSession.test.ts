@@ -1,10 +1,12 @@
 import type { SaveWorldRequest, WorldResponse } from "@frontier/schema";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEngine } from "../../wizard/engine/index.ts";
+import { FULL_N } from "../../wizard/core/index.ts";
+import { createEngine, type WizardEngine } from "../../wizard/engine/index.ts";
 import { defaultInputs, serialiseInputs, updateInputs } from "../../wizard/index.ts";
+import { defaultMoonWorld } from "../../wizard/moon/surface.ts";
 import { editSystem } from "../../wizard/system/link.ts";
 import { addMoon, patchMoon } from "../../wizard/system/moons.ts";
-import { WizardSession, recordOf, savedMoonParts } from "./session.ts";
+import { WizardSession, changedBody, recordOf, savedMoonParts } from "./session.ts";
 
 type World = WorldResponse["world"];
 
@@ -38,6 +40,22 @@ function fakeApi(inputs: Record<string, unknown>) {
       return { world };
     },
   };
+}
+
+/** An engine whose full-size runs wait for a gate, so a build can be kept in flight. */
+function slowFull(real: WizardEngine, gate: Promise<void>): WizardEngine {
+  return new Proxy(real, {
+    get(t, k) {
+      if (k === "run")
+        return (req: { n: number }, cb?: never) => {
+          const job = t.run(req as never, cb);
+          if (req.n !== FULL_N) return job;
+          return { cancel: () => job.cancel(), done: gate.then(() => job.done) };
+        };
+      const v = (t as unknown as Record<string | symbol, unknown>)[k];
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  }) as WizardEngine;
 }
 
 let session: WizardSession | null = null;
@@ -202,5 +220,119 @@ describe("a moon's surface in the session", () => {
     ).length;
     console.log(`saved world with two moon surfaces: ${bytes} bytes (moon surfaces ${one} bytes)`);
     expect(bytes).toBeLessThan(1024 * 1024);
+  });
+
+  it("a planet's full-size build that ends while a moon is being opened never lands on the moon", async () => {
+    const real = createEngine({ mode: "inline" });
+    let moonRelease: () => void = () => undefined;
+    const moonGate = new Promise<void>((r) => (moonRelease = r));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    let reached: () => void = () => undefined;
+    const atFull = new Promise<void>((r) => (reached = r));
+    const engine = new Proxy(real, {
+      get(t, k) {
+        if (k === "frame")
+          return async (n: number) => {
+            if (n === FULL_N) {
+              reached();
+              await gate;
+            }
+            return t.frame(n);
+          };
+        const v = (t as unknown as Record<string | symbol, unknown>)[k];
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    }) as WizardEngine;
+    const api = fakeApi(recordOf(base, false));
+    session = new WizardSession({
+      worldId: "abcd1234",
+      api,
+      engine,
+      moonEngine: () => slowFull(createEngine({ mode: "inline", body: "moon" }), moonGate),
+      saveDelay: 5,
+    });
+    const s = session;
+    await s.load();
+    await s.runAll();
+    await atFull;
+    // The planet's full build is at its last step; now the moon is opened.
+    const opened = s.openMoonWorld(moonId);
+    const seen: (string | undefined)[] = [];
+    s.subscribe(() => {
+      if (s.state.body === moonId && s.state.frame) seen.push(s.state.frame.body);
+    });
+    // Wait until the moon is built (its own full-size build is then running) and then let the
+    // planet's build finish.
+    for (let i = 0; i < 200 && !(s.state.body === moonId && s.state.refining); i++)
+      await new Promise((r) => setTimeout(r, 50));
+    expect(s.state.refining).not.toBeNull();
+    release();
+    await opened;
+    await new Promise((r) => setTimeout(r, 400));
+    // The moon's own full-size build is still going: the planet's ending did not stop or finish it.
+    expect(s.state.refining).not.toBeNull();
+    expect(s.state.fullPending).toBe(true);
+    moonRelease();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(s.state.body).toBe(moonId);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((b) => b === "moon")).toBe(true);
+  });
+
+  it("on a moon, undo gives back a run that was replaced (statuses are read under the moon's view)", async () => {
+    const { s } = await open();
+    await s.openMoonWorld(moonId);
+    expect(row(s, "crust").status).toBe("generated");
+    await s.edit("Craters", (d) => void (d.stages.crust.craters = "many"));
+    expect(row(s, "crust").status).toBe("stale");
+    await s.runStage("crust");
+    await s.confirmCompare();
+    expect(row(s, "crust").status).toBe("generated");
+    await s.undo();
+    expect(row(s, "crust").status).toBe("generated");
+    expect(s.state.inputs.stages.crust.craters).toBe("normal");
+  });
+
+  it("keeps a margin under the server's limit, which measures the whole record", async () => {
+    const { s, api } = await open();
+    await s.openMoonWorld(moonId);
+    const before = api.saves.length;
+    await s.edit("Nearly too big", (d) => {
+      d.userFeatures.push({
+        id: "u1",
+        kind: "crater",
+        position: [1, 0, 0],
+        props: { note: "x".repeat(3 * 1024 * 1024 - 6000) },
+      });
+    });
+    await s.flushSave();
+    expect(api.saves.length).toBe(before);
+    expect(s.state.save.message).toMatch(/too big/);
+  });
+
+  it("names the step in the notice, and says when it was on the other body", async () => {
+    const { s } = await open();
+    await s.openMoonWorld(moonId);
+    await s.edit("Craters", (d) => void (d.stages.crust.craters = "many"));
+    await s.undo();
+    expect(s.state.notice).toBe("Undone: Selene: Craters.");
+    await s.redo();
+    expect(s.state.notice).toBe("Redone: Selene: Craters.");
+    await s.setBody(null);
+    await s.undo();
+    expect(s.state.notice).toMatch(/^Undone: Selene: Craters\. That step was on a moon/);
+  });
+
+  it("tells which body a step changed", () => {
+    const a = base;
+    const b = updateInputs(a, (d) => {
+      (d.moonWorlds ??= {})[moonId] = defaultMoonWorld();
+    });
+    const c = updateInputs(a, (d) => {
+      d.seed += 1;
+    });
+    expect(changedBody(a, b)).toBe(moonId);
+    expect(changedBody(a, c)).toBeNull();
   });
 });

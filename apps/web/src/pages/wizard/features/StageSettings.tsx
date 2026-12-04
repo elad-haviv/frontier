@@ -58,8 +58,9 @@ export function LandmarkControls({ inputs, edit }: ControlsProps) {
         </select>
       </label>
       <p className="ww-hint">
-        Names are made in the Places panel (the Name button). This only changes how they sound; it
-        does not run the stage again.
+        {inputs.body
+          ? "Naming the moon's landmarks comes later. This only changes how the names will sound."
+          : "Names are made in the Places panel (the Name button). This only changes how they sound; it does not run the stage again."}
       </p>
     </>
   );

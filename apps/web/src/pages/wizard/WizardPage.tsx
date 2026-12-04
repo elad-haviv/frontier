@@ -44,6 +44,7 @@ import {
   Legend,
   LifePick,
   MonthBar,
+  DayBar,
   ResourcePick,
   SeaButton,
   SeaHandle,
@@ -233,8 +234,15 @@ function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const items = (): HTMLElement[] =>
+    [
+      ...(box.current?.querySelectorAll<HTMLElement>('.ww-menu-list [role^="menuitem"]') ?? []),
+    ].filter((b) => !(b as HTMLButtonElement).disabled);
   useEffect(() => {
     if (!open) return;
+    // A menu of items takes the keyboard in with it: onto the checked one, else the first.
+    const list = items();
+    (list.find((b) => b.getAttribute("aria-checked") === "true") ?? list[0])?.focus();
     const away = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -249,7 +257,20 @@ function Menu({
         if (e.key === "Escape" && open) {
           e.stopPropagation();
           setOpen(false);
+          box.current?.querySelector<HTMLElement>(".ww-menu-button")?.focus();
+          return;
         }
+        const list = open ? items() : [];
+        if (list.length === 0) return;
+        const at = list.indexOf(document.activeElement as HTMLElement);
+        const go = (k: number) => {
+          e.preventDefault();
+          list[(k + list.length) % list.length]?.focus();
+        };
+        if (e.key === "ArrowDown") go(at + 1);
+        else if (e.key === "ArrowUp") go(at < 0 ? list.length - 1 : at - 1);
+        else if (e.key === "Home") go(0);
+        else if (e.key === "End") go(list.length - 1);
       }}
     >
       <button
@@ -262,7 +283,12 @@ function Menu({
         {label} <Icon icon={ChevronDown} size="sm" />
       </button>
       {open && (
-        <div className={`ww-menu-list is-${direction}`}>{children(() => setOpen(false))}</div>
+        <div className={`ww-menu-list is-${direction}`}>
+          {children(() => {
+            setOpen(false);
+            box.current?.querySelector<HTMLElement>(".ww-menu-button")?.focus();
+          })}
+        </div>
       )}
     </div>
   );
@@ -276,14 +302,20 @@ function BodySwitcher({
   state,
   onPick,
   onCard,
+  label,
 }: {
   state: SessionState;
   onPick: (moonId: string | null) => void;
   onCard: () => void;
+  /** What the menu button says when the body's name is already the page's title (a phone's header). */
+  label?: string;
 }) {
   const moons = useMemo(() => roundMoonsOf(state.home), [state.home]);
-  const here = state.body ? (moons.find((m) => m.id === state.body)?.label ?? "Moon") : state.name;
+  const here =
+    label ?? (state.body ? (moons.find((m) => m.id === state.body)?.label ?? "Moon") : state.name);
   if (moons.length === 0 && !state.body) {
+    // On a phone the name is the title already: nothing to switch to, nothing to add.
+    if (label) return null;
     return (
       <button type="button" className="ww-crumb" title="Open the planet card" onClick={onCard}>
         {state.name}
@@ -296,8 +328,8 @@ function BodySwitcher({
         <>
           <button
             type="button"
-            role="menuitem"
-            aria-current={state.body === null ? "true" : undefined}
+            role="menuitemradio"
+            aria-checked={state.body === null}
             onClick={() => {
               close();
               onPick(null);
@@ -309,8 +341,8 @@ function BodySwitcher({
             <button
               key={m.id}
               type="button"
-              role="menuitem"
-              aria-current={state.body === m.id ? "true" : undefined}
+              role="menuitemradio"
+              aria-checked={state.body === m.id}
               onClick={() => {
                 close();
                 onPick(m.id);
@@ -381,6 +413,13 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
             : "surface";
   // A moon's surface is the surface level with `?moon=<id>`: the planet is the one without.
   const moonParam = level === "surface" ? params.get("moon") : null;
+  // A level the wizard does not have (`?level=regions`) is the surface: the address says so too.
+  useEffect(() => {
+    if (!levelParam || levelParam === "surface" || level !== "surface") return;
+    const next = new URLSearchParams(params);
+    next.delete("level");
+    setParams(next, { replace: true });
+  }, [levelParam, level]);
   const regionId = params.get("region") ?? "";
   const siteId = params.get("site") ?? "";
   const setLevel = (l: "surface" | "system" | "space") =>
@@ -870,7 +909,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const allChoices = layerChoices(world, stages, platesOff);
   const choices = moonId ? moonChoices(allChoices) : allChoices;
   const monthsReady = !!frame?.rasters["climate.temp.01"];
-  const monthsOff = monthsReady ? null : "Run Climate to see the months.";
+  const monthsOff = monthsReady
+    ? null
+    : moonId
+      ? "Run Heat and cold to see the day and night."
+      : "Run Climate to see the months.";
 
   const run = (id: StageId) => void session.runStage(id);
   const edit = (label: string, fn: Parameters<WizardSession["edit"]>[1], key?: string) =>
@@ -889,22 +932,26 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     setTectStep(Math.max(0, Math.min(tectLast, tectAt + by)));
   };
   useShortcut("world.prevMonth", () =>
-    civView
-      ? stepTime(-1)
-      : tectTime
-        ? stepTect(-1)
-        : monthsReady
-          ? setMonth((m) => stepMonth(m, -1))
-          : false,
+    moonId
+      ? false
+      : civView
+        ? stepTime(-1)
+        : tectTime
+          ? stepTect(-1)
+          : monthsReady
+            ? setMonth((m) => stepMonth(m, -1))
+            : false,
   );
   useShortcut("world.nextMonth", () =>
-    civView
-      ? stepTime(1)
-      : tectTime
-        ? stepTect(1)
-        : monthsReady
-          ? setMonth((m) => stepMonth(m, 1))
-          : false,
+    moonId
+      ? false
+      : civView
+        ? stepTime(1)
+        : tectTime
+          ? stepTect(1)
+          : monthsReady
+            ? setMonth((m) => stepMonth(m, 1))
+            : false,
   );
   useShortcut("world.run", () => {
     if (level === "system" || !selectedRow?.built || working) return false;
@@ -1616,6 +1663,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
             <div className="ww-head-row">
               {phone && (
                 <BodySwitcher
+                  label="Switch body"
                   state={state}
                   onPick={(id) => setParams(id ? { moon: id } : {})}
                   onCard={() => pick("planet")}
@@ -1670,7 +1718,9 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   className="ww-icon"
                   aria-label="Undo"
                   title={
-                    state.canUndo ? "Undo (Ctrl+Z)" : "Nothing to undo since you opened this world"
+                    state.canUndo
+                      ? `Undo${state.undoLabel ? `: ${state.undoLabel}` : ""} (Ctrl+Z)`
+                      : "Nothing to undo since you opened this world"
                   }
                   disabled={!state.canUndo || working}
                   onClick={() => void session.undo()}
@@ -1986,6 +2036,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               )
             ) : civView ? (
               !phone && timeBar
+            ) : moonId ? (
+              <DayBar value={month} onChange={setMonth} disabled={monthsOff} />
             ) : (
               <MonthBar
                 value={month}
@@ -2002,7 +2054,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               {said.map((m) => (
                 <p key={m.id}>{m.text}</p>
               ))}
-              {month !== 0 && <p>Showing {monthLabel(month, true)}.</p>}
+              {month !== 0 && !moonId && <p>Showing {monthLabel(month, true)}.</p>}
+              {month !== 0 && moonId && <p>Showing {month === 1 ? "noon" : "midnight"}.</p>}
             </div>
           </section>
 

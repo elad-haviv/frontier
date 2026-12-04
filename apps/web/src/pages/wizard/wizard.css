@@ -2548,3 +2548,26 @@
   font-weight: 600;
   padding: 0.1rem 0.35rem;
 }
+
+.ww-not-here-fold {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.ww-not-here-fold > summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ww-daybar {
+  justify-content: center;
+  padding-block: 0.25rem 0.4rem;
+}
+.ww-not-here-fold > summary::after {
+  content: "\25BE";
+  margin-left: 0.4rem;
+}
+.ww-not-here-fold[open] > summary::after {
+  content: "\25B4";
+}

@@ -97,9 +97,9 @@ export const MOON_STAGE_ABOUT: Partial<Record<StageId, string>> = {
   height:
     "Heights in metres from the average ground: crater bowls and rims, central peaks and the ridges of the highlands. Low gravity lets high ground stand, within what this moon's size allows.",
   climate:
-    "Heat and cold through the year. With no air to carry heat the day side bakes and the night side freezes, and the ground holds only a little of the warmth. The moon's tilt is small, so there are almost no seasons.",
+    "Heat and cold. With no air to carry heat the day side bakes and the night side freezes, and the ground holds only a little of the warmth. Choose Noon or Midnight under the map to see the hottest and coldest ground at each latitude; the tilt is small, so the seasons hardly matter.",
   landmarks:
-    "Named craters, massifs and plains, picked from the ground. Names are made in the Places panel.",
+    "Craters, massifs and plains, picked from the ground. Naming the moon's landmarks comes later.",
 };
 
 function MoonGround({ inputs, edit }: ControlsProps) {
@@ -240,7 +240,12 @@ export function SurfaceBlock({
           <p className="ww-hint">
             This moon is big enough to be round, so it can be opened as a world of its own: a globe
             and a flat map, cratered ground, heights, heat and cold, and landmarks. It stays a moon
-            of {planetName}, in this same world. First release: airless moons only.
+            of {planetName}, in this same world. Air and water come later.
+          </p>
+          <p className="ww-hint" data-testid="moon-keep-note">
+            Opening it also ticks &ldquo;Keep this moon when moons are made again&rdquo; below, so
+            making moons again does not throw the surface away. Untick it and the next Make moons
+            removes this moon and its surface.
           </p>
           <button type="button" className="primary" onClick={onOpen}>
             {has ? "Open its surface" : "Open as a world"}

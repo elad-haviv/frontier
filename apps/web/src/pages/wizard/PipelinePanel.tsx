@@ -255,9 +255,13 @@ export function PipelinePanel({
             ))}
         </ol>
         {later.some((s) => s.unavailable) && (
-          <ul className="ww-not-here" aria-label="Stages that are not for this world">
-            {later.filter((s) => s.unavailable).map(notHere)}
-          </ul>
+          // Seven rows of "not for this world" would push the map's controls off a phone's screen.
+          <details className="ww-not-here-fold" data-testid="not-here-fold">
+            <summary>{later.filter((s) => s.unavailable).length} stages not for this world</summary>
+            <ul className="ww-not-here" aria-label="Stages that are not for this world">
+              {later.filter((s) => s.unavailable).map(notHere)}
+            </ul>
+          </details>
         )}
         <div className="ww-dots-foot">
           <StatusFold showOff={!!platesOff} />

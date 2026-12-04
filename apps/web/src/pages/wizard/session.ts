@@ -263,6 +263,23 @@ function rememberMarkers(set: string): void {
   }
 }
 
+/** Bytes kept free under the server's limit, for what it adds around the inputs. */
+const SIZE_MARGIN = 4096;
+
+/**
+ * The moon whose surface a step changed, "" for the planet's own (or neither). A step that changes
+ * one moon's work only is that moon's; anything else is the planet's.
+ */
+export function changedBody(a: WorldInputs, b: WorldInputs): string | null {
+  const ids = new Set([...Object.keys(a.moonWorlds ?? {}), ...Object.keys(b.moonWorlds ?? {})]);
+  const moons = [...ids].filter(
+    (id) => JSON.stringify(a.moonWorlds?.[id]) !== JSON.stringify(b.moonWorlds?.[id]),
+  );
+  if (moons.length !== 1) return null;
+  const strip = (w: WorldInputs) => serialiseInputs({ ...w, moonWorlds: undefined });
+  return strip(a) === strip(b) ? moons[0]! : null;
+}
+
 const failureText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
 
@@ -585,11 +602,15 @@ export class WizardSession {
         )
       : this.engine.run({ scope: "stages", stages, n: FULL_N }, onProgress);
     this.refineJob = job;
+    // The body this build is for: a switch to another body while it ends must not take its result.
+    const body = this.bodyId;
+    const engine = this.engine;
     void job.done.then(
       async () => {
         if (this.refineJob !== job) return;
         this.refineJob = null;
-        const full = await this.engine.frame(FULL_N);
+        const full = await engine.frame(FULL_N);
+        if (this.bodyId !== body) return;
         const coarse = this.state.frame;
         // Only a full world that has every layer the coarse one has can take its place. The ranges
         // of species are left out: each size picks its own set of species, so they differ.
@@ -607,7 +628,7 @@ export class WizardSession {
       },
       (e: unknown) => {
         // A build that was replaced or cancelled says nothing about the one that took its place.
-        if (this.refineJob !== job) return;
+        if (this.refineJob !== job || this.bodyId !== body) return;
         this.refineJob = null;
         this.set({
           refining: null,
@@ -1090,14 +1111,15 @@ export class WizardSession {
   }
 
   undo(): Promise<void> {
-    return this.step(() => this.history.undo(), "Undone.");
+    return this.step(() => this.history.undo(), "Undone", this.history.undoLabels.at(-1) ?? "");
   }
   redo(): Promise<void> {
-    return this.step(() => this.history.redo(), "Redone.");
+    return this.step(() => this.history.redo(), "Redone", this.history.redoLabels.at(-1) ?? "");
   }
 
-  private step(move: () => WorldInputs | null, notice: string): Promise<void> {
+  private step(move: () => WorldInputs | null, notice: string, label: string): Promise<void> {
     const from = this.state.inputs;
+    const fromHome = this.state.home;
     const next = move();
     if (!next) return Promise.resolve();
     // (`from` is still the inputs the stages were last read against.)
@@ -1105,9 +1127,17 @@ export class WizardSession {
     const view = this.bodyId ? moonViewOf(next, this.bodyId) : next;
     this.set({ inputs: view ?? next, home: next });
     return this.queue(async () => {
-      const then = this.seen.get(next);
+      // What each stage's status was is noted under the inputs the engine reads: the moon's view.
+      const then = this.seen.get(view ?? next);
       const snap = await this.push(next);
-      this.set({ notice });
+      const changed = changedBody(fromHome, next);
+      const where =
+        changed === this.bodyId
+          ? ""
+          : changed
+            ? ` That step was on ${moonSurfaceOf(next, changed).ok ? "a moon" : "a moon that is gone"}, not on this one.`
+            : " That step was on the planet, not on this moon.";
+      this.set({ notice: `${notice.replace(/\.$/, "")}${label ? `: ${label}` : ""}.${where}` });
       this.scheduleSave();
       // A run that was replaced since comes back from the pipeline's memory of it, so going back
       // returns the map as it was and not just the numbers.
@@ -1325,8 +1355,9 @@ export class WizardSession {
         this.moonPartsToSave(),
       );
       // The server refuses a world over its limit; say so here, in words, before trying.
+      // The server measures the whole record with its envelope: keep a margin under its limit.
       const bytes = new TextEncoder().encode(JSON.stringify(record)).length;
-      if (bytes > WORLD_MAX_BYTES) {
+      if (bytes > WORLD_MAX_BYTES - SIZE_MARGIN) {
         this.saving = false;
         this.dirty = true;
         this.set({
