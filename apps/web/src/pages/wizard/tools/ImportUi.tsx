@@ -7,13 +7,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DialogFrame } from "../../../components/Dialogs.tsx";
 import { useProjectWork } from "../../../projectWork.ts";
-import type { ImportRef, StageId } from "../../../wizard/index.ts";
+import {
+  type ImportRef,
+  type StageId,
+  type WorldInputs,
+  isStageLocked,
+} from "../../../wizard/index.ts";
 import type { ImportPicture } from "../../../wizard/engine/index.ts";
 import type { ExtensionContext } from "../extensions.ts";
 import {
   type AuditItem,
   type Box,
   WORLD_BOX,
+  isWholeWorld,
   auditImport,
   landShare,
   boxProblem,
@@ -137,6 +143,10 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
   const white = num(whiteM);
   const heightsOk = Number.isFinite(black) && Number.isFinite(white) && white > black;
   const cut = kind === "landmask" ? threshold : seaGrey;
+  // The stages this picture would change that are locked (Given): they are replaced, not unlocked.
+  const givenStages: StageId[] = (
+    kind === "landmask" ? ["crust"] : takeMask ? ["crust", "height"] : ["height"]
+  ).filter((s): s is StageId => isStageLocked(state.inputs.locks, s as StageId));
 
   const audit = useMemo(() => {
     if (!picture || problem || (kind === "heightmap" && !heightsOk)) return null;
@@ -202,19 +212,45 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
         smooth,
       });
       const label = kind === "heightmap" ? "Import a height map" : "Import a land mask";
-      await session.edit(label, (d) => {
+      // The land share the stage shows is what the new picture reads as, when it is the whole world.
+      const share = (): number | null =>
+        isWholeWorld(boxNums) ? Math.round(landShare(picture, boxNums, cut) * 1000) / 1000 : null;
+      const change = (d: WorldInputs) => {
         if (kind === "landmask") {
           d.stages.crust.import = ref;
           d.stages.crust.source = "import";
+          const s = share();
+          if (s !== null && givenStages.length > 0) d.stages.crust.landFraction = s;
         } else {
           d.stages.height.import = ref;
           d.planet.seaLevelM = seaLevel;
           if (takeMask) {
             d.stages.crust.import = maskFromHeightmap(ref);
             d.stages.crust.source = "import";
+            const s = share();
+            if (s !== null && givenStages.length > 0) d.stages.crust.landFraction = s;
           }
         }
-      });
+      };
+      // A Given picture stays locked: its stage is made again once, shown before and after.
+      if (givenStages.length > 0 && session.state.built) {
+        const rows = session.state.stages;
+        const stages = rows
+          .filter((r) => givenStages.includes(r.id) && r.hasOutputs)
+          .map((r) => r.id);
+        onClose();
+        if (stages.length > 0) {
+          await session.replaceGiven(
+            label === "Import a land mask" ? "Replace the land picture" : "Replace the height map",
+            stages,
+            change,
+          );
+          return;
+        }
+        await session.edit(label, change);
+        return;
+      }
+      await session.edit(label, change);
       onClose();
       // An empty world is built from it; a built one shows before and after.
       if (!session.state.built) void session.runAll();
@@ -228,8 +264,8 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
   const hasPicture = picture !== null;
   return (
     <DialogFrame
-      title="Import a picture"
-      body="Use a picture as this world's land, or as its heights. It is kept in the project's uploads."
+      title={givenStages.length > 0 || startFrom ? "Replace the picture" : "Import a picture"}
+      body="Use a picture as this world's land, or as its heights. It is kept in the project's uploads. A painted map is not read here yet: bring it in with Bring an existing world, where you click the sea."
       className="ww-import"
       onCancel={onClose}
       onSubmit={() => void submit()}
@@ -454,6 +490,12 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
         </>
       )}
 
+      {givenStages.length > 0 && (
+        <p className="ww-hint" data-testid="given-replace-hint">
+          This picture is Given, so its stage stays locked. It is made again once with the new
+          picture and you see before and after; nothing after it is run. Undo puts the old one back.
+        </p>
+      )}
       {error && (
         <p className="ww-import-error" role="alert">
           {error}
@@ -464,7 +506,11 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!hasPicture || working || !!problem}>
-          {working ? "Importing…" : `Use this ${KIND_LABEL[kind].toLowerCase()}`}
+          {working
+            ? "Importing…"
+            : givenStages.length > 0
+              ? `Replace and compare`
+              : `Use this ${KIND_LABEL[kind].toLowerCase()}`}
         </button>
       </p>
     </DialogFrame>

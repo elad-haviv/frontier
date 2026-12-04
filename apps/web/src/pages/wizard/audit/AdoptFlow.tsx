@@ -31,7 +31,20 @@ import {
   seaLevelFor,
 } from "../tools/importModel.ts";
 import type { ImportPicture } from "../tools/importModel.ts";
-import { decodePicture, keepPicture } from "../tools/importPicture.ts";
+import { decodePicture, decodeRgba, keepPicture, maskToPng } from "../tools/importPicture.ts";
+import { SeaReader } from "../tools/SeaReaderUi.tsx";
+import { PartPlacer } from "../tools/PartPlacerUi.tsx";
+import type { Point } from "../tools/placement.ts";
+import {
+  DEFAULT_READER,
+  type ReaderSettings,
+  type RgbaPicture,
+  findSea,
+  maskOf,
+  readMap,
+  readShare,
+  readWords,
+} from "../tools/seaReader.ts";
 import { AuditList, Preview } from "../tools/ImportUi.tsx";
 import { GivenChip } from "../PipelinePanel.tsx";
 import "../wizard.css";
@@ -72,9 +85,15 @@ export function AdoptFlow({
 
   // The picture.
   const fileInput = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState<"landmask" | "heightmap">("landmask");
+  const [pick, setPick] = useState<"landmask" | "heightmap" | "painted">("landmask");
+  const kind: "landmask" | "heightmap" = pick === "heightmap" ? "heightmap" : "landmask";
   const [file, setFile] = useState<File | null>(null);
-  const [picture, setPicture] = useState<ImportPicture | null>(null);
+  const [rawPicture, setPicture] = useState<ImportPicture | null>(null);
+  // A painted map: its colours, and how its sea is read.
+  const [rgba, setRgba] = useState<RgbaPicture | null>(null);
+  const [reader, setReader] = useState<ReaderSettings>(DEFAULT_READER);
+  // The painted map kept to look at when a height map is read instead.
+  const [lookFile, setLookFile] = useState<File | null>(null);
   const [threshold, setThreshold] = useState(0.5);
   const [seaGrey, setSeaGrey] = useState(0.5);
   const [blackM, setBlackM] = useState("-8000");
@@ -82,6 +101,12 @@ export function AdoptFlow({
   const [partial, setPartial] = useState(false);
   const [box, setBox] = useState({ latMin: "-45", latMax: "45", lonMin: "-90", lonMax: "90" });
   const [takeMask, setTakeMask] = useState(true);
+  // A part of the world: placed by its scale (or by typing the edges).
+  const [partReady, setPartReady] = useState(false);
+  const [bar, setBar] = useState<[Point, Point] | null>(null);
+  // What was uploaded already, so a retry after a failure uploads nothing twice.
+  const uploaded = useRef(new Map<string, string>());
+  const [edgesTyped, setEdgesTyped] = useState(false);
 
   // The places.
   const [text, setText] = useState("");
@@ -117,6 +142,40 @@ export function AdoptFlow({
   const black = num(blackM);
   const white = num(whiteM);
   const heightsOk = Number.isFinite(black) && Number.isFinite(white) && white > black;
+
+  // The sea of a painted map: found from the click, then the boxes and brushes on top.
+  const found0 = useMemo(
+    () => (pick === "painted" && rgba && reader.seed ? findSea(rgba, reader) : null),
+    [pick, rgba, reader.seed, reader.tolerance, reader.touching],
+  );
+  const readCls = useMemo(
+    () => (rgba && found0 ? readMap(rgba, reader, found0) : null),
+    [rgba, found0, reader.marks],
+  );
+  const readShareNow = useMemo(
+    () => (rgba && readCls ? readShare(readCls, rgba.width, rgba.height, boxNums) : null),
+    // boxNums is rebuilt each render from the strings.
+    [rgba, readCls, partial, box],
+  );
+  // The picture everything after this reads: the mask made from the sea, or the file as it is.
+  const picture: ImportPicture | null = useMemo(
+    () =>
+      pick === "painted"
+        ? rgba && readCls
+          ? maskOf(readCls, rgba.width, rgba.height)
+          : null
+        : rawPicture,
+    [pick, rgba, readCls, rawPicture],
+  );
+
+  // What the scale bar is drawn on and what is laid on the small world: the picture as it is read.
+  const partPixels = useMemo(() => {
+    if (pick === "painted" && rgba)
+      return { width: rgba.width, height: rgba.height, data: rgba.data as Uint8ClampedArray };
+    if (!picture) return { width: 2, height: 1, data: new Uint8ClampedArray(8) };
+    const p = previewPixels(picture, kind, kind === "landmask" ? threshold : seaGrey, 560);
+    return { width: p.width, height: p.height, data: p.data };
+  }, [pick, rgba, picture, kind, threshold, seaGrey]);
 
   const parsed = useMemo(() => parsePlaces(text), [text]);
   const havePicture = have.picture && !!picture;
@@ -166,7 +225,7 @@ export function AdoptFlow({
 
   const audit = useMemo(() => {
     if (!picture || boxBad || (kind === "heightmap" && !heightsOk)) return null;
-    return auditImport(picture, {
+    const items = auditImport(picture, {
       kind,
       box: boxNums,
       threshold,
@@ -174,18 +233,59 @@ export function AdoptFlow({
       blackM: black,
       whiteM: white,
     });
+    // A painted map: what was left out counts as neither sea nor land, and the line says so.
+    if (pick === "painted" && readShareNow)
+      return items.map((a) =>
+        a.id === "land"
+          ? {
+              ...a,
+              text: readWords(readShareNow),
+              level: readShareNow.land > 0.7 ? ("note" as const) : a.level,
+            }
+          : a,
+      );
+    return items;
     // boxNums is rebuilt each render from the strings.
-  }, [picture, kind, threshold, seaGrey, black, white, heightsOk, boxBad, partial, box]);
+  }, [
+    picture,
+    kind,
+    pick,
+    readShareNow,
+    threshold,
+    seaGrey,
+    black,
+    white,
+    heightsOk,
+    boxBad,
+    partial,
+    box,
+  ]);
 
+  /** Which file the decoded picture is from: an older file that finishes decoding late is dropped. */
+  const decoding = useRef(0);
   async function choose(f: File | null) {
+    // Nothing of the earlier file is kept: not its colours, its grey, its reading or its scale bar.
+    const mine = ++decoding.current;
     setFile(f);
     setError(null);
+    setLookFile(null);
+    setPicture(null);
+    setRgba(null);
+    setReader(DEFAULT_READER);
+    setBar(null);
     if (!f) return;
     try {
+      if (pick === "painted") {
+        const c = await decodeRgba(f);
+        if (decoding.current === mine) setRgba(c);
+        return;
+      }
       const p = await decodePicture(f);
+      if (decoding.current !== mine) return;
       setPicture(p);
       if (kind === "heightmap") startHeights(p);
     } catch {
+      if (decoding.current !== mine) return;
       setPicture(null);
       setError("This file could not be read as a picture. Use a PNG, JPEG or WebP.");
     }
@@ -197,10 +297,17 @@ export function AdoptFlow({
     setBlackM(String(g > 0 && g < 0.9 ? Math.round((-8000 * g) / (1 - g)) : -8000));
   }
 
-  function planOf(assetId = "uploaded", hash = ""): AdoptPlan {
+  function planOf(
+    assetId = "uploaded",
+    hash = "",
+    lookAt?: { assetId: string; name: string },
+  ): AdoptPlan {
     const base = {
       assetId,
-      name: file?.name ?? "",
+      name:
+        pick === "painted" && file
+          ? `${file.name.replace(/\.[^.]+$/, "")} (sea read)`
+          : (file?.name ?? ""),
       hash,
       box: boxNums,
       smooth: kind === "heightmap",
@@ -209,8 +316,14 @@ export function AdoptFlow({
       name: name.trim() || "My world",
       seed: 1 + Math.floor(Math.random() * 999_999),
       ...(have.picture && picture && !boxBad && (kind === "landmask" || (takeMask && heightsOk))
-        ? { landShare: landShare(picture, boxNums, kind === "landmask" ? threshold : seaGrey) }
+        ? {
+            landShare:
+              pick === "painted" && readShareNow
+                ? readShareNow.land
+                : landShare(picture, boxNums, kind === "landmask" ? threshold : seaGrey),
+          }
         : {}),
+      ...(lookAt ? { lookAt } : {}),
       ...(have.picture && picture
         ? kind === "landmask"
           ? {
@@ -249,7 +362,21 @@ export function AdoptFlow({
   }
   const preview = useMemo(
     () => adoptWorld(planOf()).given,
-    [have, picture, kind, takeMask, places, facts, heightsOk, black, white, seaGrey, name],
+    [
+      have,
+      picture,
+      kind,
+      pick,
+      readShareNow,
+      takeMask,
+      places,
+      facts,
+      heightsOk,
+      black,
+      white,
+      seaGrey,
+      name,
+    ],
   );
 
   const problemHere = (): string | null => {
@@ -258,8 +385,12 @@ export function AdoptFlow({
       if (!have.picture && !have.places && !have.facts) return "Tick at least one thing you have.";
     }
     if (step === "picture") {
+      if (pick === "painted" && !rgba) return "Choose a picture.";
+      if (pick === "painted" && !reader.seed) return "Click the sea on the picture first.";
       if (!picture) return "Choose a picture.";
       if (boxBad) return boxBad;
+      if (partial && !partReady && !edgesTyped)
+        return "Say where the map lies: draw its scale bar and type the length, or type the four edges.";
       if (kind === "heightmap" && !heightsOk) return "White must be higher than black.";
     }
     if (step === "places") {
@@ -280,12 +411,36 @@ export function AdoptFlow({
     setError(null);
     try {
       let assetId = "";
+      let lookAt: { assetId: string; name: string } | undefined;
       if (have.picture && picture) {
         if (!file) throw new Error("Choose the picture again.");
-        assetId = (await work.api.upload(file)).path;
+        let look: { assetId: string; name: string } | undefined;
+        const give = async (key: string, make: () => File | Promise<File>): Promise<string> => {
+          const have = uploaded.current.get(key);
+          if (have) return have;
+          const path = (await work.api.upload(await make())).path;
+          uploaded.current.set(key, path);
+          return path;
+        };
+        const keyOf = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+        if (pick === "painted") {
+          // The land the sea reader made is the picture the world reads; the painted map is kept beside it.
+          const stem = file.name.replace(/\.[^.]+$/, "");
+          assetId = await give(
+            `mask:${pictureHash(picture)}`,
+            async () =>
+              new File([await maskToPng(picture)], `${stem}-land.png`, { type: "image/png" }),
+          );
+          look = { assetId: await give(keyOf(file), () => file), name: file.name };
+        } else {
+          assetId = await give(keyOf(file), () => file);
+          if (lookFile)
+            look = { assetId: await give(keyOf(lookFile), () => lookFile), name: lookFile.name };
+        }
         keepPicture(assetId, picture);
+        lookAt = look;
       }
-      const adopted = adoptWorld(planOf(assetId, picture ? pictureHash(picture) : ""));
+      const adopted = adoptWorld(planOf(assetId, picture ? pictureHash(picture) : "", lookAt));
       const res = await api.createWorld(
         adopted.inputs.name,
         recordOf(adopted.inputs, false, undefined, await startingMarkers(api)),
@@ -420,7 +575,7 @@ export function AdoptFlow({
             </fieldset>
             <p className="ww-hint">
               <b>Coming later:</b> adopting a world&rsquo;s relationship trees, timelines and values
-              from the library, and importing a map file with its own projection and colour key.
+              from the library, and laying a map in its own projection on the globe.
             </p>
           </>
         )}
@@ -455,27 +610,43 @@ export function AdoptFlow({
               </label>
             </fieldset>
             <div className="ww-seg" role="group" aria-label="What the picture is">
-              {(["landmask", "heightmap"] as const).map((k) => (
+              {(
+                [
+                  ["heightmap", "A height map"],
+                  ["painted", "A painted map"],
+                  ["landmask", "A land mask"],
+                ] as const
+              ).map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
-                  aria-pressed={kind === k}
+                  aria-pressed={pick === k}
+                  data-testid={`pick-${k}`}
                   onClick={() => {
-                    setKind(k);
-                    if (k === "heightmap" && picture) startHeights(picture);
+                    setPick(k);
+                    if (k === "heightmap" && rawPicture) startHeights(rawPicture);
+                    // A file chosen under another kind is read again as this one.
+                    if (file && k === "painted" && !rgba) void decodeRgba(file).then(setRgba);
+                    if (file && k !== "painted" && !rawPicture)
+                      void decodePicture(file).then((p) => {
+                        setPicture(p);
+                        if (k === "heightmap") startHeights(p);
+                      });
                   }}
                 >
-                  {k === "landmask" ? "A land mask" : "A height map"}
+                  {label}
                 </button>
               ))}
             </div>
             <p className="ww-hint">
-              {kind === "landmask"
-                ? "White is land, black is sea. A coloured map image works too: it is read as greys."
-                : "Greys are heights: black the lowest, white the highest."}
+              {pick === "painted"
+                ? "A coloured map: a painted one, or line art. You click the sea and the wizard finds the coast."
+                : pick === "landmask"
+                  ? "White is land, black is sea. A coloured map image is read as greys: for a painted map, choose A painted map."
+                  : "Greys are heights: black the lowest, white the highest."}
             </p>
             <label
-              className="ww-drop"
+              className={`ww-drop${file ? " is-chosen" : ""}`}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -510,37 +681,106 @@ export function AdoptFlow({
                 </button>
               </p>
             )}
+            {pick === "painted" && rgba && readCls === null && (
+              <p className="ww-hint" data-testid="sea-first">
+                Click the sea to start.
+              </p>
+            )}
+            {pick === "painted" && rgba && (
+              <>
+                <h3 className="ww-import-h">Find the sea</h3>
+                <SeaReader
+                  picture={rgba}
+                  cls={readCls ?? new Uint8Array(rgba.width * rgba.height)}
+                  share={readShareNow ?? { land: 0, gap: 0 }}
+                  settings={reader}
+                  onChange={setReader}
+                  showBar={partial}
+                  bar={bar}
+                  onBar={setBar}
+                />
+                <div className="ww-adopt-note" data-testid="heights-offer">
+                  <b>Do you also have a height map of it?</b> It gives the wizard the real heights,
+                  and the land and sea too. Your painted map is then kept with the world to look at,
+                  not read.{" "}
+                  <label className="ww-linklike ww-filelink">
+                    Add a height map
+                    <input
+                      type="file"
+                      className="sr-only"
+                      accept="image/png,image/jpeg,image/webp"
+                      data-testid="adopt-heights-file"
+                      onChange={async (e) => {
+                        const hf = e.target.files?.[0];
+                        if (!hf) return;
+                        try {
+                          const p = await decodePicture(hf);
+                          setLookFile(file);
+                          setFile(hf);
+                          setPicture(p);
+                          setPick("heightmap");
+                          startHeights(p);
+                        } catch {
+                          setError("This file could not be read as a picture.");
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+            {pick === "heightmap" && lookFile && (
+              <p className="ww-adopt-note" data-testid="look-note">
+                Your painted map ({lookFile.name}) is kept with the world to look at, not read.{" "}
+                <button
+                  type="button"
+                  className="ww-linklike"
+                  onClick={() => {
+                    setFile(lookFile);
+                    setLookFile(null);
+                    setPick("painted");
+                  }}
+                >
+                  Read the painted map instead
+                </button>
+              </p>
+            )}
             {picture && (
               <>
-                <div className="ww-preview-wrap">
-                  <Preview
-                    picture={picture}
-                    kind={kind}
-                    cut={kind === "landmask" ? threshold : seaGrey}
-                  />
-                  {!boxBad &&
-                    [60, 30, 0, -30, -60].map((lat) => {
-                      const top =
-                        ((boxNums.latMaxDeg - lat) / (boxNums.latMaxDeg - boxNums.latMinDeg)) * 100;
-                      return top > 1 && top < 99 ? (
-                        <i
-                          key={lat}
-                          className="ww-lat-line"
-                          style={{ top: `${top}%` }}
-                          data-lat={lat}
-                        >
-                          <span>
-                            {lat === 0 ? "Equator" : `${Math.abs(lat)}°${lat > 0 ? "N" : "S"}`}
-                          </span>
-                        </i>
-                      ) : null;
-                    })}
-                </div>
-                <p className="ww-hint">
-                  The picture is wrapped round the world: its left and right edges meet, and its top
-                  row becomes the north pole.
-                </p>
-                {kind === "landmask" ? (
+                {pick !== "painted" && (
+                  <div className="ww-preview-wrap">
+                    <Preview
+                      picture={picture}
+                      kind={kind}
+                      cut={kind === "landmask" ? threshold : seaGrey}
+                    />
+                    {!boxBad &&
+                      [60, 30, 0, -30, -60].map((lat) => {
+                        const top =
+                          ((boxNums.latMaxDeg - lat) / (boxNums.latMaxDeg - boxNums.latMinDeg)) *
+                          100;
+                        return top > 1 && top < 99 ? (
+                          <i
+                            key={lat}
+                            className="ww-lat-line"
+                            style={{ top: `${top}%` }}
+                            data-lat={lat}
+                          >
+                            <span>
+                              {lat === 0 ? "Equator" : `${Math.abs(lat)}°${lat > 0 ? "N" : "S"}`}
+                            </span>
+                          </i>
+                        ) : null;
+                      })}
+                  </div>
+                )}
+                {!partial && pick !== "painted" && (
+                  <p className="ww-hint">
+                    The picture is wrapped round the world: its left and right edges meet, and its
+                    top row becomes the north pole.
+                  </p>
+                )}
+                {pick === "painted" ? null : kind === "landmask" ? (
                   <label>
                     <span>Land is brighter than {Math.round(threshold * 100)}%</span>
                     <input
@@ -595,25 +835,51 @@ export function AdoptFlow({
                   </div>
                 )}
                 {partial && (
-                  <div className="ww-adopt-grid">
-                    {(
-                      [
-                        ["latMin", "South edge (latitude)"],
-                        ["latMax", "North edge (latitude)"],
-                        ["lonMin", "West edge (longitude)"],
-                        ["lonMax", "East edge (longitude)"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <label key={k}>
-                        <span>{label}</span>
-                        <input
-                          type="number"
-                          value={box[k]}
-                          onChange={(e) => setBox({ ...box, [k]: e.target.value })}
-                        />
-                      </label>
-                    ))}
-                  </div>
+                  <>
+                    <PartPlacer
+                      pixels={partPixels}
+                      bar={bar}
+                      onBar={setBar}
+                      showPicture={pick !== "painted"}
+                      start={boxNums}
+                      onReady={setPartReady}
+                      onBox={(b) => {
+                        if (!b) return;
+                        setBox({
+                          latMin: String(b.latMinDeg),
+                          latMax: String(b.latMaxDeg),
+                          lonMin: String(b.lonMinDeg),
+                          lonMax: String(b.lonMaxDeg),
+                        });
+                        setEdgesTyped(false);
+                      }}
+                    />
+                    <details className="ww-part-edges" open={edgesTyped || undefined}>
+                      <summary>Or type the four edges</summary>
+                      <div className="ww-adopt-grid">
+                        {(
+                          [
+                            ["latMin", "South edge (latitude)"],
+                            ["latMax", "North edge (latitude)"],
+                            ["lonMin", "West edge (longitude)"],
+                            ["lonMax", "East edge (longitude)"],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <label key={k}>
+                            <span>{label}</span>
+                            <input
+                              type="number"
+                              value={box[k]}
+                              onChange={(e) => {
+                                setBox({ ...box, [k]: e.target.value });
+                                setEdgesTyped(true);
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  </>
                 )}
                 {boxBad && <p className="ww-adopt-bad">{boxBad}</p>}
                 {audit && <AuditList items={audit} />}
