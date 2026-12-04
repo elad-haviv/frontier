@@ -3,7 +3,7 @@ import { customProperties, isThingKind, linkOf } from "@frontier/vault";
 import { ThingLink } from "./ThingCombobox.tsx";
 import { useMemo } from "react";
 import { Link } from "../nav.tsx";
-import { entryUrl } from "../api.ts";
+import { entryUrl, typeUrl } from "../api.ts";
 
 const WIKI = /\[\[([^[\]\n]+?)\]\]/g;
 
@@ -51,7 +51,14 @@ export function Fields({ fields }: { fields: EntryFields }) {
         <div>
           <dt>Type</dt>
           <dd>
-            {fields.type}
+            {fields.typeKnown ? (
+              // Stage 36: the type opens the table of its entries.
+              <Link to={typeUrl(fields.type!)} title={`Every ${fields.type}, as a table`}>
+                {fields.type}
+              </Link>
+            ) : (
+              fields.type
+            )}
             {!fields.typeKnown && <span className="field-mark"> not in the schema</span>}
           </dd>
         </div>

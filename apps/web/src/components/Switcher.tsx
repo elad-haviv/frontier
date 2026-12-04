@@ -1,7 +1,7 @@
 import { isStub } from "@frontier/schema";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "../nav.tsx";
-import { ApiFailure, entryUrl } from "../api.ts";
+import { ApiFailure, entryUrl, typeUrl } from "../api.ts";
 import { lastEntry, useRecents } from "../keepGoing/recents.ts";
 import { useRandom } from "../keepGoing/useRandom.ts";
 import { useConnection } from "../sync/connection.ts";
@@ -20,7 +20,7 @@ interface Row {
    * Where the row comes from: a name or the text of an entry (a search), or what the box shows
    * while empty: the way back, the dice, and the entries read or edited lately.
    */
-  kind: "name" | "text" | "back" | "random" | "recent";
+  kind: "name" | "text" | "back" | "random" | "recent" | "type";
   /** A small word after the name: "stub", or how a recent entry was last used. */
   tag?: string;
 }
@@ -121,7 +121,14 @@ export function Switcher({ onClose }: { onClose: () => void }) {
           kind: "text",
           ...(stub(r.words) ? { tag: "stub" } : {}),
         }));
-      setFound([...byName, ...byText]);
+      // A type whose name matches opens as a table (stage 36), below the entries by name.
+      const byType: Row[] = ("types" in names ? (names.types ?? []) : []).map((t) => ({
+        path: t.name,
+        name: t.name,
+        detail: `table of ${t.entries}`,
+        kind: "type",
+      }));
+      setFound([...byName, ...byType, ...byText]);
       setAt(0);
     }, 100);
     return () => {
@@ -140,11 +147,13 @@ export function Switcher({ onClose }: { onClose: () => void }) {
     if (!row) return;
     onClose();
     if (row.kind === "random") void roll();
+    else if (row.kind === "type") navigate(typeUrl(row.path));
     else navigate(entryUrl(row.path));
   }
 
   const firstText = rows.findIndex((r) => r.kind === "text");
   const firstRecent = rows.findIndex((r) => r.kind === "recent");
+  const firstType = rows.findIndex((r) => r.kind === "type");
 
   return (
     <div
@@ -181,6 +190,7 @@ export function Switcher({ onClose }: { onClose: () => void }) {
         <ul role="listbox" ref={list}>
           {rows.map((row, i) => (
             <li key={`${row.kind}|${row.path}|${row.name}`} role="option" aria-selected={i === at}>
+              {i === firstType && <p className="switcher-label">Tables</p>}
               {i === firstText && <p className="switcher-label">In the text</p>}
               {i === firstRecent && <p className="switcher-label">Recent</p>}
               <button

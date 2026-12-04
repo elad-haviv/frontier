@@ -64,6 +64,18 @@
   font-size: 0.8rem;
   overflow-wrap: anywhere;
 }
+/* With a link to the type's table beside the row (stage 36). */
+.types-item.has-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+.types-item.has-table:has(.types-row[aria-current="true"]) {
+  background: var(--accent-soft);
+}
+.types-table-link {
+  padding: 0 0.8rem 0 0.4rem;
+}
 .types-count {
   color: var(--ink-soft);
   font-size: 0.85rem;
