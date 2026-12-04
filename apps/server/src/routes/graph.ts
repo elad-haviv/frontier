@@ -41,6 +41,7 @@ export function graphRoutes(app: RouteApp, s: Services): void {
       removed,
       folders: s.folders.file(),
       blobs: await blobsNow(),
+      types: s.types.file(),
     });
   });
 }

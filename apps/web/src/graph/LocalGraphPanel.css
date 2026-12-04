@@ -78,3 +78,24 @@
   color: var(--ink-faint);
   font-size: 0.8rem;
 }
+
+/* The colours under the drawing, as on the graph screen (stage 37). */
+.local-graph-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.local-graph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.local-graph-legend p {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}

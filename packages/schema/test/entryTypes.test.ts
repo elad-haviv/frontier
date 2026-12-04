@@ -104,6 +104,25 @@ describe("the types file", () => {
     both.types[0]!.dates = [];
     expect(mergeTypes(file, both, theirs).clashes).toEqual(["person"]);
   });
+
+  it("keeps a type's colour after its name, and merges it with a change to another type", () => {
+    const coloured = structuredClone(file);
+    coloured.types[0]!.color = "sea";
+    const text = serialiseTypes(coloured);
+    expect(text).toContain('{"name":"person","color":"sea","props":');
+    expect(parseTypes(text)).toEqual({ ok: true, file: coloured });
+    // A colour that is not one of the eight is refused.
+    expect(parseTypes(text.replace('"color":"sea"', '"color":"blue"')).ok).toBe(false);
+    // One person colours a type while another changes a different one: both are kept.
+    const theirs = structuredClone(file);
+    theirs.types[1]!.dates = ["happened"];
+    const merged = mergeTypes(file, coloured, theirs);
+    expect(merged.clashes).toEqual([]);
+    expect(merged.file.types.map((t) => [t.name, t.color, t.dates])).toEqual([
+      ["person", "sea", ["born", "died"]],
+      ["people", undefined, ["happened"]],
+    ]);
+  });
 });
 
 describe("what a type gives an entry", () => {

@@ -1,13 +1,8 @@
 import * as Popover from "@radix-ui/react-popover";
-import {
-  FOLDER_COLOR_NAMES,
-  FOLDER_ICONS,
-  type FolderColor,
-  type FolderIcon,
-  type FolderLine,
-} from "@frontier/schema";
-import { Ban, Check } from "lucide-react";
+import { FOLDER_ICONS, type FolderIcon, type FolderLine } from "@frontier/schema";
+import { Ban } from "lucide-react";
 import { type ReactElement, useId } from "react";
+import { ColourSwatches } from "./ColourSwatches.tsx";
 import { FOLDER_ICON } from "./tree/folderIcons.ts";
 import { Icon } from "./ui/Icon.tsx";
 import "./FolderSettings.css";
@@ -80,31 +75,11 @@ export function FolderSettings({
           </fieldset>
           <fieldset className="folder-settings-group">
             <legend>Colour</legend>
-            <div className="folder-colors">
-              <button
-                type="button"
-                className="folder-color is-none"
-                aria-pressed={value.color === undefined}
-                aria-label="No colour"
-                title="No colour"
-                onClick={() => onChange({ color: undefined })}
-              >
-                {value.color === undefined && <Icon icon={Check} size="sm" />}
-              </button>
-              {FOLDER_COLOR_NAMES.map((color: FolderColor) => (
-                <button
-                  key={color}
-                  type="button"
-                  className={`folder-color folder-tint-${color}`}
-                  aria-pressed={value.color === color}
-                  aria-label={color}
-                  title={color}
-                  onClick={() => onChange({ color })}
-                >
-                  {value.color === color && <Icon icon={Check} size="sm" />}
-                </button>
-              ))}
-            </div>
+            <ColourSwatches
+              value={value.color}
+              none="No colour"
+              onChange={(color) => onChange({ color })}
+            />
           </fieldset>
           <div className="folder-settings-group">
             <label htmlFor={typeField} className="folder-settings-label">

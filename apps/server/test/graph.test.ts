@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type DraftRecord, type FolderFile, GraphResponse } from "@frontier/schema";
+import { type DraftRecord, type FolderFile, GraphResponse, type TypesFile } from "@frontier/schema";
 import { buildGraph } from "../src/index/graph.js";
 import { makeTestApp, type TestApp } from "./helpers/app.js";
 
@@ -107,6 +107,8 @@ describe("the graph", () => {
       aliases: ["Mi"],
       unpublished: true,
       words: 6,
+      // A person can be talked with, from its type (stage 37: a checkbox the graph colours by).
+      props: { chattable: true },
       v: expect.stringMatching(/^[0-9a-f]{12}\.1$/),
     });
     expect(into(MIRA).sort()).toEqual([QUAY, HARBOR, SHADE, LEDGER].sort());
@@ -224,6 +226,94 @@ describe("folder colours", () => {
       { path: "99 Appendices", color: null },
     ]);
     expect(g.nested).toHaveLength(7);
+  });
+});
+
+describe("types and properties (stage 37)", () => {
+  async function put(name: "types" | "folders", file: unknown) {
+    const loaded = (await t.get(`/api/library-files/${name}`)).json() as { revision: number };
+    const res = await t.put(`/api/library-files/${name}`, { file, revision: loaded.revision });
+    expect(res.statusCode, res.body).toBe(200);
+  }
+  const typesFile = (types: TypesFile["types"]): TypesFile => ({ version: 1, types, what: [] });
+
+  it("sends each type with its own colour, or a free one in list order, then none", async () => {
+    await put(
+      "types",
+      typesFile([
+        { name: "person", props: [], dates: [] },
+        { name: "place", props: [], dates: [], color: "ember" },
+        { name: "item", props: [], dates: [] },
+        ...["a", "b", "c", "d", "e", "f"].map((name) => ({ name, props: [], dates: [] })),
+      ]),
+    );
+    const { g } = await graph();
+    expect(g.types).toEqual([
+      { name: "person", color: "sea", auto: true },
+      { name: "place", color: "ember" },
+      { name: "item", color: "moss", auto: true },
+      { name: "a", color: "gold", auto: true },
+      { name: "b", color: "plum", auto: true },
+      { name: "c", color: "slate", auto: true },
+      { name: "d", color: "rose", auto: true },
+      { name: "e", color: "teal", auto: true },
+      { name: "f", color: null, auto: true },
+    ]);
+  });
+
+  it("sends the values a graph can colour by: a choice, a checkbox, a link as its path", async () => {
+    await put(
+      "types",
+      typesFile([
+        {
+          name: "person",
+          props: [
+            { key: "allegiance", kind: "choice", options: ["Crown", "Tide Pact"], value: "Crown" },
+            { key: "home", kind: "link" },
+            { key: "chattable", kind: "checkbox", value: true },
+            { key: "motto", kind: "text", value: "Onward" },
+          ],
+          dates: [],
+        },
+        {
+          name: "faction",
+          props: [
+            { key: "Allegiance", kind: "choice", options: ["Free Holds", "Crown"] },
+            { key: "home", kind: "text" },
+          ],
+          dates: [],
+        },
+      ]),
+    );
+    await put("folders", { version: 1, folders: [{ path: "02 People", type: "person" }] });
+    await draft(
+      SHADE,
+      "edit",
+      '---\nallegiance: Tide Pact\nhome: "[[Harbor]]"\nchattable: false\n---\nA shade.\n',
+    );
+    await draft(
+      "02 People/Gull.md",
+      "create",
+      '---\nhome: "[[Nowhere Yet|the far shore]]"\n---\n# Gull\n',
+    );
+    const { g, node } = await graph();
+    expect(g.props).toEqual([
+      {
+        key: "allegiance",
+        kind: "choice",
+        types: ["person", "faction"],
+        options: ["Crown", "Tide Pact", "Free Holds"],
+      },
+      { key: "home", kind: "link", types: ["person"] },
+      { key: "chattable", kind: "checkbox", types: ["person"] },
+    ]);
+    // The type's value where the entry sets none; text is left out.
+    expect(node(MIRA)!.props).toEqual({ allegiance: "Crown", chattable: true });
+    expect(node(SHADE)!.props).toEqual({ allegiance: "Tide Pact", home: HARBOR, chattable: false });
+    // A link that leads nowhere is sent as its text.
+    expect(node("02 People/Gull.md")!.props).toMatchObject({ home: "Nowhere Yet" });
+    // An entry without a type, or of a type with none of these, has none.
+    expect(node(HARBOR)).not.toHaveProperty("props");
   });
 });
 

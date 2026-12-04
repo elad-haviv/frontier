@@ -55,36 +55,6 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-.folder-colors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.folder-color {
-  display: grid;
-  place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
-  padding: 0;
-  border: 2px solid var(--paper-raised);
-  border-radius: 50%;
-  outline: 1px solid var(--rule);
-  background: var(--folder-tint, transparent);
-  color: var(--paper-raised);
-}
-.folder-color.is-none {
-  color: var(--ink-soft);
-  background: repeating-linear-gradient(
-    135deg,
-    var(--paper),
-    var(--paper) 4px,
-    var(--rule) 4px,
-    var(--rule) 5px
-  );
-}
-.folder-color[aria-pressed="true"] {
-  outline: 2px solid var(--ink);
-}
 .folder-settings select {
   width: 100%;
   min-height: 2.4rem;
@@ -99,56 +69,4 @@
   margin: var(--space-1) 0 0;
   color: var(--ink-faint);
   font-size: 0.8rem;
-}
-
-/* The eight folder colours, each at least 5.4:1 on the light and the dark page. */
-.folder-tint-ember {
-  --folder-tint: #9a3b1c;
-}
-.folder-tint-sea {
-  --folder-tint: #1f5f8b;
-}
-.folder-tint-moss {
-  --folder-tint: #3f6b2a;
-}
-.folder-tint-gold {
-  --folder-tint: #7a5a00;
-}
-.folder-tint-plum {
-  --folder-tint: #6b3a7a;
-}
-.folder-tint-slate {
-  --folder-tint: #4a5560;
-}
-.folder-tint-rose {
-  --folder-tint: #9b2f55;
-}
-.folder-tint-teal {
-  --folder-tint: #1d6b63;
-}
-@media (prefers-color-scheme: dark) {
-  .folder-tint-ember {
-    --folder-tint: #e08a5f;
-  }
-  .folder-tint-sea {
-    --folder-tint: #7fb6dd;
-  }
-  .folder-tint-moss {
-    --folder-tint: #9cc47f;
-  }
-  .folder-tint-gold {
-    --folder-tint: #d9b24c;
-  }
-  .folder-tint-plum {
-    --folder-tint: #c79bd6;
-  }
-  .folder-tint-slate {
-    --folder-tint: #a7b2bd;
-  }
-  .folder-tint-rose {
-    --folder-tint: #e88aa8;
-  }
-  .folder-tint-teal {
-    --folder-tint: #74c4b9;
-  }
 }

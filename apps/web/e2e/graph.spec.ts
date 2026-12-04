@@ -10,6 +10,7 @@ import {
   saved,
   proj,
   keyOf,
+  api,
 } from "./helpers.ts";
 
 // Canvas pixels are not read: the tests act through ?focus=, which centres a node, so once the
@@ -271,4 +272,256 @@ test("CUJ 6: a link just written, and a new entry, among the neighbours", async 
   await discardDraft(page);
   await openEditor(page, MIRA);
   await discardDraft(page);
+});
+
+// Stage 37: colour and filter the graph by type or property. The test gives the folders their
+// types and the person type a choice, and puts both files back after, since every other test file
+// shares the library.
+
+const PERSON = {
+  name: "person",
+  props: [
+    { key: "allegiance", kind: "choice", options: ["Crown", "Tide Pact"], value: "Crown" },
+    { key: "chattable", kind: "checkbox", value: true },
+  ],
+  dates: [],
+};
+const FOLDER_TYPES: Record<string, string> = {
+  "01 Places": "place",
+  "02 People": "person",
+  "03 Things": "item",
+};
+
+type Line = { name?: string; path?: string; [key: string]: unknown };
+type LibFile = { types?: Line[]; folders?: Line[]; [key: string]: unknown };
+
+async function readFile(page: Page, name: string): Promise<LibFile> {
+  return (await (await page.request.get(api(`/library-files/${name}`))).json()).file as LibFile;
+}
+
+async function putFile(page: Page, name: string, file: unknown): Promise<void> {
+  const now = await (await page.request.get(api(`/library-files/${name}`))).json();
+  const res = await page.request.put(api(`/library-files/${name}`), {
+    data: { file, revision: now.revision, baseBlob: now.blob },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
+/** Runs a test with the folders typed and the types coloured as given, then puts them back. */
+async function withTypes(
+  page: Page,
+  run: () => Promise<void>,
+  colours: Record<string, string> = {},
+): Promise<void> {
+  const types = await readFile(page, "types");
+  const folders = await readFile(page, "folders");
+  const lines = [PERSON, ...["place", "item"].map((name) => ({ name, props: [], dates: [] }))].map(
+    (t) => (colours[t.name] ? { ...t, color: colours[t.name] } : t),
+  );
+  await putFile(page, "types", { ...types, types: lines });
+  const typed = Object.keys(FOLDER_TYPES);
+  const own = folders.folders ?? [];
+  await putFile(page, "folders", {
+    ...folders,
+    folders: [
+      ...own.map((l) => (typed.includes(l.path!) ? { ...l, type: FOLDER_TYPES[l.path!] } : l)),
+      ...typed
+        .filter((p) => !own.some((l) => l.path === p))
+        .map((path) => ({ path, type: FOLDER_TYPES[path] })),
+    ],
+  });
+  try {
+    await run();
+  } finally {
+    await putFile(page, "types", types);
+    await putFile(page, "folders", folders);
+  }
+}
+
+/** A legend row's tick in the Filters tab: "person, 4 entries". */
+const tick = (panel: Locator, name: string) =>
+  panel
+    .locator(".graph-legend-rows")
+    .getByRole("checkbox", { name: new RegExp(`^${name}, \\d+ entr`) });
+
+/** The whole row of a legend tick, with its count, "Only" and colour. */
+const legendRow = (panel: Locator, name: string) =>
+  panel.locator(".graph-legend-row").filter({
+    has: panel.page().getByRole("checkbox", { name: new RegExp(`^${name}, \\d+ entr`) }),
+  });
+
+test("CUJ 7: colour by type, hide a type and its links, Only, Show all (stage 37)", async ({
+  page,
+  isMobile,
+}) => {
+  await withTypes(page, async () => {
+    await page.goto(graphOn(MIRA));
+    await settled(page);
+    let panel = await rightPanel(page, "Filters");
+    await panel.getByLabel("Colour by").selectOption("type");
+    await expect(tick(panel, "person")).toBeChecked();
+    await expect(legendRow(panel, "place")).toContainText("auto");
+    await expect(tick(panel, "No type")).toBeChecked();
+
+    // Hiding places takes Harbor and Old Quay away, with Mira's links to them.
+    await tick(panel, "place").uncheck();
+    await expect(panel.getByRole("group", { name: "Hidden" })).toContainText("place");
+    await expect(page.locator(".has-dot").locator("visible=true")).toHaveCount(1);
+    await expect(page.getByRole("status").filter({ hasText: /^Mira,/ })).toHaveText(
+      /^Mira, 02 People, 0 links out, \d+ in$/,
+    );
+    await expect(card(page)).toContainText("person · 02 People");
+    panel = await rightPanel(page, "Entries");
+    await expect(panel.getByRole("option", { name: /^Harbor/ })).toHaveCount(0);
+    await expect(panel.getByRole("option", { name: /^Mira/ })).toContainText("person · 02 People");
+
+    if (isMobile) {
+      // On a phone, the chip under the find field says so, and opens the sheet at Filters.
+      await page.getByRole("button", { name: "Hide the panel" }).click();
+      const chip = page.locator(".graph-chip");
+      await expect(chip).toContainText("By type · 1 hidden");
+      await chip.click();
+      await expect(page.getByRole("tab", { name: /^Filters/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    }
+
+    // The choice is remembered on the device.
+    await page.reload();
+    await settled(page);
+    panel = await rightPanel(page, "Filters");
+    await expect(panel.getByLabel("Colour by")).toHaveValue("type");
+    await expect(tick(panel, "place")).not.toBeChecked();
+
+    // "Only" shows one type; on a desktop it appears on hover, on a phone it is always there.
+    const person = legendRow(panel, "person");
+    if (isMobile) await expect(person.getByRole("button", { name: "Only person" })).toBeVisible();
+    else await person.hover();
+    await person.getByRole("button", { name: "Only person" }).click();
+    await expect(tick(panel, "item")).not.toBeChecked();
+    panel = await rightPanel(page, "Entries");
+    await expect(panel.getByRole("option", { name: /^Shade/ })).toBeVisible();
+    await expect(panel.getByRole("option", { name: /^Lantern/ })).toHaveCount(0);
+
+    // Show all brings everything back.
+    panel = await rightPanel(page, "Filters");
+    await panel.getByRole("button", { name: "Show all", exact: true }).click();
+    await expect(panel.getByRole("group", { name: "Hidden" })).toHaveCount(0);
+    await expect(tick(panel, "place")).toBeChecked();
+    await expect(page.locator(".has-dot")).toHaveCount(0);
+
+    // With every type hidden there is nothing to show, and Show all there too.
+    const ticks = panel.locator(".graph-legend-rows input[type=checkbox]");
+    for (let i = 0; i < (await ticks.count()); i++) await ticks.nth(i).uncheck();
+    await expect(page.locator(".graph-empty")).toContainText("The filters hide every entry.");
+    if (isMobile) await page.getByRole("button", { name: "Hide the panel" }).click();
+    await page.locator(".graph-empty").getByRole("button", { name: "Show all" }).click();
+    await settled(page);
+
+    // Coloured by a property: the type's value holds for every person.
+    panel = await rightPanel(page, "Filters");
+    await panel.getByLabel("Colour by").selectOption({ label: "allegiance (person)" });
+    await expect(panel).toContainText(
+      "Only person entries have allegiance. The rest are “No allegiance”.",
+    );
+    await expect(tick(panel, "Crown")).toBeChecked();
+    await expect(card(page)).toContainText("allegiance: Crown");
+  });
+});
+
+test("CUJ 8: the legend on the canvas, the c key, and a type's colour (stage 37)", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "The canvas's legend and the keys are for a desktop.");
+  const gold = "rgb(122, 90, 0)";
+  const teal = "rgb(29, 107, 99)";
+  await withTypes(
+    page,
+    async () => {
+      await page.goto(proj("/graph"));
+      await settled(page);
+      let panel = await rightPanel(page, "Filters");
+      await panel.getByLabel("Colour by").selectOption("type");
+
+      // The legend on the canvas names the colours; a click hides a type, and shows it again.
+      const legend = page.getByRole("group", { name: "Legend" });
+      const swatch = (name: string) =>
+        legend.getByRole("button", { name }).locator(".graph-swatch");
+      await expect(swatch("place")).toHaveCSS("background-color", gold);
+      await legend.getByRole("button", { name: "item" }).click();
+      await expect(legend.getByRole("button", { name: "item" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      await expect(tick(panel, "item")).not.toBeChecked();
+      await legend.getByRole("button", { name: "item" }).click();
+      await expect(tick(panel, "item")).toBeChecked();
+
+      // c colours by the next choice, and says so.
+      await page.locator(".graph-stage").focus();
+      await page.keyboard.press("c");
+      await expect(panel.getByLabel("Colour by")).toHaveValue("prop:allegiance");
+      await expect(page.getByRole("status").filter({ hasText: "Coloured by" })).toHaveText(
+        "Coloured by allegiance",
+      );
+      await panel.getByLabel("Colour by").selectOption("type");
+
+      // An owner's shortcut: the dot opens the colours, kept in the types file.
+      await panel.getByRole("button", { name: "Colour of person" }).click();
+      await page
+        .getByRole("group", { name: "Colour of person" })
+        .getByRole("button", { name: "teal" })
+        .click();
+      await expect
+        .poll(async () => {
+          const f = await readFile(page, "types");
+          return f.types?.find((t) => t.name === "person")?.["color"];
+        })
+        .toBe("teal");
+      await expect(swatch("person")).toHaveCSS("background-color", teal);
+
+      // Settings › Types and dates shows it, and a colour chosen there reaches the graph.
+      await page.goto(proj("/settings/types"));
+      await page
+        .locator(".types-page")
+        .getByRole("button", { name: /^person/ })
+        .click();
+      const detail = page.getByRole("group", { name: "The type person" });
+      const colours = detail.getByRole("group", { name: "Colour of person" });
+      await expect(colours.getByRole("button", { name: "teal" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await colours.getByRole("button", { name: "Automatic" }).click();
+      await expect(detail).toContainText("Automatic:");
+      await expect(page.locator(".types-page").getByRole("status")).toContainText("Kept");
+      await page.goto(proj("/graph"));
+      await settled(page);
+      panel = await rightPanel(page, "Filters");
+      await expect(legendRow(panel, "person")).toContainText("auto");
+    },
+    { place: "gold" },
+  );
+});
+
+test("CUJ 9: an entry's Graph tab follows the colours, not the hiding (stage 37)", async ({
+  page,
+}) => {
+  await withTypes(page, async () => {
+    await page.goto(proj("/graph"));
+    await settled(page);
+    const filters = await rightPanel(page, "Filters");
+    await filters.getByLabel("Colour by").selectOption("type");
+    await tick(filters, "place").uncheck();
+
+    await page.goto(entry(MIRA));
+    const panel = await graphTab(page);
+    const colours = panel.getByRole("list", { name: "Colours" });
+    for (const name of ["person", "place", "item"]) await expect(colours).toContainText(name);
+    await expect(panel).toContainText("Coloured by type, as on the graph screen.");
+    // Places are hidden on the screen, but Mira's neighbours here keep them.
+    await expect(neighbour(panel, "Harbor")).toContainText("place · 01 Places");
+  });
 });

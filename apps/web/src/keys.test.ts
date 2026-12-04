@@ -266,6 +266,7 @@ describe("the graph's keys", () => {
       "graph.fit",
       "graph.zoomIn",
       "graph.zoomOut",
+      "graph.colour",
     ]);
     for (const off of offs) off();
     expect(r.sheet().find((g) => g.scope === "graph")).toBeUndefined();
