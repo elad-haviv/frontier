@@ -64,6 +64,9 @@ const ChroniclePage = lazy(() =>
   import("./pages/ChroniclePage.tsx").then((m) => ({ default: m.ChroniclePage })),
 );
 const GraphPage = lazy(() => import("./pages/Graph.tsx").then((m) => ({ default: m.GraphPage })));
+const TypeTablePage = lazy(() =>
+  import("./pages/TypeTable.tsx").then((m) => ({ default: m.TypeTablePage })),
+);
 // Pages that need the server, and are opened now and then: they load when first opened too, so
 // the first load leaves room for what the app keeps on the device (stage 15b).
 const AskPage = lazy(() => import("./pages/Ask.tsx").then((m) => ({ default: m.AskPage })));
@@ -252,6 +255,14 @@ function ProjectPages() {
           element={
             <Suspense fallback={<Progress />}>
               <GraphPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/type/:name"
+          element={
+            <Suspense fallback={<Progress />}>
+              <TypeTablePage />
             </Suspense>
           }
         />

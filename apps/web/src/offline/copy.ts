@@ -66,6 +66,12 @@ export function markOpened(key: `entry:${string}` | `map:${string}` | `chronicle
   void device().then((d) => d?.opened(key));
 }
 
+/** Which of these entries this device can change offline (stage 36); none without a copy. */
+export async function entriesOnDevice(paths: string[]): Promise<Set<string>> {
+  const d = await device();
+  return d ? d.entriesHeld(paths) : new Set();
+}
+
 /** The space the device copy takes, in bytes; null when nothing can be kept on this device. */
 export async function deviceSpace(): Promise<number | null> {
   loading ??= import("./device.ts");

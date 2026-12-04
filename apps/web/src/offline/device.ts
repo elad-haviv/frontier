@@ -67,6 +67,7 @@ export const DEVICE_SCHEMA = {
   schema: 1,
   libraryFile: 1,
   pins: 1,
+  typeTable: 1,
 } as const;
 export type Shape = keyof typeof DEVICE_SCHEMA;
 
@@ -95,6 +96,8 @@ export function routeOf(url: string): Route | null {
   if (path === "/api/schema") return { kind: "stored", shape: "schema" };
   if (path === "/api/pins") return { kind: "stored", shape: "pins" };
   if (/^\/api\/library-files\/[a-z-]+$/.test(path)) return { kind: "stored", shape: "libraryFile" };
+  // A type's table (stage 36): read offline as it was last opened.
+  if (/^\/api\/types\/[^/]+\/entries$/.test(path)) return { kind: "stored", shape: "typeTable" };
   const map = /^\/api\/maps\/([a-z0-9]{8})$/.exec(path);
   if (map) return { kind: "stored", shape: "map", item: `map:${map[1]}` };
   const chronicle = /^\/api\/chronicles\/([a-z0-9]{8})$/.exec(path);
@@ -721,6 +724,23 @@ export class DeviceHub implements ReadThrough {
   /** Marks an item of the open project opened now, so it is among the recent ones kept. */
   async opened(key: ItemKey): Promise<void> {
     await this.active()?.copy.opened(key);
+  }
+
+  /**
+   * Which of these entries of the open project this device can change offline: those whose text
+   * it keeps, and those with a change not sent yet (stage 36).
+   */
+  async entriesHeld(paths: string[]): Promise<Set<string>> {
+    const held = new Set<string>();
+    const open = this.active();
+    if (!open) return held;
+    const records = new Set(open.copy.d.records().map((r) => r.key));
+    for (const path of paths) {
+      if (records.has(`entry:${path}`) || (await open.copy.answer(bodyUrl(`entry:${path}`)))) {
+        held.add(path);
+      }
+    }
+    return held;
   }
 
   /** The space the open project's copy takes; null when nothing can be kept. */

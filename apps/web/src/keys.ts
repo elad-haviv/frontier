@@ -32,6 +32,7 @@ export const SCOPES = [
   "chronicle",
   "map",
   "maps",
+  "typeTable",
   "graph",
   "trees",
   "tree",
@@ -48,6 +49,7 @@ export const SCOPE_NAMES: Record<Scope, string> = {
   chronicle: "Chronicle",
   map: "Map",
   maps: "List of maps",
+  typeTable: "Table",
   graph: "Graph",
   trees: "List of trees",
   tree: "Tree",
@@ -779,6 +781,37 @@ keys.register(
   // The list of maps
   { id: "maps.find", keys: ["/"], scope: "maps", label: "Find a map" },
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
+
+  // A type's entries as a table (stage 36). The table is a grid: one tab stop, the arrows inside.
+  { id: "typeTable.find", keys: ["/"], scope: "typeTable", label: "Find in the table" },
+  {
+    id: "typeTable.move",
+    keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+    scope: "typeTable",
+    label: "Move between cells (from Find, the down arrow goes to the first cell)",
+    handledBy: "the table",
+  },
+  {
+    id: "typeTable.edit",
+    keys: ["Enter", "F2"],
+    scope: "typeTable",
+    label: "Change the cell; on a name, open the entry; on a heading, sort by it",
+    handledBy: "the table",
+  },
+  {
+    id: "typeTable.keep",
+    keys: ["Enter"],
+    scope: "typeTable",
+    label: "Keep the change (leaving the cell keeps it too)",
+    handledBy: "the table",
+  },
+  {
+    id: "typeTable.leave",
+    keys: ["Escape"],
+    scope: "typeTable",
+    label: "Leave the change; again, leave the table",
+    handledBy: "the table",
+  },
 
   // The graph
   { id: "graph.find", keys: ["/"], scope: "graph", label: "Find an entry in the graph" },
