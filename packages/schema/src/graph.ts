@@ -32,6 +32,12 @@ export const GraphNode = z.object({
    * The server always sends it (stage 15b); optional so a graph made by hand needs none.
    */
   v: z.string().optional(),
+  /**
+   * The values of its type's properties a graph can colour by (stage 37): a choice, a checkbox, or
+   * a link to an entry, sent as the linked entry's path (or the link's text when it leads nowhere).
+   * The entry's own value, else the type's. Only when there are some.
+   */
+  props: z.record(z.union([z.string(), z.boolean()])).optional(),
 });
 export type GraphNode = z.infer<typeof GraphNode>;
 
@@ -44,6 +50,55 @@ export function versionMark(blob: string | undefined, revision: number | undefin
 }
 
 const Index = z.number().int().min(0);
+
+/** The kinds of property a graph can colour by: a few values each, shared by many entries. */
+export const COLOURABLE_KINDS = ["choice", "checkbox", "link"] as const;
+export type ColourableKind = (typeof COLOURABLE_KINDS)[number];
+
+export const GraphType = z.object({
+  name: z.string().min(1),
+  color: Color.nullable(),
+  /** The type chose no colour: it has a free one, or none. */
+  auto: z.literal(true).optional(),
+});
+export type GraphType = z.infer<typeof GraphType>;
+
+export const GraphProp = z.object({
+  /** The key as the first type that has it writes it; the nodes' `props` use it. */
+  key: z.string().min(1),
+  kind: z.enum(COLOURABLE_KINDS),
+  /** The types that have it, in the types file's order. */
+  types: z.array(z.string()),
+  /** For a choice: what can be chosen, each type's in turn. */
+  options: z.array(z.string()).optional(),
+});
+export type GraphProp = z.infer<typeof GraphProp>;
+
+/** A type line with its own colour chosen, or none (automatic). */
+export function withTypeColour<T extends { color?: FolderColor | undefined }>(
+  type: T,
+  color: FolderColor | undefined,
+): T {
+  const next = { ...type };
+  delete next.color;
+  return color ? { ...next, color } : next;
+}
+
+/**
+ * Each type with its colour: its own, else in list order the first of the colours no type has
+ * chosen; past those, null, the neutral colour.
+ */
+export function typeColours(
+  types: readonly { name: string; color?: FolderColor | undefined }[],
+): GraphType[] {
+  const used = new Set(types.map((t) => t.color).filter((c) => c !== undefined));
+  const free: FolderColor[] = FOLDER_COLOR_NAMES.filter((c) => !used.has(c));
+  return types.map((t) =>
+    t.color
+      ? { name: t.name, color: t.color }
+      : { name: t.name, color: free.shift() ?? null, auto: true as const },
+  );
+}
 
 export const GraphResponse = z
   .object({
@@ -60,6 +115,10 @@ export const GraphResponse = z
      * The server always sends it (stage 15b).
      */
     files: z.array(z.string()).optional(),
+    /** The types file's types with their colours (stage 37); the server always sends them. */
+    types: z.array(GraphType).optional(),
+    /** The properties a graph can colour by (stage 37); the server always sends them. */
+    props: z.array(GraphProp).optional(),
   })
   .superRefine((graph, ctx) => {
     const n = graph.nodes.length;

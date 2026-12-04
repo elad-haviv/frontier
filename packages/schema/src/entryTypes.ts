@@ -5,6 +5,7 @@
  * gives holds for every entry that has not set its own. Nothing of a type is copied into entries.
  */
 import { z } from "zod";
+import { FOLDER_COLOR_NAMES, type FolderColor } from "./folders.js";
 import {
   type LibraryFileKind,
   mergeLibraryFile,
@@ -78,6 +79,8 @@ export const TypeLine = z
     props: z.array(TypeProp).max(60),
     /** The names of the dates an entry of this type usually has, offered ready to fill. */
     dates: z.array(z.string().min(1).max(60)).max(20),
+    /** Its colour in the graph (stage 37), one of the folder colours; none takes a free one. */
+    color: z.enum(FOLDER_COLOR_NAMES as [FolderColor, ...FolderColor[]]).optional(),
   })
   .passthrough();
 export type TypeLine = z.infer<typeof TypeLine>;
@@ -158,7 +161,7 @@ export const TYPES: LibraryFileKind<TypesFile> = {
   schema: TypesFile,
   list: "types",
   topKeys: ["version", "types", "what"],
-  itemKeys: ["name", "props", "dates"],
+  itemKeys: ["name", "color", "props", "dates"],
   key: (item) => (item as TypeLine).name,
   conflict: "types_changed_on_both",
   empty: () => ({ version: 1, types: [], what: [] }),

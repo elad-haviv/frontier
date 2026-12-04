@@ -11,23 +11,33 @@
  * a version mark `v`, and `files` lists the library's other files, so links resolve on the device.
  */
 import {
+  COLOURABLE_KINDS,
+  type ColourableKind,
   type DraftRecord,
   FOLDER_COLOR_NAMES,
   type FolderColor,
   type FolderFile,
+  givenProps,
   type GraphNode,
+  type GraphProp,
   type GraphResponse,
   sortFolders,
+  typeColours,
+  type TypesFile,
+  typeNamed,
   versionMark,
 } from "@frontier/schema";
 import {
   aliasesOf,
   APPENDIX_ROOT,
   bodyWords,
+  findLinks,
   isExcluded,
   isNote,
+  linkOf,
   type Resolution,
   readFields,
+  readFrontmatter,
   stem,
   typeFromFolder,
 } from "@frontier/vault";
@@ -45,7 +55,20 @@ export interface GraphInput {
   folders: FolderFile;
   /** The library files' blob hashes by path, for the version marks. */
   blobs?: Map<string, string>;
+  /** The types file as the author sees it (stage 37): the types' colours and properties. */
+  types?: TypesFile | null;
 }
+
+/** A published note's frontmatter, read once for each build of the index. */
+const frontmatters = new WeakMap<object, Record<string, unknown> | null>();
+const frontmatterOf = (note: { text: string }): Record<string, unknown> | null => {
+  if (!frontmatters.has(note)) frontmatters.set(note, readFrontmatter(note.text).data);
+  return frontmatters.get(note)!;
+};
+
+const lower = (s: string) => s.toLowerCase();
+const isColourable = (kind: string): kind is ColourableKind =>
+  (COLOURABLE_KINDS as readonly string[]).includes(kind);
 
 /** Words of a published note, worked out once for each build of the index. */
 const wordCounts = new WeakMap<object, number>();
@@ -72,7 +95,14 @@ export function buildGraph(input: GraphInput): GraphResponse {
     fieldType ?? typeFromFolder(schema, path);
 
   // What each node is, and where its outbound links come from.
-  const byPath = new Map<string, { node: GraphNode; links: { resolution: Resolution }[] }>();
+  const byPath = new Map<
+    string,
+    {
+      node: GraphNode;
+      links: { link?: { raw: string }; resolution: Resolution }[];
+      data: Record<string, unknown> | null;
+    }
+  >();
   for (const note of index.allNotes()) {
     if (removed.includes(note.path)) continue;
     byPath.set(note.path, {
@@ -86,6 +116,7 @@ export function buildGraph(input: GraphInput): GraphResponse {
         v: versionMark(blobs.get(note.path), revisions.get(note.path)),
       },
       links: note.links,
+      data: frontmatterOf(note),
     });
   }
   for (const draft of drafts) {
@@ -108,6 +139,7 @@ export function buildGraph(input: GraphInput): GraphResponse {
         v: versionMark(blobs.get(draft.path), draft.revision),
       },
       links: index.analyse(draft.path, text, added, removed).links,
+      data: readFrontmatter(text).data,
     });
   }
 
@@ -127,6 +159,48 @@ export function buildGraph(input: GraphInput): GraphResponse {
     }
   });
 
+  const types = input.types ?? null;
+  const props = colourableProps(types);
+  if (types) {
+    // A link a type gives is resolved once, wherever it is given.
+    const given = new Map<string, Resolution | undefined>();
+    const resolve = (path: string, value: string, own: boolean): Resolution | undefined => {
+      const found = own ? byPath.get(path)!.links.find((l) => l.link?.raw === value) : undefined;
+      if (found) return found.resolution;
+      if (!given.has(value)) {
+        given.set(value, index.analyse(path, value, added, removed).links[0]?.resolution);
+      }
+      return given.get(value);
+    };
+    const canonical = new Map(props.map((p) => [lower(p.key), p]));
+    for (const path of paths) {
+      const { node, data } = byPath.get(path)!;
+      const type = typeNamed(types, node.type);
+      if (!type) continue;
+      const values: Record<string, string | boolean> = {};
+      for (const { prop, value, own } of givenProps(type, data)) {
+        const shared = canonical.get(lower(prop.key));
+        if (!shared || shared.kind !== prop.kind) continue;
+        if (prop.kind === "checkbox") {
+          if (typeof value === "boolean") values[shared.key] = value;
+        } else if (prop.kind === "choice") {
+          if (typeof value === "string" || typeof value === "number") {
+            const text = String(value).trim();
+            if (text !== "") values[shared.key] = text;
+          }
+        } else if (typeof value === "string") {
+          const target = linkOf(value);
+          if (target === null) continue;
+          const resolution = resolve(path, value, own !== undefined);
+          const to = resolution?.kind === "note" ? resolution.path : undefined;
+          values[shared.key] =
+            to !== undefined && at.has(to) ? to : (findLinks(value)[0]?.target ?? target);
+        }
+      }
+      if (Object.keys(values).length > 0) node.props = values;
+    }
+  }
+
   return {
     nodes: paths.map((p) => byPath.get(p)!.node),
     edges,
@@ -136,7 +210,33 @@ export function buildGraph(input: GraphInput): GraphResponse {
       // Uploaded images not yet published.
       ...added.filter((f) => !isNote(f)),
     ].sort(),
+    types: typeColours(types?.types ?? []),
+    props,
   };
+}
+
+/**
+ * The properties a graph can colour by: each type's choices, checkboxes and links to an entry, one
+ * line for a key (letter case aside) that several types have with the same kind.
+ */
+function colourableProps(types: TypesFile | null): GraphProp[] {
+  const out = new Map<string, GraphProp>();
+  for (const type of types?.types ?? []) {
+    for (const prop of type.props) {
+      if (!isColourable(prop.kind)) continue;
+      const line = out.get(lower(prop.key));
+      if (line && line.kind !== prop.kind) continue;
+      const next = line ?? { key: prop.key, kind: prop.kind, types: [] };
+      next.types.push(type.name);
+      if (prop.kind === "choice") {
+        const options = next.options ?? [];
+        for (const o of prop.options ?? []) if (!options.includes(o)) options.push(o);
+        next.options = options;
+      }
+      out.set(lower(prop.key), next);
+    }
+  }
+  return [...out.values()];
 }
 
 /**
