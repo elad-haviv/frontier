@@ -139,3 +139,51 @@ and the orphans tick. Values that no longer exist are ignored; new ones start sh
   colour by a property, the empty state).
 - **Size:** about 4–5 days: server and schema 1, Settings colour 0.5, filters and legend 2, the tab
   and phone 0.5, tests 1.
+
+## As built
+
+- **Schema:** `packages/schema/src/entryTypes.ts`: `TypeLine.color` (one of the folder colours),
+  written after the name (`{"name":"person","color":"sea",…}`); the types file still merges by type.
+  `packages/schema/src/graph.ts`: a node's `props`, the response's `types` (with `auto: true` for a
+  colour the type did not choose) and `props`, `COLOURABLE_KINDS`, `typeColours` (shared by the
+  server and Settings) and `withTypeColour`.
+- **Server:** `apps/server/src/index/graph.ts` reads each note's frontmatter once per index build
+  and applies `givenProps`; a link the entry writes is resolved from its own links, one the type
+  gives is resolved once. A key several types share is one line when its kind agrees; a choice's
+  options are the types' options in turn. `routes/graph.ts` passes the types file.
+- **Web:** `graph/filters.ts` (new: the state, `frontier.graph.filters` per project, the combined
+  filter, the Hidden line's items, Only, Show all), `graph/colours.ts` (`colouring`: rows, colours
+  and rings for folder, type or a property; `VALUE_COLOURS` without slate), `graph/model.ts`
+  (`filterGraph` takes a hide test and the orphans tick; `emptyReason` says `"filtered"`),
+  `graph/draw.ts` (rings, the legend's highlight), `graph/GraphCanvas.tsx` (`colours`, `hollow`,
+  `highlight`), `graph/FiltersPanel.tsx` (rewritten), `graph/GraphLegend.tsx` (new, with the phone's
+  chip styles), `graph/SelectionCard.tsx`, `graph/EntriesPanel.tsx`, `graph/LocalGraphPanel.tsx`,
+  `pages/Graph.tsx` (the chip, the dot, the empty state, the `c` key), `keys.ts` (`graph.colour`).
+  `components/ColourSwatches.tsx` is split out of `FolderSettings.tsx`, with its CSS;
+  `pages/settings/Types.tsx` adds the Colour row.
+- **Tests:** `graph/filters.test.ts` (colourings, the combined filters, storage),
+  `apps/server/test/graph.test.ts` (types' colours, node values), `packages/schema/test/entryTypes.test.ts`
+  (colour kept, refused when unknown, merged), `e2e/graph.spec.ts` CUJ 7–9.
+
+### Differs from the design
+
+- **The appendices are not named in the "Hidden:" line** nor counted for the Filters dot or the
+  folded Folders' "· n hidden": they are hidden until ticked, as before, so naming them would show
+  the line on every visit. Show all leaves them hidden, unless nothing else would show.
+- **The selection card names the type only when there is one** (no "No type · …"), so a library
+  without types reads as before.
+- **The folded Types and Folders lists have no counts**, and no colours, as the design says (the
+  mockup had colours).
+- **A checkbox's values are "yes" and "no"**; values past the seventh colour share "Other", drawn
+  neutral (filled), unlike "No …", which is the ring.
+- **An owner's colour from the graph is shown at once**, then the types file is sent and the graph
+  fetched again. Settings › Types says what Automatic gives now ("Automatic: ember now, …").
+- **Tab order in a row** is tick, Only, colour button, as the design says; the colour is drawn before
+  the name with CSS `order`.
+
+### Not built in this stage
+
+- The type's colour elsewhere (the tree, search results, entry pages).
+- 14c's "Show top-level notes" tick; top-level notes show as before (not README or AGENTS).
+- A browser test of the "No types yet" hint: the sample library has an entry typed `thing`, so it
+  always has a type; the hint is covered by reading the code and the unit test of the "No type" row.
