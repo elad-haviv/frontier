@@ -54,7 +54,7 @@ async function saved(page: Page, slug: string, id: string): Promise<Saved> {
 const shot = async (page: Page, name: string, phone: boolean): Promise<void> => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: `${SHOTS}/r2-${phone ? "phone" : "desktop"}-${name}.png` });
+  await page.screenshot({ path: `${SHOTS}/r3-${phone ? "phone" : "desktop"}-${name}.png` });
 };
 
 /** The button that opens the menu of bodies: in the breadcrumb, and under the title on a phone. */
@@ -246,6 +246,9 @@ test("a moon's screens say what is true of a moon, and keep the shared history h
   });
 
   await test.step("Heat and cold shows noon and midnight, not seasons", async () => {
+    // On the Ground layer there is no time of day to choose.
+    await expect(page.getByTestId("day-bar")).toHaveCount(0);
+    await shot(page, "ground-view", phone);
     await stageButton(page, "Heat and cold").click();
     await expect(stageButton(page, "Heat and cold")).toContainText(/Generated|Edited/, {
       timeout: 60_000,

@@ -2037,7 +2037,10 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
             ) : civView ? (
               !phone && timeBar
             ) : moonId ? (
-              <DayBar value={month} onChange={setMonth} disabled={monthsOff} />
+              // Only the Heat and cold layer has a time of day to choose.
+              view === "temperature" ? (
+                <DayBar value={month} onChange={setMonth} disabled={monthsOff} />
+              ) : null
             ) : (
               <MonthBar
                 value={month}
