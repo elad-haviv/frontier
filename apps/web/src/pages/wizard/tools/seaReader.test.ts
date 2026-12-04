@@ -3,6 +3,7 @@ import {
   DEFAULT_READER,
   GAP,
   LAND,
+  type Mark,
   type ReaderSettings,
   SEA,
   findSea,
@@ -10,7 +11,9 @@ import {
   paintDisc,
   readMap,
   readShare,
+  positionOf,
   readWords,
+  toleranceOf,
 } from "./seaReader.ts";
 import {
   TITLE_BOX,
@@ -25,6 +28,7 @@ const W = 200;
 const H = 100;
 const painted = paintedMap(W, H);
 const lineArt = lineArtMap(W, H);
+const at2 = (cls: Uint8Array, w: number, x: number, y: number) => cls[y * w + x]!;
 const at = (cls: Uint8Array, x: number, y: number) => cls[y * W + x]!;
 /** The click in open sea, bottom left, as shares. */
 const SEA_CLICK: [number, number] = [0.03, 0.62];
@@ -86,7 +90,7 @@ describe("leaving out a box, and brushes", () => {
       y1: TITLE_BOX.y1 / 100,
     };
     const without = readMap(painted, read());
-    const cls = readMap(painted, read({ excluded: [box] }));
+    const cls = readMap(painted, read({ marks: [{ kind: "box", rect: box }] }));
     expect(at(cls, 10, 8)).toBe(GAP);
     expect(at(cls, 30, 10)).toBe(GAP);
     expect(at(without, 30, 10)).not.toBe(GAP);
@@ -112,14 +116,17 @@ describe("leaving out a box, and brushes", () => {
     const fixed = readMap(
       painted,
       read({
-        strokes: [
+        marks: [
           {
-            paint: SEA,
-            radius: 0.04,
-            points: [
-              [0.1, 0.9],
-              [0.4, 0.9],
-            ],
+            kind: "stroke",
+            stroke: {
+              paint: SEA,
+              radius: 0.04,
+              points: [
+                [0.1, 0.9],
+                [0.4, 0.9],
+              ],
+            },
           },
         ],
       }),
@@ -129,10 +136,10 @@ describe("leaving out a box, and brushes", () => {
     const order = readMap(
       painted,
       read({
-        strokes: [
-          { paint: SEA, radius: 0.05, points: [[0.3, 0.5]] },
-          { paint: LAND, radius: 0.02, points: [[0.3, 0.5]] },
-          { paint: GAP, radius: 0.005, points: [[0.3, 0.5]] },
+        marks: [
+          { kind: "stroke", stroke: { paint: SEA, radius: 0.05, points: [[0.3, 0.5]] } },
+          { kind: "stroke", stroke: { paint: LAND, radius: 0.02, points: [[0.3, 0.5]] } },
+          { kind: "stroke", stroke: { paint: GAP, radius: 0.005, points: [[0.3, 0.5]] } },
         ],
       }),
     );
@@ -181,6 +188,51 @@ describe("pixels that are not the map are never sea", () => {
     const m = maskOf(readMap(painted, read()), W, H);
     expect(m.pixels[50 * W + 60]).toBe(1);
     expect(m.pixels[62 * W + 6]).toBe(0);
+  });
+});
+
+describe("marks are one ordered list", () => {
+  it("a box and a brush are painted in the order they were made, the last one on top", () => {
+    const box = { x0: 0.25, y0: 0.4, x1: 0.35, y1: 0.6 };
+    const brush: Mark = {
+      kind: "stroke",
+      stroke: { paint: SEA, radius: 0.03, points: [[0.3, 0.5]] },
+    };
+    const boxFirst = readMap(painted, read({ marks: [{ kind: "box", rect: box }, brush] }));
+    const boxLast = readMap(painted, read({ marks: [brush, { kind: "box", rect: box }] }));
+    expect(at(boxFirst, 60, 50)).toBe(SEA);
+    expect(at(boxLast, 60, 50)).toBe(GAP);
+  });
+});
+
+describe("transparent pixels", () => {
+  it("are not the map: never sea, never land, and the fill does not pass through them", () => {
+    // Sea on both sides of a transparent column; the fill from the left must not reach the right.
+    const w = 9;
+    const data = new Uint8ClampedArray(w * 3 * 4);
+    for (let i = 0; i < w * 3; i++) {
+      const x = i % w;
+      data.set(x === 4 ? [0, 0, 0, 0] : [40, 90, 160, 255], i * 4);
+    }
+    const p = { width: w, height: 3, data };
+    const cls = findSea(p, { seed: [0.05, 0.5], tolerance: 0.05, touching: true });
+    expect(at2(cls, w, 4, 1)).toBe(GAP);
+    expect(at2(cls, w, 2, 1)).toBe(SEA);
+    expect(at2(cls, w, 7, 1)).toBe(LAND);
+    const all = findSea(p, { seed: [0.05, 0.5], tolerance: 0.05, touching: false });
+    expect(at2(all, w, 4, 1)).toBe(GAP);
+    expect(at2(all, w, 7, 1)).toBe(SEA);
+    expect(readShare(cls, w, 3).gap).toBeGreaterThan(0.05);
+  });
+});
+
+describe("the tolerance curve", () => {
+  it("has fine steps at the low end, reaches the top, and round-trips", () => {
+    expect(toleranceOf(0)).toBe(0);
+    expect(toleranceOf(100)).toBeCloseTo(0.4, 6);
+    expect(toleranceOf(10)).toBeLessThan(0.01);
+    expect(toleranceOf(51) - toleranceOf(50)).toBeLessThan(0.01);
+    for (const v of [0, 7, 50, 100]) expect(positionOf(toleranceOf(v))).toBe(v);
   });
 });
 

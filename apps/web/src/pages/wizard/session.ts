@@ -495,6 +495,9 @@ export class WizardSession {
 
   /** Builds the full resolution of every stage that is up to date, in the background. */
   private startRefine(): void {
+    // While a comparison is open (or a replaced Given picture is being decided) the engine holds
+    // results that may be thrown away: no full-size build is started from them.
+    if (this.state.compare !== null || this.givenRun !== null) return;
     // Never two full-size builds at once: a new one takes the place of one still running.
     if (this.refineJob) this.cancelRefine();
     if (this.o.refine === false || this.disposed) {
@@ -809,6 +812,9 @@ export class WizardSession {
       const next = updateInputs(base, fn);
       const open = openStages(next, stages);
       this.cancelRefine();
+      // A catch-up waiting to start the full-size build must not build the picture being compared.
+      if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
+      this.catchUpTimer = null;
       await this.o.engine.setInputs(open);
       this.givenRun = { label, stages, fn };
       const ok =
@@ -924,8 +930,8 @@ export class WizardSession {
       if (given) {
         const back = await this.o.engine.setInputs(this.state.inputs);
         this.set({ stages: back.stages, ran: back.ran });
-        this.startRefine();
       }
+      this.startRefine();
     });
   }
 
@@ -1040,7 +1046,8 @@ export class WizardSession {
     if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
     this.catchUpTimer = null;
     return this.queue(async () => {
-      if (this.state.built && this.state.busy === null) this.startRefine();
+      if (this.state.built && this.state.busy === null && this.state.compare === null)
+        this.startRefine();
     });
   }
 

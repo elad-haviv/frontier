@@ -43,6 +43,9 @@ export function PartPlacer({
   start,
   onBox,
   onReady,
+  bar,
+  onBar,
+  showPicture = true,
 }: {
   /** The picture to draw the scale bar on and to lay on the small world. */
   pixels: PictureRgba;
@@ -52,11 +55,16 @@ export function PartPlacer({
   onBox: (b: Box | null) => void;
   /** Whether a size has been given (the flow waits for it). */
   onReady: (ready: boolean) => void;
+  /** The scale bar drawn on the picture, kept by the parent so it can be drawn on whichever picture is shown. */
+  bar: [Point, Point] | null;
+  onBar: (b: [Point, Point] | null) => void;
+  /** Draw the picture here for the bar. When the picture is drawn elsewhere (the sea reader), say where. */
+  showPicture?: boolean;
 }) {
   const barCanvas = useRef<HTMLCanvasElement>(null);
   const worldCanvas = useRef<HTMLCanvasElement>(null);
-  const [a, setA] = useState<Point | null>(null);
-  const [b, setB] = useState<Point | null>(null);
+  const a = bar?.[0] ?? null;
+  const b = bar?.[1] ?? null;
   const [dragging, setDragging] = useState(false);
   const [length, setLength] = useState("");
   const [unit, setUnit] = useState<LengthUnit>("km");
@@ -135,12 +143,11 @@ export function PartPlacer({
   const barDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = pointOf(e.currentTarget, e);
-    setA(p);
-    setB(p);
+    onBar([p, p]);
     setDragging(true);
   };
   const barMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragging) setB(pointOf(e.currentTarget, e));
+    if (dragging && a) onBar([a, pointOf(e.currentTarget, e)]);
   };
   const barUp = () => setDragging(false);
   const barKey = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
@@ -157,8 +164,7 @@ export function PartPlacer({
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     if (pendingA) {
-      setA(pendingA);
-      setB(cross);
+      onBar([pendingA, cross]);
       setPendingA(null);
     } else setPendingA(cross);
   };
@@ -296,7 +302,12 @@ export function PartPlacer({
       <p className="ww-hint">
         Draw a line along the map&rsquo;s scale bar, then type how long the bar says it is.
       </p>
-      <div className="ww-reader-stage">
+      {!showPicture && (
+        <p className="ww-hint" data-testid="scale-where">
+          Choose <b>Scale bar</b> in the tools above the picture and drag along the bar.
+        </p>
+      )}
+      <div className="ww-reader-stage" hidden={!showPicture}>
         <canvas
           ref={barCanvas}
           className="ww-reader-canvas"

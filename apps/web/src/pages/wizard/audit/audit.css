@@ -1190,6 +1190,29 @@
   position: relative;
   width: 100%;
 }
+.ww-reader-stage.is-zoomed {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.ww-reader-inner {
+  position: relative;
+}
+.ww-reader-brush {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000;
+  pointer-events: none;
+}
+.ww-drop.is-chosen {
+  min-height: 0;
+  height: auto;
+  padding: 0.5rem 0.8rem;
+}
 .ww-reader-canvas {
   display: block;
   width: 100%;
@@ -1197,7 +1220,8 @@
   border: 1px solid var(--rule);
   border-radius: 6px;
   cursor: crosshair;
-  touch-action: none;
+  /* The picture scrolls with the page on a touch screen until Draw with touch is on. */
+  touch-action: auto;
   background: #11151c;
 }
 .ww-reader-canvas:focus-visible {
@@ -1270,4 +1294,10 @@
 }
 .ww-part-edges {
   margin-top: 0.4rem;
+}
+
+.ww-reader-canvas.is-armed,
+.ww-part-world,
+[data-testid="scale-canvas"] {
+  touch-action: none;
 }

@@ -73,7 +73,7 @@ test("replacing a Given picture: it stays locked, is made again once, shows befo
     });
     await expect(dialog.locator("canvas.ww-import-preview")).toBeVisible();
     if (phone) await noSidewaysScroll(page);
-    await shot(page, "a-given-replace-dialog", info.project.name);
+    await shot(page, "r2-a-given-replace-dialog", info.project.name);
     await dialog.getByRole("button", { name: "Replace and compare" }).click();
   });
 
@@ -85,13 +85,22 @@ test("replacing a Given picture: it stays locked, is made again once, shows befo
         .first(),
     ).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("stays locked, and nothing after it is run")).toBeVisible();
-    await shot(page, "a-given-replace-before-after", info.project.name);
+    // The map and the Before / Split / After bar are in view, whatever the page was scrolled to.
+    await expect(page.locator(".ww-map")).toBeInViewport();
+    await expect(page.locator(".ww-compare-actions")).toBeInViewport();
+    await expect(
+      page.locator(".ww-compare-actions").getByRole("button", { name: "Before" }),
+    ).toBeInViewport();
+    await expect(
+      page.locator(".ww-compare-actions").getByRole("button", { name: "After" }),
+    ).toBeInViewport();
+    await shot(page, "r2-given-compare-map-visible", info.project.name);
     await compareButton(page, "Confirm").click();
     await expect(page.getByTestId("given-land")).toBeVisible();
     await expect(page.getByTestId("unlock-land")).toBeVisible();
     await expect.poll(share).not.toBe(before);
     await expect(page.getByTestId("land-resampled")).toHaveCount(0);
-    await shot(page, "a-given-replaced", info.project.name);
+    await shot(page, "r2-a-given-replaced", info.project.name);
   });
 
   await test.step("one Undo puts the old picture back", async () => {
@@ -164,7 +173,7 @@ test("a painted map: click the sea, leave out the title, paint over the letterin
     await expect(page.getByTestId("sea-first")).toBeVisible();
     await page.getByTestId("adopt-next").click();
     await expect(page.getByRole("alert")).toContainText("Click the sea");
-    await shot(page, "b1-find-the-sea-start", info.project.name);
+    await shot(page, "r2-b1-find-the-sea-start", info.project.name);
   });
 
   let first = 0;
@@ -175,10 +184,10 @@ test("a painted map: click the sea, leave out the title, paint over the letterin
     // The made-up map has about 28% land by area: the lettering and the title are still read as land.
     expect(first).toBeGreaterThan(15);
     expect(first).toBeLessThan(60);
-    await shot(page, "b1-find-the-sea-after-click", info.project.name);
+    await shot(page, "r2-b1-find-the-sea-after-click", info.project.name);
     await page.getByTestId("sea-tolerance").fill("1");
     await expect.poll(() => landShareOf(page)).toBeGreaterThan(first + 5);
-    await page.getByTestId("sea-tolerance").fill("10");
+    await page.getByTestId("sea-tolerance").fill("50");
     await expect.poll(() => landShareOf(page)).toBeCloseTo(first, 0);
   });
 
@@ -187,7 +196,7 @@ test("a painted map: click the sea, leave out the title, paint over the letterin
     await dragAt(page, [0.01, 0.02], [0.3, 0.16]);
     await expect(page.getByTestId("sea-boxes")).toContainText("1 box");
     await expect(page.getByTestId("sea-words")).toContainText("left out");
-    await shot(page, "b1-leave-out-a-box", info.project.name);
+    await shot(page, "r2-b1-leave-out-a-box", info.project.name);
   });
 
   await test.step("brushes paint sea over lettering and not-the-map over the compass", async () => {
@@ -198,7 +207,7 @@ test("a painted map: click the sea, leave out the title, paint over the letterin
     await expect.poll(() => landShareOf(page)).toBeLessThan(before);
     await page.getByTestId("tool-gap").click();
     await dragAt(page, [0.9, 0.8], [0.92, 0.95]);
-    await shot(page, "b1-brushes", info.project.name);
+    await shot(page, "r2-b1-brushes", info.project.name);
     if (phone) await noSidewaysScroll(page);
   });
 
@@ -242,7 +251,7 @@ test("line art works with 'only what touches'; a height map beside a painted map
   const touching = await landShareOf(page);
   expect(touching).toBeGreaterThan(15);
   expect(touching).toBeLessThan(45);
-  await shot(page, "b1-line-art", info.project.name);
+  await shot(page, "r2-b1-line-art", info.project.name);
   // Without it the paper inside the coast is sea too, and nearly no land is left.
   await page.getByTestId("sea-touching").uncheck();
   await expect.poll(() => landShareOf(page)).toBeLessThan(touching / 3);
@@ -255,7 +264,7 @@ test("line art works with 'only what touches'; a height map beside a painted map
   });
   await expect(page.getByTestId("look-note")).toContainText("book-map.png");
   await expect(page.getByTestId("pick-heightmap")).toHaveAttribute("aria-pressed", "true");
-  await shot(page, "b1-height-map-first", info.project.name);
+  await shot(page, "r2-b1-height-map-first", info.project.name);
   await page.getByTestId("adopt-next").click();
   await page.getByTestId("adopt-create").click();
   await expect(page.locator(".ww")).toBeVisible({ timeout: 60_000 });
@@ -283,18 +292,23 @@ test("a part of the world: size from the scale bar, placed by dragging on a smal
   });
 
   await test.step("a line along the scale bar and its length give the size", async () => {
-    const canvas = page.getByTestId("scale-canvas");
+    // The line is drawn on the sea canvas itself, with the Scale bar tool.
+    await expect(page.getByTestId("scale-where")).toBeVisible();
+    await page.getByTestId("tool-bar").click();
+    const canvas = page.getByTestId("sea-canvas");
     await canvas.scrollIntoViewIfNeeded();
     const box = (await canvas.boundingBox())!;
-    await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.95);
+    // The line only has to lie along the picture; keep clear of the sticky Back and Next bar.
+    const y = box.y + Math.min(box.height * 0.95, 60);
+    await page.mouse.move(box.x + box.width * 0.1, y);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.95);
-    await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.95);
+    await page.mouse.move(box.x + box.width * 0.2, y);
+    await page.mouse.move(box.x + box.width * 0.35, y);
     await page.mouse.up();
     await page.getByTestId("scale-length").fill("800");
     // 25% of the width is 800 km: the picture is 3,200 km wide and 1,600 km tall.
     await expect(page.getByTestId("part-words")).toContainText("3,200 km across and 1,600 km tall");
-    await shot(page, "b2-scale-bar", info.project.name);
+    await shot(page, "r2-b2-scale-bar", info.project.name);
   });
 
   let centre = "";
@@ -312,7 +326,7 @@ test("a part of the world: size from the scale bar, placed by dragging on a smal
     await expect(page.getByTestId("part-words")).toContainText("N");
     await page.getByTestId("world-zoom-out").click();
     await page.getByTestId("world-zoom-in").click();
-    await shot(page, "b2-part-placed", info.project.name);
+    await shot(page, "r2-b2-part-placed", info.project.name);
     if (phone) await noSidewaysScroll(page);
   });
 
@@ -361,5 +375,74 @@ test("a part of the world: size from the scale bar, placed by dragging on a smal
     // 1,600 km tall is about 14 degrees of latitude.
     expect(ref.latMaxDeg - ref.latMinDeg).toBeGreaterThan(13);
     expect(ref.latMaxDeg - ref.latMinDeg).toBeLessThan(16);
+  });
+});
+
+test("choosing another file starts again, and a failed upload is not repeated", async ({
+  page,
+}, info) => {
+  test.setTimeout(480_000);
+  const slug = await ownProject(page, info.project.name, "files");
+  await page.goto(proj("/worlds", slug));
+  await page.getByTestId("adopt-start").click();
+  await page.getByTestId("adopt-name").fill("Two files");
+  await page.getByTestId("have-picture").check();
+  await page.getByTestId("adopt-next").click();
+
+  await test.step("a second land mask replaces the first: what is read and kept is the second", async () => {
+    const file = page.getByTestId("adopt-file");
+    await file.setInputFiles({ name: "a.png", mimeType: "image/png", buffer: maskPng(200, 100) });
+    await expect(page.locator('[data-audit="land"]')).toContainText("Land covers");
+    const a = await page.locator('[data-audit="land"]').innerText();
+    await file.setInputFiles({
+      name: "b.png",
+      mimeType: "image/png",
+      buffer: maskPng(200, 100, "b"),
+    });
+    await expect(page.locator('[data-audit="land"]')).not.toHaveText(a);
+    await expect(page.locator('[data-audit="land"]')).toContainText(/Land covers [0-9]+\.[0-9]%/);
+  });
+
+  await test.step("a painted map chosen after another forgets the first one's sea", async () => {
+    await page.getByTestId("pick-painted").click();
+    await page.getByTestId("adopt-file").setInputFiles({
+      name: "p1.png",
+      mimeType: "image/png",
+      buffer: paintedPng(),
+    });
+    await expect(page.getByTestId("sea-first")).toBeVisible();
+    await clickAt(page, 0.03, 0.62);
+    await expect(page.getByTestId("sea-words")).toBeVisible();
+    await page.getByTestId("adopt-file").setInputFiles({
+      name: "p2.png",
+      mimeType: "image/png",
+      buffer: lineArtPng(),
+    });
+    await expect(page.getByTestId("sea-first")).toBeVisible();
+    await expect(page.getByTestId("sea-words")).toHaveCount(0);
+    await clickAt(page, 0.03, 0.62);
+    await expect(page.getByTestId("sea-words")).toBeVisible();
+  });
+
+  await test.step("a failed upload is remembered: the retry sends only what is left", async () => {
+    await page.getByTestId("adopt-next").click();
+    let posts = 0;
+    let failed = false;
+    await page.route("**/api/p/*/images", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts++;
+      // The second upload fails once.
+      if (posts === 2 && !failed) {
+        failed = true;
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await page.getByTestId("adopt-create").click();
+    await expect(page.getByRole("alert")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("adopt-create").click();
+    await expect(page.locator(".ww")).toBeVisible({ timeout: 60_000 });
+    // Mask, the failed painted map, then the painted map again: three requests, not four.
+    expect(posts).toBe(3);
   });
 });

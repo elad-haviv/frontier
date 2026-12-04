@@ -2491,3 +2491,12 @@
     max-width: calc(100% - 4rem - 6.5rem);
   }
 }
+
+/* The Before / Split / After bar stays in view beside the map while a comparison is open. */
+.ww-compare-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--accent-soft);
+  padding: 0.3rem 0;
+}

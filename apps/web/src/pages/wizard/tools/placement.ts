@@ -58,6 +58,8 @@ export interface Placed {
   moved: boolean;
   /** Wider than the globe: the box is the full circle of longitude. */
   wraps: boolean;
+  /** Taller than the globe (more than 180 degrees of latitude): there is no box. */
+  tooTall: boolean;
 }
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
@@ -74,14 +76,18 @@ export function boxAround(
   radiusKm = EARTH_RADIUS_KM,
 ): Placed {
   let moved = false;
-  const halfLat = latSpanDeg(heightKm, radiusKm) / 2;
-  let latMin = centre.lat - halfLat;
-  let latMax = centre.lat + halfLat;
+  const latSpan = latSpanDeg(heightKm, radiusKm);
+  const tooTall = latSpan > 180;
+  // A part near a pole is moved back inside (as for longitude), never cut: its size stays what the scale says.
+  let latMin = centre.lat - Math.min(180, latSpan) / 2;
+  let latMax = centre.lat + Math.min(180, latSpan) / 2;
   if (latMax > 90) {
+    latMin -= latMax - 90;
     latMax = 90;
     moved = true;
   }
   if (latMin < -90) {
+    latMax += -90 - latMin;
     latMin = -90;
     moved = true;
   }
@@ -111,6 +117,7 @@ export function boxAround(
     },
     moved,
     wraps,
+    tooTall,
   };
 }
 
@@ -168,6 +175,8 @@ export function placedWords(widthKm: number, heightKm: number, c: Centre): strin
 
 /** Why a placement cannot be used, or null. */
 export function placementProblem(p: Placed): string | null {
+  if (p.tooTall)
+    return "This is taller than the whole world. Check the length you typed, or choose the whole world.";
   if (p.wraps)
     return "This is wider than the whole world. Check the length you typed, or choose the whole world.";
   return boxProblem(p.box);

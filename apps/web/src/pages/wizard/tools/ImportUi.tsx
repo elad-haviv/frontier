@@ -264,8 +264,8 @@ export function ImportDialog({ ctx, onClose }: { ctx: ExtensionContext; onClose:
   const hasPicture = picture !== null;
   return (
     <DialogFrame
-      title="Import a picture"
-      body="Use a picture as this world's land, or as its heights. It is kept in the project's uploads."
+      title={givenStages.length > 0 || startFrom ? "Replace the picture" : "Import a picture"}
+      body="Use a picture as this world's land, or as its heights. It is kept in the project's uploads. A painted map is not read here yet: bring it in with Bring an existing world, where you click the sea."
       className="ww-import"
       onCancel={onClose}
       onSubmit={() => void submit()}

@@ -44,17 +44,27 @@ export interface ReaderSettings {
   tolerance: number;
   /** Only the sea that touches the click, stopped by coasts. */
   touching: boolean;
-  excluded: Rect[];
-  strokes: Stroke[];
+  /** Boxes left out and brush strokes, in the order they were made: a later mark paints over an earlier one. */
+  marks: Mark[];
 }
+
+export type Mark = { kind: "box"; rect: Rect } | { kind: "stroke"; stroke: Stroke };
 
 export const DEFAULT_READER: ReaderSettings = {
   seed: null,
   tolerance: 0.1,
   touching: true,
-  excluded: [],
-  strokes: [],
+  marks: [],
 };
+
+/**
+ * The slider's position (0 to 100) and the tolerance it means: a curve, so the low end has fine
+ * steps (where a flat sea and its coast are told apart) and the high end is still reachable.
+ */
+export const toleranceOf = (position: number): number =>
+  0.4 * (Math.min(100, Math.max(0, position)) / 100) ** 2;
+export const positionOf = (tolerance: number): number =>
+  Math.round(100 * Math.sqrt(Math.min(0.4, Math.max(0, tolerance)) / 0.4));
 
 const MAX_DIST = Math.sqrt(3 * 255 * 255);
 
@@ -148,6 +158,8 @@ export function findSea(
 ): Uint8Array {
   const { width: w, height: h } = p;
   const cls = new Uint8Array(w * h).fill(LAND);
+  // Transparent pixels are not the map: they are neither sea nor land, and the fill never enters them.
+  for (let i = 0; i < w * h; i++) if (p.data[i * 4 + 3]! < 128) cls[i] = GAP;
   if (!s.seed) return cls;
   const [sx, sy] = pixelOf(p, s.seed);
   const [cr, cg, cb] = colourAt(p, sx, sy);
@@ -160,7 +172,7 @@ export function findSea(
     return dr * dr + dg * dg + db * db <= limit;
   };
   if (!s.touching) {
-    for (let i = 0; i < w * h; i++) if (near(i)) cls[i] = SEA;
+    for (let i = 0; i < w * h; i++) if (cls[i] === LAND && near(i)) cls[i] = SEA;
     return cls;
   }
   if (!near(sy * w + sx)) {
@@ -193,11 +205,13 @@ export function findSea(
 /** The sea found, then the boxes left out, then the brushes in the order they were painted. */
 export function readMap(p: RgbaPicture, s: ReaderSettings, base?: Uint8Array): Uint8Array {
   const cls = base ? Uint8Array.from(base) : findSea(p, s);
-  for (const r of s.excluded) {
-    const [x0, y0, x1, y1] = rectPixels(p, r);
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) cls[y * p.width + x] = GAP;
+  for (const m of s.marks) {
+    if (m.kind === "stroke") paintStroke(cls, p.width, p.height, m.stroke);
+    else {
+      const [x0, y0, x1, y1] = rectPixels(p, m.rect);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) cls[y * p.width + x] = GAP;
+    }
   }
-  for (const stroke of s.strokes) paintStroke(cls, p.width, p.height, stroke);
   return cls;
 }
 
@@ -283,7 +297,12 @@ export function overlayPixels(p: RgbaPicture, cls: Uint8Array): Uint8ClampedArra
       let r = p.data[o]!;
       let g = p.data[o + 1]!;
       let b = p.data[o + 2]!;
-      if (cls[i] === SEA) {
+      if (cls[i] === LAND) {
+        // Land is tinted lightly, so the legend's swatches match what is on the picture.
+        r = r * 0.8 + 201 * 0.2;
+        g = g * 0.8 + 185 * 0.2;
+        b = b * 0.8 + 143 * 0.2;
+      } else if (cls[i] === SEA) {
         r = r * 0.45 + 20 * 0.55;
         g = g * 0.45 + 90 * 0.55;
         b = b * 0.45 + 220 * 0.55;

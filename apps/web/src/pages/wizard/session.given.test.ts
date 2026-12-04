@@ -62,7 +62,7 @@ const pictures: Record<string, ImportPicture> = {
   "uploads/west.png": west,
 };
 
-async function openGiven() {
+async function openGiven(refine = false) {
   const inputs = recordOf(
     updateInputs(defaultInputs(5, "Given"), (d) => {
       d.stages.crust.source = "import";
@@ -75,7 +75,7 @@ async function openGiven() {
     worldId: "abcd1234",
     api: api(inputs),
     engine: createEngine({ mode: "inline" }),
-    refine: false,
+    refine,
     saveDelay: 5,
     loadImport: async (r: ReturnType<typeof importRefs>[number]) => pictures[r.assetId] ?? null,
   });
@@ -157,5 +157,24 @@ describe("replacing a Given picture", () => {
     await s.replaceGiven("Replace the land picture", ["crust"], swap);
     await s.confirmCompare();
     expect(Array.from(s.state.frame!.rasters["height.v0"]!)).toEqual(heightBefore);
+  });
+});
+
+describe("a replacement being compared is not built at full size", () => {
+  it("a catch-up during the comparison starts nothing, and Cancel leaves the full-size Given land as it was", async () => {
+    const s = await openGiven(true);
+    // Wait for the full-size build of the opened world.
+    await s.fullFrame();
+    const full = Array.from((await s.fullFrame())!.rasters["crust.mask"]!);
+    await s.registerImport("uploads/west.png", west);
+    await s.replaceGiven("Replace the land picture", ["crust"], swap);
+    // The things that used to start a build of the rejected picture.
+    await s.catchUp();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(s.state.refining).toBeNull();
+    await s.cancelCompare();
+    const after = Array.from((await s.fullFrame())!.rasters["crust.mask"]!);
+    expect(after).toEqual(full);
+    expect(status(s, "crust")).toBe("locked");
   });
 });

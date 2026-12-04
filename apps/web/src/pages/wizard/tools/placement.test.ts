@@ -70,6 +70,11 @@ describe("the box a part of the world makes", () => {
     const north = boxAround({ lat: 88, lon: 0 }, 2000, 2000);
     expect(north.box.latMaxDeg).toBe(90);
     expect(north.moved).toBe(true);
+    // Moved back, not cut: it keeps the height the scale says.
+    expect(north.box.latMaxDeg - north.box.latMinDeg).toBeCloseTo(latSpanDeg(2000), 1);
+    const south = boxAround({ lat: -89, lon: 0 }, 2000, 2000);
+    expect(south.box.latMinDeg).toBe(-90);
+    expect(south.box.latMaxDeg - south.box.latMinDeg).toBeCloseTo(latSpanDeg(2000), 1);
     const east = boxAround({ lat: 0, lon: 179 }, 3000, 1000);
     expect(east.box.lonMaxDeg).toBe(180);
     expect(east.box.lonMinDeg).toBeCloseTo(180 - lonSpanDeg(3000, 0), 1);
@@ -80,6 +85,12 @@ describe("the box a part of the world makes", () => {
     const p = boxAround({ lat: 0, lon: 0 }, 50000, 1000);
     expect(p.wraps).toBe(true);
     expect(placementProblem(p)).toMatch(/wider than the whole world/);
+  });
+
+  it("refuses a picture taller than the world", () => {
+    const p = boxAround({ lat: 0, lon: 0 }, 1000, 25000);
+    expect(p.tooTall).toBe(true);
+    expect(placementProblem(p)).toMatch(/taller than the whole world/);
   });
 
   it("is said in words", () => {

@@ -474,6 +474,14 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     }
     setShow("split");
   }, [compareStage]);
+  // A comparison brings the map into view: the page may have been scrolled to the controls that started it.
+  useEffect(() => {
+    if (!compare) return;
+    const id = window.requestAnimationFrame(() =>
+      root.current?.querySelector(".ww-map")?.scrollIntoView({ block: "start" }),
+    );
+    return () => window.cancelAnimationFrame(id);
+  }, [!!compare]);
   // Cancel puts the screen back on the layer it showed before the comparison.
   useEffect(() => {
     if (compare) return;
