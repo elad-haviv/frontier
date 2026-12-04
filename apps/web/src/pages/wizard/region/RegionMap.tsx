@@ -20,6 +20,7 @@ import {
   type RegionBuild,
   type RegionLayer,
   type WindowPlan,
+  planKey,
   planWindow,
   regionColours,
   regionPicture,
@@ -91,17 +92,30 @@ interface Rect {
 const overlaps = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
+/** The places whose names are always written: rank 0 and 1, a capital and a city. */
+export const MUST_NAME_RANK = 1;
+
 /**
  * Where a place's name goes: to the right of its mark, or if something is there (a name, an icon,
- * the mark of another place) to the left, then above, then below it. Null if there is no room
- * anywhere, and the name is left out; the picked place's name (`must`) is written to the right
- * whatever is there. `at` is the place (`r` the reach of its mark), `w` by `h` the name's box;
- * the result is the box's top left.
+ * the mark of a place as important or more) to the left, then above, below, and at the four
+ * corners. The marks of less important places (`rank` higher than the place's own) are not
+ * dodged: a capital's name does not give way to a hamlet. Null if there is no room anywhere, and
+ * the name is left out; a name that `must` be written (the picked place, a capital or a city) is
+ * written to the right whatever is there. `at` is the place (`r` the reach of its mark), `w` by `h`
+ * the name's box; the result is the box's top left.
  */
 export function placeName(
-  at: { x: number; y: number; r: number; w: number; h: number; must?: boolean },
+  at: {
+    x: number;
+    y: number;
+    r: number;
+    w: number;
+    h: number;
+    must?: boolean;
+    rank?: number;
+  },
   written: readonly Rect[],
-  marks: readonly Rect[],
+  marks: readonly (Rect & { rank?: number })[],
 ): { x: number; y: number } | null {
   const gap = at.r + 3;
   const spots = [
@@ -109,10 +123,16 @@ export function placeName(
     { x: at.x - gap - at.w, y: at.y - at.h / 2 },
     { x: at.x - at.w / 2, y: at.y - gap - at.h },
     { x: at.x - at.w / 2, y: at.y + gap },
+    { x: at.x + gap, y: at.y - gap - at.h + 4 },
+    { x: at.x + gap, y: at.y + gap - 4 },
+    { x: at.x - gap - at.w, y: at.y - gap - at.h + 4 },
+    { x: at.x - gap - at.w, y: at.y + gap - 4 },
   ];
+  const rank = at.rank;
+  const dodge = marks.filter((m) => rank === undefined || m.rank === undefined || m.rank <= rank);
   const free = spots.find((s) => {
     const box = { x: s.x, y: s.y, w: at.w, h: at.h };
-    return !written.some((o) => overlaps(box, o)) && !marks.some((o) => overlaps(box, o));
+    return !written.some((o) => overlaps(box, o)) && !dodge.some((o) => overlaps(box, o));
   });
   return free ?? (at.must ? spots[0]! : null);
 }
@@ -238,7 +258,13 @@ export function RegionMap({
     plan: WindowPlan;
     zoom: number;
     canvas: HTMLCanvasElement;
+    /** When it was finished, for the fade-in. */
+    at: number;
   } | null>(null);
+  // The picture being waited for or made: asked for again on every paint, but only started over
+  // when the plan (the picture, the zoom, the part shown) really changes, so a hover, which
+  // repaints, never keeps it from finishing.
+  const sharpPending = useRef<{ key: string; picture: HTMLCanvasElement } | null>(null);
   const sharpTimer = useRef(0);
   const sharpJob = useRef(0);
 
@@ -280,6 +306,10 @@ export function RegionMap({
       const ratio = view.current.zoom / sh.zoom;
       if (ratio > 0.9 && ratio < 1.12) {
         const win = sh.plan.window;
+        // It comes in over about 120 ms: the shapes are the same as the picture under it, so
+        // only the focus changes.
+        const fade = Math.min(1, (performance.now() - sh.at) / 120);
+        ctx.globalAlpha = fade;
         ctx.drawImage(
           sh.canvas,
           ox + win.x0 * fit,
@@ -287,6 +317,8 @@ export function RegionMap({
           (win.x1 - win.x0) * fit,
           (win.y1 - win.y0) * fit,
         );
+        ctx.globalAlpha = 1;
+        if (fade < 1) kick();
       }
     }
     queueSharp(dpr);
@@ -425,9 +457,10 @@ export function RegionMap({
     const hasPicture = new Set(withPicture.map((x) => x.f.id));
     const kinds = new Set<PlaceKind>();
     let dots = false;
-    const toName: { name: string; x: number; y: number; r: number; sel: boolean }[] = [];
+    const toName: { name: string; x: number; y: number; r: number; sel: boolean; rank: number }[] =
+      [];
     // Where every mark of a place is, so a name is kept off the marks of its neighbours.
-    const marks: { x: number; y: number; w: number; h: number }[] = [];
+    const marks: { x: number; y: number; w: number; h: number; rank: number }[] = [];
     ctx.font = "600 11px system-ui, sans-serif";
     ctx.textBaseline = "middle";
     // Dots first, so an icon or a shape is never under one.
@@ -444,7 +477,7 @@ export function RegionMap({
             ? 5.5
             : isFort
               ? kmPx < 1.2
-                ? 3.4
+                ? 4
                 : 4.5
               : rank === 5 && size !== "village"
                 ? 3.2
@@ -473,7 +506,7 @@ export function RegionMap({
           ctx.fillStyle = isFort ? "#3b3f4a" : rank <= 2 ? "#fff6dc" : "#f3ede0";
           ctx.fill();
           ctx.lineWidth = rank === 0 ? 2.4 : 1.6;
-          ctx.strokeStyle = sel ? "#ffd666" : "rgba(14,18,26,0.95)";
+          ctx.strokeStyle = sel ? "#ffd666" : isFort ? "#ffffff" : "rgba(14,18,26,0.95)";
           if (sel) ctx.lineWidth = 3;
           ctx.stroke();
           if (isFort) {
@@ -494,7 +527,7 @@ export function RegionMap({
           ctx.strokeStyle = "#ffd666";
           ctx.stroke();
         }
-        marks.push({ x: q.x - r - 1, y: q.y - r - 1, w: 2 * r + 2, h: 2 * r + 2 });
+        marks.push({ x: q.x - r - 1, y: q.y - r - 1, w: 2 * r + 2, h: 2 * r + 2, rank });
         const name = names.get(f.id) ?? "";
         // What the pointer shows and a screen reader hears: the place and its kind.
         const kindWord = markerSet && place && name ? `, ${PLACE_WORDS[place].toLowerCase()}` : "";
@@ -506,14 +539,26 @@ export function RegionMap({
         });
         // A place that became a dot has no name beside it until it is zoomed to (or picked).
         if (name && (sel || (showName(rank) && !dot)))
-          toName.push({ name, x: q.x, y: q.y, r, sel });
+          toName.push({ name, x: q.x, y: q.y, r, sel, rank });
       }
     }
     // The names go on last, over the marks, and never over an icon, another place's mark or another
     // name (see `placeName`).
     for (const t of toName) {
       const tw = ctx.measureText(t.name).width + 4;
-      const at = placeName({ x: t.x, y: t.y, r: t.r, w: tw, h: 14, must: t.sel }, boxes, marks);
+      const at = placeName(
+        {
+          x: t.x,
+          y: t.y,
+          r: t.r,
+          w: tw,
+          h: 14,
+          must: t.sel || t.rank <= MUST_NAME_RANK,
+          rank: t.rank,
+        },
+        boxes,
+        marks,
+      );
       if (!at) continue;
       boxes.push({ x: at.x, y: at.y, w: tw, h: 14 });
       ctx.textAlign = "left";
@@ -611,6 +656,13 @@ export function RegionMap({
   /** Asks for a sharp picture of the view, to be made once the view has been still a moment. */
   const queueSharp = (dpr: number) => {
     if (sharpServes(dpr)) return;
+    const plan = planNow(dpr);
+    if (!plan) return;
+    const key = planKey(view.current.zoom, plan.window, dpr);
+    const waiting = sharpPending.current;
+    // Already waiting for, or making, this very picture: leave it be.
+    if (waiting && waiting.picture === picture && waiting.key === key) return;
+    sharpPending.current = { key, picture };
     if (sharpTimer.current) window.clearTimeout(sharpTimer.current);
     sharpJob.current++;
     sharpTimer.current = window.setTimeout(() => {
@@ -638,7 +690,7 @@ export function RegionMap({
       const t0 = performance.now();
       while (row < plan.height && performance.now() - t0 < 12) {
         const to = Math.min(plan.height, row + 16);
-        // The pixels are a fraction of a cell: the finer octave of noise is worth having.
+        // The pixels are a fraction of a cell: a faint grain in the colour is worth having.
         regionRows(
           build,
           layer,
@@ -658,7 +710,8 @@ export function RegionMap({
         return;
       }
       el.getContext("2d")?.putImageData(img, 0, 0);
-      sharp.current = { picture, plan, zoom, canvas: el };
+      sharp.current = { picture, plan, zoom, canvas: el, at: performance.now() };
+      sharpPending.current = null;
       const ms = Math.round(performance.now() - started);
       if (canvas.current) canvas.current.dataset["sharp"] = `${plan.width}x${plan.height} ${ms}ms`;
       kick();

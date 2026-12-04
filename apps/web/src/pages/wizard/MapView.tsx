@@ -23,7 +23,9 @@ import {
   type ViewId,
   PREVIEW_N,
   type Vec3,
+  cellPixels,
   colourCells,
+  detailAmount,
   flatScale,
   globeRadius,
   makeGrid,
@@ -157,6 +159,21 @@ export interface MapViewProps {
 
 const ZOOM_MAX = 8;
 /** The views that are a picture of kinds of ground: zoomed in, they get made-up detail, not a soft blend of cells. */
+/** The most pixels a drawing of the map may have (about 1500 x 2400: a laptop at 1.5x), less with made-up detail, which costs more. */
+const PIXEL_BUDGET = 3_600_000;
+const DETAIL_PIXEL_BUDGET = 1_800_000;
+
+/**
+ * The device pixels to a CSS pixel to draw the map at: the screen's own up to 2, but never more
+ * pixels than the budget, so a dense screen's redraw costs about what it always did; the budget
+ * shrinks smoothly as detail (0 to 1) comes in, so zooming never makes the picture jump in size.
+ */
+export function pixelRatioFor(cssW: number, cssH: number, device: number, detail: number): number {
+  const budget = PIXEL_BUDGET + (DETAIL_PIXEL_BUDGET - PIXEL_BUDGET) * detail;
+  const fits = Math.sqrt(budget / Math.max(1, cssW * cssH));
+  return Math.max(1, Math.min(device, 2, fits));
+}
+
 export const DETAIL_VIEWS: ReadonlySet<ViewId> = new Set<ViewId>(["satellite", "biomes"]);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -274,12 +291,22 @@ export function MapView(props: MapViewProps) {
     };
   }, [compare, seaM, view, viewOptions, civPair]);
 
+  /** How much made-up detail the map shows now (0 to 1), by its zoom, in the CSS pixels (about). */
+  const detailNow = (): number => {
+    const g = main?.world.grid;
+    if (!g || !DETAIL_VIEWS.has(view)) return 0;
+    const { w, h } = size.current;
+    const cam = camera.current;
+    const perRadian = mode === "globe" ? globeRadius(w, h, cam.globe) : flatScale(w, h, cam.flat);
+    return detailAmount(cellPixels(g, perRadian * 1.5));
+  };
+
   const draw = (quality: "fast" | "good") => {
     const cv = canvas.current;
     if (!cv) return;
     const { w: cssW, h: cssH } = size.current;
     if (cssW < 4 || cssH < 4) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = pixelRatioFor(cssW, cssH, window.devicePixelRatio || 1, detailNow());
     const scale = quality === "fast" ? 0.5 : dpr;
     const w = Math.max(2, Math.round(cssW * scale));
     const h = Math.max(2, Math.round(cssH * scale));

@@ -40,6 +40,9 @@ export interface RenderOptions {
   detail?: boolean;
 }
 
+/** How much of the made-up detail water gets: a little, so the sea stays smooth. */
+export const WATER_DETAIL = 0.15;
+
 /** A cell this many pixels across or less is drawn as it is; wider, detail is made up. */
 export const DETAIL_FROM = 6;
 
@@ -116,7 +119,12 @@ function lookup(
   detail = 0,
 ): void {
   let grain = 1;
+  let c = cellAt(grid, x, y, z);
   if (detail > 0) {
+    // Water is left nearly as it is: a deep sea with mottled blobs and a torn shore look wrong.
+    // (A cell is water where it is clearly more blue than red.)
+    const k0 = c * 4;
+    if (colours[k0 + 2]! - colours[k0]! > 40) detail *= WATER_DETAIL;
     // The cell's width as a length on the unit sphere: the noise is a cell or two across.
     const cell = Math.PI / 2 / grid.n;
     const f1 = 1.4 / cell;
@@ -130,8 +138,8 @@ function lookup(
     y /= len;
     z /= len;
     grain = 1 + detail * 0.05 * noiseA[2]!;
+    c = cellAt(grid, x, y, z);
   }
-  const c = cellAt(grid, x, y, z);
   if (!smooth) {
     const k = c * 4;
     data[o] = colours[k]!;

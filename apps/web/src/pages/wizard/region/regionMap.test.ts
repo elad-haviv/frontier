@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hamletRank, hamletShare, placeName, roadScale } from "./RegionMap.tsx";
+import { MUST_NAME_RANK, hamletRank, hamletShare, placeName, roadScale } from "./RegionMap.tsx";
 
 describe("a region zoomed out is calmer: fewer dots, slimmer roads", () => {
   it("draws a share of the unnamed dots that grows with the zoom, to all of them at a province", () => {
@@ -64,6 +64,28 @@ describe("a place's name is never written over a mark", () => {
     const own = { x: 100, y: 100, r: 4, w: 60, h: 14 };
     expect(placeName(own, wall, [])).toBeNull();
     expect(placeName({ ...own, must: true }, wall, [])).toEqual({ x: 107, y: 93 });
+  });
+
+  it("writes a capital's name even when marks of lesser places lie on every side, and still dodges marks of equals", () => {
+    const own = { x: 100, y: 100, r: 5.5, w: 60, h: 14, rank: 0 };
+    // A ring of hamlet marks (rank 5) all round: the capital's name ignores them.
+    const hamlets = [];
+    for (let a = 0; a < 360; a += 20) {
+      const x = 100 + 40 * Math.cos((a * Math.PI) / 180);
+      const y = 100 + 20 * Math.sin((a * Math.PI) / 180);
+      hamlets.push({ ...mark(x, y, 3), rank: 5 });
+    }
+    expect(placeName({ ...own, must: true }, [], hamlets)).toEqual({ x: 108.5, y: 93 });
+    // Without `must`, a lesser place does give way to them: no free side, so no name.
+    expect(placeName({ ...own, rank: 5 }, [], hamlets)).toBeNull();
+    // An equal (another capital) on the right sends the name to another side; a city would not.
+    const city = [{ ...mark(125, 100, 6), rank: 0 }];
+    const at = placeName({ ...own, must: true }, [], city)!;
+    expect(overlaps({ ...at, w: 60, h: 14 }, city[0]!)).toBe(false);
+  });
+
+  it("has the capital and the cities as the places that are always named", () => {
+    expect(MUST_NAME_RANK).toBe(1);
   });
 
   it("keeps clear of names already written", () => {

@@ -195,8 +195,8 @@ export interface RegionWindow {
  * Rows `rowFrom` to `rowTo` (exclusive) of a picture of `window`, `width` by `height` pixels, written
  * into `data` (RGBA, north at the top). Each pixel takes the colour of a cell near it, picked through
  * a little noise, so a coast or a field edge runs in a curve instead of stepping; the heights are a
- * continuous ramp and are blended. `fine` adds a third, finer octave of noise, for a picture whose
- * pixels are a fraction of a cell, so an edge keeps its small bends however far it is zoomed.
+ * continuous ramp and are blended. `fine` adds a faint grain to the colour (never to where a cell is read, so the shapes
+ * are the same at every size), for a picture whose pixels are a fraction of a cell.
  */
 export function regionRows(
   b: RegionBuild,
@@ -237,18 +237,17 @@ export function regionRows(
         continue;
       }
       // Two octaves of noise move where the cell is read from, by up to half a cell.
-      let nx = valueNoise(cx * 1.25, cy * 1.25, 3) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 5);
-      let ny = valueNoise(cx * 1.25, cy * 1.25, 4) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 6);
-      if (fine) {
-        nx += 0.3 * valueNoise(cx * 7.7, cy * 7.7, 7);
-        ny += 0.3 * valueNoise(cx * 7.7, cy * 7.7, 8);
-      }
+      const nx = valueNoise(cx * 1.25, cy * 1.25, 3) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 5);
+      const ny = valueNoise(cx * 1.25, cy * 1.25, 4) + 0.5 * valueNoise(cx * 3.1, cy * 3.1, 6);
       const sx = Math.max(0, Math.min(side - 1, Math.floor(cx + 0.7 * nx)));
       const sy = Math.max(0, Math.min(side - 1, Math.floor(cy + 0.7 * ny)));
       const i = (sy * side + sx) * 4;
-      data[o] = cells[i]!;
-      data[o + 1] = cells[i + 1]!;
-      data[o + 2] = cells[i + 2]!;
+      // The fine detail is in the colour only, never in which cell is read, so the shapes of the
+      // coasts and fields are the same as in the whole-region picture: only the focus changes.
+      const grain = fine ? 1 + 0.07 * valueNoise(cx * 9.3, cy * 9.3, 7) : 1;
+      data[o] = cells[i]! * grain;
+      data[o + 1] = cells[i + 1]! * grain;
+      data[o + 2] = cells[i + 2]! * grain;
       data[o + 3] = 255;
     }
   }
@@ -279,6 +278,15 @@ export function regionPicture(
   const data = new Uint8ClampedArray(w * w * 4);
   regionRows(b, layer, cells, WHOLE, w, w, data, 0, w);
   return { width: w, height: w, data };
+}
+
+/**
+ * What makes one window picture different from another: the zoom, the part and the pixel ratio, to
+ * three decimals. A screen that repaints with the view where it was (a hover) has the same key, so
+ * the picture being made for it is not started over.
+ */
+export function planKey(zoom: number, window: RegionWindow, dpr: number): string {
+  return [zoom, window.x0, window.y0, window.x1, window.y1, dpr].map((n) => n.toFixed(3)).join("|");
 }
 
 /** The most pixels a window picture may have: it is made in the background, row by row. */

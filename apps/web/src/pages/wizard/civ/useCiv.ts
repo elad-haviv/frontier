@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import { type Feature, type Vec3, makeGrid } from "../../../wizard/index.ts";
 import type { Frame } from "../../../wizard/engine/index.ts";
+import { cellAt } from "../../../wizard/core/grid.ts";
 import { outlines } from "../../../wizard/stages/civ/outline.ts";
 import {
   type CivMap,
@@ -121,7 +122,16 @@ export function useCiv(input: {
       .flatMap((p, rank) => {
         const text = names.get(`${kind}:${p.owner}`);
         return text
-          ? [{ id: `${kind}-${p.owner}`, text, position: p.position, rank, area: p.area }]
+          ? [
+              {
+                id: `${kind}-${p.owner}`,
+                text,
+                position: p.position,
+                rank,
+                area: p.area,
+                owner: p.owner,
+              },
+            ]
           : [];
       })
       .slice(0, 40);
@@ -238,8 +248,9 @@ export function useCiv(input: {
             }
           : null,
       hatch: unruled ? { n: unruled.n, colours: unruled.colours } : null,
+      ownerAt: grid && raster ? (v: Vec3) => raster[cellAt(grid, v[0], v[1], v[2])] ?? 0 : null,
     };
-  }, [routes, active, borders, labels, routeSet, outline, event, unruled]);
+  }, [routes, active, borders, labels, routeSet, outline, event, unruled, grid, raster]);
 
   const territoryHighlight =
     territoryLayer && Number.isFinite(territoryIndex)

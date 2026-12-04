@@ -1687,12 +1687,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <p id="ww-plates-summary" className="ww-sr">
                     {platesSummary}
                   </p>
-                  {selected === "plates" && (
-                    <PlateChip
-                      plate={openPlate}
-                      name={openPlateName}
-                    />
-                  )}
+                  {selected === "plates" && <PlateChip plate={openPlate} name={openPlateName} />}
                 </>
               )}
               {!compare && frame && (

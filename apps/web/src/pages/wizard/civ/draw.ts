@@ -3,7 +3,14 @@
  * religions), routes, the outline of a picked territory and the picked event. Plain data in, canvas
  * calls out; the page decides what to draw (see `useCiv.ts`).
  */
-import { type PixelBuffer, type Vec3, flatScale, globeRadius } from "../../../wizard/index.ts";
+import {
+  type PixelBuffer,
+  type Vec3,
+  flatScale,
+  globeRadius,
+  pickFlat,
+  pickGlobe,
+} from "../../../wizard/index.ts";
 import { type Camera, type MapMode, project, trace } from "../mapDraw.ts";
 import { type LabelBox, accentColour } from "../features/mapPins.ts";
 
@@ -15,6 +22,8 @@ export interface CivLabel {
   rank: number;
   /** The territory's area on the unit sphere: a name wider than the land it is for is left out. */
   area: number;
+  /** The owner's number in the map's raster: what `CivDraw.ownerAt` answers on its land. */
+  owner?: number;
 }
 
 export interface CivRoute {
@@ -42,6 +51,8 @@ export interface CivDraw {
   event: { id: string; position: Vec3; title: string; importance: 1 | 2 | 3 } | null;
   /** Peopled land without a state, hatched in its people's colour. */
   hatch: CivHatch | null;
+  /** Who owns the ground at a point (the map's raster value), so a name nudged aside stays on its land. */
+  ownerAt?: ((v: Vec3) => number) | null;
 }
 
 export const NO_CIV: CivDraw = {
@@ -121,17 +132,21 @@ export function placeNames(
   spots: readonly LabelBox[],
   marks: readonly LabelBox[],
   taken: readonly LabelBox[],
+  /** Whether a nudged spot is still on the name's own land (the first spot is never asked). */
+  onLand?: (box: LabelBox) => boolean,
 ): Map<string, { dx: number; dy: number; box: LabelBox }> {
   const out = new Map<string, { dx: number; dy: number; box: LabelBox }>();
   const placed: LabelBox[] = [...taken];
   for (const s of [...spots].sort((a, b) => a.rank - b.rank)) {
-    // Up to half a width sideways and up to four lines up or down: a name stays on its land.
+    // Up to half a width sideways and up to four lines up or down, up first.
     const tries: [number, number][] = [];
     for (const j of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8])
-      for (const k of [0, 1, -1, 2, -2]) tries.push([k * 0.25 * s.w, j * 0.5 * s.h]);
-    tries.sort((a, b) => Math.hypot(a[0] / 2, a[1]) - Math.hypot(b[0] / 2, b[1]));
+      for (const k of [0, 1, -1, 2, -2]) tries.push([k * 0.25 * s.w, j === 0 ? 0 : -j * 0.5 * s.h]);
+    const cost = ([x, y]: [number, number]) => Math.hypot(x / 2, y) + (y > 0 ? 4 : 0);
+    tries.sort((a, b) => cost(a) - cost(b));
     for (const [dx, dy] of tries) {
       const box = { ...s, x: s.x + dx, y: s.y + dy };
+      if ((dx !== 0 || dy !== 0) && onLand && !onLand(box)) continue;
       if (marks.some((m) => clashes(box, m)) || placed.some((t) => clashes(box, t))) continue;
       placed.push(box);
       out.set(s.id, { dx, dy, box });
@@ -139,6 +154,24 @@ export function placeNames(
     }
   }
   return out;
+}
+
+/**
+ * Whether a name's box is still over its own land: the middle of it and at least two thirds of a
+ * 3 by 3 spread of points over it are the owner's. `at` says who owns the ground at a pixel.
+ */
+export function ownerStays(
+  box: LabelBox,
+  owner: number | undefined,
+  at: (x: number, y: number) => number | null,
+): boolean {
+  if (owner === undefined) return true;
+  if (at(box.x + box.w / 2, box.y + box.h / 2) !== owner) return false;
+  let mine = 0;
+  for (const fx of [0.08, 0.5, 0.92])
+    for (const fy of [0.15, 0.5, 0.85])
+      if (at(box.x + box.w * fx, box.y + box.h * fy) === owner) mine++;
+  return mine >= 6;
 }
 
 const closed = (ring: Vec3[]): Vec3[] => (ring.length > 0 ? [...ring, ring[0]!] : ring);
@@ -273,7 +306,19 @@ export function drawCiv(
     ? [{ id: "event-title", x: pill.x, y: pill.y, w: pill.w, h: pill.h, rank: -1, must: true }]
     : [];
   // The names are moved off the pins' marks, and off the event's title, which wins.
-  const placed = placeNames(boxes, marks, [...avoid, ...pillBox]);
+  const owners = new Map(civ.labels.map((l) => [l.id, l.owner]));
+  const ownerAt = civ.ownerAt;
+  const onLand = ownerAt
+    ? (box: LabelBox) =>
+        ownerStays(box, owners.get(box.id), (x, y) => {
+          const v =
+            mode === "globe"
+              ? pickGlobe(x, y, w, h, camera.globe)
+              : pickFlat(x, y, w, h, camera.flat);
+          return v ? ownerAt(v) : null;
+        })
+    : undefined;
+  const placed = placeNames(boxes, marks, [...avoid, ...pillBox], onLand);
   for (const [id, at] of placed) {
     const t = spots.get(id);
     if (!t) continue;

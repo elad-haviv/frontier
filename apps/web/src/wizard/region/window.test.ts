@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   WINDOW_MARGIN,
   landUseShare,
+  planKey,
   WINDOW_MAX_PIXELS,
   pictureSize,
   planWindow,
@@ -107,6 +108,44 @@ describe("a window of the picture is the picture, in more pixels", () => {
     expect(runs).toBeGreaterThan(0);
     // The cost is a fraction of a second for a screen's worth.
     expect(ms).toBeLessThan(3000);
+  });
+});
+
+describe("the sharp picture has the shapes of the picture under it", () => {
+  it("only adds a faint grain to the colour: the cell read for every pixel is the same", async () => {
+    const { inputs, surface } = await builtSurface();
+    const town = surface.features.find(
+      (f): f is PointFeature => f.kind === "settlement" && f.geom === "point",
+    )!;
+    let id = "";
+    const next = updateInputs(inputs, (x) => {
+      id = addRegionIn(x, town.position as Vec3, 500).id;
+    });
+    const reg = buildRegion(surface, next, regionById(next, id)!)!;
+    const cells = regionColours(reg, "terrain");
+    const win = { x0: 0.3, y0: 0.3, x1: 0.6, y1: 0.6 };
+    const px = 300;
+    const plain = new Uint8ClampedArray(px * px * 4);
+    const fine = new Uint8ClampedArray(px * px * 4);
+    regionRows(reg, "terrain", cells, win, px, px, plain, 0, px, false);
+    regionRows(reg, "terrain", cells, win, px, px, fine, 0, px, true);
+    let worst = 0;
+    for (let i = 0; i < plain.length; i += 4)
+      for (let k = 0; k < 3; k++)
+        worst = Math.max(
+          worst,
+          Math.abs(fine[i + k]! - plain[i + k]!) / Math.max(40, plain[i + k]!),
+        );
+    // No pixel changes by more than the grain (3.5%, and rounding): never to another kind of ground.
+    expect(worst).toBeLessThan(0.06);
+  });
+
+  it("has the same key for the same view, so a repaint (a hover) does not restart it, and another for a move", () => {
+    const plan = planWindow({ ...base, fit: 700 * 4 })!;
+    const a = planKey(4, plan.window, 2);
+    expect(planKey(4, { ...plan.window }, 2)).toBe(a);
+    expect(planKey(4.4, plan.window, 2)).not.toBe(a);
+    expect(planKey(4, { ...plan.window, x0: plan.window.x0 + 0.01 }, 2)).not.toBe(a);
   });
 });
 

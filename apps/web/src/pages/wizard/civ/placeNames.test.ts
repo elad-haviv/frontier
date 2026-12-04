@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { latLonToVec } from "../../../wizard/index.ts";
 import type { Camera } from "../mapDraw.ts";
 import { type LabelBox, type PinPoint, pinMarkBoxes } from "../features/mapPins.ts";
-import { placeNames } from "./draw.ts";
+import { ownerStays, placeNames } from "./draw.ts";
 
 const clash = (a: LabelBox, b: LabelBox): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -62,6 +62,47 @@ describe("the names of states and the pins", () => {
       for (let j = i + 1; j < boxes.length; j++) expect(clash(boxes[i]!, boxes[j]!)).toBe(false);
     // The better name is the one that keeps its place: "d" is nearly on top of "a" and loses.
     expect(got.has("a")).toBe(true);
+  });
+
+  it("nudges a name up first when a pin lies under it", () => {
+    const got = placeNames([name("a", 200, 100)], [pin(200, 100, 8)], []);
+    const at = got.get("a")!;
+    expect(at.dy).toBeLessThan(0);
+  });
+
+  it("keeps a nudged name over its own land: a spot half over the sea is not taken", () => {
+    // The state's land is the band y 80..120 only; a pin at the middle of the name forces a nudge,
+    // which must stay in the band or the name is left out.
+    const land = (x: number, y: number) => (y >= 80 && y <= 120 && x >= 0 && x <= 400 ? 1 : 0);
+    const onLand = (box: LabelBox) => ownerStays(box, 1, land);
+    const got = placeNames([name("a", 200, 100)], [pin(200, 100, 8)], [], onLand);
+    const at = got.get("a");
+    if (at) {
+      expect(ownerStays(at.box, 1, land)).toBe(true);
+      expect(at.box.y).toBeGreaterThanOrEqual(80 - 14 * 0.15 - 1);
+      expect(at.box.y + at.box.h).toBeLessThanOrEqual(120 + 14 * 0.15 + 1);
+    }
+    // A band only as high as the name leaves no spot that clears the pin: the name is dropped.
+    const thin = (x: number, y: number) => (y >= 93 && y <= 107 ? 1 : 0);
+    expect(
+      placeNames([name("a", 200, 100)], [pin(200, 100, 8)], [], (b) => ownerStays(b, 1, thin)).has(
+        "a",
+      ),
+    ).toBe(false);
+  });
+
+  it("says a name is over its land when its middle and most of its box are", () => {
+    const box = name("a", 200, 100);
+    const all = () => 1;
+    const none = () => 2;
+    expect(ownerStays(box, 1, all)).toBe(true);
+    expect(ownerStays(box, 1, none)).toBe(false);
+    // Only the left third is the state's: the middle is not.
+    expect(ownerStays(box, 1, (x) => (x < 170 ? 1 : 2))).toBe(false);
+    // Only the right edge is the sea: the middle and most of the box are land.
+    expect(ownerStays(box, 1, (x) => (x > 235 ? 2 : 1))).toBe(true);
+    // Unknown owner: no check.
+    expect(ownerStays(box, undefined, none)).toBe(true);
   });
 
   it("leaves a name out only when there is no spot near it", () => {
