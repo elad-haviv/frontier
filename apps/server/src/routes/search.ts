@@ -55,7 +55,17 @@ export function searchRoutes(app: RouteApp, s: Services): void {
       const note = s.index.note(hit.path);
       return note ? { ...hit, words: factsOf(note).words } : hit;
     });
-    if (!type) return { results };
+    // Stage 36: a type whose name matches is offered as a table, below the entries.
+    const asked = (q ?? "").trim().toLowerCase();
+    const typeNames = asked
+      ? Object.keys(s.index.schema.types).filter((n) => {
+          const name = n.toLowerCase();
+          return name.startsWith(asked) || (asked.length >= 3 && name.includes(asked));
+        })
+      : [];
+    const counts = typeNames.length ? s.types.usage().counts.types : {};
+    const types = typeNames.map((name) => ({ name, entries: counts[name] ?? 0 }));
+    if (!type) return types.length ? { results, types } : { results };
     // For a property that links to a type (stage 35): entries of that type come first, marked.
     const schema = s.index.schema;
     const wanted = type.toLowerCase();
