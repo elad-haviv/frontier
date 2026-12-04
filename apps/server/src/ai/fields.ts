@@ -10,10 +10,17 @@ import {
   isInAppendix,
   isNote,
   readFields,
+  readFrontmatter,
   splitFrontmatter,
   typeFromFolder,
 } from "@frontier/vault";
-import type { RelKind } from "@frontier/schema";
+import {
+  type RelKind,
+  SYSTEM_PROPS,
+  type TypeLine,
+  type TypeProp,
+  type TypeUnreadResponse,
+} from "@frontier/schema";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { VaultIndex } from "../index/build.js";
@@ -22,13 +29,14 @@ import type { StateFiles } from "../state/files.js";
 import type { SettingsStore } from "../state/settings.js";
 import type { ModelCatalogue } from "./models.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
+import { askable, checkProps, type ReadProp } from "./propProposals.js";
 import { checkRelations, type PendingRelation, type ReadRelation } from "./relationProposals.js";
 
 /**
  * Changing the instructions changes this, so cached answers to the old ones are not reused.
- * Version 2 (stage 33) also reads relations.
+ * Version 2 (stage 33) also reads relations; version 3 (stage 38) the type's properties.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 const Answer = z.object({
   type: z.string().nullable(),
@@ -47,6 +55,17 @@ const Answer = z.object({
       }),
     )
     .default([]),
+  props: z
+    .array(
+      z.object({
+        key: z.string(),
+        value: z.string(),
+        quote: z.string(),
+        words: z.string(),
+        stated: z.boolean(),
+      }),
+    )
+    .default([]),
 });
 type Answer = z.infer<typeof Answer>;
 
@@ -56,7 +75,7 @@ const ANSWER: AnswerSchema<Answer> = {
   json: {
     type: "object",
     additionalProperties: false,
-    required: ["type", "time", "relations"],
+    required: ["type", "time", "relations", "props"],
     properties: {
       type: { type: ["string", "null"], description: "One of the listed types, or null." },
       time: {
@@ -114,9 +133,63 @@ const ANSWER: AnswerSchema<Answer> = {
           },
         },
       },
+      props: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["key", "value", "quote", "words", "stated"],
+          properties: {
+            key: { type: "string", description: "One of the listed properties." },
+            value: { type: "string", description: "The value, as the rules for its kind say." },
+            quote: { type: "string", description: "The exact sentence it comes from." },
+            words: {
+              type: "string",
+              description: "The exact words of that sentence that state it, with the value.",
+            },
+            stated: {
+              type: "boolean",
+              description: "True when the sentence says it; false when it can only be worked out.",
+            },
+          },
+        },
+      },
     },
   },
 };
+
+/** One property in words for the model: its key and what its value can be. */
+function propLine(p: TypeProp): string {
+  const kind =
+    p.kind === "choice"
+      ? `one of ${(p.options ?? []).join(", ") || "(no choices yet)"}`
+      : p.kind === "link"
+        ? `a link to an entry${p.to ? ` (a ${p.to})` : ""}`
+        : p.kind === "checkbox"
+          ? "checkbox (yes or no)"
+          : p.kind === "date"
+            ? "date, as year-month-day"
+            : p.kind === "list"
+              ? "list of text"
+              : p.kind;
+  return `- property "${p.key}": ${kind}`;
+}
+
+function propInstructions(type: string, props: TypeProp[]): string[] {
+  if (props.length === 0) return [];
+  return [
+    "",
+    `Properties: what the text gives for these properties of a ${type}.`,
+    ...props.map(propLine),
+    '- "value" for a link is the name as the text gives it; for a number, the number; for a',
+    "  checkbox, yes or no; for a date, year-month-day, only when the text writes a day, a month",
+    "  and a year; for a choice, one of the choices, or the text's own word when none fits.",
+    '- "quote" is the exact sentence; "words" are the exact words of it that state the value,',
+    '  holding the value, such as "Lady of the Marches".',
+    '- "stated" is true when the sentence says it outright, false when it can only be worked out.',
+    "- Leave out a property the text does not give. Never guess. An empty list is a good answer.",
+  ];
+}
 
 /** The kinds of relation in words for the model: each with its other way round and other words. */
 function kindLines(kinds: RelKind[]): string[] {
@@ -128,7 +201,13 @@ function kindLines(kinds: RelKind[]): string[] {
   });
 }
 
-function instructions(types: string[], what: string[], kinds: RelKind[]): string {
+function instructions(
+  types: string[],
+  what: string[],
+  kinds: RelKind[],
+  type: string | null,
+  props: TypeProp[],
+): string {
   return [
     "You read one entry from an author's fictional world and list what it states about time.",
     "",
@@ -157,7 +236,21 @@ function instructions(types: string[], what: string[], kinds: RelKind[]): string
     '- "stated" is true when the sentence says it outright, false when it can only be worked',
     "  out. Never guess a relation the text does not support.",
     "- Most entries state no relations. An empty list is a good answer.",
+    ...propInstructions(type ?? "", props),
   ].join("\n");
+}
+
+/** Whether an entry's own frontmatter gives a key a value that is not empty. */
+export function hasValue(text: string, key: string): boolean {
+  const data = readFrontmatter(text).data ?? {};
+  return Object.entries(data).some(
+    ([k, v]) =>
+      k.toLowerCase() === key.toLowerCase() &&
+      v !== null &&
+      v !== undefined &&
+      v !== "" &&
+      !(Array.isArray(v) && v.length === 0),
+  );
 }
 
 export interface FieldProposerDeps {
@@ -174,6 +267,10 @@ export interface FieldProposerDeps {
   kinds?: () => RelKind[];
   /** The keys of every relation already written (`factKey`). */
   written?: () => Promise<Set<string>>;
+  /** The type line an entry has, from its text as the author sees it (stage 38). */
+  typeOf?: (path: string, text: string) => TypeLine | undefined;
+  /** The entry's text as the author sees it, drafts included, so a value set there is not asked. */
+  textOf?: (path: string) => Promise<string | null>;
 }
 
 export class FieldProposer {
@@ -208,15 +305,49 @@ export class FieldProposer {
   }
 
   /**
+   * What "Fill from the text" would read for a type (stage 38): its published entries, and those
+   * never read for some property they have no value for, as a property added later leaves them.
+   */
+  async unreadFor(type: TypeLine): Promise<TypeUnreadResponse> {
+    const system = (k: string) => k.toLowerCase() in SYSTEM_PROPS;
+    const asked = askable(type.props, () => false, system).map((p) => p.key);
+    const paths: string[] = [];
+    const missing = new Map(asked.map((k) => [k, 0]));
+    let entries = 0;
+    for (const path of this.candidates("")) {
+      const text = (await this.d.textOf?.(path)) ?? this.d.index.note(path)!.text;
+      if (this.d.typeOf?.(path, text)?.name !== type.name) continue;
+      entries++;
+      const left = askable(type.props, (key) => hasValue(text, key), system).filter(
+        (p) => !this.d.proposals.wasReadFor(path, p.key),
+      );
+      for (const p of left) missing.set(p.key, (missing.get(p.key) ?? 0) + 1);
+      if (left.length > 0) paths.push(path);
+    }
+    return {
+      entries,
+      asked,
+      paths,
+      missing: [...missing].map(([key, n]) => ({ key, entries: n })),
+      estimateUsd: paths.length > 0 ? await this.estimate(paths) : 0,
+    };
+  }
+
+  /**
    * Reads the published text of one entry and stores what is proposed for it. Returns the number
    * of new operations.
    */
   async propose(path: string): Promise<number> {
+    return (await this.proposeCounted(path)).made;
+  }
+
+  /** As `propose`, also saying how many of the new operations are property values (stage 38). */
+  async proposeCounted(path: string): Promise<{ made: number; props: number }> {
     const refused = this.refusal(path);
     if (refused) throw new ApiError("not_allowed", refused);
     const note = this.d.index.note(path)!;
     const body = splitFrontmatter(note.text).body;
-    if (body.trim() === "") return 0;
+    if (body.trim() === "") return { made: 0, props: 0 };
 
     const model = await this.d.provider.chosenModel("extraction", "proposing fields");
     const schema = this.d.index.schema;
@@ -224,6 +355,20 @@ export class FieldProposer {
     const what = Object.keys(schema.what);
 
     const kinds = this.d.kinds?.() ?? [];
+    // Stage 38: the type's properties the entry has no value for, its own (drafts too) or the type's.
+    const current = (await this.d.textOf?.(path)) ?? note.text;
+    const typeLine = this.d.typeOf?.(path, current);
+    const asked = askable(
+      typeLine?.props ?? [],
+      (key) => hasValue(current, key),
+      (k) => k.toLowerCase() in SYSTEM_PROPS,
+    );
+    const askedLines = asked.map((p) => ({
+      key: p.key,
+      kind: p.kind,
+      ...(p.options ? { options: p.options } : {}),
+      ...(p.to ? { to: p.to } : {}),
+    }));
     const hash = createHash("sha256")
       // OpenRouter ids were bare before stage 18; hashing them the same keeps earlier answers.
       .update(
@@ -233,6 +378,9 @@ export class FieldProposer {
           this.d.index.schemaText,
           body,
           kinds,
+          // The properties asked about: a property added later asks again (stage 38).
+          typeLine?.name ?? null,
+          askedLines,
         ]),
       )
       .digest("hex");
@@ -241,7 +389,7 @@ export class FieldProposer {
     if (!answer) {
       answer = await this.d.provider.complete({
         task: "extraction",
-        system: instructions(types, what, kinds),
+        system: instructions(types, what, kinds, typeLine?.name ?? null, asked),
         user: `Entry: ${note.title}\n\n${body}`,
         schema: ANSWER,
         entry: path,
@@ -285,8 +433,38 @@ export class FieldProposer {
       pending: this.d.proposals.pendingRelations() as PendingRelation[],
     });
     operations.push(...ops);
+    // Property values (stage 38): checked, and links matched as relations are.
+    operations.push(
+      ...checkProps({
+        path,
+        body,
+        read: answer.props as ReadProp[],
+        asked,
+        entries: this.d.index.allNotes().map((n) => ({
+          path: n.path,
+          title: n.title,
+          aliases: n.aliases,
+          type: n.fields.type ?? typeFromFolder(schema, n.path),
+        })),
+        relationNames: answer.relations
+          .filter((r) => flat.includes(collapse(r.quote)))
+          .map((r) => r.who),
+      }),
+    );
     for (const m of merges) await this.d.proposals.addEvidence(m.proposal, m.op, m.also);
     await this.d.proposals.markRead(path);
-    return (await this.d.proposals.add(path, operations, model)) + merges.length;
+    await this.d.proposals.markReadProps(
+      path,
+      asked.map((p) => p.key),
+    );
+    const before = new Set(this.d.proposals.forPath(path)?.operations.map((o) => o.id) ?? []);
+    const made = await this.d.proposals.add(path, operations, model);
+    const added = (this.d.proposals.forPath(path)?.operations ?? []).filter(
+      (o) => !before.has(o.id),
+    );
+    return {
+      made: made + merges.length,
+      props: added.filter((o) => o.op === "set_prop").length,
+    };
   }
 }

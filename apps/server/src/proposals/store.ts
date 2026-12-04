@@ -12,18 +12,23 @@ import {
   makeId,
   Proposal,
   type ProposalOperation,
+  type PropValue,
   RejectedOperation,
+  type TypeProp,
 } from "@frontier/schema";
 import {
   readFields,
+  readFrontmatter,
   readRelations,
   type RelationItem,
+  setFrontmatterKey,
   setRelations,
   setTime,
   setType,
   splitFrontmatter,
   stem,
 } from "@frontier/vault";
+import type { PropOp } from "../ai/propProposals.js";
 import type { RelationOp } from "../ai/relationProposals.js";
 import { currentPersonId } from "../projects/view.js";
 import { z } from "zod";
@@ -44,7 +49,77 @@ export const quoteHashOf = (quote: string): string =>
 export type NewOperation =
   | { op: "add_time"; what: string; when: string; quote: string }
   | { op: "set_type"; type: string }
-  | RelationOp;
+  | RelationOp
+  | PropOp;
+
+type PropOperation = Extract<ProposalOperation, { op: "set_prop" }>;
+
+/** The key an entry's frontmatter writes for a property, letter case aside, or undefined. */
+function ownKey(text: string, key: string): string | undefined {
+  const data = readFrontmatter(text).data ?? {};
+  return Object.keys(data).find((k) => k.toLowerCase() === key.toLowerCase());
+}
+
+/** The entry's own value for a property, when it has one that is not empty. */
+function ownValue(text: string, key: string): unknown {
+  const k = ownKey(text, key);
+  if (k === undefined) return undefined;
+  let v = (readFrontmatter(text).data ?? {})[k];
+  if (v instanceof Date) v = v.toISOString().slice(0, 10);
+  if (v === null || v === "" || (Array.isArray(v) && v.length === 0)) return undefined;
+  return v;
+}
+
+/**
+ * The value accepting a proposed property writes: the proposed one or the author's correction,
+ * as the property's kind writes it. A choice must be one of the choices the type has now.
+ */
+export function propValueToWrite(
+  op: PropOperation,
+  edit: PropValue | undefined,
+  prop: TypeProp | undefined,
+): string | number | boolean | string[] {
+  const raw = edit ?? op.value;
+  const bad = (message: string) => new ApiError("invalid", message);
+  switch (op.kind) {
+    case "number": {
+      const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+      if (!Number.isFinite(n)) throw bad("Write a number, such as 12 or 3.5.");
+      return n;
+    }
+    case "checkbox":
+      return raw === true || raw === "true" || raw === "yes";
+    case "date": {
+      const d = String(raw).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d))
+        throw bad("Write the date as year-month-day, such as 2026-03-01.");
+      return d;
+    }
+    case "list":
+      return (Array.isArray(raw) ? raw : String(raw).split(","))
+        .map((x) => String(x).trim())
+        .filter(Boolean);
+    case "choice": {
+      const word = String(raw).trim();
+      const options = prop?.options ?? [];
+      const found = options.find((o) => o.toLowerCase() === word.toLowerCase());
+      if (!found) throw bad(`“${word || "Nothing"}” is not one of the choices.`);
+      return found;
+    }
+    case "link": {
+      const v = String(raw).trim();
+      if (v === "") throw bad("Choose an entry, or keep the name.");
+      if (edit === undefined && op.linkPath) return `[[${stem(op.linkPath)}]]`;
+      if (v.endsWith(".md")) return `[[${stem(v)}]]`;
+      return v.startsWith("[[") ? v : `[[${v}]]`;
+    }
+    default: {
+      const v = String(raw).trim();
+      if (v === "") throw bad("Write a value, or reject it.");
+      return v;
+    }
+  }
+}
 
 type RelationOperation = Extract<ProposalOperation, { op: "add_relation" }>;
 
@@ -58,11 +133,12 @@ export interface RelationEdits {
   saveOn?: string | undefined;
 }
 
-/** What the last Accept of relations changed, for Undo. */
+/** What the last Accept of relations or properties changed, for Undo. */
 interface LastAccept {
   path: string;
-  before: string;
-  after: string;
+  /** Null when the browser wrote the text itself (the editor's Properties panel): only the proposals come back. */
+  before: string | null;
+  after: string | null;
   /** The draft the Accept made, when the entry had none before. */
   madeDraft: string | null;
   proposal: Proposal;
@@ -85,10 +161,16 @@ export class ProposalStore {
   private rejected: RejectedOperation[] = [];
   /** Entries read for relations at least once (stage 33). */
   private readForRelations = new Set<string>();
-  /** The last Accept of relations, by the person who made it. */
-  private lastAccept = new Map<string, LastAccept>();
+  /** The properties each entry was read for (stage 38), keys in lower case. */
+  private readForProps = new Map<string, Set<string>>();
+  /** The last Accepts, newest last, by the person who made them. */
+  private lastAccept = new Map<string, LastAccept[]>();
   /** What accepting a relation would break; set once the relations can be read. */
   warnFor: (path: string, op: RelationOperation) => string | null = () => null;
+  /** The property of an entry's type with this key, from its text (stage 38); set once types can be read. */
+  propOf: (path: string, text: string, key: string) => TypeProp | undefined = () => undefined;
+  /** The type an entry has, its own or its folder's. */
+  typeNameOf: (path: string, text: string) => string | null = () => null;
 
   constructor(private readonly d: ProposalStoreDeps) {
     this.dir = join(d.stateDir, "proposals");
@@ -106,6 +188,10 @@ export class ProposalStore {
     return join(this.dir, "read-for-relations.json");
   }
 
+  private get readPropsFile(): string {
+    return join(this.dir, "read-for-props.json");
+  }
+
   async load(): Promise<void> {
     this.proposals.clear();
     if (existsSync(this.dir)) {
@@ -113,6 +199,7 @@ export class ProposalStore {
         if (
           name === "rejected.json" ||
           name === "read-for-relations.json" ||
+          name === "read-for-props.json" ||
           !name.endsWith(".json")
         )
           continue;
@@ -125,6 +212,9 @@ export class ProposalStore {
     this.readForRelations = new Set(
       (await this.d.files.readJson(this.readFile, z.array(z.string()))) ?? [],
     );
+    const props =
+      (await this.d.files.readJson(this.readPropsFile, z.record(z.array(z.string())))) ?? {};
+    this.readForProps = new Map(Object.entries(props).map(([k, v]) => [k, new Set(v)]));
     this.report();
   }
 
@@ -159,6 +249,12 @@ export class ProposalStore {
     return this.rejected.some((r) => {
       if (r.path !== path || r.op !== op.op) return false;
       if (r.op === "set_type") return op.op === "set_type" && r.type === op.type;
+      if (r.op === "set_prop")
+        return (
+          op.op === "set_prop" &&
+          r.key.toLowerCase() === op.key.toLowerCase() &&
+          r.quoteHash === quoteHashOf(op.quote)
+        );
       if (r.op === "add_relation")
         return (
           op.op === "add_relation" &&
@@ -174,6 +270,9 @@ export class ProposalStore {
   isPending(path: string, op: NewOperation): boolean {
     return (this.forPath(path)?.operations ?? []).some((o) => {
       if (o.op === "set_type") return op.op === "set_type" && o.type === op.type;
+      // One value waits per property.
+      if (o.op === "set_prop")
+        return op.op === "set_prop" && o.key.toLowerCase() === op.key.toLowerCase();
       if (o.op === "add_relation")
         return op.op === "add_relation" && o.what === op.what && o.who === op.who;
       return op.op === "add_time" && o.what === op.what && o.quoteHash === quoteHashOf(op.quote);
@@ -219,6 +318,24 @@ export class ProposalStore {
     await this.d.files.writeJson(this.readFile, [...this.readForRelations].sort());
   }
 
+  /** Notes which of its type's properties an entry has been read for (stage 38). */
+  async markReadProps(path: string, keys: string[]): Promise<void> {
+    if (keys.length === 0) return;
+    const had = this.readForProps.get(path) ?? new Set<string>();
+    const next = new Set([...had, ...keys.map((k) => k.toLowerCase())]);
+    if (next.size === had.size) return;
+    this.readForProps.set(path, next);
+    await this.d.files.writeJson(
+      this.readPropsFile,
+      Object.fromEntries([...this.readForProps].sort().map(([k, v]) => [k, [...v].sort()])),
+    );
+  }
+
+  /** Whether an entry was read for this property. */
+  wasReadFor(path: string, key: string): boolean {
+    return this.readForProps.get(path)?.has(key.toLowerCase()) ?? false;
+  }
+
   /** How many of these entries were never read for relations. */
   unreadCount(paths: string[]): number {
     return paths.filter((p) => !this.readForRelations.has(p)).length;
@@ -243,6 +360,7 @@ export class ProposalStore {
     const made: ProposalOperation[] = fresh.map((o) => {
       const id = makeId(randomBytes);
       if (o.op === "add_relation") return { ...o, id, quoteHash: quoteHashOf(o.quote), model };
+      if (o.op === "set_prop") return { ...o, id, quoteHash: quoteHashOf(o.quote), model };
       return o.op === "add_time"
         ? { ...o, id, quoteHash: quoteHashOf(o.quote), model }
         : { ...o, id, model };
@@ -257,19 +375,143 @@ export class ProposalStore {
     for (const p of [...this.proposals.values()].sort((a, b) => a.path.localeCompare(b.path))) {
       const text = await this.d.changer.text(p.path);
       const body = text === null ? null : collapse(splitFrontmatter(text).body);
+      // A value the entry has since set as proposed was accepted where it is edited: it is done.
+      const done = p.operations.filter(
+        (o) =>
+          o.op === "set_prop" &&
+          text !== null &&
+          JSON.stringify(ownValue(text, o.key)) ===
+            JSON.stringify(this.written(o, text, p.path) ?? null),
+      );
+      if (done.length > 0) {
+        const gone = new Set(done.map((o) => o.id));
+        await this.write({ ...p, operations: p.operations.filter((o) => !gone.has(o.id)) });
+      }
+      const left = p.operations.filter((o) => !done.includes(o));
+      if (left.length === 0) continue;
       out.push({
         id: p.id,
         path: p.path,
-        operations: p.operations.map((operation) => ({
+        operations: left.map((operation) => ({
           operation,
           applies:
             body !== null &&
-            (operation.op === "set_type" || body.includes(collapse(operation.quote))),
+            (operation.op === "set_type" || body.includes(collapse(operation.quote))) &&
+            // A value set since, or one the type now gives, is never overwritten.
+            !(
+              operation.op === "set_prop" &&
+              text !== null &&
+              this.propTaken(p.path, text, operation)
+            ),
           ...(operation.op === "add_relation" ? { warning: this.warnFor(p.path, operation) } : {}),
         })),
+        type: text === null ? null : this.typeNameOf(p.path, text),
       });
     }
     return out;
+  }
+
+  /** What accepting a property proposal as it stands would write, or undefined if it cannot. */
+  private written(op: PropOperation, text: string, path: string): unknown {
+    try {
+      return propValueToWrite(op, undefined, this.propOf(path, text, op.key));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Whether the entry, or now its type, already gives the property a value. */
+  private propTaken(path: string, text: string, op: PropOperation): boolean {
+    return (
+      ownValue(text, op.key) !== undefined || this.propOf(path, text, op.key)?.value !== undefined
+    );
+  }
+
+  /**
+   * Accepts property values of one entry's proposal in one change, and remembers it for Undo
+   * (stage 38). With `written`, the browser already put them in the entry's text, so they are
+   * only marked decided. A value the entry has meanwhile is never overwritten.
+   */
+  async acceptProps(
+    id: string,
+    accepted: { op: string; value?: PropValue | undefined }[],
+    written = false,
+  ): Promise<{ draftId?: string }> {
+    const proposal = this.proposals.get(id);
+    if (!proposal) throw new ApiError("not_found", "This proposal is no longer waiting.");
+    const ops = accepted.map((a) => {
+      const op = proposal.operations.find((o) => o.id === a.op);
+      if (!op || op.op !== "set_prop")
+        throw new ApiError("not_found", "This proposal is no longer waiting.");
+      return { op, value: a.value };
+    });
+    const decided = new Set(ops.map((o) => o.op.id));
+    const person = currentPersonId() ?? "";
+    const remember = (last: LastAccept) =>
+      this.lastAccept.set(person, [...(this.lastAccept.get(person) ?? []), last].slice(-10));
+    let draftId: string | undefined;
+    if (written) {
+      remember({
+        path: proposal.path,
+        before: null,
+        after: null,
+        madeDraft: null,
+        proposal,
+        ops: proposal.operations.filter((o) => decided.has(o.id)),
+      });
+    } else {
+      const before = await this.d.changer.text(proposal.path);
+      if (before === null)
+        throw new ApiError("not_found", `There is no note at "${proposal.path}".`);
+      const body = collapse(splitFrontmatter(before).body);
+      for (const { op } of ops) {
+        if (!body.includes(collapse(op.quote))) {
+          throw new ApiError(
+            "not_allowed",
+            "The sentence this was taken from is no longer in the entry. Dismiss it.",
+          );
+        }
+      }
+      const hadDraft = this.d.changer.hasDraft(proposal.path);
+      const origin = { kind: "fields" as const, ref: proposal.id, model: ops[0]!.op.model };
+      const draft = await this.d.changer.apply(
+        proposal.path,
+        (text) => {
+          let next = text;
+          for (const { op, value } of ops) {
+            if (this.propTaken(proposal.path, next, op)) {
+              throw new ApiError(
+                "not_allowed",
+                `This entry has a value for ${op.key} now. Dismiss the proposal.`,
+              );
+            }
+            const prop = this.propOf(proposal.path, next, op.key);
+            next = setFrontmatterKey(
+              next,
+              ownKey(next, op.key) ?? op.key,
+              propValueToWrite(op, value, prop),
+            );
+          }
+          return next;
+        },
+        origin,
+      );
+      draftId = draft?.id;
+      const after = await this.d.changer.text(proposal.path);
+      remember({
+        path: proposal.path,
+        before,
+        after: after ?? before,
+        madeDraft: hadDraft ? null : (draft?.id ?? null),
+        proposal,
+        ops: proposal.operations.filter((o) => decided.has(o.id)),
+      });
+    }
+    await this.write({
+      ...proposal,
+      operations: proposal.operations.filter((o) => !decided.has(o.id)),
+    });
+    return draftId ? { draftId } : {};
   }
 
   /** The pending operations of an entry, for showing them in the reader as proposed. */
@@ -377,14 +619,21 @@ export class ProposalStore {
     );
     const after = await this.d.changer.text(path);
     const decided = new Set(ops.map((o) => o.op.id));
-    this.lastAccept.set(currentPersonId() ?? "", {
-      path,
-      before,
-      after: after ?? before,
-      madeDraft: hadDraft ? null : (draft?.id ?? null),
-      proposal,
-      ops: proposal.operations.filter((o) => decided.has(o.id)),
-    });
+    const person = currentPersonId() ?? "";
+    this.lastAccept.set(
+      person,
+      [
+        ...(this.lastAccept.get(person) ?? []),
+        {
+          path,
+          before,
+          after: after ?? before,
+          madeDraft: hadDraft ? null : (draft?.id ?? null),
+          proposal,
+          ops: proposal.operations.filter((o) => decided.has(o.id)),
+        },
+      ].slice(-10),
+    );
     await this.write({
       ...proposal,
       operations: proposal.operations.filter((o) => !decided.has(o.id)),
@@ -395,15 +644,22 @@ export class ProposalStore {
     };
   }
 
-  /** Takes back the last Accept of relations, if the entry has not changed since. */
+  /**
+   * Takes back the last Accept of relations or properties, if the entry has not changed since.
+   * One the browser wrote itself brings back only the proposals; the browser undoes its text.
+   */
   async undoAccept(): Promise<{ undone: boolean }> {
     const who = currentPersonId() ?? "";
-    const last = this.lastAccept.get(who);
-    this.lastAccept.delete(who);
+    const stack = this.lastAccept.get(who) ?? [];
+    const last = stack.pop();
+    if (stack.length === 0) this.lastAccept.delete(who);
     if (!last) return { undone: false };
-    if ((await this.d.changer.text(last.path)) !== last.after) return { undone: false };
-    if (last.madeDraft && this.d.discard) await this.d.discard(last.madeDraft);
-    else await this.d.changer.apply(last.path, () => last.before);
+    if (last.before !== null) {
+      if ((await this.d.changer.text(last.path)) !== last.after) return { undone: false };
+      const before = last.before;
+      if (last.madeDraft && this.d.discard) await this.d.discard(last.madeDraft);
+      else await this.d.changer.apply(last.path, () => before);
+    }
     const now = this.proposals.get(last.proposal.id) ?? { ...last.proposal, operations: [] };
     const back = last.ops.filter((o) => !now.operations.some((n) => n.id === o.id));
     await this.write({ ...now, operations: [...now.operations, ...back] });
@@ -425,6 +681,9 @@ export class ProposalStore {
     if (operation.op === "add_relation" && decision === "accept") {
       throw new ApiError("invalid", "A relation is accepted with acceptRelations.");
     }
+    if (operation.op === "set_prop" && decision === "accept") {
+      throw new ApiError("invalid", "A property is accepted with acceptProps.");
+    }
 
     if (decision === "accept") {
       const shown = (await this.list())
@@ -441,7 +700,7 @@ export class ProposalStore {
         proposal.path,
         (text) => {
           if (operation.op === "set_type") return setType(text, edits.type ?? operation.type);
-          if (operation.op === "add_relation") return text;
+          if (operation.op === "add_relation" || operation.op === "set_prop") return text;
           const fields = readFields(text);
           if (fields.problems.some((p) => p.includes("`time`"))) {
             throw new ApiError(
@@ -468,12 +727,19 @@ export class ProposalStore {
                 who: operation.who,
                 quoteHash: operation.quoteHash,
               }
-            : {
-                path: proposal.path,
-                op: "add_time",
-                what: operation.what,
-                quoteHash: operation.quoteHash,
-              },
+            : operation.op === "set_prop"
+              ? {
+                  path: proposal.path,
+                  op: "set_prop",
+                  key: operation.key,
+                  quoteHash: operation.quoteHash,
+                }
+              : {
+                  path: proposal.path,
+                  op: "add_time",
+                  what: operation.what,
+                  quoteHash: operation.quoteHash,
+                },
       );
       await this.d.files.writeJson(this.rejectedFile, this.rejected);
     }

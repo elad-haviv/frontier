@@ -1,5 +1,14 @@
 import type { RouteApp } from "../projects/facade.js";
-import { Id, kindsOf, OperationDecision, type TreesFile, VaultPath } from "@frontier/schema";
+import {
+  AcceptProps,
+  Id,
+  kindsOf,
+  OperationDecision,
+  type TreesFile,
+  typeNamed,
+  type TypeUnreadResponse,
+  VaultPath,
+} from "@frontier/schema";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
@@ -8,6 +17,7 @@ const FieldsRequest = z.object({ path: VaultPath });
 const JobRequest = z.object({ folder: z.string() });
 const OperationParams = z.object({ id: Id, op: Id });
 const IdParams = z.object({ id: Id });
+const TypeParams = z.object({ name: z.string().min(1).max(60) });
 const RelationEdits = z
   .object({
     what: z.string().min(1).optional(),
@@ -25,7 +35,30 @@ const AcceptRelations = z.object({
 export function proposalRoutes(app: RouteApp, s: Services): void {
   app.post("/api/proposals/fields", async (request) => {
     const { path } = FieldsRequest.parse(request.body);
-    return { made: await s.fields.propose(path) };
+    // `props` (stage 38): how many of them are property values, for "Fill from the text"; said
+    // only when there are some.
+    const { made, props } = await s.fields.proposeCounted(path);
+    return { made, ...(props > 0 ? { props } : {}) };
+  });
+
+  /**
+   * What "Fill from the text" would read for a type (stage 38): how many entries it has, which
+   * were never read for its properties, and the cost. As a folder's run, the browser reads them.
+   */
+  app.get("/api/types/:name/unread", async (request): Promise<TypeUnreadResponse> => {
+    const { name } = TypeParams.parse(request.params);
+    const type = typeNamed(s.types.file(), name);
+    if (!type) throw new ApiError("not_found", `There is no type “${name}”.`);
+    return s.fields.unreadFor(type);
+  });
+
+  /** Accepts proposed property values of one entry (stage 38), in one change. */
+  app.post("/api/proposals/:id/props", async (request) => {
+    const { id } = IdParams.parse(request.params);
+    const { accept, written } = AcceptProps.parse(request.body);
+    const done = await s.proposals.acceptProps(id, accept, written === true);
+    s.status.drafts(s.drafts.count(), 0);
+    return done;
   });
 
   /**

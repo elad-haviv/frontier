@@ -30,6 +30,7 @@ import { IconButton } from "../../components/ui/IconButton.tsx";
 import { Problem } from "../../components/ui/Problem.tsx";
 import { useLibraryFile } from "../../sync/libraryFile.ts";
 import { useAsync } from "../../useAsync.ts";
+import { FillFromText } from "./FillFromText.tsx";
 import { useWide } from "./shared.tsx";
 import "./types.css";
 
@@ -819,6 +820,7 @@ function TypeDetail({
         Every {type.name} shows these as fields, empty until filled. A value given here holds for
         all of them unless an entry sets its own.
       </p>
+      <FillFromText type={type} />
 
       <h4>Usual dates</h4>
       <div className="types-chips">

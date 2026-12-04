@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ModelPrice, qualifyModelId } from "./ai.js";
 import { KeepGoingSettings } from "./keepGoingSettings.js";
+import { TYPE_PROP_KINDS } from "./entryTypes.js";
 
 /** Ids are 12 characters from lower-case letters and digits. Draft ids are made by the browser. */
 export const Id = z.string().regex(/^[a-z0-9]{12}$/);
@@ -335,6 +336,10 @@ export const BackupState = z.object({
 });
 export type BackupState = z.infer<typeof BackupState>;
 
+/** A property's value as a proposal carries it (stage 38). */
+export const PropValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+export type PropValue = z.infer<typeof PropValue>;
+
 /** One change Frontier's AI proposes for an entry. The author decides each one. */
 export const ProposalOperation = z.discriminatedUnion("op", [
   z.object({
@@ -378,6 +383,39 @@ export const ProposalOperation = z.discriminatedUnion("op", [
     also: z.array(z.object({ path: VaultPath, quote: z.string(), words: z.string() })).optional(),
     model: z.string(),
   }),
+  /**
+   * A value for one of the properties the entry's type gives it (stage 38), read in its text.
+   * Written only when accepted, and only while the entry has no value of its own for it.
+   */
+  z.object({
+    id: z.string(),
+    op: z.literal("set_prop"),
+    /** The property's key, as the type names it. */
+    key: z.string(),
+    kind: z.enum(TYPE_PROP_KINDS),
+    /**
+     * The value as it would be written: text, a number, a checkbox's yes or no, a date as
+     * year-month-day, a list, a choice, or for a link the name as the text gives it.
+     */
+    value: PropValue,
+    quote: z.string(),
+    words: z.string(),
+    quoteHash: z.string(),
+    /** False when the text only lets it be worked out. */
+    stated: z.boolean(),
+    /** For a link: the entry it was matched to, how, and with no match the closest entry. */
+    linkPath: VaultPath.nullable().optional(),
+    match: z.enum(["title", "alias", "none"]).optional(),
+    maybe: VaultPath.nullable().optional(),
+    /**
+     * For a choice the text names but the list lacks: the text's word. `value` is then the
+     * nearest choice, or "" when the list has none.
+     */
+    notChoice: z.string().optional(),
+    /** For a link: the same sentence also gave a relation to the same name. */
+    alsoRelation: z.boolean().optional(),
+    model: z.string(),
+  }),
 ]);
 export type ProposalOperation = z.infer<typeof ProposalOperation>;
 
@@ -402,5 +440,6 @@ export const RejectedOperation = z.union([
     who: z.string(),
     quoteHash: z.string(),
   }),
+  z.object({ path: VaultPath, op: z.literal("set_prop"), key: z.string(), quoteHash: z.string() }),
 ]);
 export type RejectedOperation = z.infer<typeof RejectedOperation>;

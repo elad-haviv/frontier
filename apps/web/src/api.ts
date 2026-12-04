@@ -6,6 +6,8 @@ import { connection } from "./sync/connection.ts";
 import { randomId } from "./sync/db.ts";
 import type {
   AddRelationRequest,
+  PropValue,
+  TypeUnreadResponse,
   RelationsResponse,
   RemoveRelationRequest,
   AfterPublishResponse,
@@ -144,7 +146,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -936,8 +938,9 @@ function projectCalls(slugOf: () => string) {
     },
     inbox: () => call<InboxResponse>("/inbox"),
     /** `quiet`: for proposals made by themselves, which never open the key dialog. */
+    /** `props` (stage 38): how many of those made are property values, when there are some. */
     proposeFields: (path: string, quiet = false) =>
-      call<{ made: number }>(
+      call<{ made: number; props?: number }>(
         "/proposals/fields",
         {
           method: "POST",
@@ -977,6 +980,18 @@ function projectCalls(slugOf: () => string) {
       ),
     /** Takes back the person's last Accept of relations, if the entry has not changed since. */
     undoRelations: () => post<{ undone: boolean }>("/proposals/undo", {}),
+    /**
+     * Accepts proposed property values of one entry in one change (stage 38). With `written`, the
+     * values are already in the editor's text, and the proposals are only marked decided.
+     */
+    acceptProps: (id: string, accept: { op: string; value?: PropValue }[], written = false) =>
+      post<{ draftId?: string }>(`/proposals/${id}/props`, {
+        accept,
+        ...(written ? { written } : {}),
+      }),
+    /** What "Fill from the text" would read for a type, and its cost (stage 38). */
+    typeUnread: (name: string) =>
+      call<TypeUnreadResponse>(`/types/${encodeURIComponent(name)}/unread`),
     conversations: () =>
       call<{
         conversations: { id: string; title: string; at: string; turns: number }[];

@@ -127,6 +127,8 @@ export function EditPage() {
     n: number;
   }>({ adding: null, n: 0 });
   const askedForComments = new URLSearchParams(search).get("comments") === "1";
+  // Stage 38: opened from a proposed value on the entry's page, at that property.
+  const askedForProp = new URLSearchParams(search).get("props");
   const commentsNow = useRef<PassageComment[]>([]);
   // Highlights move with typing; after a pause they are found again from the words, so an undone
   // deletion or a replaced text brings them back. The pause also redraws the panel's list.
@@ -537,6 +539,13 @@ export function EditPage() {
     showPanel("properties");
   }, [showPanel]);
 
+  const shownProp = useRef(false);
+  useEffect(() => {
+    if (initial === null || !askedForProp || shownProp.current) return;
+    shownProp.current = true;
+    showPanel("properties");
+  }, [initial, askedForProp, showPanel]);
+
   // Opened from the entry's count of comments: the Comments panel shows at once.
   const shownComments = useRef(false);
   useEffect(() => {
@@ -552,7 +561,15 @@ export function EditPage() {
           id: "properties",
           title: "Properties",
           icon: SlidersHorizontal,
-          render: () => <Properties key={path} path={path} view={view} focus={focusProperties} />,
+          render: () => (
+            <Properties
+              key={path}
+              path={path}
+              view={view}
+              focus={focusProperties}
+              focusKey={askedForProp ?? undefined}
+            />
+          ),
         },
   );
   usePanel(
