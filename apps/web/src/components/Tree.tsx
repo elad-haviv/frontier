@@ -18,6 +18,7 @@ import {
   Palette,
   Pencil,
   Plus,
+  Table2,
   Tags,
   Trash2,
 } from "lucide-react";
@@ -46,7 +47,7 @@ import {
   type TreeApi,
 } from "react-arborist";
 import { Link, useNavigate } from "../nav.tsx";
-import { api, ApiFailure, entryUrl } from "../api.ts";
+import { api, ApiFailure, entryUrl, typeUrl } from "../api.ts";
 import { useNeedsConnection } from "../sync/connection.ts";
 import { useLibraryFile } from "../sync/libraryFile.ts";
 import { queue } from "../sync/queue.ts";
@@ -520,6 +521,10 @@ export function Tree({
         run: () => setMoving(row),
         reason: wait ?? (holdsNotes(folder) ? offline : null),
       },
+      // Stage 36: a folder that gives a type opens the type's entries as a table.
+      ...(folder.type
+        ? [{ label: "Show as a table", icon: Table2, run: () => navigate(typeUrl(folder.type!)) }]
+        : []),
       ...(folder.type && holdsNotes(folder)
         ? [
             {

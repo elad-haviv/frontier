@@ -60,6 +60,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /search": "reader",
   "GET /preview": "reader",
   "GET /switcher": "reader",
+  // A type's entries as a table (stage 36): read like the entries themselves.
+  "GET /types/:name/entries": "reader",
   "GET /gallery": "reader",
   // Reader for the library's images; with `?branch=` (an inbox branch, not yet published) the route
   // asks for writer itself, inside the handler.

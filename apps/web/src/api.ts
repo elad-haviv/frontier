@@ -64,6 +64,7 @@ import type {
   RemoveMemberResponse,
   StatusSnapshot,
   TreeResponse,
+  TypeTableResponse,
   UnpublishedResponse,
   WeekResponse,
   WhatsMissingResponse,
@@ -748,8 +749,13 @@ function projectCalls(slugOf: () => string) {
           words?: number;
           ofType?: boolean;
         }[];
+        /** Types whose name matches, to open as a table (stage 36). */
+        types?: { name: string; entries: number }[];
       }>(`/switcher${asked ? `?${asked}` : ""}`);
     },
+    /** A type's entries as a table (stage 36). */
+    typeTable: (name: string) =>
+      call<TypeTableResponse>(`/types/${encodeURIComponent(name)}/entries`),
     /** Renames a type, a type's property or a date name, in the entries too (stage 35). */
     renameTypes: (body: RenameTypesRequest) => post<RenameTypesResponse>("/types/rename", body),
     search: (query: string) =>
@@ -1390,6 +1396,8 @@ export function mapImageUrl(path: string, size: 2560 | 4096, slug?: string): str
 
 export const chronicleUrl = (id: string): string => `/chronicle/${id}`;
 export const treeUrl = (id: string): string => `/tree/${id}`;
+/** The page of a type's entries as a table (stage 36). */
+export const typeUrl = (name: string): string => `/type/${encodeURIComponent(name)}`;
 
 export const mapUrl = (id: string, feature?: string): string =>
   `/map/${id}${feature ? `?f=${encodeURIComponent(feature)}` : ""}`;

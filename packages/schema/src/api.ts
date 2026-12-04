@@ -660,6 +660,8 @@ export const SwitcherResponse = z.object({
       words: z.number().int().min(0).optional(),
     }),
   ),
+  /** Types whose name matches, each with its count of entries, to open as a table (stage 36). */
+  types: z.array(z.object({ name: z.string(), entries: z.number().int().min(0) })).optional(),
 });
 export const PreviewResponse = z.object({ path: VaultPath, text: z.string() });
 

@@ -149,3 +149,37 @@ The default is every property of the type in its order, which the owner already 
 - **Tests and docs (≈1 day).** About **5–6 days** in all.
 - **Not in this card:** editing many cells at once (paste a column, fill down), grouping rows, totals, a
   board or gallery view, saved views shared with others.
+
+## As built
+
+- `packages/schema/src/typeTable.ts`: the answer's shape (columns, rows). `SwitcherResponse` gains
+  `types` (name and count).
+- Server: `types/table.ts` (the pure table: the type's properties in order, its dates, then the keys
+  only some entries carry, with counts), `routes/typeTable.ts` (`GET /api/types/:name/entries`, reader,
+  entries as the author sees them; a reader gets the saved view), `roles.ts`, `app.ts`, and type
+  results in `GET /switcher` (`routes/search.ts`). Tests in `test/typeTable.test.ts`.
+- Web: `pages/TypeTable.tsx` and `TypeTable.css`, with `pages/typeTable/` (`model.ts` for what a cell
+  shows, sort, find, the columns kept on the device and writing a cell; `save.ts` for the save queue;
+  `Cells.tsx`, `Columns.tsx`, `Phone.tsx`). The route `/type/:name` in `App.tsx`. Ways in:
+  `Fields.tsx` (the type is a link), `settings/Types.tsx` (count link, "See them as a table"),
+  `Switcher.tsx` ("Tables", "table of 12"), `Tree.tsx` ("Show as a table" in a typed folder's menu).
+  `offline/device.ts` keeps the answer as a device answer; `keys.ts` has the Table scope. Browser
+  tests in `e2e/typetable.spec.ts`.
+- **The count link in Settings is on the wide list only.** On a phone the row opens the type as before,
+  and its detail has "See them as a table".
+- **Frontier's own properties (`chattable`) are hidden by default** and can be shown from Columns. They
+  are about how Frontier treats an entry, not what it is, and would take a column on every person.
+- **A checkbox cell changes on Enter or a click**, without an editor in between.
+- **A value equal to the type's own is not written**: the entry already reads it from the type, so
+  writing it would only add noise to the file. Emptying a cell takes the key away.
+- **A row filled while "Show only: no X" is on leaves the list** at once, since it no longer matches.
+- **Offline, changes made from the table are kept on the device**, but a table read again from the
+  device's copy shows the values as they were when it was kept until the connection comes back.
+- **The switcher's counts are of saved entries**, like Settings; offline it offers no tables.
+- **"Show as a table" is in the folder menu of writers**, since readers have no folder menu.
+- **A new entry from the table** opens the editor in the type's first folder, with the type written.
+
+### Not built in this stage
+
+Editing many cells at once (paste a column, fill down), grouping rows, totals, a board or gallery view,
+and saved views shared with others.
