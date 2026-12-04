@@ -51,6 +51,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
 
   // Reading
   "GET /schema": "reader",
+  // Stage 38: what "Fill from the text" would read for a type, and what it costs.
+  "GET /types/:name/unread": "writer",
   "GET /tree": "reader",
   "GET /entries": "reader",
   "GET /images/find": "reader",
@@ -194,6 +196,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   // Stage 33: relations the AI read, accepted together, and the last Accept taken back.
   "POST /proposals/:id/relations": "writer",
   "POST /proposals/undo": "writer",
+  // Stage 38: proposed property values of one entry, accepted together.
+  "POST /proposals/:id/props": "writer",
 
   // What waits for the writers' attention
   "GET /inbox": "writer",

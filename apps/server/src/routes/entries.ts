@@ -84,6 +84,7 @@ export function entryRoutes(app: RouteApp, s: Services): void {
         props: line?.props ?? [],
         chattable: isChattable(line, readFrontmatter(text).data),
         proposed: s.proposals.pendingFor(path),
+        ...(s.proposals.forPath(path) ? { proposalId: s.proposals.forPath(path)!.id } : {}),
       },
     };
   };

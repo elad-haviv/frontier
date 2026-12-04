@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { ArtStyle, DraftKind, Id, Origin, ProposalOperation, VaultPath } from "./state.js";
+import {
+  ArtStyle,
+  DraftKind,
+  Id,
+  Origin,
+  ProposalOperation,
+  PropValue,
+  VaultPath,
+} from "./state.js";
 import { ModelPrice } from "./ai.js";
 import { EmailInfo } from "./email.js";
 import { AccountEmail } from "./people.js";
@@ -171,6 +179,8 @@ export const EntryFields = z.object({
   chattable: z.boolean(),
   /** What Frontier's AI proposes for the entry and the author has not decided yet. */
   proposed: z.array(ProposalOperation),
+  /** The proposal those belong to, for deciding them where they are shown (stage 38). */
+  proposalId: Id.optional(),
 });
 export type EntryFields = z.infer<typeof EntryFields>;
 
@@ -705,6 +715,8 @@ export const InboxProposal = z.object({
       warning: z.string().nullable().optional(),
     }),
   ),
+  /** The entry's type, for showing one type's proposed properties (stage 38). */
+  type: z.string().nullable().optional(),
 });
 export type InboxProposal = z.infer<typeof InboxProposal>;
 
@@ -820,6 +832,31 @@ export const OperationDecision = z.object({
   relationWhen: z.string().nullable().optional(),
   saveOn: VaultPath.optional(),
 });
+
+/**
+ * `POST /api/proposals/:id/props` (stage 38): accepts proposed property values of one entry in
+ * one change. `value` is the author's correction. With `written`, the browser has already put the
+ * values in the entry's text (the editor's Properties panel), so they are only marked decided.
+ */
+export const AcceptProps = z.object({
+  accept: z.array(z.object({ op: Id, value: PropValue.optional() })).min(1),
+  written: z.boolean().optional(),
+});
+export type AcceptProps = z.infer<typeof AcceptProps>;
+
+/** `GET /api/types/:name/unread` (stage 38): what "Fill from the text" would read for a type. */
+export const TypeUnreadResponse = z.object({
+  /** How many published entries have the type. */
+  entries: z.number().int(),
+  /** The properties the AI can fill: not given a value by the type, and not a map, chronicle or tree. */
+  asked: z.array(z.string()),
+  /** The entries still to read: some property they have no value for was never read in them. */
+  paths: z.array(VaultPath),
+  /** For each property, how many entries were never read for it. */
+  missing: z.array(z.object({ key: z.string(), entries: z.number().int() })),
+  estimateUsd: z.number().nullable(),
+});
+export type TypeUnreadResponse = z.infer<typeof TypeUnreadResponse>;
 
 /** `GET /api/me`: the logged-in person, and the ways their account signs in. No secret in it. */
 export const MeResponse = z.object({
