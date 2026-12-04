@@ -65,6 +65,12 @@ export interface GraphCanvasProps {
   onViewSettled?: (view: FlatView) => void;
   /** The canvas's description for screen readers. */
   label: string;
+  /** Each node's colour by index, null for the neutral colour; by folder when not given. */
+  colours?: (string | null)[] | undefined;
+  /** By index: drawn as a ring, having no value in the colouring (stage 37). */
+  hollow?: boolean[];
+  /** Entries lit while a legend row is hovered or focused; the rest are dimmed. */
+  highlight?: ReadonlySet<number> | null;
   ref?: Ref<GraphCanvasHandle>;
 }
 
@@ -76,6 +82,7 @@ const keyOf = (model: GraphModel, shown: Shown, centre: number | null) => {
   return [paths, edges.join("\n"), shown.nodes.join(",")].map(fnv1a).join(" ") + ` ${centre ?? ""}`;
 };
 const keys = new WeakMap<Layout, string>();
+const NONE: boolean[] = [];
 
 export function GraphCanvas({
   model,
@@ -88,6 +95,9 @@ export function GraphCanvas({
   arrival,
   onViewSettled,
   label,
+  colours: given,
+  hollow = NONE,
+  highlight = null,
   ref,
 }: GraphCanvasProps) {
   const id = useId();
@@ -106,11 +116,12 @@ export function GraphCanvas({
   const arrived = useRef(false);
   const first = useRef(arrival);
 
-  const colours = useMemo(() => nodeColours(model, theme), [model, theme]);
+  const byFolder = useMemo(() => nodeColours(model, theme), [model, theme]);
+  const colours = given ?? byFolder;
 
   // What the drawing reads, kept current without drawing React again.
-  const scene = useRef({ model, shown, colours, hover, selected, centre });
-  scene.current = { model, shown, colours, hover, selected, centre };
+  const scene = useRef({ model, shown, colours, hollow, highlight, hover, selected, centre });
+  scene.current = { model, shown, colours, hollow, highlight, hover, selected, centre };
 
   const frame = useRef<number | null>(null);
   const drawNow = useCallback(() => {
@@ -298,7 +309,7 @@ export function GraphCanvas({
     palette.current = null;
   }, [theme]);
 
-  useEffect(redraw, [redraw, colours, hover, selected, centre]);
+  useEffect(redraw, [redraw, colours, hollow, highlight, hover, selected, centre]);
 
   useImperativeHandle(
     ref,

@@ -1,36 +1,57 @@
 /**
- * The graph screen: every entry as a dot coloured by its folder, every link as a line. Hover
- * shows an entry's opening, a click selects it, Enter or a second tap opens it. The Entries tab
- * and the find field are the keyboard's and screen reader's way in; the Filters tab chooses the
- * top-level folders shown.
+ * The graph screen: every entry as a dot coloured by its folder, its type or a property's value
+ * (stage 37), every link as a line. Hover shows an entry's opening, a click selects it, Enter or a
+ * second tap opens it. The Entries tab and the find field are the keyboard's and screen reader's
+ * way in; the Filters tab chooses the colouring and what is shown, remembered on the device.
  */
 import { OfflineCopy } from "../components/OfflineCopy.tsx";
-import { List, Maximize, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { type FolderColor, TYPES, typeColours, withTypeColour } from "@frontier/schema";
+import { ChevronDown, List, Maximize, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useNavigate } from "../nav.tsx";
 import { entryUrl } from "../api.ts";
+import { useRole } from "../components/projectContext.ts";
 import { usePageTitle, usePanel, useRightBar } from "../components/shell/panels.tsx";
+import { Icon } from "../components/ui/Icon.tsx";
 import { IconButton } from "../components/ui/IconButton.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
-import { colourNameOf, folderColour, useTheme } from "../graph/colours.ts";
+import {
+  colourChoices,
+  colouring,
+  colouringColours,
+  folderColour,
+  NO_VALUE,
+  useTheme,
+} from "../graph/colours.ts";
 import { useGraphData } from "../graph/data.ts";
 import { EntriesPanel } from "../graph/EntriesPanel.tsx";
-import { FiltersPanel } from "../graph/FiltersPanel.tsx";
+import {
+  applyFilters,
+  type GraphFilters,
+  hiddenItems,
+  hiddenRows,
+  readFilters,
+  setRow,
+  showAll,
+  writeFilters,
+} from "../graph/filters.ts";
+import { FiltersPanel, Swatch } from "../graph/FiltersPanel.tsx";
 import { FindField } from "../graph/FindField.tsx";
 import { GraphCanvas, type GraphCanvasHandle } from "../graph/GraphCanvas.tsx";
+import { GraphLegend } from "../graph/GraphLegend.tsx";
 import { Layout } from "../graph/layout.ts";
-import { describeNode, emptyReason, filterGraph, tickedFolders } from "../graph/model.ts";
+import { describeNode, emptyReason, type GraphModel } from "../graph/model.ts";
 import type { FlatView } from "../graph/pointer.ts";
 import { readView, writeView } from "../graph/settings.ts";
 import { SelectionCard } from "../graph/SelectionCard.tsx";
 import { useShortcut } from "../keys.ts";
+import { libraryFileClient } from "../sync/libraryFile.ts";
 import "./Graph.css";
 
-/** Kept for the visit: the laid-out picture, and the folders ticked and unticked. */
+/** Kept for the visit: the laid-out picture. */
 const layout = new Layout();
-const choices = new Map<string, boolean>();
 
 const ZOOM_STEP = 1.4;
 
@@ -43,22 +64,44 @@ const graphHasKeys = () =>
     "button, a, input, textarea, select, [role=listbox], .right-bar, .bottom-sheet",
   );
 
+/** The types with a colour just chosen here, before the server's graph has it. */
+function recoloured(model: GraphModel, chosen: ReadonlyMap<string, FolderColor | undefined>) {
+  if (chosen.size === 0) return model;
+  const own = model.types.map((t) => ({
+    name: t.name,
+    color: chosen.has(t.name) ? chosen.get(t.name) : t.auto ? undefined : (t.color ?? undefined),
+  }));
+  return { ...model, types: typeColours(own) };
+}
+
 export function GraphPage() {
   const data = useGraphData();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const bar = useRightBar();
   const theme = useTheme();
-  const [ticks, setTicks] = useState(() => new Map(choices));
+  const { isOwner } = useRole();
+  const [filters, setFilters] = useState(readFilters);
+  const [lit, setLit] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  const [chosen, setChosen] = useState<ReadonlyMap<string, FolderColor | undefined>>(new Map());
   const canvas = useRef<GraphCanvasHandle>(null);
   const find = useRef<HTMLInputElement>(null);
   const { model } = data;
 
-  const ticked = useMemo(
-    () => (model ? tickedFolders(model, ticks) : new Set<string>()),
-    [model, ticks],
+  // A colour chosen here holds until the server's graph has it.
+  useEffect(() => setChosen(new Map()), [model]);
+  const seen = useMemo(() => (model ? recoloured(model, chosen) : null), [model, chosen]);
+  const colour = useMemo(() => (seen ? colouring(seen, filters.by) : null), [seen, filters.by]);
+  const colours = useMemo(
+    () => (colour ? colouringColours(colour, theme) : undefined),
+    [colour, theme],
   );
-  const shown = useMemo(() => (model ? filterGraph(model, ticked) : null), [model, ticked]);
+  const shown = useMemo(() => (model ? applyFilters(model, filters) : null), [model, filters]);
+  const highlight = useMemo(() => {
+    if (!colour || lit === null) return null;
+    return new Set(colour.rowOf.flatMap((k, i) => (k === lit ? [i] : [])));
+  }, [colour, lit]);
   const focusPath = params.get("focus");
   const wanted = model && focusPath !== null ? (model.byPath.get(focusPath) ?? null) : null;
   const selected = wanted !== null && shown?.has[wanted] ? wanted : null;
@@ -82,13 +125,31 @@ export function GraphPage() {
     canvas.current?.centre(i);
   };
   const open = (i: number) => model && navigate(entryUrl(model.nodes[i]!.path));
-  const tick = (folder: string, on: boolean) => {
-    choices.set(folder, on);
-    setTicks(new Map(choices));
+  const change = (next: GraphFilters) => {
+    writeFilters(next);
+    setFilters(next);
   };
-  const tickAll = () => {
-    for (const f of model?.folders ?? []) choices.set(f.path, true);
-    setTicks(new Map(choices));
+  /** Shows what the "Hidden:" line names, and every folder too if that still shows nothing. */
+  const showEverything = () => {
+    if (!model) return;
+    const next = showAll(filters);
+    if (applyFilters(model, next).nodes.length > 0) change(next);
+    else change({ ...next, folders: Object.fromEntries(model.folders.map((f) => [f.path, true])) });
+  };
+  /** An owner's shortcut to the type's colour in the types file, as Settings changes it. */
+  const setTypeColour = (name: string, color: FolderColor | undefined) => {
+    setChosen((m) => new Map(m).set(name, color));
+    const types = libraryFileClient(TYPES);
+    void types
+      .change((f) => ({
+        ...f,
+        types: f.types.map((t) => (t.name === name ? withTypeColour(t, color) : t)),
+      }))
+      .then(() => types.flush())
+      .then(
+        () => data.retry(),
+        () => setSaid(`The colour of ${name} could not be kept.`),
+      );
   };
 
   useShortcut("graph.find", () => find.current?.focus(), model !== null);
@@ -111,7 +172,22 @@ export function GraphPage() {
   useShortcut("graph.fit", () => canvas.current?.fit(), model !== null);
   useShortcut("graph.zoomIn", () => canvas.current?.zoom(ZOOM_STEP), model !== null);
   useShortcut("graph.zoomOut", () => canvas.current?.zoom(1 / ZOOM_STEP), model !== null);
+  useShortcut(
+    "graph.colour",
+    () => {
+      if (!model || !colour) return false;
+      const choices = colourChoices(model);
+      const at = choices.findIndex((c) => c.by === colour.by);
+      const next = choices[(at + 1) % choices.length]!;
+      change({ ...filters, by: next.by });
+      setSaid(
+        `Coloured by ${next.by.startsWith("prop:") ? next.by.slice(5) : next.label.toLowerCase()}`,
+      );
+    },
+    model !== null,
+  );
 
+  const hidden = model ? hiddenItems(model, filters) : [];
   usePanel(
     model && shown
       ? {
@@ -131,15 +207,28 @@ export function GraphPage() {
       : null,
   );
   usePanel(
-    model
+    seen && colour
       ? {
           id: "filters",
           title: "Filters",
           icon: SlidersHorizontal,
-          render: () => <FiltersPanel model={model} ticked={ticked} theme={theme} onTick={tick} />,
+          render: () => (
+            <FiltersPanel
+              model={seen}
+              filters={filters}
+              colour={colour}
+              theme={theme}
+              canColour={isOwner}
+              onChange={change}
+              onHighlight={setLit}
+              onTypeColour={setTypeColour}
+            />
+          ),
         }
       : null,
   );
+  const dot = hidden.length > 0 ? " has-dot" : "";
+  const noteProp = hidden.length > 0 ? { note: "Some entries are hidden" } : {};
   usePageTitle(
     "Graph",
     model ? (
@@ -147,14 +236,15 @@ export function GraphPage() {
         label="Filters"
         icon={SlidersHorizontal}
         size="sm"
-        className="graph-phone-filters"
+        className={`graph-phone-filters${dot}`}
+        {...noteProp}
         aria-pressed={bar.open === "filters"}
         onClick={() => bar.toggle("filters")}
       />
     ) : undefined,
   );
 
-  if (!model || !shown) {
+  if (!model || !shown || !colour || !seen) {
     return (
       <div className="graph-page">
         {data.loading && <Progress label="Loading the graph" />}
@@ -171,13 +261,20 @@ export function GraphPage() {
 
   const empty = emptyReason(model, shown);
   const node = selected !== null ? model.nodes[selected]! : null;
+  const legendHidden = hiddenRows(model, filters, colour.by);
+  const colourName = (i: number) => folderColour(colour.colourOf[i], theme);
+  const valueOf = (i: number) => {
+    if (!colour.by.startsWith("prop:")) return undefined;
+    const row = colour.rows.find((r) => r.key === colour.rowOf[i]);
+    return `${colour.name}: ${row && row.key !== NO_VALUE ? row.label : "none"}`;
+  };
   return (
     <div className="graph-page">
       {data.loading && <Progress label="Loading the graph again" />}
       <div className="graph-frame">
         <OfflineCopy at={data.at ?? null} className="graph-offline" />
         {empty ? (
-          <Empty reason={empty} onTickAll={tickAll} />
+          <Empty reason={empty} onShowAll={showEverything} />
         ) : (
           <GraphCanvas
             ref={canvas}
@@ -190,6 +287,9 @@ export function GraphPage() {
             arrival={arrival.current!}
             onViewSettled={writeView}
             label={describeGraph(shown.nodes.length, shown.edges.length)}
+            colours={colours}
+            hollow={colour.hollow}
+            highlight={highlight}
           />
         )}
         <div className="graph-tools">
@@ -224,6 +324,30 @@ export function GraphPage() {
             />
           </div>
         </div>
+        <button
+          type="button"
+          className="graph-chip"
+          aria-label={`Filters: by ${colour.name.toLowerCase()}${hidden.length > 0 ? `, ${hidden.length} hidden` : ""}`}
+          onClick={() => bar.show("filters")}
+        >
+          <span className="graph-chip-dots" aria-hidden="true">
+            {colour.rows
+              .filter((r) => !legendHidden.has(r.key))
+              .slice(0, 5)
+              .map((r) => (
+                <Swatch
+                  key={r.key}
+                  colour={folderColour(r.color, theme)}
+                  hollow={r.hollow === true}
+                />
+              ))}
+          </span>
+          <span aria-hidden="true">
+            By {colour.by === "folder" || colour.by === "type" ? colour.by : colour.name}
+            {hidden.length > 0 && ` · ${hidden.length} hidden`}
+          </span>
+          <Icon icon={ChevronDown} size="sm" />
+        </button>
         <div className="graph-panel-buttons">
           <IconButton
             label="Entries"
@@ -236,14 +360,27 @@ export function GraphPage() {
             label="Filters"
             icon={SlidersHorizontal}
             showLabel
+            className={dot.trim() || undefined}
+            {...noteProp}
             aria-pressed={bar.open === "filters"}
             onClick={() => bar.toggle("filters")}
           />
         </div>
+        {!empty && (
+          <GraphLegend
+            colour={colour}
+            hidden={legendHidden}
+            theme={theme}
+            onToggle={(key, on) => change(setRow(filters, colour.by, key, on))}
+            onHighlight={setLit}
+          />
+        )}
         {node && (
           <SelectionCard
             node={node}
-            colour={folderColour(colourNameOf(model, node), theme)}
+            colour={colourName(selected!)}
+            hollow={colour.hollow[selected!] === true}
+            value={valueOf(selected!)}
             onOpen={() => open(selected!)}
             onClear={() => select(null)}
           />
@@ -251,6 +388,9 @@ export function GraphPage() {
       </div>
       <p className="sr-only" role="status" aria-live="polite">
         {selected !== null ? describeNode(model, shown, selected) : ""}
+      </p>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
       </p>
     </div>
   );
@@ -260,13 +400,13 @@ const describeGraph = (nodes: number, edges: number) =>
   `Graph of ${nodes.toLocaleString("en")} ${nodes === 1 ? "entry" : "entries"} and ` +
   `${edges.toLocaleString("en")} ${edges === 1 ? "link" : "links"}. The Entries tab lists them.`;
 
-/** Nothing is shown: an empty library, or every folder unticked. */
+/** Nothing is shown: an empty library, or the filters hide every entry. */
 function Empty({
   reason,
-  onTickAll,
+  onShowAll,
 }: {
   reason: NonNullable<ReturnType<typeof emptyReason>>;
-  onTickAll: () => void;
+  onShowAll: () => void;
 }) {
   return (
     <div className="graph-message graph-empty">
@@ -275,9 +415,9 @@ function Empty({
         <p className="muted">The library has no entries yet.</p>
       ) : (
         <>
-          <p className="muted">Every folder is unticked in Filters.</p>
-          <button type="button" className="quiet" onClick={onTickAll}>
-            Tick all folders
+          <p className="muted">The filters hide every entry.</p>
+          <button type="button" className="quiet" onClick={onShowAll}>
+            Show all
           </button>
         </>
       )}

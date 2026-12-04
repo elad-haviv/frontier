@@ -63,6 +63,22 @@
   margin-top: var(--space-2);
 }
 
+/* The Filters buttons' dot while the filters hide something (stage 37). */
+.has-dot {
+  position: relative;
+}
+.has-dot::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 /* On a phone the slim line holds Filters, and the zoom buttons stack below the find field. */
 @media (max-width: 47.99rem) {
   .graph-panel-buttons {

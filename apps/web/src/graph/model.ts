@@ -27,6 +27,9 @@ export interface GraphModel {
   edges: [number, number][];
   folders: GraphResponse["folders"];
   nested: GraphResponse["nested"];
+  /** The types file's types with their colours, and the properties a graph colours by. */
+  types: NonNullable<GraphResponse["types"]>;
+  props: NonNullable<GraphResponse["props"]>;
 }
 
 /** What is shown: the nodes, the edges among them, and each node's shown neighbours. */
@@ -61,6 +64,8 @@ export function makeModel(r: GraphResponse): GraphModel {
     edges: r.edges,
     folders: r.folders,
     nested: r.nested,
+    types: r.types ?? [],
+    props: r.props ?? [],
   };
 }
 
@@ -91,23 +96,30 @@ function shownFrom(model: GraphModel, keep: (i: number) => boolean): Shown {
 const atTopShown = (node: ModelNode) => node.top !== null || !ABOUT_THE_LIBRARY.has(node.path);
 
 /**
- * The nodes in a ticked top-level folder, and those at the top level but README.md and AGENTS.md;
- * an edge is shown when both its ends are.
+ * The nodes in a ticked top-level folder, and those at the top level but README.md and AGENTS.md,
+ * less those the other filters hide (stage 37); an edge is shown when both its ends are. With
+ * `orphans`, the entries left without a shown link are hidden too.
  */
-export function filterGraph(model: GraphModel, ticked: ReadonlySet<string>): Shown {
-  return shownFrom(model, (i) => {
+export function filterGraph(
+  model: GraphModel,
+  ticked: ReadonlySet<string>,
+  hidden: (i: number) => boolean = () => false,
+  orphans = false,
+): Shown {
+  const shown = shownFrom(model, (i) => {
     const node = model.nodes[i]!;
-    return node.top === null ? atTopShown(node) : ticked.has(node.top);
+    return (node.top === null ? atTopShown(node) : ticked.has(node.top)) && !hidden(i);
   });
+  return orphans ? shownFrom(model, (i) => shown.has[i]! && shown.degree[i]! > 0) : shown;
 }
 
 /**
- * Why nothing is shown: an empty library, or every folder unticked; null when something is.
+ * Why nothing is shown: an empty library, or the filters hide every entry; null when something is.
  */
-export function emptyReason(model: GraphModel, shown: Shown): "empty" | "unticked" | null {
+export function emptyReason(model: GraphModel, shown: Shown): "empty" | "filtered" | null {
   if (shown.nodes.length > 0) return null;
   const all = filterGraph(model, new Set(model.folders.map((f) => f.path)));
-  return all.nodes.length === 0 ? "empty" : "unticked";
+  return all.nodes.length === 0 ? "empty" : "filtered";
 }
 
 /**

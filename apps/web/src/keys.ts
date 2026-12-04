@@ -787,6 +787,7 @@ keys.register(
   { id: "graph.fit", keys: ["0"], scope: "graph", label: "Fit the graph" },
   { id: "graph.zoomIn", keys: ["="], scope: "graph", label: "Zoom in" },
   { id: "graph.zoomOut", keys: ["-"], scope: "graph", label: "Zoom out" },
+  { id: "graph.colour", keys: ["c"], scope: "graph", label: "Colour by the next choice" },
 
   // Trees (stage 30). The drawing takes its own arrow keys while it has the focus.
   { id: "trees.new", keys: ["n"], scope: "trees", label: "New tree" },
