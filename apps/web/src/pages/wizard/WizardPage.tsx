@@ -495,6 +495,9 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     });
     // The address is what drives it; the session's own state is read when it runs.
   }, [moonParam, state.phase]);
+  useEffect(() => {
+    setTools({ onMoon: state.body !== null, ...(state.body !== null ? { importing: null } : {}) });
+  }, [state.body]);
   // A different body starts on its first stage and layer: what was open may not exist there.
   const bodyBefore = useRef(state.body);
   useEffect(() => {

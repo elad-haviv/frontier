@@ -14,6 +14,8 @@ export interface ToolsState extends BrushSettings {
   showLocks: boolean;
   /** The import dialog, when open. */
   importing: ImportKind | null;
+  /** A moon is open: a picture is brought in for the planet only, so import and replace are hidden. */
+  onMoon: boolean;
   /** The seed gallery in a dialog, when open. */
   browsing: boolean;
   /** The quick start card on an empty world was set aside ("Start from a blank world"). */
@@ -29,6 +31,7 @@ const initial = (): ToolsState => ({
   brushOn: false,
   showLocks: true,
   importing: null,
+  onMoon: false,
   browsing: false,
   quickDismissed: false,
   lifeLayer: "life.vegetation",
@@ -57,7 +60,9 @@ export function subscribeTools(fn: () => void): () => void {
 
 export const useTools = (): ToolsState => useSyncExternalStore(subscribeTools, getTools);
 
-export const openImport = (kind: ImportKind): void => setTools({ importing: kind });
+export const openImport = (kind: ImportKind): void => {
+  if (!state.onMoon) setTools({ importing: kind });
+};
 
 /** Makes the brush a step bigger or smaller (the `.` and `,` keys). */
 export function nudgeSize(direction: 1 | -1): void {

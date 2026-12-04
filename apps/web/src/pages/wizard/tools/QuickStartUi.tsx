@@ -208,9 +208,11 @@ export function QuickStart({ session, state }: { session: WizardSession; state: 
         >
           Start from a blank world
         </button>
-        <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
-          Import a map instead
-        </button>
+        {!state.body && (
+          <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
+            Import a map instead
+          </button>
+        )}
       </div>
     </section>
   );

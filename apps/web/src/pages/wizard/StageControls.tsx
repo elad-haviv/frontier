@@ -34,7 +34,7 @@ import {
   LandmarkControls,
 } from "./features/StageSettings.tsx";
 import { LIFE_ABOUT, LifeControls } from "./LifeControls.tsx";
-import { openImport } from "./tools/toolsStore.ts";
+import { openImport, useTools } from "./tools/toolsStore.ts";
 import { PLATES_ABOUT, PlatesControls } from "./tectonics/Controls.tsx";
 import {
   MASK_CHOICES,
@@ -114,6 +114,7 @@ function GivenLand({
   frame?: Frame | null | undefined;
   onUnlock?: (() => void) | undefined;
 }) {
+  const onMoon = useTools().onMoon;
   const how = inputs.adopt?.given.find((g) => g.id === "crust")?.how ?? "given";
   const mask = frame?.rasters["crust.mask"];
   const share = mask && frame ? landShareOfMask(makeGrid(frame.n), mask) : null;
@@ -142,9 +143,11 @@ function GivenLand({
         Kept exactly as you brought it. No preset, roll or slider changes it.
       </p>
       <div className="ww-row">
-        <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
-          Replace the picture…
-        </button>
+        {!onMoon && (
+          <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
+            Replace the picture…
+          </button>
+        )}
         <button
           type="button"
           className="ww-ghost"
@@ -159,6 +162,7 @@ function GivenLand({
 }
 
 export function CrustControls({ inputs, edit, empty, run, frame, onUnlock }: ControlsProps) {
+  const onMoon = useTools().onMoon;
   const s = inputs.stages.crust;
   const imp = s.source === "import" ? s.import : undefined;
   if (
@@ -220,9 +224,11 @@ export function CrustControls({ inputs, edit, empty, run, frame, onUnlock }: Con
           })
         }
       />
-      <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
-        {s.import ? "Replace the imported mask…" : "Import a mask…"}
-      </button>
+      {!onMoon && (
+        <button type="button" className="ww-ghost" onClick={() => openImport("landmask")}>
+          {s.import ? "Replace the imported mask…" : "Import a mask…"}
+        </button>
+      )}
       {s.source === "preset" && (
         <div className="ww-presets" role="group" aria-label="Presets">
           {NOISE_PRESETS.map((p) => (
@@ -287,6 +293,7 @@ export function CrustControls({ inputs, edit, empty, run, frame, onUnlock }: Con
 }
 
 export function HeightControls({ inputs, edit, empty, run, onUnlock }: ControlsProps) {
+  const onMoon = useTools().onMoon;
   const s = inputs.stages.height;
   if (
     s.import &&
@@ -304,9 +311,11 @@ export function HeightControls({ inputs, edit, empty, run, onUnlock }: ControlsP
           found in your height map. No slider or roll changes the heights.
         </p>
         <div className="ww-row">
-          <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
-            Replace the height map…
-          </button>
+          {!onMoon && (
+            <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
+              Replace the height map…
+            </button>
+          )}
           <button
             type="button"
             className="ww-ghost"
@@ -356,9 +365,11 @@ export function HeightControls({ inputs, edit, empty, run, onUnlock }: ControlsP
         >
           {empty ? "Roll the relief" : "Roll the relief again"}
         </button>
-        <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
-          {s.import ? "Replace the imported height map…" : "Import a height map…"}
-        </button>
+        {!onMoon && (
+          <button type="button" className="ww-ghost" onClick={() => openImport("heightmap")}>
+            {s.import ? "Replace the imported height map…" : "Import a height map…"}
+          </button>
+        )}
       </div>
     </>
   );

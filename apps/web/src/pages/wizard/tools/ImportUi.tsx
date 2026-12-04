@@ -595,6 +595,6 @@ export function ImportCard({ ctx, stage }: { ctx: ExtensionContext; stage: Stage
 /** Opens the import dialog when the store says so. */
 export function ImportHost({ ctx }: { ctx: ExtensionContext }) {
   const tools = useTools();
-  if (!tools.importing) return null;
+  if (!tools.importing || tools.onMoon) return null;
   return <ImportDialog ctx={ctx} onClose={() => setTools({ importing: null })} />;
 }

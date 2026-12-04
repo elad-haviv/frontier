@@ -359,6 +359,8 @@ export class WizardSession {
     fn: (d: WorldInputs) => void;
   } | null = null;
   /** Pairs of inputs a Given replacement stepped between: Undo and Redo make the locked stage again. */
+  /** Locked stages of the planet to make again when it is opened (an Undo or Redo done on a moon). */
+  private readonly pendingRemake = new Set<StageId>();
   private readonly replacePairs: { a: WorldInputs; b: WorldInputs; stages: StageId[] }[] = [];
 
   constructor(private readonly o: SessionOptions) {
@@ -909,6 +911,11 @@ export class WizardSession {
    * comes later is run: it just goes out of date.
    */
   replaceGiven(label: string, stages: StageId[], fn: (d: WorldInputs) => void): Promise<boolean> {
+    // A picture is the planet's: on a moon nothing is replaced (the buttons are hidden there too).
+    if (this.bodyId) {
+      this.set({ notice: "A picture is replaced on the planet, not on a moon." });
+      return Promise.resolve(false);
+    }
     return this.queue(async () => {
       const base = this.state.inputs;
       const next = updateInputs(base, fn);
@@ -955,12 +962,16 @@ export class WizardSession {
    * engine is given the inputs with those stages open, makes them at both sizes, then is given
    * `inputs` back. The stages after them are not run.
    */
-  private async remakeLocked(inputs: WorldInputs, stages: StageId[]): Promise<void> {
+  private async remakeLocked(
+    engine: WizardEngine,
+    inputs: WorldInputs,
+    stages: StageId[],
+  ): Promise<void> {
     this.cancelRefine();
-    await this.engine.setInputs(openStages(inputs, stages));
-    for (const n of [PREVIEW_N, FULL_N]) await this.engine.run({ scope: "stages", stages, n }).done;
-    const snap = await this.engine.setInputs(inputs);
-    const frame = await this.engine.frame(PREVIEW_N);
+    await engine.setInputs(openStages(inputs, stages));
+    for (const n of [PREVIEW_N, FULL_N]) await engine.run({ scope: "stages", stages, n }).done;
+    const snap = await engine.setInputs(inputs);
+    const frame = await engine.frame(PREVIEW_N);
     this.dataVersion = snap.version;
     this.set({ stages: snap.stages, ran: snap.ran, frame });
     this.startRefine();
@@ -1276,10 +1287,14 @@ export class WizardSession {
       if (restore.length > 0)
         await this.buildCoarse({ scope: "stages", stages: restore }, "Restoring");
       // Going back over (or forward over) a replaced Given picture: its locked stage is made again.
+      // (The pairs are of the planet's inputs. On a moon the planet is made again when it is opened.)
       const pair = this.replacePairs.find(
-        (p) => (p.a === from && p.b === next) || (p.b === from && p.a === next),
+        (p) => (p.a === fromHome && p.b === next) || (p.b === fromHome && p.a === next),
       );
-      if (pair && this.state.built) await this.remakeLocked(next, pair.stages);
+      if (pair) {
+        if (this.bodyId) for (const st of pair.stages) this.pendingRemake.add(st);
+        else if (this.state.built) await this.remakeLocked(this.o.engine, next, pair.stages);
+      }
     });
   }
 
@@ -1393,6 +1408,11 @@ export class WizardSession {
     if (c) {
       if (c.batch) await this.engine.revertBatch();
       else await this.engine.discard(c.stage, c.summary.n);
+      // A replaced Given picture that was being compared: the planet's engine has its stage open.
+      if (this.givenRun) {
+        this.givenRun = null;
+        await this.engine.setInputs(home);
+      }
     }
     this.cancelRefine();
     this.slices.set(this.bodyId ?? "", this.takeSlice());
@@ -1439,6 +1459,12 @@ export class WizardSession {
       if (saved) await this.buildCoarse({ scope: "restore", ...saved }, "Opening the moon");
       else if (id) await this.buildCoarse({ scope: "all" }, "Building the moon");
     } else if (built && frame && frame.n !== FULL_N) this.startRefine();
+    // Undo or Redo of a replaced picture done on a moon: the planet's locked stage is made again now.
+    if (!id && this.pendingRemake.size > 0) {
+      const stages = [...this.pendingRemake];
+      this.pendingRemake.clear();
+      if (this.state.built) await this.remakeLocked(this.o.engine, this.state.inputs, stages);
+    }
     return true;
   }
 

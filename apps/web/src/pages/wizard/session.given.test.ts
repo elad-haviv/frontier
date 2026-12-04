@@ -8,6 +8,8 @@ import {
   lockStage,
   updateInputs,
 } from "../../wizard/index.ts";
+import { editSystem } from "../../wizard/system/link.ts";
+import { addMoon, patchMoon } from "../../wizard/system/moons.ts";
 import { WizardSession, importRefs, recordOf } from "./session.ts";
 import { makeRef, pictureHash } from "./tools/importModel.ts";
 
@@ -62,12 +64,17 @@ const pictures: Record<string, ImportPicture> = {
   "uploads/west.png": west,
 };
 
-async function openGiven(refine = false) {
+async function openGiven(refine = false, moon = false) {
   const inputs = recordOf(
     updateInputs(defaultInputs(5, "Given"), (d) => {
       d.stages.crust.source = "import";
       d.stages.crust.import = refOf("uploads/east.png", east);
       d.locks.push(lockStage("crust"));
+      if (moon)
+        editSystem(d, (sys) => {
+          const a = addMoon(sys, d.seed, sys.hostId, { semiMajorKm: 384400 })!;
+          patchMoon(sys, a, { name: "Selene", radiusKm: 1737 });
+        });
     }),
     true,
   );
@@ -75,6 +82,7 @@ async function openGiven(refine = false) {
     worldId: "abcd1234",
     api: api(inputs),
     engine: createEngine({ mode: "inline" }),
+    moonEngine: () => createEngine({ mode: "inline", body: "moon" }),
     refine,
     saveDelay: 5,
     loadImport: async (r: ReturnType<typeof importRefs>[number]) => pictures[r.assetId] ?? null,
@@ -176,5 +184,59 @@ describe("a replacement being compared is not built at full size", () => {
     const after = Array.from((await s.fullFrame())!.rasters["crust.mask"]!);
     expect(after).toEqual(full);
     expect(status(s, "crust")).toBe("locked");
+  });
+});
+
+describe("replacing a Given picture and moons", () => {
+  const moonOf = (s: WizardSession) => s.state.home.system!.moons[0]!.id;
+
+  it("Undo done on a moon makes the planet's locked stage again when the planet is opened", async () => {
+    const s = await openGiven(false, true);
+    // The moon's world is made first (its own step), then the planet's picture is replaced.
+    expect(await s.openMoonWorld(moonOf(s))).toBe(true);
+    await s.setBody(null);
+    const oldMask = mask(s);
+    await s.registerImport("uploads/west.png", west);
+    await s.replaceGiven("Replace the land picture", ["crust"], swap);
+    await s.confirmCompare();
+    const newMask = mask(s);
+    expect(newMask).not.toEqual(oldMask);
+    expect(await s.openMoonWorld(moonOf(s))).toBe(true);
+    await s.undo();
+    await s.setBody(null);
+    expect(crustRef(s)).toBe("uploads/east.png");
+    expect(mask(s)).toEqual(oldMask);
+    // And Redo on the moon brings the new picture back on the planet.
+    await s.setBody(moonOf(s));
+    await s.redo();
+    await s.setBody(null);
+    expect(crustRef(s)).toBe("uploads/west.png");
+    expect(mask(s)).toEqual(newMask);
+  });
+
+  it("opening a moon while a replacement is being compared puts the Given picture back and lets the build go on", async () => {
+    const s = await openGiven(true, true);
+    // The moon already has its world, so opening it is only a switch of body.
+    await s.makeMoonWorld(moonOf(s));
+    await s.registerImport("uploads/west.png", west);
+    await s.replaceGiven("Replace the land picture", ["crust"], swap);
+    expect(s.state.compare).not.toBeNull();
+    expect(await s.openMoonWorld(moonOf(s))).toBe(true);
+    expect(s.state.compare).toBeNull();
+    await s.setBody(null);
+    expect(crustRef(s)).toBe("uploads/east.png");
+    expect(status(s, "crust")).toBe("locked");
+    // The replacement is over: nothing holds the full-size build off any more.
+    expect((s as unknown as { givenRun: unknown }).givenRun).toBeNull();
+  });
+  it("a replacement is refused on a moon", async () => {
+    const s = await openGiven(false, true);
+    await s.registerImport("uploads/west.png", west);
+    await s.openMoonWorld(moonOf(s));
+    expect(await s.replaceGiven("Replace the land picture", ["crust"], swap)).toBe(false);
+    expect(s.state.compare).toBeNull();
+    expect(s.state.notice).toMatch(/planet/);
+    await s.setBody(null);
+    expect(crustRef(s)).toBe("uploads/east.png");
   });
 });
