@@ -73,10 +73,10 @@ const lenientArray = <T extends z.ZodTypeAny>(
 
 /** The planet card: the one place a planet's physical values are kept (spec "single source"). */
 export const planetSchema = z.object({
-  /** Radius in Earth radii. */
-  radiusEarth: num(1, 0.05, 20),
+  /** Radius in Earth radii. (Down to 0.02, so a small round moon's card fits too.) */
+  radiusEarth: num(1, 0.02, 20),
   /** Surface gravity in g (Earth = 1). Limits how tall mountains can be unless in myth mode. */
-  gravityG: num(1, 0.05, 20),
+  gravityG: num(1, 0.005, 20),
   /** Axial tilt in degrees (0..180; above 90 the spin is retrograde in the other sense). */
   axialTiltDeg: num(23.4, 0, 180),
   /** Length of a day in hours. */
@@ -161,6 +161,10 @@ export interface ImportedImage {
 
 // ---- Per-stage settings ---------------------------------------------------------------------------------------
 
+/** How many craters a moon's ground has: a few, a usual number, or many (a moon's Ground stage). */
+export const CRATER_AMOUNTS = ["few", "normal", "many"] as const;
+export type CraterAmount = (typeof CRATER_AMOUNTS)[number];
+
 export const crustSettingsSchema = z.object({
   /** "preset": a gallery entry; "stack": the user's own noise stack; "import": a land mask. */
   source: z.enum(["preset", "stack", "import"]).catch("preset"),
@@ -172,6 +176,11 @@ export const crustSettingsSchema = z.object({
   /** Added to the world seed for this stage only: "roll again" for the crust alone. */
   seedOffset: z.number().int().catch(0),
   import: importRefSchema.nullable().catch(null),
+  /**
+   * Only a moon's surface uses this: how cratered its ground is. Absent on a planet (and in every
+   * world saved before moons had surfaces), where it changes nothing.
+   */
+  craters: z.enum(CRATER_AMOUNTS).optional().catch(undefined),
 });
 export type CrustSettings = z.infer<typeof crustSettingsSchema>;
 
@@ -552,6 +561,50 @@ export const worldEventSchema = z.object({
 });
 export type WorldEvent = z.infer<typeof worldEventSchema>;
 
+// ---- A moon's surface ---------------------------------------------------------------------------------------------
+
+/**
+ * What the author did on a moon that has been opened as a world: its own settings for the stages
+ * that run on a moon (Ground, Heights, Heat and cold, Landmarks) and the hand work on its map. It
+ * lives inside the planet's saved world (`WorldInputs.moonWorlds`, by the moon's id), so one record,
+ * one undo list and one save hold both surfaces. Everything physical (size, gravity, day, the
+ * starlight) is read from the moon in the solar system each time (see wizard/moon), never kept here.
+ */
+export const moonWorldSchema = z.object({
+  /** Added to the moon's own seed: "roll again" for the whole surface. */
+  seedOffset: z.number().int().catch(0),
+  stages: section(
+    z.object({
+      crust: section(crustSettingsSchema),
+      height: section(heightSettingsSchema),
+      climate: section(climateSettingsSchema),
+      landmarks: section(landmarkSettingsSchema),
+    }),
+  ),
+  edits: lenientArray(editOpSchema),
+  locks: lenientArray(lockSchema),
+  featureMeta: z.record(featureMetaSchema).catch({}),
+  userFeatures: lenientArray(userFeatureSchema),
+});
+export type MoonWorld = z.infer<typeof moonWorldSchema>;
+
+/**
+ * Which body the inputs describe, when it is not the planet itself. Only the working view of an
+ * opened moon carries it (see `moonViewOf`); it is never saved with a world.
+ */
+export const bodyViewSchema = z.object({
+  kind: z.literal("moon"),
+  moonId: z.string(),
+  hostId: z.string(),
+  type: z.enum(["rocky", "icy", "volcanic"]).catch("rocky"),
+  radiusKm: z.number(),
+  /** Hours from one sunrise to the next on the moon (its day against the star). */
+  solarDayHours: z.number(),
+  /** Heat from the planet's pull, W per square metre. */
+  heatingWm2: z.number(),
+});
+export type BodyView = z.infer<typeof bodyViewSchema>;
+
 // ---- The inputs --------------------------------------------------------------------------------------------------------------
 
 export const WORLD_INPUTS_VERSION = 1;
@@ -614,6 +667,13 @@ export const worldInputsSchema = z.object({
   audit: auditSettingsSchema.optional().catch(undefined),
   /** What the author brought when adopting an existing world: marked given, and places waiting for a position. */
   adopt: adoptSchema.optional().catch(undefined),
+  /**
+   * The surfaces of moons the author opened as worlds, by the moon's id (see `moonWorldSchema`).
+   * Absent in a world with none (and in every world saved before moons had surfaces).
+   */
+  moonWorlds: z.record(moonWorldSchema).optional().catch(undefined),
+  /** Set only on the working view of an opened moon: what body these inputs describe. Never saved. */
+  body: bodyViewSchema.optional().catch(undefined),
 });
 export type WorldInputs = z.infer<typeof worldInputsSchema>;
 

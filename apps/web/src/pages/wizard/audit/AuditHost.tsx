@@ -192,7 +192,7 @@ export function AuditHost({
   return (
     <AuditCtx.Provider value={ui}>
       {children}
-      {open && state.phase === "ready" && (
+      {open && state.phase === "ready" && state.body === null && (
         <AuditPanel
           key={focusKey}
           session={session}

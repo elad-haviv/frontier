@@ -24,6 +24,7 @@ import {
   stageOfLayer,
 } from "../core/index.ts";
 import { registerWizardStages } from "../stages/index.ts";
+import { moonStageDefs } from "../stages/moon.ts";
 import {
   type Envelope,
   type BatchPreviewResult,
@@ -61,6 +62,8 @@ export interface HostOptions {
    * only reads them and a copy would be a waste.
    */
   copy: boolean;
+  /** "moon": this engine builds a moon's surface, with the moon's own set of stages. */
+  body?: "moon";
 }
 
 /** Lets other messages (a cancel, a drawing frame) through before the next stage starts. */
@@ -103,6 +106,7 @@ export class EngineHost {
     // The pipeline needs inputs to exist; the first `setInputs` replaces these.
     const start = inputs ?? defaultInputs(1, "Untitled world");
     return new Pipeline(start, {
+      ...(this.options.body === "moon" ? { stages: moonStageDefs() } : {}),
       resolution: PREVIEW_N,
       resolveImport: (ref) => this.imports.get(ref.assetId),
     });
@@ -400,6 +404,7 @@ export class EngineHost {
         reason,
         optional: p.def(s.id).skipWhen !== undefined,
         off: p.isOff(s.id),
+        ...(p.def(s.id).unavailable ? { unavailable: p.def(s.id).unavailable! } : {}),
       };
     });
     return {
@@ -442,7 +447,13 @@ export class EngineHost {
       for (const [id, r] of Object.entries(o.rasters)) rasters[id] = this.sent(r);
       features.push(...o.features);
     }
-    return { n, version: this.versionAt(n), rasters, features };
+    return {
+      n,
+      version: this.versionAt(n),
+      rasters,
+      features,
+      ...(this.options.body === "moon" ? { body: "moon" as const } : {}),
+    };
   }
 
   // ---- Running --------------------------------------------------------------------------------------

@@ -180,6 +180,8 @@ export function describe(kind: string, props: Record<string, unknown>): string {
   const num = (k: string) => (typeof props[k] === "number" ? (props[k] as number) : null);
   const h = num("heightM");
   if (h !== null) bits.push(`${h.toLocaleString("en")} m`);
+  const across = num("diameterKm");
+  if (across !== null) bits.push(`${across.toLocaleString("en")} km across`);
   const a = kind === "glacier" ? null : num("areaKm2");
   if (a !== null) bits.push(`${a.toLocaleString("en")} km²`);
   const len = num("length") ?? num("lengthKm");
@@ -540,7 +542,19 @@ const SECTION_KINDS: readonly { id: string; title: string; kinds: readonly strin
   {
     id: "land",
     title: "Land",
-    kinds: ["range", "peak", "island", "cape", "canyon", "badlands", "desert", "forest"],
+    kinds: [
+      "range",
+      "peak",
+      "island",
+      "cape",
+      "canyon",
+      "badlands",
+      "desert",
+      "forest",
+      "crater",
+      "massif",
+      "plain",
+    ],
   },
   {
     id: "water",

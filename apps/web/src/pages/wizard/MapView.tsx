@@ -23,6 +23,7 @@ import {
   type ViewId,
   PREVIEW_N,
   type Vec3,
+  airlessOf,
   colourCells,
   flatScale,
   globeRadius,
@@ -158,7 +159,12 @@ const ZOOM_MAX = 8;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 function worldFor(frame: Frame, seaM: number): RenderWorld {
-  return worldOf(makeGrid(frame.n), frame.rasters, seaM);
+  return worldOf(
+    makeGrid(frame.n),
+    frame.rasters,
+    seaM,
+    frame.body === "moon" ? airlessOf(frame.rasters) : undefined,
+  );
 }
 
 const GREY = (grid: Grid): Uint8ClampedArray => {

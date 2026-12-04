@@ -56,7 +56,7 @@ import { STATUS_HELP, STATUS_WORDS, staleCount } from "../viewModel.ts";
 import { ClockLists } from "./ClockLists.tsx";
 import { ClockPanel } from "./ClockPanel.tsx";
 import { MoonDiagram } from "./MoonDiagram.tsx";
-import { MoonsPanel } from "./MoonsPanel.tsx";
+import { MoonsPanel, NO_MOON } from "./MoonsPanel.tsx";
 import { OrbitView } from "./OrbitView.tsx";
 import { OtherMoons, OtherSmall, planetChoiceText, removeWords } from "./OtherBodies.tsx";
 import { type Change } from "./Parts.tsx";
@@ -112,6 +112,8 @@ interface ScreenProps {
   state: SessionState;
   /** Back to the surface level. */
   onSurface: () => void;
+  /** Opens a moon of this system as a world of its own (its surface level). */
+  onOpenMoon?: (moonId: string) => void | Promise<unknown>;
   /** Up to the space level. */
   onSpace: () => void;
   /** To the space level's sky chart, to edit the constellations. */
@@ -274,6 +276,7 @@ function SystemBody({
   session,
   state,
   onSurface,
+  onOpenMoon,
   onSpace,
   onEditSky,
   onOpenCard,
@@ -419,12 +422,14 @@ function SystemBody({
   const moonHost = system.planets.find((p) => p.id === moonHostId) ?? host;
   // The first moon (or ring) is the one being edited until another is picked.
   const moonShown =
-    system.moons.some((m) => m.hostId === moonHost.id && m.id === moonSel) ||
-    system.rings.some((r) => r.hostId === moonHost.id && r.id === moonSel)
-      ? moonSel
-      : (system.moons.find((m) => m.hostId === moonHost.id)?.id ??
-        system.rings.find((r) => r.hostId === moonHost.id)?.id ??
-        "");
+    moonSel === NO_MOON
+      ? ""
+      : system.moons.some((m) => m.hostId === moonHost.id && m.id === moonSel) ||
+          system.rings.some((r) => r.hostId === moonHost.id && r.id === moonSel)
+        ? moonSel
+        : (system.moons.find((m) => m.hostId === moonHost.id)?.id ??
+          system.rings.find((r) => r.hostId === moonHost.id)?.id ??
+          "");
   const smallShown =
     system.belts.some((b) => b.id === smallSel) || system.comets.some((c) => c.id === smallSel)
       ? smallSel
@@ -1079,6 +1084,26 @@ function SystemBody({
                 }}
                 change={change}
                 simple={simple}
+                surface={
+                  onOpenMoon
+                    ? {
+                        has: (id) => !!inputs.moonWorlds?.[id],
+                        open: (id) => void onOpenMoon(id),
+                        undo: () => void session.undo(),
+                        ...(dialogs
+                          ? {
+                              confirmLoss: (names: string[]) =>
+                                dialogs.confirm({
+                                  title: "Make moons again?",
+                                  body: `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} not kept, so making moons again removes ${names.length === 1 ? "it and its surface" : "them and their surfaces"}. You can undo this.`,
+                                  action: "Make moons",
+                                  danger: true,
+                                }),
+                            }
+                          : {}),
+                      }
+                    : undefined
+                }
               />
             ) : stage === "small" ? (
               <SmallPanel

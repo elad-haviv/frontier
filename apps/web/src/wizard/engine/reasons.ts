@@ -50,6 +50,15 @@ const WORDS: Record<string, string> = {
   paint: "the plate boundaries",
   star: "the star",
   orbit: "this world's orbit",
+  // A moon's surface.
+  highlands: "the share of highlands",
+  craters: "the craters",
+  radiusKm: "the moon's size",
+  solarDayHours: "the sun's day",
+  heating: "the planet's pull",
+  flux: "starlight",
+  tilt: "axial tilt",
+  ecc: "eccentricity",
 };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

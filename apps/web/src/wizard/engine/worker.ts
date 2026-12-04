@@ -13,6 +13,10 @@ interface Scope {
 const scope = self as unknown as Scope;
 
 // Copies are sent and transferred away, so what the pipeline caches is never the thing that travels.
-const host = new EngineHost({ copy: true });
+// A worker named "moon" builds a moon's surface (see client.ts), otherwise a planet's.
+const host = new EngineHost({
+  copy: true,
+  ...(self.name === "moon" ? { body: "moon" as const } : {}),
+});
 scope.onmessage = (e) =>
   host.receive(e.data, (reply, transfer) => scope.postMessage(reply, transfer));

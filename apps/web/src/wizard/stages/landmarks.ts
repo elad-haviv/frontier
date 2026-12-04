@@ -53,6 +53,10 @@ export const LANDMARK_KINDS: Record<string, { singular: string; plural: string }
   oasis: { singular: "Oasis", plural: "Oases" },
   volcano: { singular: "Volcano", plural: "Volcanoes" },
   wonder: { singular: "Natural wonder", plural: "Natural wonders" },
+  // A moon's own (see stages/moon.ts).
+  crater: { singular: "Crater", plural: "Craters" },
+  massif: { singular: "Massif", plural: "Massifs" },
+  plain: { singular: "Plain", plural: "Plains" },
 };
 
 /** How many of each kind are kept for each amount: [few, normal, many]. */
@@ -75,6 +79,9 @@ export const LANDMARK_COUNTS: Record<string, readonly [number, number, number]> 
   oasis: [1, 2, 4],
   volcano: [2, 4, 8],
   wonder: [1, 2, 4],
+  crater: [4, 8, 16],
+  massif: [2, 4, 8],
+  plain: [1, 2, 4],
 };
 
 const AMOUNT_INDEX: Record<LandmarkAmount, 0 | 1 | 2> = { few: 0, normal: 1, many: 2 };

@@ -2491,3 +2491,110 @@
     max-width: calc(100% - 4rem - 6.5rem);
   }
 }
+
+/* ---- A moon's surface (FW-11) ---------------------------------------------------------- */
+/* A stage that is not for this world: dashed like "coming later", with its reason in plain words. */
+.ww-stage.is-unavailable {
+  background: transparent;
+  border-style: dashed;
+  color: var(--ink-faint);
+}
+.ww-stage.is-unavailable .ww-stage-pick {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: 0.3rem;
+}
+.ww-stage.is-unavailable .ww-why {
+  grid-column: 2 / -1;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+.ww-not-here {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.ww-moon-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.9rem;
+  margin: 0.5rem 0;
+}
+.ww-moon-card dt {
+  color: var(--ink-soft);
+}
+.ww-moon-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ww-moon-switch {
+  position: relative;
+}
+.ww-crumbs li:has(.ww-moon-switch) {
+  display: inline-flex;
+  align-items: center;
+}
+.ww-moon-switch .ww-menu-button {
+  font-size: inherit;
+  min-height: 0;
+  padding: 0.1rem 0.4rem;
+  color: var(--accent);
+}
+
+.ww-name-fixed {
+  font-family: var(--serif);
+  font-weight: 600;
+  padding: 0.1rem 0.35rem;
+}
+
+.ww-not-here-fold {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.ww-not-here-fold > summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ww-daybar {
+  justify-content: center;
+  padding-block: 0.25rem 0.4rem;
+}
+.ww-not-here-fold > summary::after {
+  content: "\25BE";
+  margin-left: 0.4rem;
+}
+.ww-not-here-fold[open] > summary::after {
+  content: "\25B4";
+}
+
+/* The body menu: plain rows, with a check mark on the body that is open. */
+.ww-moon-switch .ww-menu-list button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.7rem 0.3rem 1.8rem;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.ww-moon-switch .ww-menu-list button:hover,
+.ww-moon-switch .ww-menu-list button:focus-visible {
+  background: var(--accent-soft, rgb(0 0 0 / 0.06));
+}
+.ww-moon-switch .ww-menu-list button[aria-checked="true"] {
+  font-weight: 600;
+}
+.ww-moon-switch .ww-menu-list button[aria-checked="true"]::before {
+  content: "\2713";
+  position: absolute;
+  left: 0.6rem;
+  color: var(--accent);
+}

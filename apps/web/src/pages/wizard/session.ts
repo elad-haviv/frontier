@@ -8,7 +8,7 @@
  * at once; the full resolution (FULL_N) is then built in the background with progress and a
  * Cancel, and replaces the coarse picture when it is complete.
  */
-import type { SaveWorldRequest, WorldResponse } from "@frontier/schema";
+import { WORLD_MAX_BYTES, type SaveWorldRequest, type WorldResponse } from "@frontier/schema";
 import { isRangeLayer } from "../../wizard/stages/lifeIds.ts";
 import {
   FULL_N,
@@ -49,6 +49,13 @@ import {
 import { settlementsSkipped } from "../../wizard/stages/civilisations.ts";
 
 import { SHAPES } from "../../wizard/markers/sets.ts";
+import {
+  defaultMoonWorld,
+  editMoonWorld,
+  moonSurfaceOf,
+  moonViewOf,
+  pruneMoonWorlds,
+} from "../../wizard/moon/surface.ts";
 import { staleChain } from "./viewModel.ts";
 import { civCompareLines } from "./civ/compareText.ts";
 
@@ -100,7 +107,12 @@ export interface SessionState {
   /** The world is not there (a 404): trying again cannot help. */
   missing: boolean;
   name: string;
+  /** What the screen works on: the planet's inputs, or (on a moon) the moon's working view of them. */
   inputs: WorldInputs;
+  /** The planet's own inputs, the saved world; the same as `inputs` unless a moon is open. */
+  home: WorldInputs;
+  /** The id of the moon whose surface is open, or null for the planet. */
+  body: string | null;
   canUndo: boolean;
   canRedo: boolean;
   /** The name of the step Undo would take back ("Nadaae: planet d distance"), or null. */
@@ -164,6 +176,7 @@ export function recordOf(
   built: boolean,
   parts?: { have: readonly StageId[]; ran: RanRecord },
   markers: string = SHAPES,
+  moons?: Record<string, MoonParts>,
 ): Record<string, unknown> {
   const wizard: Record<string, unknown> = { built };
   if (parts && built) {
@@ -173,7 +186,16 @@ export function recordOf(
   // The marker set is how the maps look, not what the world is: it is kept here, beside the
   // inputs, so choosing one never makes a stage out of date. Shapes is the absence of a choice.
   if (markers && markers !== SHAPES) wizard.markers = { set: markers };
+  // What each moon's surface had built (a moon never opened has nothing here).
+  if (moons && Object.keys(moons).length > 0) wizard.moons = moons;
   return { ...(JSON.parse(serialiseInputs(inputs)) as Record<string, unknown>), wizard };
+}
+
+/** What one moon's surface had built when the world was saved (see `recordOf`). */
+export interface MoonParts {
+  built: boolean;
+  have: StageId[];
+  ran?: RanRecord;
 }
 
 /** The stages that have results, for `recordOf`. */
@@ -189,6 +211,28 @@ function savedParts(raw: unknown): { have: StageId[]; ran: RanRecord } | null {
   const ok =
     ran && Array.isArray(ran.versions) && ran.stages && typeof ran.stages === "object" ? ran : null;
   return { have: w.have.filter((x): x is StageId => typeof x === "string"), ran: ok ?? EMPTY_RAN };
+}
+
+/** Reads what each moon's surface had built, from a saved record; nothing for a world with none. */
+export function savedMoonParts(raw: unknown): Record<string, MoonParts> {
+  const m = (raw as { wizard?: { moons?: unknown } } | null)?.wizard?.moons;
+  const out: Record<string, MoonParts> = {};
+  if (!m || typeof m !== "object") return out;
+  for (const [id, v] of Object.entries(m as Record<string, unknown>)) {
+    const w = v as { built?: unknown; have?: unknown; ran?: unknown } | null;
+    if (!w || w.built !== true || !Array.isArray(w.have)) continue;
+    const ran = w.ran as RanRecord | undefined;
+    const ok =
+      ran && Array.isArray(ran.versions) && ran.stages && typeof ran.stages === "object"
+        ? ran
+        : undefined;
+    out[id] = {
+      built: true,
+      have: w.have.filter((x): x is StageId => typeof x === "string"),
+      ...(ok ? { ran: ok } : {}),
+    };
+  }
+  return out;
 }
 
 /**
@@ -219,6 +263,23 @@ function rememberMarkers(set: string): void {
   }
 }
 
+/** Bytes kept free under the server's limit, for what it adds around the inputs. */
+const SIZE_MARGIN = 4096;
+
+/**
+ * The moon whose surface a step changed, "" for the planet's own (or neither). A step that changes
+ * one moon's work only is that moon's; anything else is the planet's.
+ */
+export function changedBody(a: WorldInputs, b: WorldInputs): string | null {
+  const ids = new Set([...Object.keys(a.moonWorlds ?? {}), ...Object.keys(b.moonWorlds ?? {})]);
+  const moons = [...ids].filter(
+    (id) => JSON.stringify(a.moonWorlds?.[id]) !== JSON.stringify(b.moonWorlds?.[id]),
+  );
+  if (moons.length !== 1) return null;
+  const strip = (w: WorldInputs) => serialiseInputs({ ...w, moonWorlds: undefined });
+  return strip(a) === strip(b) ? moons[0]! : null;
+}
+
 const failureText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
 
@@ -226,12 +287,25 @@ export interface SessionOptions {
   worldId: string;
   api: WorldsApi;
   engine: WizardEngine;
+  /** Makes an engine for a moon's surface (it runs the moon's stages, not the planet's). */
+  moonEngine?: () => WizardEngine;
   /** Build the full resolution in the background after a run. Default true. */
   refine?: boolean;
   /** Milliseconds to wait after a change before saving. Default 700. */
   saveDelay?: number;
   /** Fetches and decodes an imported picture again when a world is opened; null when it is gone. */
   loadImport?: (ref: ImportRef) => Promise<ImportPicture | null>;
+}
+
+/** What the screen holds for one body (the planet or a moon) while another is open. */
+interface Slice {
+  stages: StageRow[];
+  ran: RanRecord;
+  built: boolean;
+  frame: Frame | null;
+  dataVersion: string;
+  opened: { have: StageId[]; ran: RanRecord } | null;
+  reopened: boolean;
 }
 
 export class WizardSession {
@@ -254,6 +328,17 @@ export class WizardSession {
   private chain: Promise<unknown> = Promise.resolve();
   /** What each stage's status was when the world left a set of inputs, to restore it on a return. */
   private readonly seen = new WeakMap<WorldInputs, Map<StageId, StageStatus>>();
+  /** The moon whose surface is open (null: the planet). One engine and one slice per moon visited. */
+  private bodyId: string | null = null;
+  private readonly moonEngines = new Map<string, WizardEngine>();
+  private readonly slices = new Map<string, Slice>();
+  /** What each moon had built when the world was opened, for moons not visited since. */
+  private savedMoons: Record<string, MoonParts> = {};
+
+  /** The engine of the body that is open. */
+  private get engine(): WizardEngine {
+    return (this.bodyId && this.moonEngines.get(this.bodyId)) || this.o.engine;
+  }
 
   constructor(private readonly o: SessionOptions) {
     const inputs = parseInputs({});
@@ -264,6 +349,8 @@ export class WizardSession {
       missing: false,
       name: "",
       inputs,
+      home: inputs,
+      body: null,
       canUndo: false,
       canRedo: false,
       undoLabel: null,
@@ -310,6 +397,8 @@ export class WizardSession {
     if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
     this.cancelRefine();
     this.o.engine.dispose();
+    for (const e of this.moonEngines.values()) e.dispose();
+    this.moonEngines.clear();
     this.listeners.clear();
   }
 
@@ -341,9 +430,15 @@ export class WizardSession {
     this.revision = world.revision;
     this.history = new History(inputs);
     this.cancelRefine();
+    // Another version of the world: every moon's surface starts again from what was saved.
+    this.bodyId = null;
+    for (const e of this.moonEngines.values()) e.dispose();
+    this.moonEngines.clear();
+    this.slices.clear();
+    this.savedMoons = savedMoonParts(world.inputs);
     // Imported pictures come first: the first build must find them.
     const missing = await this.restoreImports(inputs, parts?.ran);
-    const snap = await this.o.engine.setInputs(inputs);
+    const snap = await this.engine.setInputs(inputs);
     const built = raw.wizard?.built === true;
     this.dataVersion = snap.version;
     this.set({
@@ -352,6 +447,8 @@ export class WizardSession {
       missing: false,
       name: world.name,
       inputs,
+      home: inputs,
+      body: null,
       canUndo: false,
       canRedo: false,
       undoLabel: null,
@@ -439,13 +536,13 @@ export class WizardSession {
       });
     const job =
       req.scope === "restore"
-        ? this.o.engine.restore({ have: req.have, ran: req.ran, n: PREVIEW_N }, onProgress)
-        : this.o.engine.run({ ...req, n: PREVIEW_N }, onProgress);
+        ? this.engine.restore({ have: req.have, ran: req.ran, n: PREVIEW_N }, onProgress)
+        : this.engine.run({ ...req, n: PREVIEW_N }, onProgress);
     this.busyJob = job;
     try {
       const { snapshot } = await job.done;
       this.busyJob = null;
-      const frame = await this.o.engine.frame(PREVIEW_N);
+      const frame = await this.engine.frame(PREVIEW_N);
       this.dataVersion = snapshot.version;
       this.opened = null;
       const wasBuilt = this.state.built;
@@ -464,7 +561,7 @@ export class WizardSession {
     } catch (e) {
       this.busyJob = null;
       if (isCancelled(e)) {
-        const snap = await this.o.engine.snapshot();
+        const snap = await this.engine.snapshot();
         this.set({ busy: null, notice: "Stopped.", stages: snap.stages, ran: snap.ran });
         return false;
       }
@@ -499,17 +596,21 @@ export class WizardSession {
     const asSaved = this.reopened && this.state.ran.versions.length > 0;
     this.reopened = false;
     const job = asSaved
-      ? this.o.engine.restore(
+      ? this.engine.restore(
           { have: stagesWithResults(this.state.stages), ran: this.state.ran, n: FULL_N },
           onProgress,
         )
-      : this.o.engine.run({ scope: "stages", stages, n: FULL_N }, onProgress);
+      : this.engine.run({ scope: "stages", stages, n: FULL_N }, onProgress);
     this.refineJob = job;
+    // The body this build is for: a switch to another body while it ends must not take its result.
+    const body = this.bodyId;
+    const engine = this.engine;
     void job.done.then(
       async () => {
         if (this.refineJob !== job) return;
         this.refineJob = null;
-        const full = await this.o.engine.frame(FULL_N);
+        const full = await engine.frame(FULL_N);
+        if (this.bodyId !== body) return;
         const coarse = this.state.frame;
         // Only a full world that has every layer the coarse one has can take its place. The ranges
         // of species are left out: each size picks its own set of species, so they differ.
@@ -527,7 +628,7 @@ export class WizardSession {
       },
       (e: unknown) => {
         // A build that was replaced or cancelled says nothing about the one that took its place.
-        if (this.refineJob !== job) return;
+        if (this.refineJob !== job || this.bodyId !== body) return;
         this.refineJob = null;
         this.set({
           refining: null,
@@ -580,7 +681,7 @@ export class WizardSession {
   ): Promise<boolean> {
     this.cancelRefine();
     this.set({ busy: { label, fraction: 0 }, notice: `${label}…` });
-    const job = this.o.engine.previewBatch(
+    const job = this.engine.previewBatch(
       { scope, ...(stage ? { stage } : {}), ...(stages ? { stages } : {}), n: PREVIEW_N },
       (p) =>
         this.set({
@@ -594,8 +695,8 @@ export class WizardSession {
       this.busyJob = null;
       if (res.summaries.length === 0) {
         // Nothing was made again: there is nothing to compare.
-        const snap = await this.o.engine.keepBatch();
-        const frame = await this.o.engine.frame(PREVIEW_N);
+        const snap = await this.engine.keepBatch();
+        const frame = await this.engine.frame(PREVIEW_N);
         this.dataVersion = snap.version;
         this.set({
           busy: null,
@@ -666,7 +767,7 @@ export class WizardSession {
       return true;
     } catch (e) {
       this.busyJob = null;
-      const snap = await this.o.engine.snapshot();
+      const snap = await this.engine.snapshot();
       this.set({
         busy: null,
         stages: snap.stages,
@@ -703,7 +804,7 @@ export class WizardSession {
       busy: { label: `Previewing ${title}`, fraction: 0 },
       notice: `Previewing ${title}…`,
     });
-    const job = this.o.engine.preview(stage, PREVIEW_N, (p) =>
+    const job = this.engine.preview(stage, PREVIEW_N, (p) =>
       this.set({ busy: { label: `Previewing ${title}`, fraction: p.overall } }),
     );
     this.busyJob = job;
@@ -782,9 +883,9 @@ export class WizardSession {
     if (!c) return Promise.resolve();
     return this.queue(async () => {
       const snap = c.batch
-        ? await this.o.engine.keepBatch()
-        : await this.o.engine.commit(c.stage, c.summary.n);
-      const frame = await this.o.engine.frame(PREVIEW_N);
+        ? await this.engine.keepBatch()
+        : await this.engine.commit(c.stage, c.summary.n);
+      const frame = await this.engine.frame(PREVIEW_N);
       this.dataVersion = snap.version;
       this.set({
         compare: null,
@@ -805,8 +906,8 @@ export class WizardSession {
     this.set({ compare: null, compareEnded: "cancelled", notice: "Kept the old version." });
     return this.queue(async () => {
       const snap = c.batch
-        ? await this.o.engine.revertBatch()
-        : await this.o.engine.discard(c.stage, c.summary.n);
+        ? await this.engine.revertBatch()
+        : await this.engine.discard(c.stage, c.summary.n);
       this.set({ stages: snap.stages, ran: snap.ran });
     });
   }
@@ -814,16 +915,28 @@ export class WizardSession {
   // ---- Changing the inputs ---------------------------------------------------------------------------------
 
   /** Applies new inputs to the engine and refreshes what the page shows from it. */
-  private async push(next: WorldInputs): Promise<Snapshot> {
+  private async push(home: WorldInputs): Promise<Snapshot> {
+    // On a moon the engine works on the moon's view of the planet's inputs.
+    let next = home;
+    if (this.bodyId) {
+      const view = moonViewOf(home, this.bodyId);
+      if (!view) {
+        // The moon is gone (or too small now): back to the planet, which is what is saved.
+        this.set({ home, notice: "That moon no longer has a surface, so this is the planet." });
+        await this.enter(null);
+        return this.engine.snapshot();
+      }
+      next = view;
+    }
     const wasRefining = this.refineJob !== null;
     this.cancelRefine();
-    const snap = await this.o.engine.setInputs(next);
+    const snap = await this.engine.setInputs(next);
     let frame = this.state.frame;
     let pending = this.state.fullPending;
     // Edits and locks are applied by the pipeline at once, so the data may have changed. The coarse
     // world is drawn now; the full one is built again once the changes have stopped coming.
     if (snap.version !== this.dataVersion && this.state.built) {
-      frame = await this.o.engine.frame(PREVIEW_N);
+      frame = await this.engine.frame(PREVIEW_N);
       pending = this.o.refine !== false;
       this.scheduleCatchUp();
     } else if (wasRefining && this.state.built) {
@@ -833,7 +946,8 @@ export class WizardSession {
     this.dataVersion = snap.version;
     this.set({
       inputs: next,
-      name: next.name,
+      home,
+      name: home.name,
       stages: snap.stages,
       ran: snap.ran,
       frame,
@@ -854,9 +968,32 @@ export class WizardSession {
   /** One undoable change to the inputs. Never runs anything: dependants just become stale. */
   edit(label: string, fn: (draft: WorldInputs) => void, coalesceKey?: string): Promise<void> {
     this.leave();
-    const next = this.history.apply(label, fn, coalesceKey);
+    const body = this.bodyId;
+    let next: WorldInputs;
+    if (body) {
+      // A change on a moon's surface: made on its working view, and carried into the planet's
+      // record (the one thing saved and undone) by editMoonWorld, which touches nothing else.
+      const name = moonSurfaceOf(this.state.home, body);
+      const prefix = name.ok ? name.surface.label : "Moon";
+      next = this.history.apply(
+        `${prefix}: ${label}`,
+        (d) => editMoonWorld(d, body, fn),
+        coalesceKey ? `${body}:${coalesceKey}` : undefined,
+      );
+    } else {
+      next = this.history.apply(
+        label,
+        (d) => {
+          fn(d);
+          // A moon taken away takes its surface with it.
+          pruneMoonWorlds(d);
+        },
+        coalesceKey,
+      );
+    }
     this.set({
-      inputs: next,
+      inputs: body ? (moonViewOf(next, body) ?? next) : next,
+      home: next,
       canUndo: this.history.canUndo,
       canRedo: this.history.canRedo,
       undoLabel: this.history.undoLabels.at(-1) ?? null,
@@ -864,7 +1001,7 @@ export class WizardSession {
     return this.queue(async () => {
       // A brush stroke makes many steps in a row: when a newer one is already waiting,
       // this one is skipped, since the newer one carries everything.
-      if (coalesceKey?.startsWith("stroke:") && this.state.inputs !== next) return;
+      if (coalesceKey?.startsWith("stroke:") && this.state.home !== next) return;
       await this.push(next);
       this.scheduleSave();
     });
@@ -895,7 +1032,7 @@ export class WizardSession {
       if (!coarse) return null;
       const layers = Object.keys(coarse.rasters).filter((l) => stageOfLayer(l) === stage);
       try {
-        const full = await this.o.engine.frame(FULL_N);
+        const full = await this.engine.frame(FULL_N);
         if (layers.length > 0 && layers.every((l) => l in full.rasters)) return full;
       } catch {
         // No full-size world: the coarse one is what there is.
@@ -928,7 +1065,7 @@ export class WizardSession {
 
   rename(name: string): Promise<void> {
     const t = name.trim().slice(0, 120);
-    if (!t || t === this.state.name) return Promise.resolve();
+    if (!t || t === this.state.name || this.bodyId) return Promise.resolve();
     return this.edit(
       "Rename",
       (d) => {
@@ -945,7 +1082,7 @@ export class WizardSession {
   /** Lets go of the sea-level handle: the coast is already where it was dragged, now the inputs follow. */
   commitSea(metres: number): Promise<void> {
     this.set({ liveSeaM: null });
-    if (metres === this.state.inputs.planet.seaLevelM) return Promise.resolve();
+    if (this.bodyId || metres === this.state.inputs.planet.seaLevelM) return Promise.resolve();
     return this.edit(
       "Sea level",
       (d) => {
@@ -974,23 +1111,33 @@ export class WizardSession {
   }
 
   undo(): Promise<void> {
-    return this.step(() => this.history.undo(), "Undone.");
+    return this.step(() => this.history.undo(), "Undone", this.history.undoLabels.at(-1) ?? "");
   }
   redo(): Promise<void> {
-    return this.step(() => this.history.redo(), "Redone.");
+    return this.step(() => this.history.redo(), "Redone", this.history.redoLabels.at(-1) ?? "");
   }
 
-  private step(move: () => WorldInputs | null, notice: string): Promise<void> {
+  private step(move: () => WorldInputs | null, notice: string, label: string): Promise<void> {
     const from = this.state.inputs;
+    const fromHome = this.state.home;
     const next = move();
     if (!next) return Promise.resolve();
     // (`from` is still the inputs the stages were last read against.)
     this.seen.set(from, new Map(this.state.stages.map((r) => [r.id, r.status])));
-    this.set({ inputs: next });
+    const view = this.bodyId ? moonViewOf(next, this.bodyId) : next;
+    this.set({ inputs: view ?? next, home: next });
     return this.queue(async () => {
-      const then = this.seen.get(next);
+      // What each stage's status was is noted under the inputs the engine reads: the moon's view.
+      const then = this.seen.get(view ?? next);
       const snap = await this.push(next);
-      this.set({ notice });
+      const changed = changedBody(fromHome, next);
+      const where =
+        changed === this.bodyId
+          ? ""
+          : changed
+            ? ` That step was on ${moonSurfaceOf(next, changed).ok ? "a moon" : "a moon that is gone"}, not on this one.`
+            : " That step was on the planet, not on this moon.";
+      this.set({ notice: `${notice.replace(/\.$/, "")}${label ? `: ${label}` : ""}.${where}` });
       this.scheduleSave();
       // A run that was replaced since comes back from the pipeline's memory of it, so going back
       // returns the map as it was and not just the numbers.
@@ -1015,10 +1162,154 @@ export class WizardSession {
     if (job) await job.done.catch(() => undefined);
     const coarse = this.state.frame;
     if (!coarse) return null;
-    const full = await this.o.engine.frame(FULL_N);
+    const full = await this.engine.frame(FULL_N);
     return Object.keys(coarse.rasters).every((k) => isRangeLayer(k) || k in full.rasters)
       ? full
       : coarse;
+  }
+
+  // ---- A moon's surface -----------------------------------------------------------------------------------------
+
+  /** The saved record of what each moon with a surface had built. */
+  private moonPartsToSave(): Record<string, MoonParts> {
+    const out: Record<string, MoonParts> = {};
+    for (const id of Object.keys(this.state.home.moonWorlds ?? {})) {
+      const parts = this.partsOfMoon(id);
+      if (parts) out[id] = parts;
+    }
+    return out;
+  }
+
+  private partsOfMoon(id: string): MoonParts | null {
+    if (id === this.bodyId) {
+      if (!this.state.built) return null;
+      const p = this.opened ?? { have: stagesWithResults(this.state.stages), ran: this.state.ran };
+      return { built: true, have: p.have, ...(p.ran.versions.length > 0 ? { ran: p.ran } : {}) };
+    }
+    const sl = this.slices.get(id);
+    if (sl) {
+      if (!sl.built) return null;
+      const p = sl.opened ?? { have: stagesWithResults(sl.stages), ran: sl.ran };
+      return { built: true, have: p.have, ...(p.ran.versions.length > 0 ? { ran: p.ran } : {}) };
+    }
+    return this.savedMoons[id] ?? null;
+  }
+
+  private takeSlice(): Slice {
+    const s = this.state;
+    return {
+      stages: s.stages,
+      ran: s.ran,
+      built: s.built,
+      frame: s.frame,
+      dataVersion: this.dataVersion,
+      opened: this.opened,
+      reopened: this.reopened,
+    };
+  }
+
+  private moonEngineFor(id: string): WizardEngine | null {
+    let e = this.moonEngines.get(id);
+    if (!e && this.o.moonEngine) {
+      e = this.o.moonEngine();
+      this.moonEngines.set(id, e);
+    }
+    return e ?? null;
+  }
+
+  /**
+   * Opens a moon's surface (id) or goes back to the planet (null). Both are the same world: the
+   * undo history and the save are shared, and each body keeps what it had built.
+   */
+  setBody(id: string | null): Promise<boolean> {
+    if (id === this.bodyId) return Promise.resolve(true);
+    return this.queue(() => this.enter(id));
+  }
+
+  /**
+   * Makes the moon a world to work on, without opening it: it is kept from "Generate moons" and
+   * given the surface it starts with. False for a moon with no surface (too small, or gone).
+   */
+  makeMoonWorld(id: string): Promise<boolean> {
+    const status = moonSurfaceOf(this.state.home, id);
+    if (!status.ok) return Promise.resolve(false);
+    const label = status.surface.label;
+    const fresh = !this.state.home.moonWorlds?.[id];
+    const go = fresh
+      ? this.edit(`Open ${label} as a world`, (d) => {
+          const m = d.system?.moons.find((x) => x.id === id);
+          if (m) m.locked = true;
+          (d.moonWorlds ??= {})[id] ??= defaultMoonWorld();
+        })
+      : Promise.resolve();
+    return go.then(() => true);
+  }
+
+  /** Makes the moon a world to work on and opens it. */
+  async openMoonWorld(id: string): Promise<boolean> {
+    return (await this.makeMoonWorld(id)) && this.setBody(id);
+  }
+
+  private async enter(id: string | null): Promise<boolean> {
+    if (id === this.bodyId) return true;
+    const home = this.state.home;
+    const view = id ? moonViewOf(home, id) : home;
+    if (!view || (id && !this.moonEngineFor(id))) {
+      this.set({ notice: "That moon has no surface to open." });
+      return false;
+    }
+    // Leave what is on the screen as it is: a comparison not yet confirmed is put away.
+    const c = this.state.compare;
+    if (c) {
+      if (c.batch) await this.engine.revertBatch();
+      else await this.engine.discard(c.stage, c.summary.n);
+    }
+    this.cancelRefine();
+    this.slices.set(this.bodyId ?? "", this.takeSlice());
+    this.bodyId = id;
+    const snap = await this.engine.setInputs(view);
+    const sl = this.slices.get(id ?? "");
+    let frame: Frame | null = null;
+    let built = false;
+    if (sl) {
+      built = sl.built;
+      this.opened = sl.opened;
+      this.reopened = sl.reopened;
+      if (built) {
+        frame =
+          sl.frame && sl.dataVersion === snap.version
+            ? sl.frame
+            : await this.engine.frame(PREVIEW_N);
+      }
+    } else {
+      const saved = id ? this.savedMoons[id] : undefined;
+      this.opened = saved ? { have: saved.have, ran: saved.ran ?? EMPTY_RAN } : null;
+      this.reopened = this.opened !== null;
+    }
+    this.dataVersion = snap.version;
+    this.set({
+      body: id,
+      inputs: view,
+      home,
+      stages: snap.stages,
+      ran: snap.ran,
+      built,
+      frame,
+      compare: null,
+      compareEnded: null,
+      busy: null,
+      refining: null,
+      fullPending: false,
+      liveSeaM: null,
+      notice: id ? `Opened ${view.name}.` : "Back on the planet.",
+    });
+    if (!sl) {
+      // A moon's first opening in this visit: as it was saved, or built now (it is quick).
+      const saved = this.opened;
+      if (saved) await this.buildCoarse({ scope: "restore", ...saved }, "Opening the moon");
+      else if (id) await this.buildCoarse({ scope: "all" }, "Building the moon");
+    } else if (built && frame && frame.n !== FULL_N) this.startRefine();
+    return true;
   }
 
   // ---- Markers ----------------------------------------------------------------------------------------------------
@@ -1053,14 +1344,33 @@ export class WizardSession {
     this.dirty = false;
     try {
       const s = this.state;
+      const planet = this.bodyId ? this.slices.get("") : undefined;
+      const record = recordOf(
+        s.home,
+        planet ? planet.built : s.built,
+        planet
+          ? (planet.opened ?? { have: stagesWithResults(planet.stages), ran: planet.ran })
+          : (this.opened ?? { have: stagesWithResults(s.stages), ran: s.ran }),
+        s.markers,
+        this.moonPartsToSave(),
+      );
+      // The server refuses a world over its limit; say so here, in words, before trying.
+      // The server measures the whole record with its envelope: keep a margin under its limit.
+      const bytes = new TextEncoder().encode(JSON.stringify(record)).length;
+      if (bytes > WORLD_MAX_BYTES - SIZE_MARGIN) {
+        this.saving = false;
+        this.dirty = true;
+        this.set({
+          save: {
+            state: "failed",
+            message: `Not saved: this world is too big to keep (${(bytes / 1048576).toFixed(1)} MB of ${WORLD_MAX_BYTES / 1048576} MB). Take some work off a moon's surface, or remove a moon.`,
+          },
+        });
+        return;
+      }
       const res = await this.o.api.saveWorld(this.o.worldId, {
         name: s.name,
-        inputs: recordOf(
-          s.inputs,
-          s.built,
-          this.opened ?? { have: stagesWithResults(s.stages), ran: s.ran },
-          s.markers,
-        ),
+        inputs: record,
         revision: this.revision,
       });
       this.revision = res.world.revision;
