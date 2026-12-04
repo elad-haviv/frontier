@@ -92,6 +92,18 @@ export interface Compare {
   sketch?: boolean;
   /** Present when several stages were run together: one comparison, one Confirm or Cancel. */
   batch?: { parts: BatchPart[] };
+  /**
+   * A Given picture is being replaced: its stage was opened for this one run and goes back to
+   * locked on Confirm (as one undo step) or stays exactly as it was on Cancel.
+   */
+  given?: { stages: StageId[] };
+}
+
+/** The inputs without the stage locks of `stages`: how a locked stage is opened for one run. */
+export function openStages(inputs: WorldInputs, stages: readonly StageId[]): WorldInputs {
+  return updateInputs(inputs, (d) => {
+    d.locks = d.locks.filter((l) => !(l.kind === "stage" && stages.includes(l.stage)));
+  });
 }
 
 export interface SessionState {
@@ -254,6 +266,14 @@ export class WizardSession {
   private chain: Promise<unknown> = Promise.resolve();
   /** What each stage's status was when the world left a set of inputs, to restore it on a return. */
   private readonly seen = new WeakMap<WorldInputs, Map<StageId, StageStatus>>();
+  /** A replaced Given picture being compared: the inputs it started from and the ones Confirm keeps. */
+  private givenRun: {
+    label: string;
+    stages: StageId[];
+    fn: (d: WorldInputs) => void;
+  } | null = null;
+  /** Pairs of inputs a Given replacement stepped between: Undo and Redo make the locked stage again. */
+  private readonly replacePairs: { a: WorldInputs; b: WorldInputs; stages: StageId[] }[] = [];
 
   constructor(private readonly o: SessionOptions) {
     const inputs = parseInputs({});
@@ -777,9 +797,99 @@ export class WizardSession {
     return this.queue(() => this.previewBatch("stages", undefined, "Running what it reads", list));
   }
 
+  /**
+   * Replaces a picture whose stage is locked (Given). The stage stays locked and Given: it is
+   * opened in the engine only, made again once, and shown before and after. Confirm puts the lock
+   * back and records one undo step; Cancel puts the engine back and records nothing. Nothing that
+   * comes later is run: it just goes out of date.
+   */
+  replaceGiven(label: string, stages: StageId[], fn: (d: WorldInputs) => void): Promise<boolean> {
+    return this.queue(async () => {
+      const base = this.state.inputs;
+      const next = updateInputs(base, fn);
+      const open = openStages(next, stages);
+      this.cancelRefine();
+      await this.o.engine.setInputs(open);
+      this.givenRun = { label, stages, fn };
+      const ok =
+        stages.length === 1
+          ? await this.previewStage(stages[0]!, this.titleOf(stages[0]!))
+          : await this.previewBatch("stages", undefined, label, stages);
+      const c = this.state.compare;
+      if (!ok || !c) {
+        this.givenRun = null;
+        await this.o.engine.setInputs(base);
+        return false;
+      }
+      this.set({
+        compare: {
+          ...c,
+          given: { stages },
+          words: {
+            ...c.words,
+            lines: [
+              "Your picture replaces the Given one. The stage stays locked, and nothing after it is run.",
+              ...c.words.lines,
+            ],
+          },
+        },
+      });
+      return true;
+    });
+  }
+
+  private titleOf(id: StageId): string {
+    return this.state.stages.find((r) => r.id === id)?.title ?? id;
+  }
+
+  /**
+   * Makes locked stages again under `inputs` (as the replacement and Undo and Redo need): the
+   * engine is given the inputs with those stages open, makes them at both sizes, then is given
+   * `inputs` back. The stages after them are not run.
+   */
+  private async remakeLocked(inputs: WorldInputs, stages: StageId[]): Promise<void> {
+    this.cancelRefine();
+    await this.o.engine.setInputs(openStages(inputs, stages));
+    for (const n of [PREVIEW_N, FULL_N])
+      await this.o.engine.run({ scope: "stages", stages, n }).done;
+    const snap = await this.o.engine.setInputs(inputs);
+    const frame = await this.o.engine.frame(PREVIEW_N);
+    this.dataVersion = snap.version;
+    this.set({ stages: snap.stages, ran: snap.ran, frame });
+    this.startRefine();
+  }
+
   confirmCompare(): Promise<void> {
     const c = this.state.compare;
     if (!c) return Promise.resolve();
+    const given = c.given && this.givenRun ? this.givenRun : null;
+    if (given) {
+      this.givenRun = null;
+      return this.queue(async () => {
+        const snap = c.batch
+          ? await this.o.engine.keepBatch()
+          : await this.o.engine.commit(c.stage, c.summary.n);
+        this.dataVersion = snap.version;
+        this.set({ compare: null, compareEnded: "kept", stages: snap.stages, ran: snap.ran });
+        // The full size is made while the stage is still open, then the lock goes back.
+        await this.o.engine.run({ scope: "stages", stages: given.stages, n: FULL_N }).done;
+        const base = this.state.inputs;
+        this.leave();
+        const next = this.history.apply(given.label, given.fn);
+        this.set({
+          inputs: next,
+          canUndo: this.history.canUndo,
+          canRedo: this.history.canRedo,
+          undoLabel: this.history.undoLabels.at(-1) ?? null,
+        });
+        await this.push(next);
+        this.scheduleSave();
+        this.replacePairs.push({ a: base, b: this.state.inputs, stages: given.stages });
+        const frame = await this.o.engine.frame(PREVIEW_N);
+        this.set({ frame, notice: "Kept the new picture. Undo puts the old one back." });
+        this.startRefine();
+      });
+    }
     return this.queue(async () => {
       const snap = c.batch
         ? await this.o.engine.keepBatch()
@@ -803,11 +913,19 @@ export class WizardSession {
     const c = this.state.compare;
     if (!c) return Promise.resolve();
     this.set({ compare: null, compareEnded: "cancelled", notice: "Kept the old version." });
+    const given = c.given;
+    this.givenRun = null;
     return this.queue(async () => {
       const snap = c.batch
         ? await this.o.engine.revertBatch()
         : await this.o.engine.discard(c.stage, c.summary.n);
       this.set({ stages: snap.stages, ran: snap.ran });
+      // A replaced Given picture: the stage is locked again with the picture it had.
+      if (given) {
+        const back = await this.o.engine.setInputs(this.state.inputs);
+        this.set({ stages: back.stages, ran: back.ran });
+        this.startRefine();
+      }
     });
   }
 
@@ -1003,6 +1121,11 @@ export class WizardSession {
         .map((s) => s.id);
       if (restore.length > 0)
         await this.buildCoarse({ scope: "stages", stages: restore }, "Restoring");
+      // Going back over (or forward over) a replaced Given picture: its locked stage is made again.
+      const pair = this.replacePairs.find(
+        (p) => (p.a === from && p.b === next) || (p.b === from && p.a === next),
+      );
+      if (pair && this.state.built) await this.remakeLocked(next, pair.stages);
     });
   }
 
