@@ -24,6 +24,10 @@ export interface Scene {
   at: Map<number, LayoutNode>;
   /** Each node's colour by model index; null is the faint ink. */
   colours: (string | null)[];
+  /** By model index: no value in the colouring, drawn as a ring in the faint ink (stage 37). */
+  hollow: boolean[];
+  /** Entries a legend row lights; while set, the others are dimmed. */
+  highlight: ReadonlySet<number> | null;
   palette: Palette;
   view: FlatView;
   width: number;
@@ -52,11 +56,13 @@ export function drawGraph(ctx: CanvasRenderingContext2D, s: Scene, dpr: number):
 
   const focus = s.hover ?? s.selected;
   const lit = new Set<number>();
-  if (focus !== null && s.shown.has[focus]) {
+  if (s.highlight) {
+    for (const i of s.highlight) if (s.shown.has[i]) lit.add(i);
+  } else if (focus !== null && s.shown.has[focus]) {
     lit.add(focus);
     for (const j of shownNeighbours(s.model, s.shown, focus)) lit.add(j);
   }
-  const dimmed = lit.size > 0;
+  const dimmed = lit.size > 0 || s.highlight !== null;
   const isLit = (i: number) => !dimmed || lit.has(i);
 
   // Edges: the faint ones in one path, those touching the focus after them.
@@ -69,7 +75,7 @@ export function drawGraph(ctx: CanvasRenderingContext2D, s: Scene, dpr: number):
     const p = s.at.get(a);
     const q = s.at.get(b);
     if (!p || !q) continue;
-    if (dimmed && (a === focus || b === focus)) {
+    if (dimmed && !s.highlight && (a === focus || b === focus)) {
       strong.push([p, q]);
       continue;
     }
@@ -89,26 +95,37 @@ export function drawGraph(ctx: CanvasRenderingContext2D, s: Scene, dpr: number):
     ctx.stroke();
   }
 
-  // Nodes: one path per colour and brightness.
+  // Nodes: one path per colour and brightness; those with no value as rings in the faint ink,
+  // filled with the page so a line does not run through them.
   const groups = new Map<string, LayoutNode[]>();
   for (const i of s.shown.nodes) {
     const n = s.at.get(i);
     if (!n) continue;
-    const key = `${isLit(i) ? 1 : 0}${s.colours[i] ?? palette.faint}`;
+    const ring = s.hollow[i] === true;
+    const key = `${isLit(i) ? 1 : 0}${ring ? "o" : "."}${ring ? palette.faint : (s.colours[i] ?? palette.faint)}`;
     const list = groups.get(key) ?? [];
     list.push(n);
     groups.set(key, list);
   }
   for (const [key, list] of groups) {
+    const ring = key[1] === "o";
     ctx.globalAlpha = key[0] === "1" ? 1 : DIM;
-    ctx.fillStyle = key.slice(1);
     ctx.beginPath();
     for (const n of list) {
-      const r = screenRadius(n.r, view.k);
+      const r = screenRadius(n.r, view.k) - (ring ? 0.75 : 0);
       ctx.moveTo(sx(n.x!) + r, sy(n.y!));
       ctx.arc(sx(n.x!), sy(n.y!), r, 0, 2 * Math.PI);
     }
-    ctx.fill();
+    if (ring) {
+      ctx.fillStyle = palette.paper;
+      ctx.fill();
+      ctx.strokeStyle = key.slice(2);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = key.slice(2);
+      ctx.fill();
+    }
   }
 
   // Rings: the unpublished dashed, the centre and the selection solid.

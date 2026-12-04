@@ -100,6 +100,7 @@ export function EntriesPanel({
             >
               <span className="graph-entry-name">{node.title}</span>
               <span className="graph-entry-folder">
+                {node.type && `${node.type} · `}
                 {node.folder || "Top level"}
                 {node.unpublished && " · unpublished"}
               </span>

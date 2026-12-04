@@ -14,18 +14,23 @@ import {
   TYPES,
   type TypesFile,
   typesFromNames,
+  typeColours,
+  withTypeColour,
 } from "@frontier/schema";
 import { BUILT_IN_SCHEMA } from "@frontier/vault";
 import { Check, ChevronLeft, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, ApiFailure } from "../../api.ts";
+import { api, ApiFailure, typeUrl } from "../../api.ts";
+import { Link } from "../../nav.tsx";
 import { useRole } from "../../components/projectContext.ts";
+import { ColourSwatches } from "../../components/ColourSwatches.tsx";
 import { Combobox } from "../../components/ui/Combobox.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { IconButton } from "../../components/ui/IconButton.tsx";
 import { Problem } from "../../components/ui/Problem.tsx";
 import { useLibraryFile } from "../../sync/libraryFile.ts";
 import { useAsync } from "../../useAsync.ts";
+import { FillFromText } from "./FillFromText.tsx";
 import { useWide } from "./shared.tsx";
 import "./types.css";
 
@@ -128,7 +133,10 @@ export function Types() {
   const folders = useLibraryFile(FOLDERS);
   const usage = useAsync(() => api.schema(), "schema");
   const tree = useAsync(() => api.tree(), "tree");
-  const [open, setOpen] = useState<string | null>(null);
+  // "Change the type" on a type's table (stage 36) opens that type.
+  const [open, setOpen] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("type"),
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [kept, setKept] = useState(false);
   const keptTimer = useRef(0);
@@ -327,7 +335,7 @@ export function Types() {
             {file.types.map((t) => {
               const n = counts?.types[t.name];
               return (
-                <li key={t.name}>
+                <li key={t.name} className={wide && n ? "types-item has-table" : undefined}>
                   <button
                     type="button"
                     className="types-row"
@@ -335,9 +343,11 @@ export function Types() {
                     onClick={() => setOpen(t.name)}
                   >
                     <b>{t.name}</b>
-                    <span className="types-count">
-                      {n === undefined ? "" : n === 0 ? "unused" : plural(n, "entry", "entries")}
-                    </span>
+                    {!(wide && n) && (
+                      <span className="types-count">
+                        {n === undefined ? "" : n === 0 ? "unused" : plural(n, "entry", "entries")}
+                      </span>
+                    )}
                     {!wide && <Icon icon={ChevronRight} size="sm" />}
                     <small>
                       {t.props.length
@@ -347,6 +357,16 @@ export function Types() {
                         : "no properties"}
                     </small>
                   </button>
+                  {wide && n ? (
+                    // Stage 36: the count opens the type's entries as a table.
+                    <Link
+                      to={typeUrl(t.name)}
+                      className="types-count types-table-link"
+                      title={`Every ${t.name}, as a table`}
+                    >
+                      {plural(n, "entry", "entries")}
+                    </Link>
+                  ) : null}
                 </li>
               );
             })}
@@ -695,8 +715,11 @@ function TypeDetail({
           ? ""
           : entries === 0
             ? "No entries yet."
-            : `${plural(entries, "entry", "entries")}.`}
+            : `${plural(entries, "entry", "entries")}.`}{" "}
+        <Link to={typeUrl(type.name)}>See them as a table</Link>
       </p>
+
+      <TypeColour type={type} file={file} canChange={canChange} onChange={onChange} />
 
       <h4 id={folderLabel}>Folders that give it</h4>
       <div className="types-chips">
@@ -797,6 +820,7 @@ function TypeDetail({
         Every {type.name} shows these as fields, empty until filled. A value given here holds for
         all of them unless an entry sets its own.
       </p>
+      <FillFromText type={type} />
 
       <h4>Usual dates</h4>
       <div className="types-chips">
@@ -836,6 +860,46 @@ function TypeDetail({
       </div>
       <p className="field-hint">An entry of this type offers these dates, ready to fill.</p>
     </div>
+  );
+}
+
+/**
+ * A type's colour in the graph (stage 37): one of the folder colours, or Automatic, which takes
+ * in list order the first colour no type has chosen.
+ */
+function TypeColour({
+  type,
+  file,
+  canChange,
+  onChange,
+}: {
+  type: TypeLine;
+  file: TypesFile;
+  canChange: boolean;
+  onChange: (fn: (type: TypeLine) => TypeLine) => void;
+}) {
+  const auto = typeColours(file.types).find((t) => t.name === type.name)?.color ?? null;
+  return (
+    <>
+      <h4>Colour</h4>
+      {canChange ? (
+        <ColourSwatches
+          value={type.color}
+          none="Automatic"
+          label={`Colour of ${type.name}`}
+          onChange={(color) => onChange((t) => withTypeColour(t, color))}
+        />
+      ) : (
+        <p className="muted">{type.color ?? "Automatic"}</p>
+      )}
+      <p className="field-hint">
+        {type.color
+          ? `Its entries are ${type.color} in the graph.`
+          : auto
+            ? `Automatic: ${auto} now, the first colour no type has chosen.`
+            : "Automatic: every colour is taken, so its entries are grey in the graph."}
+      </p>
+    </>
   );
 }
 

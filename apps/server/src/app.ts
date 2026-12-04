@@ -50,6 +50,7 @@ import { projectRoutes, projectsApi } from "./routes/projects.js";
 import { proposalRoutes } from "./routes/proposals.js";
 import { quarantineRoutes } from "./routes/quarantine.js";
 import { searchRoutes } from "./routes/search.js";
+import { typeTableRoutes } from "./routes/typeTable.js";
 import { artStyleRoutes } from "./routes/artStyles.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { healthRoute, presenceRoutes, statusRoutes } from "./routes/status.js";
@@ -440,6 +441,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   importRoutes(forProject, s);
   historyRoutes(forProject, s);
   searchRoutes(forProject, s);
+  typeTableRoutes(forProject, s);
   statusRoutes(forProject, s);
   presenceRoutes(forProject, s);
   // The project's own routes have no alias: `DELETE /api/project` must not exist.

@@ -16,6 +16,7 @@ import { SYSTEM_PROPS, type TypeLine, type TypeProp } from "@frontier/schema";
 import { Plus, X } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { EntryCombobox } from "./EntryCombobox.tsx";
+import { type PropProposal, ProposalsHead, ProposedValue } from "./ProposedValue.tsx";
 import { ThingCombobox } from "./ThingCombobox.tsx";
 import { linkTarget } from "./linkComplete.ts";
 import { IconButton } from "./ui/IconButton.tsx";
@@ -55,6 +56,20 @@ const START: Record<PropertyKind, unknown> = {
   tree: null,
 };
 
+/** What the AI proposes for an entry's type's properties, for the Properties panel (stage 38). */
+export interface ProposedHere {
+  path: string;
+  list: PropProposal[];
+  /** A writer: Accept, Edit, Reject and Propose are offered. */
+  canDecide: boolean;
+  /** Where the entry's text is, to mark a value's words in. */
+  markIn?: string;
+  onChanged: () => void;
+}
+
+/** The kinds of property the AI can read from the text (stage 38). */
+const READ_FROM_TEXT = ["text", "number", "date", "checkbox", "list", "choice", "link"];
+
 /**
  * The author's own properties, below the ones Frontier has fields for: add one with a name and a
  * kind, rename it, change its value, remove it. Each change writes one key of the frontmatter in
@@ -65,6 +80,7 @@ export function CustomProperties({
   write,
   type,
   onGiveToType,
+  proposed,
 }: {
   /** The editor's text as it is now. */
   read: () => string;
@@ -74,6 +90,8 @@ export function CustomProperties({
   type?: TypeLine | undefined;
   /** Given to an owner: makes one of the entry's own properties a property of its type. */
   onGiveToType?: ((key: string, kind: PropertyKind) => void) | undefined;
+  /** Stage 38: values the AI proposes for the type's empty properties, decided in their fields. */
+  proposed?: ProposedHere | undefined;
 }) {
   const [list, setList] = useState<CustomProperty[] | null>(() => customProperties(read()));
   /**
@@ -159,11 +177,48 @@ export function CustomProperties({
     );
   }
 
+  // Stage 38: a proposal shows in a field the entry and the type leave empty.
+  const isEmpty = (prop: TypeProp) => {
+    const mine = ownOf(prop);
+    return (
+      prop.value === undefined &&
+      (mine === undefined ||
+        mine.value === null ||
+        mine.value === "" ||
+        (Array.isArray(mine.value) && mine.value.length === 0))
+    );
+  };
+  const proposalOf = (prop: TypeProp) =>
+    isEmpty(prop) ? proposed?.list.find((p) => sameKey(p.key, prop.key)) : undefined;
+  const fillable = given.filter(
+    (g) => READ_FROM_TEXT.includes(g.kind) && !SYSTEM_PROPS[g.key.toLowerCase()] && isEmpty(g),
+  );
+
   return (
     <div className="custom-props" ref={box}>
       {type && given.length > 0 && (
         <>
           <h3 className="props-heading">As a {type.name}</h3>
+          {proposed && (
+            <ProposalsHead
+              path={proposed.path}
+              list={given.map(proposalOf).filter((p): p is PropProposal => p !== undefined)}
+              empty={fillable.filter((g) => !proposalOf(g)).map((g) => propLabel(g.key))}
+              canDecide={proposed.canDecide}
+              writeMany={(items) =>
+                change((text) =>
+                  items.reduce((t, i) => {
+                    const prop = given.find((g) => sameKey(g.key, i.key));
+                    return setFrontmatterKey(t, (prop && ownOf(prop)?.key) ?? i.key, i.value);
+                  }, text),
+                )
+              }
+              unwrite={(keys) =>
+                change((text) => keys.reduce((t, k) => removeFrontmatterKey(t, k), text))
+              }
+              onChanged={proposed.onChanged}
+            />
+          )}
           {given.map((prop) => (
             <GivenRow
               key={prop.key}
@@ -171,6 +226,9 @@ export function CustomProperties({
               own={ownOf(prop)}
               onValue={(value) => setGiven(prop, value)}
               onProblem={setProblem}
+              {...(proposed && proposalOf(prop)
+                ? { proposal: { p: proposalOf(prop)!, here: proposed } }
+                : {})}
               onBack={() => {
                 const mine = ownOf(prop);
                 if (mine) change((text) => removeFrontmatterKey(text, mine.key));
@@ -375,12 +433,15 @@ function GivenRow({
   onValue,
   onProblem,
   onBack,
+  proposal,
 }: {
   prop: TypeProp;
   own: CustomProperty | undefined;
   onValue: (value: unknown) => void;
   onProblem: (problem: string | null) => void;
   onBack: () => void;
+  /** Stage 38: what the AI proposes for this empty field, shown in its place. */
+  proposal?: { p: PropProposal; here: ProposedHere };
 }) {
   const valueId = useId();
   const label = propLabel(prop.key);
@@ -398,6 +459,27 @@ function GivenRow({
     } catch (err) {
       onProblem(err instanceof Error ? err.message : "That value cannot be written.");
     }
+  }
+
+  if (proposal) {
+    return (
+      <div
+        className="custom-prop given-prop has-proposal"
+        data-key={prop.key}
+        data-kind={prop.kind}
+      >
+        <span className="custom-prop-name given-prop-name">{label}</span>
+        <ProposedValue
+          p={{ ...proposal.p, prop }}
+          label={label}
+          inline
+          canDecide={proposal.here.canDecide}
+          {...(proposal.here.markIn ? { markIn: proposal.here.markIn } : {})}
+          onAccept={(value) => onValue(value)}
+          onDecided={proposal.here.onChanged}
+        />
+      </div>
+    );
   }
 
   return (

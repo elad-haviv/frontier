@@ -1,19 +1,29 @@
 import { X } from "lucide-react";
 import { IconButton } from "../components/ui/IconButton.tsx";
+import { Swatch } from "./FiltersPanel.tsx";
 import type { ModelNode } from "./model.ts";
 import "./SelectionCard.css";
 
-/** The selected entry, at the foot of the canvas: its name, its folder, and Open. */
+/**
+ * The selected entry, at the foot of the canvas: its name, its type and folder, the value it is
+ * coloured by when that is a property's, and Open.
+ */
 export function SelectionCard({
   node,
   colour,
+  hollow = false,
+  value,
   keys = true,
   onOpen,
   onClear,
 }: {
   node: ModelNode;
-  /** Its folder's colour; null for the faint ink. */
+  /** Its colour in the graph; null for the faint ink. */
   colour: string | null;
+  /** It has no value in the colouring, drawn as a ring. */
+  hollow?: boolean;
+  /** The value it is coloured by, when that is a property's: "allegiance: Tide Pact". */
+  value?: string | undefined;
   /** Whether the graph's keys are bound, so the tooltip names Esc; not in an entry's Graph tab. */
   keys?: boolean;
   onOpen: () => void;
@@ -24,12 +34,12 @@ export function SelectionCard({
       <div className="graph-card-text">
         <h2 className="graph-card-name">{node.title}</h2>
         <p className="graph-card-folder">
-          <span
-            className="graph-swatch"
-            aria-hidden="true"
-            style={colour ? { background: colour } : undefined}
-          />
-          {node.folder || "Top level"}
+          <Swatch colour={colour} hollow={hollow} />
+          <span className="graph-card-where">
+            {node.type && `${node.type} · `}
+            {node.folder || "Top level"}
+            {value && ` · ${value}`}
+          </span>
           {node.unpublished && <span className="graph-card-state">Unpublished</span>}
         </p>
       </div>

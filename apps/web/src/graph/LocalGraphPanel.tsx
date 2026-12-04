@@ -11,8 +11,10 @@ import { Link, useNavigate } from "../nav.tsx";
 import { entryUrl } from "../api.ts";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
-import { colourNameOf, folderColour, useTheme } from "./colours.ts";
+import { colouring, colouringColours, folderColour, useTheme } from "./colours.ts";
 import { useGraphData } from "./data.ts";
+import { Swatch } from "./FiltersPanel.tsx";
+import { hiddenItems, readFilters } from "./filters.ts";
 import { GraphCanvas } from "./GraphCanvas.tsx";
 import { Layout } from "./layout.ts";
 import { describeNode, neighbourhood } from "./model.ts";
@@ -49,6 +51,13 @@ export default function LocalGraphPanel({ path }: { path: string }) {
     [model, path, depth],
   );
   const centre = model?.byPath.get(path) ?? null;
+  // The screen's colouring, not its hiding: hidden neighbours would look like missing links.
+  const [filters] = useState(readFilters);
+  const colour = useMemo(() => (model ? colouring(model, filters.by) : null), [model, filters.by]);
+  const colours = useMemo(
+    () => (colour ? colouringColours(colour, theme) : undefined),
+    [colour, theme],
+  );
   const layout = useMemo(() => layoutFor(path), [path]);
   const order = useMemo(
     () =>
@@ -86,6 +95,8 @@ export default function LocalGraphPanel({ path }: { path: string }) {
   // The selection may have left with a change of depth or a refetch.
   const current = selected !== null && shown?.has[selected] ? selected : null;
   const node = current !== null ? model.nodes[current]! : null;
+  const here = new Set(shown ? shown.nodes.map((i) => colour?.rowOf[i]) : []);
+  const legend = colour ? colour.rows.filter((r) => here.has(r.key)) : [];
   return (
     <div className="local-graph">
       {data.loading && <Progress label="Loading the graph again" />}
@@ -126,17 +137,38 @@ export default function LocalGraphPanel({ path }: { path: string }) {
               onOpen={open}
               arrival={ARRIVAL}
               label={describeLocal(model.nodes[centre]!.title, order.length)}
+              colours={colours}
+              {...(colour ? { hollow: colour.hollow } : {})}
             />
             {node && (
               <SelectionCard
                 node={node}
-                colour={folderColour(colourNameOf(model, node), theme)}
+                colour={colours?.[current!] ?? null}
+                hollow={colour?.hollow[current!] === true}
                 keys={false}
                 onOpen={() => open(current!)}
                 onClear={() => setSelected(null)}
               />
             )}
           </div>
+          {colour && legend.length > 0 && (
+            <div className="local-graph-legend">
+              <ul aria-label="Colours">
+                {legend.map((r) => (
+                  <li key={r.key}>
+                    <Swatch colour={folderColour(r.color, theme)} hollow={r.hollow === true} />
+                    {r.label}
+                  </li>
+                ))}
+              </ul>
+              <p>
+                Coloured by{" "}
+                {colour.by === "folder" || colour.by === "type" ? colour.by : colour.name}, as on
+                the graph screen.
+                {hiddenItems(model, filters).length > 0 && " Entries hidden there still show here."}
+              </p>
+            </div>
+          )}
           {order.length === 0 ? (
             <p className="muted local-graph-note">
               No other entry links here, nor is linked from here.
@@ -150,6 +182,7 @@ export default function LocalGraphPanel({ path }: { path: string }) {
                     <Link to={entryUrl(n.path)} className="local-graph-link">
                       <span className="local-graph-name">{n.title}</span>
                       <span className="local-graph-folder">
+                        {n.type && `${n.type} · `}
                         {n.folder || "Top level"}
                         {n.unpublished && " · unpublished"}
                       </span>

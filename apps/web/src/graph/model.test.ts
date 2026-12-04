@@ -107,7 +107,7 @@ describe("the filters", () => {
     const bare = makeModel({ ...response, nodes: response.nodes.slice(0, 7), edges: [] });
     const unticked = filterGraph(bare, new Set());
     expect(unticked.nodes).toEqual([]);
-    expect(emptyReason(bare, unticked)).toBe("unticked");
+    expect(emptyReason(bare, unticked)).toBe("filtered");
     const empty = makeModel({ nodes: [], edges: [], folders: [], nested: [] });
     expect(emptyReason(empty, filterGraph(empty, new Set()))).toBe("empty");
   });

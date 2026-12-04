@@ -733,7 +733,12 @@ export function EntryPage() {
           )}
           <ReadingNow people={readers} />
           <OthersNotice people={others} />
-          <Fields fields={ent.fields} />
+          <Fields
+            fields={ent.fields}
+            proposedHref={
+              mayEdit ? (key) => `${editUrl(ent.path)}?props=${encodeURIComponent(key)}` : undefined
+            }
+          />
           <CustomFields text={ent.text} links={ent.links} props={ent.fields.props} />
           {canTalk && ent.fields.chattable && (
             <p className="talk-with">

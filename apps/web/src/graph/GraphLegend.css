@@ -1,0 +1,99 @@
+/* The legend over the canvas's bottom-left corner; on a phone the chip under the find field. */
+.graph-legend {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  z-index: var(--layer-sticky);
+  display: flex;
+  flex-direction: column;
+  max-width: 13rem;
+  max-height: calc(100% - 8rem);
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper-raised) 92%, transparent);
+  font-size: 0.82rem;
+}
+.graph-legend-title {
+  margin: 0 var(--space-1) 2px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.graph-legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.5rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-legend-item:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.graph-legend-item span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-legend-item.is-off {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.graph-legend-item.is-off .graph-swatch {
+  opacity: 0.4;
+}
+
+/* The phone's chip: the colours and "By type · 2 hidden"; a tap opens Filters. */
+.graph-chip {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .graph-legend {
+    display: none;
+  }
+  .graph-chip {
+    position: absolute;
+    top: calc(var(--space-3) + 2.5rem + var(--space-2));
+    left: var(--space-3);
+    z-index: var(--layer-sticky);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: calc(100% - 2 * var(--space-3));
+    min-height: 2rem;
+    padding: 0 var(--space-3) 0 var(--space-3);
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    background: var(--paper-raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  .graph-chip-dots {
+    display: inline-flex;
+  }
+  .graph-chip-dots .graph-swatch {
+    width: 0.6rem;
+    height: 0.6rem;
+    margin-left: -2px;
+    box-shadow: 0 0 0 1px var(--paper-raised);
+  }
+  .graph-chip-dots .graph-swatch.is-hollow {
+    box-shadow:
+      inset 0 0 0 1.5px var(--ink-faint),
+      0 0 0 1px var(--paper-raised);
+  }
+}

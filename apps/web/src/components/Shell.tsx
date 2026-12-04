@@ -121,6 +121,7 @@ const PAGE_NAMES: [RegExp, string][] = [
   [/^\/history\//, "History"],
   [/^\/settings/, "Settings"],
   [/^\/status/, "Status"],
+  [/^\/type\//, "Table"],
   [/^\/conflict\//, "Conflict"],
 ];
 

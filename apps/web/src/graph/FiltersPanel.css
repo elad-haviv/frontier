@@ -1,21 +1,90 @@
+/* The Filters tab: Colour by, the legend as the filter, the other filters folded below. */
 .graph-filters {
-  margin: 0;
-  padding: 0;
-  border: 0;
+  display: flex;
+  flex-direction: column;
 }
-.graph-filters legend {
-  margin-bottom: var(--space-2);
+.graph-filters-label,
+.graph-legend-rows > legend {
+  display: block;
+  margin: var(--space-3) 0 var(--space-1);
   padding: 0;
   color: var(--ink-soft);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.graph-filters > .graph-filters-label:first-child,
+.graph-legend-rows > legend {
+  margin-top: 0;
+}
 .graph-filters-none {
   margin: 0;
 }
+.graph-filters-hint {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.graph-colour-by {
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.graph-legend-rows {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
 
+/* "Hidden: event × · 02 People × · Show all" */
+.graph-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font-size: 0.85rem;
+}
+.graph-hidden-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+}
+.graph-hidden-chip button {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+}
+.graph-hidden-chip button:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.graph-show-all {
+  color: var(--accent);
+}
+
+/* A row: tick, colour, name, count; "Only" in place of the count on hover or focus. */
 .graph-filter {
   display: flex;
   align-items: center;
@@ -25,17 +94,129 @@
   border-radius: 4px;
   cursor: pointer;
 }
-.graph-filter:hover {
+.graph-filter:hover,
+.graph-legend-row:focus-within {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .graph-filter input {
+  flex: none;
   width: 1rem;
   height: 1rem;
   margin: 0;
   accent-color: var(--accent);
 }
 .graph-filter-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.graph-filter.is-off .graph-filter-name {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.graph-filter-auto,
+.graph-filter-count {
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.graph-legend-row > input {
+  order: 0;
+}
+.graph-legend-row > .graph-swatch {
+  order: 1;
+}
+.graph-legend-row > .graph-filter-name {
+  order: 2;
+}
+.graph-legend-row > .graph-filter-count {
+  order: 3;
+}
+.graph-legend-row > .graph-filter-only {
+  order: 4;
+  display: none;
+  padding: 0 2px;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+.graph-legend-row:hover > .graph-filter-only,
+.graph-legend-row:focus-within > .graph-filter-only {
+  display: inline;
+}
+.graph-legend-row:hover > .graph-filter-count,
+.graph-legend-row:focus-within > .graph-filter-count {
+  display: none;
+}
+
+.graph-swatch.is-hollow {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+}
+.graph-swatch.is-button {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.graph-swatch.is-button:hover {
+  box-shadow:
+    0 0 0 2px var(--paper-raised),
+    0 0 0 3px var(--ink-faint);
+}
+
+/* The other filters, folded. */
+.graph-folded {
+  margin-top: var(--space-3);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--rule);
+}
+.graph-folded summary {
+  padding: var(--space-2) 0;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.graph-folded summary span {
+  color: var(--ink-faint);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.graph-orphans {
+  margin-top: var(--space-3);
+}
+
+/* A type's colour, chosen from the legend by an owner. */
+.graph-colour-pop {
+  z-index: var(--layer-popover);
+  width: min(16rem, calc(100vw - 1rem));
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow);
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+.graph-colour-pop-title {
+  margin: 0 0 var(--space-2);
+  font-size: 0.95rem;
+}
+
+/* No hover on a phone: "Only" is always there, beside the count, and rows are easier to hit. */
+@media (hover: none), (max-width: 47.99rem) {
+  .graph-filter {
+    min-height: 2.625rem;
+  }
+  .graph-legend-row > .graph-filter-only {
+    display: inline;
+  }
+  .graph-legend-row:focus-within > .graph-filter-count,
+  .graph-legend-row:hover > .graph-filter-count {
+    display: inline;
+  }
 }

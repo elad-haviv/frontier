@@ -1,0 +1,632 @@
+/* A type's entries as a table (stage 36). */
+
+.entry.type-table-page {
+  max-width: 76rem;
+}
+
+.tt-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.tt-head h1 {
+  margin: 0;
+}
+.tt-type-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 0 -0.35rem;
+  padding: 0 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.tt-type-switch:hover,
+.tt-type-switch[data-state="open"] {
+  border-color: var(--rule);
+  background: var(--paper-raised);
+}
+.tt-type-switch svg {
+  color: var(--ink-faint);
+}
+.tt-menu-detail {
+  margin-left: auto;
+  padding-left: 1rem;
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+.tt-count {
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.tt-grow {
+  flex: 1;
+}
+.tt-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+  align-self: center;
+}
+.tt-lede {
+  margin: 0.3rem 0 0.9rem;
+  max-width: none;
+}
+.tt-lede a {
+  margin-left: 0.2rem;
+}
+
+.tt-offline,
+.tt-notice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0 0 0.9rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+.tt-offline svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+/* ---- Find, Columns and the filters ---------------------------------------------------------- */
+
+.tt-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  padding-bottom: 0.8rem;
+}
+.tt-find {
+  position: relative;
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+.tt-find input {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  padding: 0 2.2rem;
+  font: inherit;
+}
+.tt-find > svg {
+  position: absolute;
+  left: 0.7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.tt-find button {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+}
+.tt-find kbd {
+  position: absolute;
+  right: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font:
+    0.72rem ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--ink-faint);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 0.3rem;
+}
+.tt-pill,
+.tt-columns .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.tt-pill[aria-pressed="true"],
+.tt-columns .chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tt-columns-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+}
+
+.tt-columns {
+  z-index: var(--layer-popover);
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: min(28rem, 70vh);
+  overflow-y: auto;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow);
+}
+.tt-columns h3 {
+  margin: 0.4rem 0 0.2rem;
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tt-columns ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tt-col-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: space-between;
+  min-height: 2.4rem;
+}
+.tt-col-row label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.tt-col-row small {
+  color: var(--ink-faint);
+}
+.tt-columns .chip {
+  height: 1.75rem;
+  font-size: 0.78rem;
+}
+.tt-columns-note {
+  margin: 0.5rem 0 0.1rem;
+  font-size: 0.8rem;
+}
+
+/* ---- The grid --------------------------------------------------------------------------------- */
+
+/* The table scrolls inside its own box, so the headings and the names stay put both ways. */
+.tt-scroll {
+  max-height: calc(100dvh - var(--top, 0px) - 15rem);
+  min-height: 12rem;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+.tt-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 0.9rem;
+}
+.tt-grid th,
+.tt-grid td {
+  height: 40px;
+  box-sizing: border-box;
+  max-width: 18rem;
+  padding: 0 0.7rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.tt-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0;
+  background: var(--paper);
+  font-weight: 600;
+}
+.tt-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+  height: 100%;
+  padding: 0 0.7rem;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+.tt-sort:hover {
+  color: var(--ink);
+}
+th[aria-sort="ascending"] .tt-sort,
+th[aria-sort="descending"] .tt-sort {
+  color: var(--accent);
+}
+.tt-to {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.tt-grid .is-number,
+.tt-grid .is-number .tt-sort {
+  text-align: right;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+/* The name stays in view when the table scrolls sideways. */
+.tt-grid .tt-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 11rem;
+  background: var(--paper-raised);
+  border-right: 1px solid var(--rule);
+  font-weight: 400;
+}
+.tt-grid thead .tt-name {
+  z-index: 3;
+  background: var(--paper);
+}
+.tt-grid tbody .tt-name a {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1rem;
+  text-decoration: none;
+}
+.tt-grid tbody .tt-name a:hover {
+  text-decoration: underline;
+}
+.tt-name a.is-draft::after,
+.tt-card-name.is-draft::after {
+  content: "•";
+  margin-left: 0.35rem;
+  color: var(--accent);
+}
+.tt-grid tbody tr:hover td,
+.tt-grid tbody tr:hover .tt-name {
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--paper-raised));
+}
+.tt-grid td.is-editable {
+  cursor: text;
+}
+.tt-grid [role="gridcell"]:focus,
+.tt-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tt-grid td.is-editing {
+  padding: 0 0.25rem;
+  overflow: visible;
+}
+.tt-spacer td {
+  padding: 0;
+  border: 0;
+}
+
+.tt-empty {
+  color: var(--ink-faint);
+  opacity: 0.6;
+}
+.tt-given {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+.tt-chips-in {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.tt-chip {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.82rem;
+  text-decoration: none;
+  vertical-align: middle;
+}
+a.tt-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tt-chip.is-unwritten {
+  border-style: dashed;
+  background: none;
+  color: var(--ink-soft);
+}
+.tt-folder {
+  color: var(--ink-soft);
+}
+.tt-says {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.75rem;
+}
+.tt-grid tr.is-unreadable td,
+.tt-grid tr.is-unreadable .tt-name a,
+.tt-grid tr.is-away td,
+.tt-grid tr.is-away .tt-name a {
+  color: var(--ink-faint);
+}
+.tt-fix {
+  margin-left: 0.5rem;
+  color: var(--warn);
+  font-size: 0.78rem;
+}
+.tt-editor {
+  width: 100%;
+  min-width: 8rem;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 0.4rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+}
+.tt-editor-list {
+  display: inline-flex;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* ---- Empty and nothing found ------------------------------------------------------------------ */
+
+.tt-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+}
+.tt-empty-state h1,
+.tt-empty-state h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+.tt-empty-state p {
+  max-width: 32rem;
+  margin: 0;
+  color: var(--ink-soft);
+}
+.tt-drawing {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  border: 1px dashed var(--rule);
+  border-radius: 12px;
+  color: var(--ink-faint);
+}
+.tt-button {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.tt-button.primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--paper-raised);
+}
+.tt-type-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tt-type-list li {
+  padding: 0.2rem 0;
+}
+.tt-none {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 1.5rem 0;
+  color: var(--ink-soft);
+}
+
+/* ---- The phone: cards and a sheet (decision C) ------------------------------------------------ */
+
+.type-table-page.is-phone .tt-tools {
+  position: sticky;
+  top: var(--top, 0);
+  z-index: var(--layer-sticky);
+  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0 -1rem;
+  padding: 0.4rem 1rem 0.6rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.type-table-page.is-phone .tt-find {
+  flex: none;
+  max-width: none;
+}
+.tt-chip-row {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tt-chip-row .tt-pill {
+  flex: none;
+  height: 2.25rem;
+}
+.type-table-page.is-phone .tt-new {
+  display: none;
+}
+.tt-fab {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + var(--floor, 0px));
+  z-index: var(--layer-sticky);
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: var(--shadow);
+}
+.tt-cards {
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.6rem 0 5rem;
+  padding: 0;
+}
+.tt-card {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.tt-card-name {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+}
+.tt-card-line {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-card-key {
+  color: var(--ink-faint);
+}
+.tt-card.is-unreadable,
+.tt-card.is-away {
+  color: var(--ink-faint);
+}
+
+.tt-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-dialog);
+  display: flex;
+  align-items: flex-end;
+  background: rgb(0 0 0 / 0.3);
+}
+.tt-sheet {
+  width: 100%;
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 0.4rem 1rem max(1rem, env(safe-area-inset-bottom));
+  border-radius: 12px 12px 0 0;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow);
+  animation: tt-sheet-in 160ms ease;
+}
+.tt-sheet:focus {
+  outline: none;
+}
+@keyframes tt-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-sheet {
+    animation: none;
+  }
+}
+.tt-sheet header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+.tt-sheet h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+}
+.tt-sheet-why {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.85rem;
+}
+.tt-sheet-fields {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.6rem 0;
+}
+.tt-sheet-fields dt {
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}
+.tt-sheet-fields dd {
+  margin: 0.15rem 0 0;
+}
+.tt-sheet-fields .tt-editor {
+  height: 2.5rem;
+  border-color: var(--rule);
+}
+.tt-sheet-foot {
+  margin: 0.8rem 0 0;
+}
+.tt-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-weight: 600;
+  text-decoration: none;
+}

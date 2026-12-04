@@ -1,8 +1,15 @@
 import { ActionButton } from "../components/ui/ActionButton.tsx";
 import "../components/trees/ProposedRelation.css";
-import type { BranchFile, InboxBranch, InboxProposal, InboxQuarantined } from "@frontier/schema";
+import {
+  type BranchFile,
+  type InboxBranch,
+  type InboxProposal,
+  type InboxQuarantined,
+  TYPES,
+  typeNamed,
+} from "@frontier/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "../nav.tsx";
+import { Link, useLocation, useNavigate } from "../nav.tsx";
 import { api, ApiFailure, branchImageUrl, editUrl, entryUrl } from "../api.ts";
 import { Diff } from "../components/Diff.tsx";
 import { useRefresh } from "../components/Shell.tsx";
@@ -15,6 +22,15 @@ import {
   type RelProposal,
   useAcceptClear,
 } from "../components/trees/ProposedRelation.tsx";
+import {
+  isClearProp,
+  type PropProposal,
+  propProposal,
+  ProposedValue,
+} from "../components/ProposedValue.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
+import { useLibraryFile } from "../sync/libraryFile.ts";
+import { reloadRelations } from "../trees/data.ts";
 import { useScope, useShortcut } from "../keys.ts";
 import { useRelations, useTrees } from "../trees/data.ts";
 import { layoutTree } from "../trees/model.ts";
@@ -168,6 +184,7 @@ function Operation({
 }
 
 type RelationOp = Extract<Op, { op: "add_relation" }>;
+type PropOp = Extract<Op, { op: "set_prop" }>;
 
 /** An inbox relation in the shape every proposal view shares. */
 function asRel(
@@ -210,8 +227,16 @@ export function InboxPage() {
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(false);
-  // Stage 33: sorting through many proposals.
-  const [kind, setKind] = useState<"all" | "relations" | "fields">("all");
+  // Stage 33: sorting through many proposals. Stage 38 adds properties, and one type's of them
+  // when opened from a type's "Fill from the text".
+  const { search } = useLocation();
+  const asked = new URLSearchParams(search);
+  const [kind, setKind] = useState<"all" | "relations" | "fields" | "props">(
+    asked.get("show") === "properties" ? "props" : "all",
+  );
+  const [typeName, setTypeName] = useState(asked.get("type") ?? "");
+  const typesFile = useLibraryFile(TYPES);
+  const toast = useToast();
   const [folder, setFolder] = useState("");
   const [treeId, setTreeId] = useState("");
   const [cur, setCur] = useState(0);
@@ -278,9 +303,23 @@ export function InboxPage() {
   }, [treeId, treeList, relations.graph]);
   const folders = [...new Set(proposals.map((p) => topFolder(p.path)))].sort();
   const pending = proposals.reduce((n, p) => n + p.operations.length, 0);
+  const asProp = (p: InboxProposal, o: PropOp, applies: boolean): PropProposal =>
+    propProposal(
+      p.id,
+      p.path,
+      p.type ?? null,
+      o,
+      applies,
+      typesFile.value
+        ? typeNamed(typesFile.value, p.type ?? null)?.props.find(
+            (x) => x.key.toLowerCase() === o.key.toLowerCase(),
+          )
+        : undefined,
+    );
   const shownProposals = proposals
     .filter((p) => !folder || topFolder(p.path) === folder)
     .filter((p) => !inTree || inTree.has(p.path))
+    .filter((p) => !typeName || p.type === typeName)
     .map((p) => {
       const ops = p.operations
         .filter((o) =>
@@ -288,16 +327,22 @@ export function InboxPage() {
             ? true
             : kind === "relations"
               ? o.operation.op === "add_relation"
-              : o.operation.op !== "add_relation",
+              : kind === "props"
+                ? o.operation.op === "set_prop"
+                : o.operation.op !== "add_relation" && o.operation.op !== "set_prop",
         )
-        // Dates and types first; then relations, the clear ones first.
+        // Dates and types first; then properties and relations, the clear ones first.
         .sort((x, y) => {
           const rank = (o: (typeof p.operations)[number]) =>
-            o.operation.op !== "add_relation"
-              ? 0
-              : isClear(asRel(p, o.operation, o.applies, o.warning))
+            o.operation.op === "set_prop"
+              ? isClearProp(asProp(p, o.operation, o.applies))
                 ? 1
-                : 2;
+                : 2
+              : o.operation.op !== "add_relation"
+                ? 0
+                : isClear(asRel(p, o.operation, o.applies, o.warning))
+                  ? 3
+                  : 4;
           return rank(x) - rank(y);
         });
       return { ...p, operations: ops };
@@ -309,6 +354,58 @@ export function InboxPage() {
     (n, p) => n + p.operations.filter((o) => o.operation.op === "add_relation").length,
     0,
   );
+  const propCount = proposals.reduce(
+    (n, p) => n + p.operations.filter((o) => o.operation.op === "set_prop").length,
+    0,
+  );
+  const propTypes = [
+    ...new Set(
+      proposals
+        .filter((p) => p.operations.some((o) => o.operation.op === "set_prop"))
+        .flatMap((p) => (p.type ? [p.type] : [])),
+    ),
+  ].sort();
+
+  /** Accepts an entry's clear properties and relations, each kind in one change, with one Undo. */
+  async function acceptAllClear(props: PropProposal[], rels: RelProposal[]) {
+    let steps = 0;
+    try {
+      if (props.length > 0) {
+        await api.acceptProps(
+          props[0]!.proposal,
+          props.map((c) => ({ op: c.op })),
+        );
+        steps++;
+      }
+      if (rels.length > 0) {
+        await api.acceptRelations(
+          rels[0]!.proposal,
+          rels.map((c) => ({ op: c.op })),
+        );
+        steps++;
+      }
+    } catch (err) {
+      toast({ message: err instanceof ApiFailure ? err.message : "They could not be saved." });
+    }
+    refresh();
+    await reloadRelations();
+    await load();
+    if (steps === 0) return;
+    const path = (props[0] ?? rels[0])!.path;
+    toast({
+      message: `Accepted ${props.length + rels.length} on ${path.split("/").pop()!.replace(/\.md$/i, "")}'s entry. The unclear ones still wait.`,
+      action: {
+        label: "Undo",
+        run: () =>
+          void (async () => {
+            for (let i = 0; i < steps; i++) await api.undoRelations();
+            refresh();
+            await reloadRelations();
+            await load();
+          })(),
+      },
+    });
+  }
 
   useScope("inbox", pending > 0);
   const press = (act: string) => {
@@ -453,7 +550,7 @@ export function InboxPage() {
             </p>
           )}
           <div className="inbox-tools" role="group" aria-label="Show">
-            {relationCount > 0 && (
+            {relationCount + propCount > 0 && (
               <>
                 <button
                   type="button"
@@ -463,23 +560,49 @@ export function InboxPage() {
                 >
                   All · {pending}
                 </button>
-                <button
-                  type="button"
-                  className="inbox-chip"
-                  aria-pressed={kind === "relations"}
-                  onClick={() => setKind("relations")}
-                >
-                  Relations · {relationCount}
-                </button>
+                {relationCount > 0 && (
+                  <button
+                    type="button"
+                    className="inbox-chip"
+                    aria-pressed={kind === "relations"}
+                    onClick={() => setKind("relations")}
+                  >
+                    Relations · {relationCount}
+                  </button>
+                )}
+                {propCount > 0 && (
+                  <button
+                    type="button"
+                    className="inbox-chip"
+                    aria-pressed={kind === "props"}
+                    onClick={() => setKind("props")}
+                  >
+                    Properties · {propCount}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="inbox-chip"
                   aria-pressed={kind === "fields"}
                   onClick={() => setKind("fields")}
                 >
-                  Dates and types · {pending - relationCount}
+                  Dates and types · {pending - relationCount - propCount}
                 </button>
               </>
+            )}
+            {(propTypes.length > 1 || typeName) && (
+              <select
+                aria-label="Type"
+                value={typeName}
+                onChange={(e) => setTypeName(e.target.value)}
+              >
+                <option value="">Any type</option>
+                {[...new Set([...propTypes, ...(typeName ? [typeName] : [])])].map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             )}
             {folders.length > 1 && (
               <select
@@ -519,6 +642,12 @@ export function InboxPage() {
             .filter((o) => o.operation.op === "add_relation")
             .map((o) => asRel(p, o.operation as RelationOp, o.applies, o.warning));
           const clear = rels.filter(isClear);
+          const props = p.operations
+            .filter((o) => o.operation.op === "set_prop")
+            .map((o) => asProp(p, o.operation as PropOp, o.applies));
+          const clearProps = props.filter(isClearProp);
+          const clearCount = clear.length + clearProps.length;
+          const total = rels.length + props.length;
           return (
             <section key={p.id} className="proposal">
               <div className="proposal-head">
@@ -529,25 +658,36 @@ export function InboxPage() {
                 </h2>
                 <span className="muted">{topFolder(p.path)}</span>
                 <span className="spacer" />
-                {clear.length > 1 && (
+                {clearCount > 1 && (
                   <ActionButton
                     type="button"
                     className="quiet"
-                    title="Leaves out what is not said directly, has no entry, or has a warning"
+                    title="Leaves out what is not said directly, has no entry, is not a choice, or has a warning"
                     onClick={async () => {
-                      await acceptClear(clear);
-                      await load();
+                      if (clearProps.length === 0) {
+                        await acceptClear(clear);
+                        await load();
+                      } else await acceptAllClear(clearProps, clear);
                     }}
                   >
-                    Accept the {clear.length} clear ones
-                    {rels.length > clear.length ? ` of ${rels.length}` : ""}
+                    Accept the {clearCount} clear ones
+                    {total > clearCount ? ` of ${total}` : ""}
                   </ActionButton>
                 )}
               </div>
               <p className="muted">Proposed by the AI from this entry's published text.</p>
               <ul className="changes">
                 {p.operations.map(({ operation: o, applies, warning }) =>
-                  o.op === "add_relation" ? (
+                  o.op === "set_prop" ? (
+                    <li key={o.id} data-op={o.id}>
+                      <ProposedValue
+                        p={asProp(p, o, applies)}
+                        label={o.key}
+                        current={o.id === curId}
+                        onDecided={() => void load()}
+                      />
+                    </li>
+                  ) : o.op === "add_relation" ? (
                     <li key={o.id} data-op={o.id}>
                       <ProposedRelation
                         p={asRel(p, o, applies, warning)}

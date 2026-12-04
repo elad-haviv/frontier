@@ -6,13 +6,16 @@ import {
   setFrontmatterKey,
   setTime,
   setType,
+  splitFrontmatter,
   type TimeItem,
 } from "@frontier/vault";
 import { type FolderFile, FOLDERS, TYPES, type TypesFile, typeNamed } from "@frontier/schema";
 import type { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
 import { useLibraryFile } from "../sync/libraryFile.ts";
+import { api } from "../api.ts";
 import { CustomProperties } from "./CustomProperties.tsx";
+import { type PropProposal, propProposal } from "./ProposedValue.tsx";
 import { useRole } from "./projectContext.ts";
 import { useToast } from "./ui/Toast.tsx";
 
@@ -34,6 +37,8 @@ const LISTS = [
   { key: "aliases", label: "Other names", hint: "Names that also link to this entry" },
   { key: "tags", label: "Tags", hint: "" },
 ] as const;
+
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const UNREADABLE =
   "The properties block at the top of this note cannot be read. Fix it in the text.";
@@ -82,19 +87,42 @@ export function Properties({
   view,
   path,
   focus = 0,
+  focusKey,
 }: {
   view: { current: EditorView | null };
   /** Where the entry is, which says the type its folder gives it. */
   path: string;
   /** Changes when the editor's folded frontmatter line asks for the first field. */
   focus?: number;
+  /** A property whose proposed value to show first, from the entry page's "proposed" (stage 38). */
+  focusKey?: string | undefined;
 }) {
   const [values, setValues] = useState<Loaded | null>(null);
   // The types file says which types and date names there are, and what each type gives (stage 35).
   const typesFile = useLibraryFile(TYPES);
   const schema: TypesFile | null = typesFile.value;
   const folders = useLibraryFile(FOLDERS);
-  const { isOwner } = useRole();
+  const { isOwner, canWrite } = useRole();
+  // Stage 38: what the AI proposes for the entry, read with the entry.
+  const [proposed, setProposed] = useState<{ id: string; ops: PropProposal[] } | null>(null);
+  const loadProposals = () =>
+    void api.entry(path).then(
+      (e) =>
+        setProposed(
+          e.fields.proposalId
+            ? {
+                id: e.fields.proposalId,
+                ops: e.fields.proposed.flatMap((o) =>
+                  o.op === "set_prop"
+                    ? [propProposal(e.fields.proposalId!, path, e.fields.type, o, true)]
+                    : [],
+                ),
+              }
+            : null,
+        ),
+      () => undefined,
+    );
+  useEffect(loadProposals, [path]);
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
@@ -188,6 +216,14 @@ export function Properties({
   useEffect(() => {
     if (focus > 0 && values) box.current?.querySelector<HTMLElement>("input, select")?.focus();
   }, [focus, values === null]);
+  // Opened from a proposed value on the entry's page: that value is the first thing focused.
+  useEffect(() => {
+    if (!focusKey || !proposed) return;
+    const row = [...(box.current?.querySelectorAll<HTMLElement>(".given-prop") ?? [])].find(
+      (r) => r.dataset.key?.toLowerCase() === focusKey.toLowerCase(),
+    );
+    row?.querySelector<HTMLElement>(".pv-value, input, select")?.focus();
+  }, [focusKey, proposed]);
 
   return (
     <section ref={box} className="props" aria-label="Properties">
@@ -322,6 +358,18 @@ export function Properties({
             write={write}
             type={type}
             onGiveToType={isOwner ? giveToType : undefined}
+            proposed={{
+              path,
+              // A sentence no longer in the text is not offered here; the inbox can dismiss it.
+              list: (proposed?.ops ?? []).filter((p) =>
+                collapse(splitFrontmatter(view.current?.state.doc.toString() ?? "").body).includes(
+                  collapse(p.quote),
+                ),
+              ),
+              canDecide: canWrite,
+              markIn: ".cm-content",
+              onChanged: loadProposals,
+            }}
           />
         </>
       )}

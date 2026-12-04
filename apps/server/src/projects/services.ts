@@ -9,7 +9,14 @@
  * first project's `state/`, which the server's own files share.
  */
 import { join } from "node:path";
-import { type BiomesFile, kindsOf, type ProjectRecord, type TreesFile } from "@frontier/schema";
+import {
+  type BiomesFile,
+  kindsOf,
+  type ProjectRecord,
+  type TreesFile,
+  typeNamed,
+} from "@frontier/schema";
+import { readFields, typeFromFolder } from "@frontier/vault";
 import { relationWarning } from "../ai/relationProposals.js";
 import { collectRelations } from "../relations/collect.js";
 import type { AiProvider } from "../ai/provider.js";
@@ -333,6 +340,9 @@ export async function buildServices(
     // Stage 33: the kinds of relation, and the relations already written, drafts included.
     kinds: () => relationKinds(),
     written: () => writtenRelations(),
+    // Stage 38: the entry's type's properties, from its text as the author sees it.
+    typeOf: (path, text) => typeLineOf(path, text),
+    textOf: (path) => changer.text(path),
   });
   const quarantine = new Quarantine({
     stateDir,
@@ -414,6 +424,12 @@ export async function buildServices(
       index.schema,
     );
   const types = new TypeStore({ index, drafts, files: libraryFiles, changer });
+  /** The type line an entry has: its own type, or its folder's (stage 38). */
+  const typeLineOf = (path: string, text: string) =>
+    typeNamed(types.file(), readFields(text).type ?? typeFromFolder(index.schema, path));
+  proposals.typeNameOf = (path, text) => typeLineOf(path, text)?.name ?? null;
+  proposals.propOf = (path, text, key) =>
+    typeLineOf(path, text)?.props.find((p) => p.key.toLowerCase() === key.toLowerCase());
   const folders = new FolderStore({ index, git, drafts, files: libraryFiles, changer });
   const discoverer = new Discoverer({
     stateDir,
