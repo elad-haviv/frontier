@@ -5,7 +5,7 @@
  */
 import { type PixelBuffer, type Vec3, flatScale, globeRadius } from "../../../wizard/index.ts";
 import { type Camera, type MapMode, project, trace } from "../mapDraw.ts";
-import { type LabelBox, accentColour, chooseLabels } from "../features/mapPins.ts";
+import { type LabelBox, accentColour } from "../features/mapPins.ts";
 
 export interface CivLabel {
   id: string;
@@ -107,6 +107,40 @@ export function hatchPeople(target: PixelBuffer, mask: PixelBuffer, unit: number
   }
 }
 
+const clashes = (a: LabelBox, b: LabelBox): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Where each name of a territory goes. Best first, a name stays on its spot if nothing is there; if
+ * a pin, a name already written or something over the map is, it is nudged (sideways by up to
+ * half a width, up or down by up to four lines) to the nearest spot that is clear, and is left out only
+ * if there is none. `marks` are the pins' marks, `taken` what is already written or lies over the
+ * map. Gives the shift of each name that is written, and its box.
+ */
+export function placeNames(
+  spots: readonly LabelBox[],
+  marks: readonly LabelBox[],
+  taken: readonly LabelBox[],
+): Map<string, { dx: number; dy: number; box: LabelBox }> {
+  const out = new Map<string, { dx: number; dy: number; box: LabelBox }>();
+  const placed: LabelBox[] = [...taken];
+  for (const s of [...spots].sort((a, b) => a.rank - b.rank)) {
+    // Up to half a width sideways and up to four lines up or down: a name stays on its land.
+    const tries: [number, number][] = [];
+    for (const j of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8])
+      for (const k of [0, 1, -1, 2, -2]) tries.push([k * 0.25 * s.w, j * 0.5 * s.h]);
+    tries.sort((a, b) => Math.hypot(a[0] / 2, a[1]) - Math.hypot(b[0] / 2, b[1]));
+    for (const [dx, dy] of tries) {
+      const box = { ...s, x: s.x + dx, y: s.y + dy };
+      if (marks.some((m) => clashes(box, m)) || placed.some((t) => clashes(box, t))) continue;
+      placed.push(box);
+      out.set(s.id, { dx, dy, box });
+      break;
+    }
+  }
+  return out;
+}
+
 const closed = (ring: Vec3[]): Vec3[] => (ring.length > 0 ? [...ring, ring[0]!] : ring);
 
 const EVENT_COLOUR = { 1: "#8fb4d8", 2: "#f0b64a", 3: "#e0553c" } as const;
@@ -122,6 +156,8 @@ export function drawCiv(
   unit: number,
   avoid: readonly LabelBox[] = [],
   haloFor: "dark" | "light" = "dark",
+  /** The pins' marks: a name is moved off them, never written over one. */
+  marks: readonly LabelBox[] = [],
 ): LabelBox[] {
   ctx.save();
   ctx.lineCap = "round";
@@ -233,25 +269,19 @@ export function drawCiv(
       rank: l.rank,
     });
   }
-  if (pill)
-    boxes.push({
-      id: "event-title",
-      x: pill.x,
-      y: pill.y,
-      w: pill.w,
-      h: pill.h,
-      rank: -1,
-      must: true,
-    });
-  const chosen = chooseLabels(boxes, 1, avoid);
-  for (const id of chosen) {
+  const pillBox: LabelBox[] = pill
+    ? [{ id: "event-title", x: pill.x, y: pill.y, w: pill.w, h: pill.h, rank: -1, must: true }]
+    : [];
+  // The names are moved off the pins' marks, and off the event's title, which wins.
+  const placed = placeNames(boxes, marks, [...avoid, ...pillBox]);
+  for (const [id, at] of placed) {
     const t = spots.get(id);
     if (!t) continue;
     ctx.lineWidth = 3 * unit;
     ctx.strokeStyle = "rgb(14 12 10 / 0.6)";
-    ctx.strokeText(t.text, t.x, t.y);
+    ctx.strokeText(t.text, t.x + at.dx, t.y + at.dy);
     ctx.fillStyle = "rgb(251 246 234 / 0.85)";
-    ctx.fillText(t.text, t.x, t.y);
+    ctx.fillText(t.text, t.x + at.dx, t.y + at.dy);
   }
   if ("letterSpacing" in withSpacing) withSpacing.letterSpacing = "0px";
 
@@ -288,5 +318,5 @@ export function drawCiv(
     ctx.fillText(pill.text, pill.x + pill.w / 2, pill.y + pill.h / 2);
   }
   ctx.restore();
-  return boxes.filter((b) => chosen.has(b.id));
+  return [...pillBox, ...[...placed.values()].map((p) => p.box)];
 }
