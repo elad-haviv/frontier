@@ -75,7 +75,8 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
 
   const stagesKey = stages.map((s) => `${s.id}:${s.status}`).join(",");
   useEffect(() => {
-    if (phase !== "ready" || busy) return;
+    // A moon's surface is not checked this round: the rules are written for a planet.
+    if (phase !== "ready" || busy || state.body !== null) return;
     let stop = false;
     const wait = setTimeout(async () => {
       setRunning(true);
@@ -128,7 +129,7 @@ export function useAuditRun(state: SessionState, work: ProjectWork | null): Audi
       clearTimeout(wait);
     };
     // The inputs and the maps are what the rules read; the frame's version changes when a map does.
-  }, [inputs, frame?.version, stagesKey, busy, phase, again, work]);
+  }, [inputs, frame?.version, stagesKey, busy, phase, again, work, state.body]);
 
   const rerun = useCallback(() => {
     entries.current = { round: -1, known: new Map() };

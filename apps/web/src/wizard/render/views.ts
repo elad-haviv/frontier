@@ -8,6 +8,7 @@
  */
 import { BIOME_KINDS } from "@frontier/schema";
 import type { Grid, Raster } from "../core/grid.ts";
+import { type AirlessInfo, airlessCells } from "./airless.ts";
 import { clamp, smoothstep } from "../core/util.ts";
 import { snowCover } from "../stages/ice.ts";
 import { type SpeciesKind, SPECIES_RGB, isRangeLayer } from "../stages/lifeIds.ts";
@@ -62,6 +63,8 @@ export interface RenderWorld {
   raster(layerId: string): Raster | undefined;
   /** Sea level in the same metres as `height.v0`. */
   seaLevelM: number;
+  /** A world with no air (a moon's surface): drawn bare, with no sea, snow or plants. */
+  airless?: AirlessInfo | undefined;
 }
 
 export interface ViewOptions {
@@ -84,8 +87,9 @@ export function worldOf(
   grid: Grid,
   rasters: Readonly<Record<string, Raster | undefined>>,
   seaLevelM = 0,
+  airless?: AirlessInfo,
 ): RenderWorld {
-  return { grid, seaLevelM, raster: (id) => rasters[id] };
+  return { grid, seaLevelM, raster: (id) => rasters[id], ...(airless ? { airless } : {}) };
 }
 
 export interface ViewDef {
@@ -941,6 +945,7 @@ export function colourCells(
   world: RenderWorld,
   opts: ViewOptions = { month: "year" },
 ): Uint8ClampedArray {
+  if (world.airless) return airlessCells(view, world, opts, shade);
   switch (view) {
     case "satellite":
       return satellite(world, opts);

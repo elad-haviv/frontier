@@ -138,6 +138,12 @@ export interface StageDef {
    */
   skipWhen?(inputs: WorldInputs): boolean;
   /**
+   * Set on a stage that does not apply to the body being built (a moon has no rain, so no Water): the
+   * reason, in plain words. Such a stage is never built, runs of everything pass it by, and the panel
+   * lists it dashed with this reason. Stages that read it do without it (a moon's own stage set).
+   */
+  unavailable?: string;
+  /**
    * The slice of the inputs this stage reads: its own settings and any planet values or events
    * it uses. It is hashed, so list everything that should make the stage stale and nothing else.
    * (The world seed, the stage's edits and its dependencies are added automatically.)

@@ -21,10 +21,13 @@ import {
   latLonToVec,
   VIEW_IDS,
   makeGrid,
+  airlessOf,
   platesSettingsSchema,
   worldOf,
 } from "../../wizard/index.ts";
 import { createEngine } from "../../wizard/engine/index.ts";
+import { moonSurfaceOf, roundMoonsOf } from "../../wizard/moon/surface.ts";
+import { MOON_CONTROLS, MOON_STAGE_ABOUT, MoonCard } from "./moon/MoonUi.tsx";
 import { PlanetCard } from "./PlanetCard.tsx";
 import { AuditHost, type GoRef } from "./audit/AuditHost.tsx";
 import type { Where } from "../../wizard/audit/index.ts";
@@ -102,7 +105,7 @@ import {
   useFeaturePins,
 } from "./features/index.tsx";
 import { loadPicture } from "./tools/importPicture.ts";
-import { WizardSession, hasManualWork } from "./session.ts";
+import { type SessionState, WizardSession, hasManualWork } from "./session.ts";
 import { useLayout } from "./useLayout.ts";
 import { SystemScreen } from "./system/SystemScreen.tsx";
 import { SpaceScreen } from "./space/SpaceScreen.tsx";
@@ -155,6 +158,7 @@ import {
   chainLabel,
   layerChoices,
   monthLabel,
+  moonChoices,
   staleChain,
   staleCount,
   stepMonth,
@@ -193,6 +197,7 @@ export function WizardPage() {
       worldId: id,
       api: work.api,
       engine: createEngine(),
+      moonEngine: () => createEngine({ body: "moon" }),
       loadImport: (ref) => loadPicture(ref, work.ref.slug),
     });
     setSession(s);
@@ -263,7 +268,66 @@ function Menu({
   );
 }
 
+/**
+ * The breadcrumb's name of this body, which with moons that can be opened becomes a switcher
+ * between the planet and its moons. With none it is the plain link to the planet card it always was.
+ */
+function BodySwitcher({
+  state,
+  onPick,
+  onCard,
+}: {
+  state: SessionState;
+  onPick: (moonId: string | null) => void;
+  onCard: () => void;
+}) {
+  const moons = useMemo(() => roundMoonsOf(state.home), [state.home]);
+  const here = state.body ? (moons.find((m) => m.id === state.body)?.label ?? "Moon") : state.name;
+  if (moons.length === 0 && !state.body) {
+    return (
+      <button type="button" className="ww-crumb" title="Open the planet card" onClick={onCard}>
+        {state.name}
+      </button>
+    );
+  }
+  return (
+    <Menu label={here} direction="down" className="ww-moon-switch">
+      {(close) => (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            aria-current={state.body === null ? "true" : undefined}
+            onClick={() => {
+              close();
+              onPick(null);
+            }}
+          >
+            {state.name} (planet)
+          </button>
+          {moons.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="menuitem"
+              aria-current={state.body === m.id ? "true" : undefined}
+              onClick={() => {
+                close();
+                onPick(m.id);
+              }}
+            >
+              {m.label} (moon of {m.hostLabel})
+            </button>
+          ))}
+        </>
+      )}
+    </Menu>
+  );
+}
+
 const OVERLAYS = ["rivers", "wind", "graticule", "features", "routes"] as const;
+/** What a moon's surface can draw over the map: no rivers, wind or routes without air and people. */
+const MOON_OVERLAYS = ["graticule", "features"] as const;
 const OVERLAY_NAMES = {
   rivers: "Rivers",
   wind: "Wind arrows",
@@ -315,6 +379,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
           : levelParam === "site"
             ? "site"
             : "surface";
+  // A moon's surface is the surface level with `?moon=<id>`: the planet is the one without.
+  const moonParam = level === "surface" ? params.get("moon") : null;
   const regionId = params.get("region") ?? "";
   const siteId = params.get("site") ?? "";
   const setLevel = (l: "surface" | "system" | "space") =>
@@ -381,7 +447,33 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
 
   useScope("world");
 
+  // The address says which body is open: the session follows it (and the address is cleared when
+  // the moon cannot be opened, so a link to a moon that is gone lands on the planet).
+  useEffect(() => {
+    if (state.phase !== "ready" || session.getState().body === moonParam) return;
+    void session.setBody(moonParam).then((ok) => {
+      if (!ok && moonParam) setParams({}, { replace: true });
+    });
+    // The address is what drives it; the session's own state is read when it runs.
+  }, [moonParam, state.phase]);
+  // A different body starts on its first stage and layer: what was open may not exist there.
+  const bodyBefore = useRef(state.body);
+  useEffect(() => {
+    if (bodyBefore.current === state.body) return;
+    bodyBefore.current = state.body;
+    setSelected("crust");
+    setView("satellite");
+    setTool(null);
+    setMonth(0);
+  }, [state.body]);
+
   const { inputs, stages, frame, compare, busy, refining } = state;
+  // Whether a moon's surface is open, and what it is built from (see wizard/moon/surface.ts).
+  const moonId = state.body;
+  const surface = useMemo(() => {
+    const status = moonId ? moonSurfaceOf(state.home, moonId) : null;
+    return status?.ok ? status.surface : null;
+  }, [state.home, moonId]);
   const tools = useTools();
   const { paint, lockMask } = useMapPaint(session, state, selected, setView);
   const seaM = state.liveSeaM ?? inputs.planet.seaLevelM;
@@ -567,7 +659,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     delete rasters["erosion.height"];
     return { ...frame, rasters };
   }, [frame, erosionStale]);
-  const world = worldOf(makeGrid(shown?.n ?? 32), shown?.rasters ?? {}, seaM);
+  const airless = useMemo(
+    () => (shown?.body === "moon" ? airlessOf(shown.rasters) : undefined),
+    [shown],
+  );
+  const world = worldOf(makeGrid(shown?.n ?? 32), shown?.rasters ?? {}, seaM, airless);
   // While the full-size run is on its way the peoples and the species are a sketch: no names, no
   // list, nothing to pick (see `isSketch`).
   const sketch = isSketch(state);
@@ -771,7 +867,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     if (hasPlates && !hadPlates.current && selected === "plates") setView("plates");
     hadPlates.current = hasPlates;
   }, [hasPlates]);
-  const choices = layerChoices(world, stages, platesOff);
+  const allChoices = layerChoices(world, stages, platesOff);
+  const choices = moonId ? moonChoices(allChoices) : allChoices;
   const monthsReady = !!frame?.rasters["climate.temp.01"];
   const monthsOff = monthsReady ? null : "Run Climate to see the months.";
 
@@ -1006,6 +1103,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     );
   }
 
+  // The body the address names is being opened (or put away): nothing else is drawn until it is.
+  if (state.body !== moonParam) {
+    return <Progress label={moonParam ? "Opening the moon" : "Opening the world"} />;
+  }
+
   if (level === "region" && regionById(inputs, regionId)) {
     return (
       <RegionScreen
@@ -1073,6 +1175,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
         startStage={params.get("stage")}
         startRef={params.get("ref")}
         onSurface={() => setLevel("surface")}
+        onOpenMoon={(id) => session.makeMoonWorld(id).then((ok) => ok && setParams({ moon: id }))}
         onSpace={() => {
           // Back from another star's system: the Neighbourhood, with that star still picked.
           const star = params.get("star");
@@ -1090,7 +1193,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
 
   const fresh = !stages.some((s) => s.built && s.hasOutputs);
   const stale = staleCount(stages);
-  const Controls = tool || selected === "planet" ? null : CONTROLS[selected];
+  const Controls =
+    tool || selected === "planet" ? null : (moonId ? MOON_CONTROLS : CONTROLS)[selected];
   const ctx = {
     session,
     state,
@@ -1101,7 +1205,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
     phone,
     openSite: (placeId: string) => openSiteOf(placeId),
   };
-  const extensions = wizardExtensions();
+  // Brushes, the quick start, import and the rest are for a planet's surface this round.
+  const extensions = moonId ? [] : wizardExtensions();
   const maps = makeMapsState(state);
 
   async function reroll() {
@@ -1130,7 +1235,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
       phone={phone}
       onSelect={pick}
       onPlanet={() => pick("planet")}
-      cross={cross}
+      cardLabel={moonId ? "Moon card" : "Planet card"}
+      cross={moonId ? [] : cross}
       platesOff={platesOff}
       given={givenStages}
       card={
@@ -1309,18 +1415,20 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               >
                 Run everything
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!maps.ready || working}
-                title={maps.title}
-                onClick={() => {
-                  close();
-                  openMakeMaps();
-                }}
-              >
-                Make maps…
-              </button>
+              {!moonId && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!maps.ready || working}
+                  title={maps.title}
+                  onClick={() => {
+                    close();
+                    openMakeMaps();
+                  }}
+                >
+                  Make maps…
+                </button>
+              )}
             </>
           )}
         </Menu>
@@ -1352,7 +1460,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
 
   const HISTORY_WHY =
     "Places and rivers are from today's world, so they are hidden while you look back in time.";
-  const overlayItems = OVERLAYS.map((k) => {
+  const overlayItems = (moonId ? MOON_OVERLAYS : OVERLAYS).map((k) => {
     const gone = looksBack && (k === "rivers" || k === "features" || k === "routes");
     return {
       id: k,
@@ -1370,7 +1478,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
   const showHow = fresh && !picked;
   // The sea-level column matters on Land and sea and on Heights. On a phone it takes room the
   // other stages need, so there it gives way to a button.
-  const seaShown = (!phone || selected === "crust" || selected === "height") && view !== "plates";
+  const seaShown =
+    !moonId && (!phone || selected === "crust" || selected === "height") && view !== "plates";
 
   const tectBar = tectTime ? (
     <TectonicsBar
@@ -1484,14 +1593,11 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   </button>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    className="ww-crumb"
-                    title="Open the planet card"
-                    onClick={() => pick("planet")}
-                  >
-                    {state.name}
-                  </button>
+                  <BodySwitcher
+                    state={state}
+                    onPick={(id) => setParams(id ? { moon: id } : {})}
+                    onCard={() => pick("planet")}
+                  />
                 </li>
                 <li>
                   <b aria-current="page">Surface</b>
@@ -1500,8 +1606,21 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
             </nav>
           )}
           <div className="ww-title">
-            <NameField name={state.name} onCommit={(n) => void session.rename(n)} />
+            {moonId ? (
+              <h1 className="ww-name ww-name-fixed" data-testid="moon-name">
+                {inputs.name}
+              </h1>
+            ) : (
+              <NameField name={state.name} onCommit={(n) => void session.rename(n)} />
+            )}
             <div className="ww-head-row">
+              {phone && (
+                <BodySwitcher
+                  state={state}
+                  onPick={(id) => setParams(id ? { moon: id } : {})}
+                  onCard={() => pick("planet")}
+                />
+              )}
               <div className="ww-seed">
                 <span>
                   Seed <b>{inputs.seed}</b>
@@ -1517,27 +1636,29 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <Icon icon={Dices} size="md" />
                   {phone && <span>Random</span>}
                 </button>
-                <button
-                  type="button"
-                  className={phone ? "ww-icon" : "ww-ghost ww-browse-seeds"}
-                  aria-label="Browse seeds…"
-                  title="Browse seeds"
-                  disabled={working}
-                  onClick={() => setTools({ browsing: true })}
-                >
-                  {phone ? <Icon icon={LayoutGrid} size="md" /> : "Browse seeds…"}
-                </button>
+                {!moonId && (
+                  <button
+                    type="button"
+                    className={phone ? "ww-icon" : "ww-ghost ww-browse-seeds"}
+                    aria-label="Browse seeds…"
+                    title="Browse seeds"
+                    disabled={working}
+                    onClick={() => setTools({ browsing: true })}
+                  >
+                    {phone ? <Icon icon={LayoutGrid} size="md" /> : "Browse seeds…"}
+                  </button>
+                )}
                 {!phone && (
                   <button
                     type="button"
                     className="ww-ghost ww-planet-header"
-                    title="Open the planet card"
+                    title={moonId ? "Open the moon card" : "Open the planet card"}
                     onClick={() => pick("planet")}
                   >
-                    Planet card
+                    {moonId ? "Moon card" : "Planet card"}
                   </button>
                 )}
-                {phone ? (
+                {moonId ? null : phone ? (
                   <MakeMapsDialog session={session} state={state} />
                 ) : (
                   <MakeMaps session={session} state={state} />
@@ -1567,7 +1688,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <Icon icon={Redo2} size="sm" />
                 </button>
               </div>
-              {!phone && <LintBadge surface />}
+              {!phone && !moonId && <LintBadge surface />}
             </div>
             <SaveLine session={session} />
           </div>
@@ -1624,7 +1745,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
             </div>
 
             {phone && <MarkersSheet m={markers} />}
-            {phone && <MapCornerBadge />}
+            {phone && !moonId && <MapCornerBadge />}
             <MapView
               markerSet={markers.draw}
               onPlacesSeen={setPlacesSeen}
@@ -1687,12 +1808,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   <p id="ww-plates-summary" className="ww-sr">
                     {platesSummary}
                   </p>
-                  {selected === "plates" && (
-                    <PlateChip
-                      plate={openPlate}
-                      name={openPlateName}
-                    />
-                  )}
+                  {selected === "plates" && <PlateChip plate={openPlate} name={openPlateName} />}
                 </>
               )}
               {!compare && frame && (
@@ -1717,6 +1833,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                       : {}),
                   }}
                   plates={platesKey}
+                  airless={airless}
                   places={
                     markers.draw && shownOverlays.features
                       ? { draw: markers.draw, seen: placesSeen }
@@ -1756,6 +1873,7 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                 />
               ) : (
                 phone &&
+                !moonId &&
                 view !== "plates" && (
                   <SeaButton
                     value={seaM}
@@ -1776,10 +1894,18 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                     : "Preview, coarse"}
                 </span>
               )}
-              {fresh && !working && !tools.quickDismissed && (
+              {fresh && !working && !tools.quickDismissed && !moonId && (
                 <QuickStart session={session} state={state} />
               )}
-              {fresh && !working && tools.quickDismissed && (
+              {fresh && !working && moonId && (
+                <div className="ww-empty" data-nodrag>
+                  <p>
+                    <b>A moon not built yet.</b> Build its surface in one go and then change what
+                    you like.
+                  </p>
+                </div>
+              )}
+              {fresh && !working && !moonId && tools.quickDismissed && (
                 <div className="ww-empty" data-nodrag>
                   <p>
                     <b>An empty world.</b> Build it in one go and then change what you like, or run
@@ -1963,6 +2089,8 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
               />
             ) : showHow && selected !== "planet" ? (
               <HowItWorks seed={inputs.seed} />
+            ) : selected === "planet" && surface ? (
+              <MoonCard surface={surface} onOpenSystem={() => setLevel("system")} />
             ) : selected === "planet" ? (
               <section className="ww-controls" aria-labelledby="ww-ctl-h">
                 <h2 id="ww-ctl-h" ref={heading} tabIndex={-1}>
@@ -1985,10 +2113,12 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                   >
                     {selectedRow.number}. {selectedRow.title}
                   </h2>
-                  {STAGE_SUB[selectedRow.id] && (
+                  {!moonId && STAGE_SUB[selectedRow.id] && (
                     <p className="ww-sub">{STAGE_SUB[selectedRow.id]}</p>
                   )}
-                  <p className="ww-hint">{STAGE_ABOUT[selectedRow.id]}</p>
+                  <p className="ww-hint">
+                    {(moonId ? MOON_STAGE_ABOUT : STAGE_ABOUT)[selectedRow.id]}
+                  </p>
                   {selectedRow.status === "stale" && selectedRow.reason && (
                     <p className="ww-stale-note">Out of date. {selectedRow.reason}.</p>
                   )}
@@ -2006,12 +2136,14 @@ function WizardScreens({ session, goRef }: { session: WizardSession; goRef: GoRe
                       onUnlock={() => selectedRow && void session.toggleLock(selectedRow.id)}
                     />
                   )}
-                  <Check
-                    label="Myth mode (physics limits off)"
-                    checked={inputs.mythMode}
-                    note="Lets mountains and worlds break the rules of physics. The same switch is on the planet card."
-                    onChange={(v) => edit("Myth mode", (d) => void (d.mythMode = v))}
-                  />
+                  {!moonId && (
+                    <Check
+                      label="Myth mode (physics limits off)"
+                      checked={inputs.mythMode}
+                      note="Lets mountains and worlds break the rules of physics. The same switch is on the planet card."
+                      onChange={(v) => edit("Myth mode", (d) => void (d.mythMode = v))}
+                    />
+                  )}
                 </section>
               )
             )}

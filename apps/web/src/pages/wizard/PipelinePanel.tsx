@@ -124,7 +124,10 @@ export function PipelinePanel({
   platesOff,
   given,
   card,
+  cardLabel = "Planet card",
 }: {
+  /** What the button that opens the body's card says ("Moon card" on a moon). */
+  cardLabel?: string;
   /** Stages the author brought (adopting a world): given, or worked out from a given. */
   given?: ReadonlyMap<string, "given" | "inferred">;
   /** The card that lists everything the author brought (adopted worlds only). */
@@ -172,19 +175,38 @@ export function PipelinePanel({
     </button>
   );
 
-  const laterRow = (s: StageRow) => (
-    <li key={s.id} className="ww-stage is-later" title="Comes in a later version">
+  // A stage that does not apply to this world (a moon has no rivers) says why, in plain words.
+  const notHere = (s: StageRow) => (
+    <li key={s.id} className="ww-stage is-unavailable" data-unavailable={s.id}>
       <span className="ww-stage-pick" aria-disabled="true">
         <b className="ww-num" aria-hidden="true">
           {s.number}
         </b>
         <span className="ww-stage-title">{s.title}</span>
         <span className="ww-chip is-later">
-          <span className="ww-chip-word">Coming later</span>
+          <span className="ww-chip-word">Not for this world</span>
         </span>
+        <span className="ww-why">{s.unavailable}</span>
       </span>
     </li>
   );
+
+  const laterRow = (s: StageRow) =>
+    s.unavailable ? (
+      notHere(s)
+    ) : (
+      <li key={s.id} className="ww-stage is-later" title="Comes in a later version">
+        <span className="ww-stage-pick" aria-disabled="true">
+          <b className="ww-num" aria-hidden="true">
+            {s.number}
+          </b>
+          <span className="ww-stage-title">{s.title}</span>
+          <span className="ww-chip is-later">
+            <span className="ww-chip-word">Coming later</span>
+          </span>
+        </span>
+      </li>
+    );
 
   if (phone) {
     return (
@@ -219,22 +241,33 @@ export function PipelinePanel({
             </li>
           ))}
           {/* Still listed, for a screen reader, so the pipeline reads whole. */}
-          {later.map((s) => (
-            <li
-              key={s.id}
-              className="ww-stage is-later ww-sr-text"
-              title="Comes in a later version"
-            >
-              {s.number} {s.title}, coming later
-              <span className="ww-chip is-later">Coming later</span>
-            </li>
-          ))}
+          {later
+            .filter((s) => !s.unavailable)
+            .map((s) => (
+              <li
+                key={s.id}
+                className="ww-stage is-later ww-sr-text"
+                title="Comes in a later version"
+              >
+                {s.number} {s.title}, coming later
+                <span className="ww-chip is-later">Coming later</span>
+              </li>
+            ))}
         </ol>
+        {later.some((s) => s.unavailable) && (
+          <ul className="ww-not-here" aria-label="Stages that are not for this world">
+            {later.filter((s) => s.unavailable).map(notHere)}
+          </ul>
+        )}
         <div className="ww-dots-foot">
           <StatusFold showOff={!!platesOff} />
-          {later.length > 0 && <span className="ww-later-count">+{later.length} later</span>}
+          {later.some((s) => !s.unavailable) && (
+            <span className="ww-later-count">
+              +{later.filter((s) => !s.unavailable).length} later
+            </span>
+          )}
           <button type="button" className="ww-ghost ww-planet-button" onClick={onPlanet}>
-            Planet card
+            {cardLabel}
           </button>
         </div>
         {cross && <CrossLayers rows={cross} phone />}

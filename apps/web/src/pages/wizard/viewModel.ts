@@ -9,6 +9,8 @@ import {
   snowShare,
 } from "../../wizard/stages/ice.ts";
 import {
+  AIRLESS_VIEWS,
+  AIRLESS_VIEW_TITLES,
   type RenderWorld,
   type StageId,
   type StageStatus,
@@ -110,6 +112,8 @@ export const STAGE_SUB: Partial<Record<StageId, string>> = {
 export interface LayerChoice {
   id: ViewId;
   title: string;
+  /** Where the switcher puts it, when the world has its own groups (a moon's surface). */
+  group?: string;
   /** Why it cannot be shown yet, or null when it can. */
   disabled: string | null;
 }
@@ -125,6 +129,13 @@ export const LAYER_GROUPS: readonly { title: string; ids: readonly ViewId[] }[] 
 export function groupLayers(
   choices: readonly LayerChoice[],
 ): { title: string; items: LayerChoice[] }[] {
+  if (choices.some((c) => c.group)) {
+    const titles = [...new Set(choices.map((c) => c.group ?? "Layers"))];
+    return titles.map((t) => ({
+      title: t,
+      items: choices.filter((c) => (c.group ?? "Layers") === t),
+    }));
+  }
   const placed = new Set<ViewId>(LAYER_GROUPS.flatMap((g) => g.ids));
   return LAYER_GROUPS.map((g, k) => ({
     title: g.title,
@@ -160,6 +171,24 @@ export function layerChoices(
       title: v.title,
       disabled: names ? `Run ${names} first.` : "Nothing to show yet.",
     };
+  });
+}
+
+/**
+ * The layers a moon's surface has, under its own names and groups (the rest are for a world with
+ * air and water): Satellite, Ground and Height, then Heat and cold.
+ */
+export function moonChoices(choices: readonly LayerChoice[]): LayerChoice[] {
+  return AIRLESS_VIEWS.flatMap((id) => {
+    const c = choices.find((x) => x.id === id);
+    if (!c) return [];
+    return [
+      {
+        ...c,
+        title: AIRLESS_VIEW_TITLES[id] ?? c.title,
+        group: id === "temperature" ? "Heat" : "Ground",
+      },
+    ];
   });
 }
 

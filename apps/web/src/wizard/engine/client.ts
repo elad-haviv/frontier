@@ -73,6 +73,8 @@ export interface WizardEngine {
 export interface EngineOptions {
   /** "auto" (default) uses a Worker when there is one. */
   mode?: "auto" | "worker" | "inline";
+  /** "moon": an engine that builds a moon's surface, with the moon's own set of stages. */
+  body?: "moon";
 }
 
 interface Transport {
@@ -108,7 +110,7 @@ export function createEngine(options: EngineOptions = {}): WizardEngine {
 
   function inline(): Transport {
     mode = "inline";
-    const host = new EngineHost({ copy: false });
+    const host = new EngineHost({ copy: false, ...(options.body ? { body: options.body } : {}) });
     return {
       // A turn later, as a worker would answer, so callers see the same ordering.
       post: (m) => queueMicrotask(() => host.receive(m, onReply)),
@@ -117,7 +119,11 @@ export function createEngine(options: EngineOptions = {}): WizardEngine {
   }
 
   function worker(): Transport {
-    const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./worker.ts", import.meta.url), {
+      // The name says which pipeline the worker builds ("moon", see worker.ts).
+      name: options.body ?? "",
+      type: "module",
+    });
     mode = "worker";
     w.onmessage = (e: MessageEvent<Reply>) => onReply(e.data);
     // A worker that cannot load or crashes: what was asked of it fails, and the next request runs

@@ -4,7 +4,7 @@
  */
 import { ChevronDown, ChevronUp, Pause, Play } from "lucide-react";
 import { type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
-import { type ViewId, legendOf } from "../../wizard/index.ts";
+import { type AirlessInfo, type ViewId, airlessLegend, legendOf } from "../../wizard/index.ts";
 import { LIFE_MAPS, type SpeciesKind } from "../../wizard/stages/lifeIds.ts";
 import { RESOURCE_IDS, RESOURCE_NAMES, type ResourceId } from "../../wizard/stages/resourceIds.ts";
 import type { CivMap } from "../../wizard/render/civ.ts";
@@ -282,7 +282,10 @@ export function Legend({
   onPickEntry,
   plates,
   places,
+  airless,
 }: {
+  /** A world with no air (a moon): its own key for the layers it has. */
+  airless?: AirlessInfo | undefined;
   /** With a marker set: the set and what the map drew of the places, for the "Places" part of the key. */
   places?: { draw: MarkerDraw; seen: PlacesSeen } | undefined;
   /** The Plates layer's key: the length of each kind of boundary in the frame, and whether it has hot spots. */
@@ -314,16 +317,18 @@ export function Legend({
   // On a phone the legend starts folded to its title, so it does not hide the map.
   const [open, setOpen] = useState(() => window.innerWidth >= 640);
   const asSketch = sketch === true && view === "civ";
-  const legend = legendOf(view, {
-    seaLevelM: seaM,
-    month: month === 0 ? "year" : month,
-    ...(resource ? { resource } : {}),
-    ...(life ? { life: life.layer } : {}),
-    ...(life?.name ? { lifeName: life.name } : {}),
-    ...(life?.role ? { lifeRole: life.role } : {}),
-    ...(civ ? { civ: asSketch ? { map: civ.map, when: civ.when } : civ } : {}),
-    ...(plates ? { plates } : {}),
-  });
+  const legend = airless
+    ? airlessLegend(view, airless, month === 0 ? "year" : month)
+    : legendOf(view, {
+        seaLevelM: seaM,
+        month: month === 0 ? "year" : month,
+        ...(resource ? { resource } : {}),
+        ...(life ? { life: life.layer } : {}),
+        ...(life?.name ? { lifeName: life.name } : {}),
+        ...(life?.role ? { lifeRole: life.role } : {}),
+        ...(civ ? { civ: asSketch ? { map: civ.map, when: civ.when } : civ } : {}),
+        ...(plates ? { plates } : {}),
+      });
   const stops =
     legend.kind === "categories"
       ? legend.stops.map((st) => ({

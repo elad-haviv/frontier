@@ -112,6 +112,8 @@ interface ScreenProps {
   state: SessionState;
   /** Back to the surface level. */
   onSurface: () => void;
+  /** Opens a moon of this system as a world of its own (its surface level). */
+  onOpenMoon?: (moonId: string) => void | Promise<unknown>;
   /** Up to the space level. */
   onSpace: () => void;
   /** To the space level's sky chart, to edit the constellations. */
@@ -274,6 +276,7 @@ function SystemBody({
   session,
   state,
   onSurface,
+  onOpenMoon,
   onSpace,
   onEditSky,
   onOpenCard,
@@ -1079,6 +1082,14 @@ function SystemBody({
                 }}
                 change={change}
                 simple={simple}
+                surface={
+                  onOpenMoon
+                    ? {
+                        has: (id) => !!inputs.moonWorlds?.[id],
+                        open: (id) => void onOpenMoon(id),
+                      }
+                    : undefined
+                }
               />
             ) : stage === "small" ? (
               <SmallPanel

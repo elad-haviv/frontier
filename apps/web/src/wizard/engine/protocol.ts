@@ -43,6 +43,8 @@ export interface StageRow {
   optional?: boolean;
   /** An optional stage that is switched off: runs of everything pass it by. */
   off?: boolean;
+  /** Why the stage does not apply to this body (a moon has no rain): listed dashed, never built. */
+  unavailable?: string;
 }
 
 /** What the engine knows about the world: the panel's rows and a signature of the data behind them. */
@@ -64,6 +66,8 @@ export interface Frame {
   /** Layer id to raster, for every stage that has results (stale ones too: they are the best there is). */
   rasters: Record<string, Raster>;
   features: Feature[];
+  /** Set when the world is a moon's surface (airless): the drawing paints it as bare rock. */
+  body?: "moon";
 }
 
 /** "stages" runs exactly the stages listed in `stages`, in the order given. */

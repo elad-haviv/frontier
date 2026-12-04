@@ -39,6 +39,8 @@ export interface Projection {
   system: WorldInputs["system"];
   events: WorldInputs["events"];
   stages: Partial<WorldInputs["stages"]>;
+  /** A moon's size and day, when this is a moon's surface (left out for a planet, so its record is as it was). */
+  body?: WorldInputs["body"];
 }
 
 export function projectOf(inputs: WorldInputs, stage: StageId): Projection {
@@ -50,6 +52,7 @@ export function projectOf(inputs: WorldInputs, stage: StageId): Projection {
     system: inputs.system,
     events: inputs.events,
     stages: own === undefined ? {} : ({ [stage]: own } as Partial<WorldInputs["stages"]>),
+    ...(inputs.body ? { body: inputs.body } : {}),
   };
 }
 

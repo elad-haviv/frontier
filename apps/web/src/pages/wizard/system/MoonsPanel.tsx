@@ -39,6 +39,7 @@ import {
   toggleStageLock,
 } from "../../../wizard/system/index.ts";
 import { Advanced, Check, Choice, Slider } from "../Fields.tsx";
+import { SurfaceBlock } from "../moon/MoonUi.tsx";
 import { type Change, ColorField, Fact, NumberField, f2 } from "./Parts.tsx";
 
 const days = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
@@ -56,7 +57,10 @@ export function MoonsPanel({
   onPickPlanet,
   change,
   simple,
+  surface,
 }: {
+  /** Opening a moon as a world (the home system's moons only). */
+  surface?: { has: (moonId: string) => boolean; open: (moonId: string) => void } | undefined;
   inputs: WorldInputs;
   system: SystemInputs;
   sources: SystemSources;
@@ -454,6 +458,14 @@ export function MoonsPanel({
               {moonFacts.tideM.toFixed(2)} m on the planet (our Moon: 0.37 m)
             </Fact>
           </dl>
+          {surface && (
+            <SurfaceBlock
+              moon={moon}
+              planetName={planetName}
+              has={surface.has(moon.id)}
+              onOpen={() => surface.open(moon.id)}
+            />
+          )}
           <div className="ws-actions">
             <label className="ww-check">
               <input
@@ -594,9 +606,9 @@ export function MoonsPanel({
         onChange={(v) => change("Myth mode", (_s, d) => void (d.mythMode = v))}
       />
       <p className="ws-hint ws-later" data-testid="moons-later">
-        Coming later: a moon as a world of its own (a surface and a map), tilting a ring against the
-        planet's equator, the day growing longer from tides, and meteors from rings and belts
-        feeding the surface's events.
+        Coming later: air, water and life on a moon's surface, tilting a ring against the planet's
+        equator, the day growing longer from tides, and meteors from rings and belts feeding the
+        surface's events.
       </p>
     </div>
   );
