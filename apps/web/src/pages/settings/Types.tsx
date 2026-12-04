@@ -14,12 +14,15 @@ import {
   TYPES,
   type TypesFile,
   typesFromNames,
+  typeColours,
+  withTypeColour,
 } from "@frontier/schema";
 import { BUILT_IN_SCHEMA } from "@frontier/vault";
 import { Check, ChevronLeft, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, ApiFailure } from "../../api.ts";
 import { useRole } from "../../components/projectContext.ts";
+import { ColourSwatches } from "../../components/ColourSwatches.tsx";
 import { Combobox } from "../../components/ui/Combobox.tsx";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { IconButton } from "../../components/ui/IconButton.tsx";
@@ -698,6 +701,8 @@ function TypeDetail({
             : `${plural(entries, "entry", "entries")}.`}
       </p>
 
+      <TypeColour type={type} file={file} canChange={canChange} onChange={onChange} />
+
       <h4 id={folderLabel}>Folders that give it</h4>
       <div className="types-chips">
         {folders.length === 0 && <span className="muted">No folder.</span>}
@@ -836,6 +841,46 @@ function TypeDetail({
       </div>
       <p className="field-hint">An entry of this type offers these dates, ready to fill.</p>
     </div>
+  );
+}
+
+/**
+ * A type's colour in the graph (stage 37): one of the folder colours, or Automatic, which takes
+ * in list order the first colour no type has chosen.
+ */
+function TypeColour({
+  type,
+  file,
+  canChange,
+  onChange,
+}: {
+  type: TypeLine;
+  file: TypesFile;
+  canChange: boolean;
+  onChange: (fn: (type: TypeLine) => TypeLine) => void;
+}) {
+  const auto = typeColours(file.types).find((t) => t.name === type.name)?.color ?? null;
+  return (
+    <>
+      <h4>Colour</h4>
+      {canChange ? (
+        <ColourSwatches
+          value={type.color}
+          none="Automatic"
+          label={`Colour of ${type.name}`}
+          onChange={(color) => onChange((t) => withTypeColour(t, color))}
+        />
+      ) : (
+        <p className="muted">{type.color ?? "Automatic"}</p>
+      )}
+      <p className="field-hint">
+        {type.color
+          ? `Its entries are ${type.color} in the graph.`
+          : auto
+            ? `Automatic: ${auto} now, the first colour no type has chosen.`
+            : "Automatic: every colour is taken, so its entries are grey in the graph."}
+      </p>
+    </>
   );
 }
 
