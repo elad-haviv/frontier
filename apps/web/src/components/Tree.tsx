@@ -58,6 +58,7 @@ import { useCanWrite } from "./projectContext.ts";
 import { MoveTo } from "./MoveTo.tsx";
 import { stubsIn } from "../keepGoing/homeModel.ts";
 import { useOpenFolders, useRevealDone, useRevealRequest } from "./shell/panels.tsx";
+import { readOwn, writeOwn } from "../personStorage.ts";
 import { folderIcon } from "./tree/folderIcons.ts";
 import {
   entriesUnder,
@@ -82,6 +83,16 @@ import { joinNames } from "../people/model.ts";
 import "../people/People.css";
 
 const SAVE_FIRST = "Save a version first";
+/** Where this device keeps which library folders are open, for the person and the project. */
+const OPEN_FOLDERS = "openFolders";
+
+/** A kept map of row ids to open or closed, or null if what was kept is not one. */
+function validOpenFolders(raw: unknown): Record<string, boolean> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const open: Record<string, boolean> = {};
+  for (const [id, on] of Object.entries(raw)) if (typeof on === "boolean") open[id] = on;
+  return open;
+}
 const WAIT = "Wait until your changes are sent";
 
 /** True where the main pointer is a finger: no dragging, taller rows, "⋯" always shown. */
@@ -586,10 +597,16 @@ export function Tree({
   // ---- Open folders and the height of the list ---------------------------------------------
 
   // The folders open as the author last left them, kept in the shell so that the phone's panel,
-  // which is drawn anew each time it opens, shows them again; the top folders on a first visit.
+  // which is drawn anew each time it opens, shows them again, and on this device for the person
+  // and the project, so that a reload keeps them too; the top folders on a first visit.
   const memory = useOpenFolders();
   const initialOpen = useMemo(() => {
     if (memory?.openFolders) return memory.openFolders;
+    const kept = readOwn(OPEN_FOLDERS, validOpenFolders);
+    if (kept) {
+      if (memory) memory.openFolders = kept;
+      return kept;
+    }
     const open: Record<string, boolean> = {};
     for (const f of tree.folders) open[`f:${f.path}`] = true;
     return open;
@@ -601,7 +618,11 @@ export function Tree({
   }, []);
   useLayoutEffect(recount, [data, recount]);
   const toggled = useCallback(() => {
-    if (memory && arborist.current) memory.openFolders = { ...arborist.current.openState };
+    if (arborist.current) {
+      const open = { ...arborist.current.openState };
+      if (memory) memory.openFolders = open;
+      writeOwn(OPEN_FOLDERS, open);
+    }
     recount();
   }, [memory, recount]);
 
