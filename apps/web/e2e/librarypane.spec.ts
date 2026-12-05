@@ -142,6 +142,26 @@ test("open or closed is remembered on the device, and an entry picked keeps a do
   await expect(pane(page)).toBeVisible();
 });
 
+test("folded folders stay folded through a reload, and the entry's own folders stay open", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(pane(page)).toBeVisible();
+  const people = row(page, "02 People");
+  await expect(people).toHaveAttribute("aria-expanded", "true");
+  await people.locator(".twist").first().click();
+  await expect(people).toHaveAttribute("aria-expanded", "false");
+  await page.reload();
+  await expect(pane(page)).toBeVisible();
+  await expect(row(page, "02 People")).toHaveAttribute("aria-expanded", "false");
+  await expect(row(page, "01 Places")).toHaveAttribute("aria-expanded", "true");
+  // Opened again, it is open after the next reload.
+  await row(page, "02 People").locator(".twist").first().click();
+  await expect(row(page, "02 People")).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(row(page, "02 People")).toHaveAttribute("aria-expanded", "true");
+});
+
 test("on a window under 1100 px the pane floats over the page and closes when an entry is picked", async ({
   page,
 }) => {
