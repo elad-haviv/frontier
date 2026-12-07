@@ -1,6 +1,7 @@
 import { onProjectChange } from "../project.ts";
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { projectWork } from "../projectWork.ts";
+import { loadThings, THING_WORD, thingText } from "../render/things.ts";
 
 interface Name {
   path: string;
@@ -72,5 +73,27 @@ export async function completeLinks(context: CompletionContext): Promise<Complet
       },
       boost: (n.alias ?? n.title).toLowerCase().startsWith(typed) ? 1 : 0,
     }));
+  // Maps, chronicles and trees, under headings of their own (stage 44). Without a connection the
+  // entries are still offered.
+  const things = await loadThings().catch(() => []);
+  const noteNames = all.filter((n) => !n.alias).map((n) => n.title);
+  const rank = { map: 10, chronicle: 11, tree: 12 } as const;
+  const plural = { map: "Maps", chronicle: "Chronicles", tree: "Trees" } as const;
+  for (const t of things) {
+    if (!t.title.toLowerCase().includes(typed)) continue;
+    options.push({
+      label: t.title,
+      detail: THING_WORD[t.kind],
+      section: { name: plural[t.kind], rank: rank[t.kind] },
+      apply: (view, _completion, from, to) => {
+        const insert = `${thingText(t, things, noteNames)}${closes ? "" : "]]"}`;
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length + (closes ? 2 : 0) },
+        });
+      },
+      boost: t.title.toLowerCase().startsWith(typed) ? 1 : 0,
+    });
+  }
   return { from: before.from + 2, options, filter: false };
 }

@@ -1448,6 +1448,22 @@ button.big {
 .code-editor .cm-lp-embed {
   color: var(--ink-faint);
 }
+/* An embed of a map, chronicle or tree: a chip with its kind and name (stage 44). */
+.code-editor .cm-lp-thing {
+  display: inline-block;
+  padding: 0 0.5em;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  font-family: var(--sans, system-ui, sans-serif);
+  font-size: 0.85em;
+}
+.code-editor .cm-lp-thing-kind {
+  font-size: 0.78em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
 
 /* An image embed shown as the image, with a handle on its right edge to set the width. */
 .code-editor .cm-lp-image:not(.cm-lp-embed) {
