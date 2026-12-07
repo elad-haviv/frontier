@@ -525,3 +525,48 @@ test("CUJ 9: an entry's Graph tab follows the colours, not the hiding (stage 37)
     await expect(neighbour(panel, "Harbor")).toContainText("place · 01 Places");
   });
 });
+
+test("CUJ 10: the Selected tab, search dimming and carrying a node (stage 45)", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "The mouse's drag and the side bar are for a desktop.");
+  await page.goto(graphOn(HARBOR));
+  await settled(page);
+  const mid = await middle(page);
+
+  // A click on a node opens the Selected tab with the entry and its links.
+  await page.keyboard.press("Escape");
+  await page.mouse.click(mid.x, mid.y);
+  const selected = page.locator(".graph-selected");
+  await expect(selected.getByRole("heading", { name: "Harbor", level: 2 })).toBeVisible();
+  await expect(selected.getByRole("region", { name: "Links out" })).toBeVisible();
+  await expect(selected.getByRole("region", { name: "Links in" })).toBeVisible();
+  const first = selected.locator(".graph-selected-row").first();
+  const name = (await first.locator(".graph-selected-name").textContent())!;
+  // Choosing a link picks that entry.
+  await first.click();
+  await expect(card(page)).toContainText(name);
+
+  // Typing in Find counts the matches, and clearing the field ends it.
+  const find = page.getByPlaceholder("Find an entry");
+  await find.fill("harbor");
+  await expect(page.locator(".graph-find-count")).toHaveText(/^\d+ match(es)?$/);
+  await find.fill("no entry is called this");
+  await expect(page.locator(".graph-find-count")).toHaveText("No match");
+  await page.getByRole("button", { name: "Clear the search" }).click();
+  await expect(page.locator(".graph-find-count")).toHaveCount(0);
+
+  // Carrying a node by hand pins it; Re-arrange lets it go.
+  await page.goto(graphOn(HARBOR));
+  await settled(page);
+  const at = await middle(page);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 80, at.y + 60, { steps: 6 });
+  await page.mouse.up();
+  const again = page.getByRole("button", { name: "Re-arrange" });
+  await expect(again).toBeVisible();
+  await again.click();
+  await expect(again).toHaveCount(0);
+});

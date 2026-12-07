@@ -1,0 +1,135 @@
+/* A map, chronicle or tree shown inside an entry (stage 44). Spans, so they sit inside a paragraph. */
+.embed {
+  display: block;
+  margin: 1rem 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  overflow: hidden;
+  font-family: var(--sans, system-ui, sans-serif);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.embed-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--rule);
+}
+.embed-kind {
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+  color: var(--ink-soft);
+}
+.embed-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.embed-open {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.82rem;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.embed-open:hover {
+  background: var(--accent-soft);
+}
+.embed-view {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.embed-img,
+.embed-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.embed-art {
+  display: block;
+  aspect-ratio: 16 / 9;
+}
+.embed-art .map-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.embed-wait {
+  display: block;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--ink-faint);
+}
+.embed-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0.7rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+.embed-missing {
+  border-style: dashed;
+  padding: 0.8rem;
+  color: var(--ink-soft);
+}
+.embed-lane {
+  font-size: 12px;
+  fill: var(--ink-soft);
+}
+.embed-bar {
+  font-size: 11px;
+  fill: var(--ink);
+}
+.embed-rule {
+  stroke: var(--rule);
+}
+.embed-tick {
+  font-size: 11px;
+  fill: var(--ink-faint);
+}
+.embed-edge {
+  fill: none;
+  stroke: var(--ink-faint);
+  stroke-width: 1.5;
+}
+.embed-card {
+  fill: var(--paper-raised);
+  stroke: var(--ink-faint);
+}
+.embed-name {
+  font-size: 15px;
+  fill: var(--ink);
+}
+/* A chronicle is wider than a phone: it slides sideways inside its card. */
+@media (max-width: 700px) {
+  .embed-view:has(.embed-svg:not(.embed-tree)) {
+    overflow-x: auto;
+  }
+  .embed-svg:not(.embed-tree) {
+    min-width: 640px;
+  }
+}
+.link-thing::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.3em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}

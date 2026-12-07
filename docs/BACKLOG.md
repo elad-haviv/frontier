@@ -53,6 +53,19 @@ One place for what is being built, what is waiting, and ideas. The design in
 - [ ] Have the sync on the Hermes box changed for quarantine (the changes will be written in
       `docs/sync-changes.md`)
 
+## Done: stages 44 to 46 (2026-12-07)
+
+- [x] 44 Maps, chronicles and trees shown in an entry: `![[Name]]` draws a card, `[[Name]]` links to
+      it, `map:` / `chronicle:` / `tree:` choose the kind, and the link picker lists them.
+      ([design](designs/stage-44-embed-maps-chronicles-trees.md)) Left: renaming one does not
+      rewrite the links that name it, and a plain `[[Map name]]` still counts as a missing entry in
+      Keep going.
+- [x] 45 The graph: a Selected tab (a Details sheet on a phone) with links out and in, Find dims what
+      it does not match, and nodes can be carried by hand and stay put until Re-arrange.
+      ([design](designs/stage-45-graph-selected-search-drag.md))
+- [x] 46 Comments beside the text with the library docked show as small markers that show their words.
+      ([design](designs/stage-46-comment-markers-narrow.md))
+
 ## Done: stages 39 to 42, maps (2026-12-07)
 
 - [x] 39 The Maps page organised: pins (shared with entries' pins), tags kept in the map file with a
@@ -81,8 +94,8 @@ One place for what is being built, what is waiting, and ideas. The design in
 - [x] 27 Talk with a character, rethought (another session; [design](designs/stage-27-talk-with-a-character.md))
 - [x] 28 The library on desktop: a pane beside the sidebar with a close button, `g l` to toggle it.
       [Design](designs/stage-28-library-pane.md)
-- Known: with the pane docked, comment bubbles in the editor's margin need a wider window (the comments
-  stay in the Comments panel); the editor could start with the pane closed if that matters more.
+- Fixed in stage 46: with the pane docked, comments in the margin show as small markers when there is
+  no room for a bubble.
 - Fixed: the folded library folders are kept on the device for the person and the project, so a reload keeps them.
 
 ## Done: stage 29 (2026-11-27)

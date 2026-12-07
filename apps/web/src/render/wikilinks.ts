@@ -6,16 +6,20 @@
 import type { EntryLink } from "@frontier/schema";
 import type { Image, Link, PhrasingContent, Root, Text } from "mdast";
 import { visit } from "unist-util-visit";
-import { entryUrl, imageUrl } from "../api.ts";
+import { chronicleUrl, entryUrl, imageUrl, mapUrl, treeUrl } from "../api.ts";
+import { findThing, THING_WORD, type Thing } from "./things.ts";
 
 const WIKI = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 
 export interface WikilinkOptions {
   links: EntryLink[];
+  /** The maps, chronicles and trees a link may name when no note does (stage 44). */
+  things?: Thing[];
 }
 
 /** How a link is drawn. Carried to the rendered element as `data-kind`. */
-export type ShownKind = "resolved" | "unresolved" | "ambiguous" | "outside" | "image";
+export type ShownKind =
+  "resolved" | "unresolved" | "ambiguous" | "outside" | "image" | "thing" | "thing-embed";
 
 function parts(inner: string): { target: string; heading: string | null; display: string | null } {
   const pipe = /\\?\|/.exec(inner);
@@ -68,6 +72,7 @@ export function wikilinks(options: WikilinkOptions) {
       let last = 0;
       WIKI.lastIndex = 0;
       let m: RegExpExecArray | null;
+      let thing: Thing | null;
       while ((m = WIKI.exec(node.value))) {
         const raw = m[0];
         const embed = m[1] === "!";
@@ -100,6 +105,52 @@ export function wikilinks(options: WikilinkOptions) {
           );
         } else if (info?.kind === "outside") {
           out.push(linkNode("#", "outside", label(p), "A file outside the vault's notes"));
+        } else if (
+          (info === undefined || info.kind === "unresolved") &&
+          p.heading === null &&
+          (thing = findThing(options.things ?? [], p.target))
+        ) {
+          const t: Thing = thing;
+          if (embed) {
+            const width =
+              p.display && /^\d+/.test(p.display.trim()) ? parseInt(p.display, 10) : null;
+            out.push({
+              type: "link",
+              url: "#",
+              children: [{ type: "text", value: t.title }],
+              data: {
+                hProperties: {
+                  dataKind: "thing-embed",
+                  dataTarget: `${t.kind}:${t.id}`,
+                  ...(width ? { dataWidth: String(width) } : {}),
+                },
+              },
+            });
+          } else {
+            const url =
+              t.kind === "map"
+                ? mapUrl(t.id)
+                : t.kind === "chronicle"
+                  ? chronicleUrl(t.id)
+                  : treeUrl(t.id);
+            out.push({
+              ...linkNode(url, "thing", label(p) || t.title, `${THING_WORD[t.kind]}: ${t.title}`),
+              data: { hProperties: { dataKind: "thing", dataTarget: t.kind } },
+            });
+          }
+        } else if (embed && /^(map|chronicle|tree):/i.test(p.target.trim())) {
+          // A named kind with nothing of that name: a card that says so, not a missing picture.
+          out.push({
+            type: "link",
+            url: "#",
+            children: [{ type: "text", value: p.target.trim() }],
+            data: {
+              hProperties: {
+                dataKind: "thing-embed",
+                dataTarget: `missing:${p.target.trim().split(":")[0]!.toLowerCase()}`,
+              },
+            },
+          });
         } else {
           out.push(
             linkNode(

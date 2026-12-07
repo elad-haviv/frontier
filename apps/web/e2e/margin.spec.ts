@@ -111,3 +111,29 @@ test("comments show as bubbles in the margin, level with their passages", async 
     for (const id of ids) await page.request.delete(api(`/comments/${id}`));
   }
 });
+
+test("with the library docked a comment is a small marker that shows its words (stage 46)", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "A phone has no margin.");
+  const id = await comment(page, "Founded by fishers.", "Which fishers? Name the families.");
+  try {
+    // Wide enough for a marker beside the text, not for a bubble, with the library pane docked.
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.goto(entry(PATH));
+    const marker = page.locator(".comment-bubble.is-marker");
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveAccessibleName("Comment: Which fishers? Name the families.");
+    await expect(marker.locator(".comment-bubble-text")).toBeHidden();
+    await marker.hover();
+    await expect(marker.locator(".comment-bubble-text")).toBeVisible();
+    // Pressing it opens the comment in the Comments panel, as a bubble does.
+    await marker.click();
+    await expect(page.locator(".right-bar .comment-list > li.is-focused .comment-text")).toHaveText(
+      "Which fishers? Name the families.",
+    );
+  } finally {
+    await page.request.delete(api(`/comments/${id}`));
+  }
+});

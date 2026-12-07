@@ -27,3 +27,10 @@
   flex-basis: 100%;
   opacity: 0.85;
 }
+
+/* Radix wraps the tooltip in a box of its own, which takes the pointer even though the tooltip does
+   not: a tooltip left open over a dialog (focus came back to its control) blocked the dialog's
+   buttons. */
+[data-radix-popper-content-wrapper]:has(> .ui-tip) {
+  pointer-events: none;
+}

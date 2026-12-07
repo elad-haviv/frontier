@@ -9,6 +9,8 @@ import { editUrl } from "../api.ts";
 import { useLightbox } from "../components/Lightbox.tsx";
 import { currentEntryPath } from "../components/Shell.tsx";
 import { wikilinks } from "./wikilinks.ts";
+import { useThings } from "./things.ts";
+import { ThingEmbed } from "../components/embed/ThingEmbed.tsx";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { useCanWriteOrNot } from "../components/projectContext.ts";
 
@@ -22,12 +24,17 @@ const schema = {
   tagNames: [...(defaultSchema.tagNames ?? []), "u"],
   attributes: {
     ...defaultSchema.attributes,
-    a: [...(defaultSchema.attributes?.["a"] ?? []), "dataKind", "dataTarget"],
+    a: [...(defaultSchema.attributes?.["a"] ?? []), "dataKind", "dataTarget", "dataWidth"],
     img: [...(defaultSchema.attributes?.["img"] ?? []), "dataKind", "width"],
   },
 };
 
-type Extra = { "data-kind"?: string; "data-target"?: string; node?: unknown };
+type Extra = {
+  "data-kind"?: string;
+  "data-target"?: string;
+  "data-width"?: string;
+  node?: unknown;
+};
 
 /**
  * A link to an entry that is not written yet. Tapping it offers to write it, in the folder of the
@@ -89,6 +96,20 @@ function MissingEntry({ target, children }: { target: string; children: ReactNod
 function Anchor({ href, children, title, ...rest }: ComponentProps<"a"> & Extra) {
   const kind = rest["data-kind"];
   const target = rest["data-target"];
+  if (kind === "thing-embed" && target) {
+    return <ThingEmbed target={target} width={Number(rest["data-width"]) || null} />;
+  }
+  if (kind === "thing" && href) {
+    return (
+      <Link
+        to={href}
+        className={`link link-resolved link-thing link-thing-${target ?? "map"}`}
+        title={title}
+      >
+        {children}
+      </Link>
+    );
+  }
   if (kind === "unresolved" && target)
     return <MissingEntry target={target}>{children}</MissingEntry>;
   if (kind === "unresolved" || kind === "ambiguous" || kind === "outside") {
@@ -137,13 +158,17 @@ function Picture({ src, alt, width }: ComponentProps<"img"> & Extra) {
 export const Markdown = memo(function Markdown({
   text,
   links,
+  embeds = false,
 }: {
   text: string;
   links: EntryLink[];
+  /** A link may name a map, chronicle or tree, which `![[…]]` shows in the page (stage 44). */
+  embeds?: boolean;
 }) {
+  const { things } = useThings(embeds);
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkUnderline, [wikilinks, { links }]]}
+      remarkPlugins={[remarkGfm, remarkUnderline, [wikilinks, { links, things }]]}
       rehypePlugins={[[rehypeSanitize, schema]]}
       components={{
         a: Anchor,

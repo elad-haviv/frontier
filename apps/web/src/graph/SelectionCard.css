@@ -50,3 +50,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.graph-card-details {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}

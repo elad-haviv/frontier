@@ -18,6 +18,7 @@ import {
 import { readFrontmatter } from "@frontier/vault";
 import { readImageEmbed } from "./embedWidth.ts";
 import { ImageWidget, notePath } from "./imageWidget.ts";
+import { ThingWidget } from "./thingWidget.ts";
 import { isRow } from "./tableEdit.ts";
 
 const hide = Decoration.replace({});
@@ -112,6 +113,12 @@ function build(view: EditorView): DecorationSet {
           const from = state.facet(notePath);
           if (image && from) {
             const widget = new ImageWidget(m[0], image, from, isRow(line.text));
+            out.push(Decoration.replace({ widget }).range(start, end));
+            continue;
+          }
+          if (!image) {
+            const target = inner.split(/\\?\|/)[0]!;
+            const widget = new ThingWidget(m[0], target);
             out.push(Decoration.replace({ widget }).range(start, end));
             continue;
           }

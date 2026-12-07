@@ -267,6 +267,10 @@ describe("the graph's keys", () => {
       "graph.zoomIn",
       "graph.zoomOut",
       "graph.colour",
+      "graph.nudgeLeft",
+      "graph.nudgeRight",
+      "graph.nudgeUp",
+      "graph.nudgeDown",
     ]);
     for (const off of offs) off();
     expect(r.sheet().find((g) => g.scope === "graph")).toBeUndefined();

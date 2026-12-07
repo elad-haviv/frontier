@@ -5,10 +5,11 @@
  * path and the keywords are the title, the aliases and the path.
  */
 import { Command } from "cmdk";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { type KeyboardEvent, type Ref, useMemo, useState } from "react";
 import { Icon } from "../components/ui/Icon.tsx";
 import type { GraphModel, Shown } from "./model.ts";
+import { matchesSearch } from "./search.ts";
 import "./FindField.css";
 
 export function FindField({
@@ -17,6 +18,8 @@ export function FindField({
   inputRef,
   onChoose,
   onLeave,
+  onQuery,
+  matches,
 }: {
   model: GraphModel;
   shown: Shown;
@@ -25,6 +28,10 @@ export function FindField({
   onChoose: (i: number) => void;
   /** Escape in the field with its list closed: the focus goes back to the graph. */
   onLeave: () => void;
+  /** The typed words changed (stage 45): the graph dims what does not match. */
+  onQuery?: (text: string) => void;
+  /** How many shown entries match the typed words; null when nothing is typed. */
+  matches?: number | null;
 }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -38,15 +45,35 @@ export function FindField({
     return seen;
   }, [model, shown]);
 
+  const change = (v: string) => {
+    setText(v);
+    onQuery?.(v);
+  };
+
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
     e.preventDefault();
     if (open) setOpen(false);
+    else if (text !== "") change("");
     else onLeave();
   }
 
   return (
-    <Command className="graph-find" label="Find an entry in the graph" loop onKeyDown={onKey}>
+    <Command
+      className="graph-find"
+      label="Find an entry in the graph"
+      loop
+      onKeyDown={onKey}
+      // The list holds the entries the graph leaves lit, by the same rule.
+      filter={(value, search, keywords) =>
+        matchesSearch(
+          { title: keywords?.[0] ?? value, aliases: keywords?.slice(1), path: value },
+          search,
+        )
+          ? 1
+          : 0
+      }
+    >
       <span className="graph-find-field">
         <Icon icon={Search} size="sm" />
         <Command.Input
@@ -55,12 +82,31 @@ export function FindField({
           placeholder="Find an entry"
           value={text}
           onValueChange={(v) => {
-            setText(v);
+            change(v);
             setOpen(v.trim() !== "");
           }}
           onFocus={() => setOpen(text.trim() !== "")}
           onBlur={() => setOpen(false)}
         />
+        {text.trim() !== "" && matches !== undefined && matches !== null && (
+          <span className="graph-find-count" role="status">
+            {matches === 0 ? "No match" : `${matches} ${matches === 1 ? "match" : "matches"}`}
+          </span>
+        )}
+        {text !== "" && (
+          <button
+            type="button"
+            className="graph-find-clear"
+            aria-label="Clear the search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              change("");
+              setOpen(false);
+            }}
+          >
+            <Icon icon={X} size="sm" />
+          </button>
+        )}
       </span>
       {open && (
         // A press on the list keeps the focus in the field, so the list stays until chosen.
@@ -78,7 +124,7 @@ export function FindField({
                 keywords={[node.title, ...(node.aliases ?? []), node.path]}
                 className="graph-find-item"
                 onSelect={() => {
-                  setText("");
+                  change("");
                   setOpen(false);
                   onChoose(i);
                 }}

@@ -47,6 +47,10 @@ export interface GraphCanvasHandle {
   centre(i: number, k?: number): void;
   /** Puts the keyboard's focus on the stage, where the graph's keys work. */
   focus(): void;
+  /** Lets every node that was carried by hand go (stage 45). */
+  rearrange(): void;
+  /** Moves a node by a few screen pixels and keeps it there; the keyboard's way to carry it. */
+  nudge(i: number, dx: number, dy: number): void;
 }
 
 export interface GraphCanvasProps {
@@ -71,6 +75,10 @@ export interface GraphCanvasProps {
   hollow?: boolean[];
   /** Entries lit while a legend row is hovered or focused; the rest are dimmed. */
   highlight?: ReadonlySet<number> | null;
+  /** Nodes can be carried by hand and stay where they are put (stage 45). */
+  draggable?: boolean;
+  /** A node was carried: its index (null after Re-arrange) and how many nodes are held in place. */
+  onMoved?: (i: number | null, held: number) => void;
   ref?: Ref<GraphCanvasHandle>;
 }
 
@@ -98,6 +106,8 @@ export function GraphCanvas({
   colours: given,
   hollow = NONE,
   highlight = null,
+  draggable = false,
+  onMoved,
   ref,
 }: GraphCanvasProps) {
   const id = useId();
@@ -192,6 +202,27 @@ export function GraphCanvas({
     return { kind: "flat", x: (x0 + x1) / 2, y: (y0 + y1) / 2, k };
   }, [layout]);
 
+  /** Runs the layout until it rests, again from where it is when a node has been carried. */
+  const stopRun = useRef<(() => void) | null>(null);
+  const arriveAt = useRef<() => void>(() => undefined);
+  const run = useCallback(() => {
+    stopRun.current?.();
+    setArranging(!layout.done);
+    stopRun.current = runLayout(layout, {
+      reduced: reducedMotion(),
+      onSlice: () => {
+        index();
+        redraw();
+      },
+      onDone: () => {
+        index();
+        setArranging(false);
+        arriveAt.current();
+        redraw();
+      },
+    });
+  }, [layout, index, redraw]);
+
   const hideCard = useCallback(() => {
     // HoverPreview closes its card when the link it opened from is left.
     link.current?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
@@ -220,6 +251,21 @@ export function GraphCanvas({
       const hit = hitAt(p, false);
       if (hit !== null) onOpen(hit);
     },
+    ...(draggable
+      ? {
+          onGrab: (p: Point, touch: boolean) => hitAt(p, touch),
+          onDrag: (i: number, p: Point) => {
+            const v = view.current;
+            const { width, height } = size.current;
+            if (scene.current.selected !== i) onSelect(i);
+            layout.drag(i, (p.x - width / 2) / v.k + v.x, (p.y - height / 2) / v.k + v.y);
+            index();
+            run();
+            redraw();
+          },
+          onDrop: (i: number) => onMoved?.(i, layout.pinned.size),
+        }
+      : {}),
   });
 
   function hitAt(p: Point, touch: boolean): number | null {
@@ -240,6 +286,8 @@ export function GraphCanvas({
     else if (!kept) setView(fitView());
   }, [layout, fitView, setView]);
 
+  arriveAt.current = arrive;
+
   // Lays out what is shown, unless the layout already holds this very picture.
   useEffect(() => {
     const key = keyOf(model, shown, centre);
@@ -255,24 +303,10 @@ export function GraphCanvas({
       setView({ kind: "flat", x: 0, y: 0, k: clampZoom(Math.min(width, height) / (2 * disc)) });
       placed.current = true;
     }
-    const reduced = reducedMotion();
-    setArranging(!layout.done);
-    const stop = runLayout(layout, {
-      reduced,
-      onSlice: () => {
-        index();
-        redraw();
-      },
-      onDone: () => {
-        index();
-        setArranging(false);
-        arrive();
-        redraw();
-      },
-    });
+    run();
     redraw();
-    return stop;
-  }, [model, shown, centre, layout, index, redraw, arrive, setView]);
+    return () => stopRun.current?.();
+  }, [model, shown, centre, layout, index, redraw, arrive, setView, run]);
 
   // The canvas follows its box, at the screen's pixel density.
   useEffect(() => {
@@ -324,8 +358,24 @@ export function GraphCanvas({
         if (n) setView({ kind: "flat", x: n.x!, y: n.y!, k: k ?? view.current.k });
       },
       focus: () => stage.current?.focus(),
+      rearrange: () => {
+        layout.rearrange();
+        index();
+        run();
+        onMoved?.(null, 0);
+      },
+      nudge: (i, dx, dy) => {
+        const n = layout.nodes.find((x) => x.i === i);
+        if (!n) return;
+        const k = view.current.k;
+        layout.drag(i, n.x! + dx / k, n.y! + dy / k);
+        index();
+        run();
+        redraw();
+        onMoved?.(i, layout.pinned.size);
+      },
     }),
-    [layout, fitView, setView],
+    [layout, fitView, setView, index, run, redraw, onMoved],
   );
 
   const hovered = hover !== null ? model.nodes[hover] : undefined;

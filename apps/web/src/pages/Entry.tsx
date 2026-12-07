@@ -831,7 +831,7 @@ export function EntryPage() {
             <p className="muted">This entry is empty.</p>
           ) : (
             <LightboxProvider scope=".prose">
-              <Markdown text={view!.text} links={ent.links} />
+              <Markdown text={view!.text} links={ent.links} embeds />
             </LightboxProvider>
           )}
         </div>

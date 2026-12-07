@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GraphResponse } from "@frontier/schema";
 import { Layout, radiusOf, seedOf } from "./layout.ts";
-import { filterGraph, makeModel, tickedFolders } from "./model.ts";
+import { filterGraph, type GraphModel, makeModel, tickedFolders } from "./model.ts";
 import { runLayout } from "./runner.ts";
 
 /** A made-up library of 500 entries and 3,000 links, the same on every run. */
@@ -154,5 +154,52 @@ describe("the runner", () => {
     while (f.waiting > 0) f.step();
     expect(drawn).toBe(0);
     expect(done).toBe(1);
+  });
+});
+
+describe("carrying a node by hand (stage 45)", () => {
+  const model = {
+    nodes: ["a.md", "b.md", "c.md"].map((path) => ({
+      path,
+      title: path,
+      folder: "",
+      top: null,
+      out: [],
+      in: [],
+    })),
+  } as unknown as GraphModel;
+  const shown = {
+    nodes: [0, 1, 2],
+    edges: [
+      [0, 1],
+      [1, 2],
+    ] as [number, number][],
+    has: [true, true, true],
+    degree: [1, 2, 1],
+  };
+
+  it("holds the node where it is put, pulls its neighbour, and lets go on rearrange", () => {
+    const layout = new Layout();
+    layout.set(model, shown);
+    layout.finish();
+    const b = layout.nodes.find((n) => n.i === 1)!;
+    const before = layout.at("b.md")!;
+    layout.drag(0, 500, 500);
+    expect(layout.done).toBe(false);
+    layout.finish();
+    expect(layout.at("a.md")).toEqual({ x: 500, y: 500 });
+    // The neighbour followed part of the way.
+    const after = layout.at("b.md")!;
+    expect(Math.hypot(after.x - 500, after.y - 500)).toBeLessThan(
+      Math.hypot(before.x - 500, before.y - 500),
+    );
+    expect(b.fx == null).toBe(true);
+    // A new layout of the same graph keeps the pin.
+    layout.set(model, shown);
+    expect(layout.nodes.find((n) => n.i === 0)!.fx).toBe(500);
+    layout.rearrange();
+    expect(layout.pinned.size).toBe(0);
+    expect(layout.nodes.every((n) => n.fx == null)).toBe(true);
+    expect(layout.done).toBe(false);
   });
 });
