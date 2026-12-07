@@ -3,6 +3,7 @@ import {
   FoldHorizontal,
   FolderInput,
   History,
+  Lock,
   type LucideIcon,
   MessageSquare,
   Pencil,
@@ -46,6 +47,10 @@ export interface EntryActionsProps {
   onComments?: (() => void) | undefined;
   commentsOpen?: boolean;
   openComments?: number;
+  /** Opens or closes the Private notes tab (stage 43, writers only); `notes` is how many. */
+  onNotes?: (() => void) | undefined;
+  notesOpen?: boolean;
+  notes?: number;
   /** Opens or closes the Relations tab (stage 30); absent where it is not offered. */
   onRelations?: (() => void) | undefined;
   relationsOpen?: boolean;
@@ -101,6 +106,17 @@ function actionsOf(p: EntryActionsProps): { main: Action[]; rest: Action[] } {
       run: p.onComments,
       pressed: p.commentsOpen ?? false,
       badge: p.openComments ?? 0,
+    });
+  }
+  if (p.onNotes) {
+    const n = p.notes ?? 0;
+    main.push({
+      id: "notes",
+      label: n ? `Private notes (${n})` : "Private notes",
+      icon: Lock,
+      run: p.onNotes,
+      pressed: p.notesOpen ?? false,
+      badge: n,
     });
   }
   const rest: Action[] = [];
