@@ -79,6 +79,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /library-files/:name": "reader",
   "GET /maps": "reader",
   "GET /maps/:id": "reader",
+  // The tags entries use, offered by a map's Tags panel (stage 39): only writers tag maps.
+  "GET /maps/tags": "writer",
   "GET /marker-sets": "reader",
   "GET /maps/:id/discoveries": "writer",
   "GET /maps/:id/discoveries/:d/art": "writer",
@@ -153,6 +155,9 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "PUT /maps/:id": "writer",
   "POST /maps/:id/resolve": "writer",
   "DELETE /maps/:id": "writer",
+  // Stage 39: a copy of a map, and several deleted at once.
+  "POST /maps/:id/duplicate": "writer",
+  "POST /maps/delete": "writer",
   "POST /chronicles": "writer",
   "PUT /chronicles/:id": "writer",
   "POST /chronicles/:id/main": "writer",

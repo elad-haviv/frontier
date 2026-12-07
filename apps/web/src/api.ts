@@ -840,9 +840,19 @@ function projectCalls(slugOf: () => string) {
           preview?: MapPreview | null;
           /** The version mark the device compares (stage 15b). */
           v?: string;
+          /** Its tags, and whether the person has it pinned (stage 39). */
+          tags?: string[];
+          pinned?: boolean;
         }[];
         problems: { path: string; message: string }[];
       }>("/maps"),
+    /** The tags entries use, most used first, offered by a map's Tags panel (stage 39). */
+    mapEntryTags: () => call<{ entries: string[] }>("/maps/tags"),
+    /** A copy of a map, and of the maps lying under it with `withUnder` (stage 39). */
+    duplicateMap: (id: string, title: string, withUnder: boolean) =>
+      post<{ id: string; under: string[] }>(`/maps/${id}/duplicate`, { title, withUnder }),
+    /** Several maps deleted as one change (stage 39). */
+    deleteMaps: (ids: string[]) => post<{ ok: true }>("/maps/delete", { ids }),
     map: (id: string) => call<LoadedMap>(`/maps/${id}`),
     createMap: (title: string, kind: "sphere" | "flat" | "stars" | "system", image?: string) =>
       post<{ id: string }>("/maps", { title, kind, ...(image ? { image } : {}) }),
@@ -1297,6 +1307,9 @@ function projectCalls(slugOf: () => string) {
     pin: (path: string) => post<PinsResponse>("/pins", { path }),
     unpin: (path: string) => send<PinsResponse>("DELETE", `/pins?path=${encodeURIComponent(path)}`),
     reorderPins: (paths: string[]) => send<PinsResponse>("PUT", "/pins", { paths }),
+    /** A map pinned beside the entries (stage 39). */
+    pinMap: (id: string) => post<PinsResponse>("/pins", { map: id }),
+    unpinMap: (id: string) => send<PinsResponse>("DELETE", `/pins?map=${encodeURIComponent(id)}`),
   };
 }
 

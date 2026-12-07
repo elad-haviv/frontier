@@ -8,8 +8,9 @@ import {
   VaultPath,
   versionMark,
 } from "@frontier/schema";
-import { stem } from "@frontier/vault";
+import { readFrontmatter, stem } from "@frontier/vault";
 import { z } from "zod";
+import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
 import { previewOf } from "../maps/preview.js";
@@ -32,16 +33,53 @@ const Save = z.object({
   clashes: ClashKeys.optional(),
 });
 const Resolve = z.object({ keep: z.enum(["mine", "theirs"]) });
+const Duplicate = z.object({
+  title: z.string().trim().min(1).max(120),
+  /** Copy the maps lying under it as well. */
+  withUnder: z.boolean().default(false),
+});
+const DeleteMany = z.object({ ids: z.array(IdParam.shape.id).min(1).max(500) });
+
+/**
+ * The tags the library's entries use, most used first (stage 39): the Tags panel of a map offers
+ * them, so "Saltmarsh" means the same on a map and on an entry. Read from the published index,
+ * as written in each entry's `tags` (a list, or words in one line), without a leading "#".
+ */
+export function entryTags(notes: { text: string }[]): string[] {
+  const counts = new Map<string, { tag: string; n: number }>();
+  for (const note of notes) {
+    if (!note.text.startsWith("---")) continue;
+    const raw = readFrontmatter(note.text).data?.tags;
+    const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,\s]+/) : [];
+    for (const item of list) {
+      if (typeof item !== "string" && typeof item !== "number") continue;
+      const tag = String(item).trim().replace(/^#/, "");
+      if (!tag) continue;
+      const key = tag.toLowerCase();
+      const now = counts.get(key) ?? { tag, n: 0 };
+      now.n++;
+      counts.set(key, now);
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag))
+    .map((c) => c.tag);
+}
 
 export function mapRoutes(app: RouteApp, s: Services): void {
   const changed = () => s.status.drafts(s.drafts.count(), 0);
 
-  app.get("/api/maps", async () => {
+  app.get("/api/maps", async (request) => {
     const blobs = await s.git.blobs().catch(() => new Map<string, string>());
+    // The person's own pins (stage 39): pinned maps lead on their Maps page.
+    const pinned = new Set(await s.pins.paths(personOf(request).id));
     return {
       maps: (await s.maps.list()).map(({ map, state, revision }) => ({
         id: map.id,
         title: map.title,
+        /** Its tags, and whether this person has it pinned (stage 39). */
+        tags: map.tags ?? [],
+        pinned: pinned.has(mapPath(map.id)),
         space: map.space,
         under: map.under ?? null,
         features: map.features.length,
@@ -55,6 +93,9 @@ export function mapRoutes(app: RouteApp, s: Services): void {
       problems: s.maps.problems,
     };
   });
+
+  /** The tags entries use, for the Tags panel of a map (stage 39). */
+  app.get("/api/maps/tags", async () => ({ entries: entryTags(s.index.allNotes()) }));
 
   app.get("/api/maps/:id", async (request) => {
     const { id } = IdParam.parse(request.params);
@@ -98,6 +139,23 @@ export function mapRoutes(app: RouteApp, s: Services): void {
   app.post("/api/maps/:id/resolve", async (request) => {
     const { id } = IdParam.parse(request.params);
     await s.maps.resolve(id, Resolve.parse(request.body).keep);
+    changed();
+    return { ok: true as const };
+  });
+
+  /** A copy of a map, and of the maps under it when asked (stage 39). */
+  app.post("/api/maps/:id/duplicate", async (request) => {
+    const { id } = IdParam.parse(request.params);
+    const { title, withUnder } = Duplicate.parse(request.body);
+    const made = await s.maps.duplicate(id, title, withUnder);
+    changed();
+    return made;
+  });
+
+  /** Several maps deleted as one change (stage 39). */
+  app.post("/api/maps/delete", async (request) => {
+    const { ids } = DeleteMany.parse(request.body);
+    await s.maps.removeMany(ids);
     changed();
     return { ok: true as const };
   });

@@ -781,6 +781,24 @@ keys.register(
   // The list of maps
   { id: "maps.find", keys: ["/"], scope: "maps", label: "Find a map" },
   { id: "maps.new", keys: ["n"], scope: "maps", label: "New map" },
+  // Stage 39: on a focused map, select, pin and tag; a selection of maps acts as one.
+  { id: "maps.select", keys: ["x"], scope: "maps", label: "Select or unselect the map" },
+  {
+    id: "maps.extend",
+    keys: ["Shift-ArrowDown", "Shift-ArrowUp", "Shift-ArrowLeft", "Shift-ArrowRight"],
+    scope: "maps",
+    label: "Select the next map as well",
+    handledBy: "the list of maps",
+  },
+  {
+    id: "maps.selectAll",
+    keys: ["Mod-a"],
+    scope: "maps",
+    label: "Select every map shown (on a map)",
+  },
+  { id: "maps.pin", keys: ["p"], scope: "maps", label: "Pin or unpin the map, or the selection" },
+  { id: "maps.tags", keys: ["t"], scope: "maps", label: "Tags for the map, or the selection" },
+  { id: "maps.endSelect", keys: ["Escape"], scope: "maps", label: "End the selection" },
 
   // A type's entries as a table (stage 36). The table is a grid: one tab stop, the arrows inside.
   { id: "typeTable.find", keys: ["/"], scope: "typeTable", label: "Find in the table" },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanTags,
   extentProblem,
   hiddenWithin,
   layerProblem,
@@ -20,6 +21,7 @@ import {
   reorderFeature,
   serialiseMap,
   wholeExtent,
+  withMapIds,
 } from "../src/index.js";
 
 const marker = (
@@ -832,5 +834,54 @@ describe("a system model and passages", () => {
       passages: [{ map: "not a map id", feature: "under" }],
     });
     expect(parseMap(serialiseMap(globe)).ok).toBe(false);
+  });
+});
+
+describe("a map's tags (stage 39)", () => {
+  it("are trimmed, kept once whatever their case, and at most twenty", () => {
+    expect(cleanTags([" Saltmarsh ", "saltmarsh", "", "Old  Empire"])).toEqual([
+      "Saltmarsh",
+      "Old Empire",
+    ]);
+    expect(cleanTags(Array.from({ length: 30 }, (_, i) => `T${i}`))).toHaveLength(20);
+  });
+  it("are put right on reading and left out of the file when there are none", () => {
+    const text = serialiseMap({ ...base, tags: ["Sessions"] });
+    expect(text.indexOf('"tags"')).toBeGreaterThan(text.indexOf('"title"'));
+    const read = parseMap(text.replace('["Sessions"]', '["Sessions", " sessions "]'));
+    expect(read.ok && read.map.tags).toEqual(["Sessions"]);
+    expect(serialiseMap({ ...base, tags: [] })).toBe(serialiseMap(base));
+  });
+  it("merge as one item, like the title", () => {
+    const mine = { ...base, tags: ["A"] };
+    expect(mergeMaps(base, mine, base).map.tags).toEqual(["A"]);
+    expect(mergeMaps(base, base, mine).map.tags).toEqual(["A"]);
+    const both = mergeMaps(base, mine, { ...base, tags: ["B"] });
+    expect(both.map.tags).toEqual(["A"]);
+    expect(both.clashes).toContain("tags");
+  });
+});
+
+describe("a copy's ids (stage 39)", () => {
+  it("points the copy at the copies of the maps it names", () => {
+    const map: MapFile = {
+      ...base,
+      under: "aaaaaaaa",
+      features: [
+        marker("f1", [0, 0], { child: "bbbbbbbb", passages: [{ map: "bbbbbbbb", feature: "x" }] }),
+        marker("f2", [1, 1], { child: "cccccccc" }),
+      ],
+    };
+    const ids = new Map([
+      ["aaaaaaaa", "a2a2a2a2"],
+      ["bbbbbbbb", "b2b2b2b2"],
+    ]);
+    const out = withMapIds(map, ids);
+    expect(out.under).toBe("a2a2a2a2");
+    expect(out.features[0]).toMatchObject({
+      child: "b2b2b2b2",
+      passages: [{ map: "b2b2b2b2", feature: "x" }],
+    });
+    expect(out.features[1]!.child).toBe("cccccccc");
   });
 });

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, type Ref, type TouchEvent, useEffect, useRef, useState } from "react";
 import { NavLink } from "../../nav.tsx";
-import { entryUrl } from "../../api.ts";
+import { entryUrl, mapUrl } from "../../api.ts";
 import { shortcutText } from "../../keys.ts";
 import { usePins } from "../../keepGoing/pins.ts";
 import { useConnection } from "../../sync/connection.ts";
@@ -178,7 +178,7 @@ function LibraryToggle({
   );
 }
 
-/** "Working on": the pinned entries. */
+/** "Working on": the pinned entries, and the pinned maps with a map's icon (stage 39). */
 function PinnedList() {
   const pins = usePins();
   return (
@@ -190,8 +190,12 @@ function PinnedList() {
         <ul>
           {pins.map((p) => (
             <li key={p.path}>
-              <NavLink to={entryUrl(p.path)} className="left-pin" title={p.path}>
-                <Icon icon={Pin} size="sm" />
+              <NavLink
+                to={p.map ? mapUrl(p.map) : entryUrl(p.path)}
+                className="left-pin"
+                title={p.map ? `Map: ${p.title}` : p.path}
+              >
+                <Icon icon={p.map ? MapIcon : Pin} size="sm" />
                 <span>{p.title}</span>
               </NavLink>
             </li>

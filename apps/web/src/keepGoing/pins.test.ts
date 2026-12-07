@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Pins = { pins: { path: string; title: string }[] };
+type Pins = { pins: { path: string; title: string; map?: string }[] };
 const pin = (path: string) => ({ path, title: path });
 
 const server = vi.hoisted(() => ({
-  list: [] as { path: string; title: string }[],
+  list: [] as { path: string; title: string; map?: string }[],
   pins: vi.fn(),
   pin: vi.fn(),
   unpin: vi.fn(),
+  pinMap: vi.fn(),
+  unpinMap: vi.fn(),
   reorderPins: vi.fn(),
 }));
 const conn = vi.hoisted(() => ({
@@ -48,6 +50,37 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.useRealTimers());
+
+describe("pinned maps (stage 39)", () => {
+  const mapPin = (id: string) => ({ path: `.frontier/maps/${id}.json`, title: id, map: id });
+  beforeEach(() => {
+    server.pinMap.mockReset().mockImplementation(async (id: string) => {
+      server.list.push(mapPin(id));
+      return answer();
+    });
+    server.unpinMap.mockReset().mockImplementation(async (id: string) => {
+      server.list = server.list.filter((p) => p.map !== id);
+      return answer();
+    });
+  });
+
+  it("pins several maps, skipping those pinned already, and unpins them", async () => {
+    server.list = [mapPin("aaaaaaaa")];
+    await store.pinMaps(["aaaaaaaa", "bbbbbbbb"], true);
+    expect(server.pinMap).toHaveBeenCalledTimes(1);
+    expect(store.pinnedMaps(store.getPinsForTest())).toEqual(["aaaaaaaa", "bbbbbbbb"]);
+    await store.pinMaps(["aaaaaaaa", "bbbbbbbb"], false);
+    expect(store.getPinsForTest()).toEqual([]);
+  });
+
+  it("toggles a map's pin by its file, through the map's own calls", async () => {
+    expect(await togglePin(".frontier/maps/cccccccc.json")).toBe(true);
+    expect(server.pinMap).toHaveBeenCalledWith("cccccccc");
+    expect(server.pin).not.toHaveBeenCalled();
+    expect(await togglePin(".frontier/maps/cccccccc.json")).toBe(false);
+    expect(server.unpinMap).toHaveBeenCalledWith("cccccccc");
+  });
+});
 
 describe("togglePin", () => {
   it("loads the list first, so an entry pinned elsewhere is unpinned, not pinned twice", async () => {

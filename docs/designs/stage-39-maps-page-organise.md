@@ -142,3 +142,22 @@ features go, and that maps lying under them stay. Esc or ✕ ends the selection.
   delete, long press on a phone.
 - **Size:** about 4 days: schema and server 1, page and selection 1.5, tags panel and duplicate
   0.5, phone 0.5, tests 0.5.
+
+## Built
+
+Built as designed, with these differences:
+
+- **Pins.** A pinned map is kept in the person's pin list by its file's path
+  (`.frontier/maps/<id>.json`), so entries and maps share one order and the 30-pin limit.
+  `POST /api/pins` and `DELETE /api/pins` take `{ map: id }` as well as `{ path }`; `GET /api/pins`
+  gives a pinned map with its id in `map`. The old library pins file (from before projects) is
+  still read for entries only.
+- **Duplicate… with the maps under it** copies every map below, at any depth, each pointed at its
+  parent's copy (`under`, a place's `child` and a globe's passages); the dialog counts them all.
+- **The tags entries use** come from `GET /api/maps/tags` (writers only, as only writers tag),
+  read from the published entries' `tags` when the Tags panel opens.
+- **The phone's ⋯** is still the menu it was (now with Pin, Duplicate…, Tags… and Select), not a
+  sheet; Tags… is the bottom sheet.
+- **The "Keeps it at the top" hint** shows beside Pin until the first map is pinned on this device.
+- **Offline**, Tags… saves through the save queue like a rename, but it reads the map first, so a
+  map not kept on the device says it cannot be saved.

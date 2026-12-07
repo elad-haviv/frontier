@@ -8,6 +8,7 @@ import {
   type LinkItResponse,
   LinkItUndoRequest,
   MakeQuestionRequest,
+  mapPath,
   PinOrderRequest,
   PinRequest,
   type PinsResponse,
@@ -102,17 +103,23 @@ export function keepGoingRoutes(app: RouteApp, s: Services): void {
       personOf(request).id,
       (path) => s.keepGoing.titleOf(path),
       (path) => s.keepGoing.wordsOf(path),
+      async (id) => (await s.maps.get(id))?.map.title ?? id,
     );
+  /** What a pin request names, as the list keeps it: an entry's path, or a map's file (stage 39). */
+  const keyOf = (body: unknown): string => {
+    const pin = PinRequest.parse(body);
+    return "map" in pin ? mapPath(pin.map) : pin.path;
+  };
 
   app.get("/api/pins", async (request): Promise<PinsResponse> => pins(request));
 
   app.post("/api/pins", async (request): Promise<PinsResponse> => {
-    await s.pins.add(personOf(request).id, PinRequest.parse(request.body).path);
+    await s.pins.add(personOf(request).id, keyOf(request.body));
     return pins(request);
   });
 
   app.delete("/api/pins", async (request): Promise<PinsResponse> => {
-    await s.pins.remove(personOf(request).id, PinRequest.parse(request.query).path);
+    await s.pins.remove(personOf(request).id, keyOf(request.query));
     return pins(request);
   });
 

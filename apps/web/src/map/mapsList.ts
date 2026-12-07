@@ -1,7 +1,8 @@
 /**
  * The list of maps, as the Maps page shows it (stage 23): each map is one card. Which maps match a
  * search or a filter, how they are sorted and grouped, and which cards are drawn as a deck are
- * decided here, so the page only draws.
+ * decided here, so the page only draws. Stage 39 adds the tags (a row of chips that filters), the
+ * pinned maps that lead, and the runs of cards a selection takes.
  */
 import type { MapPreview } from "@frontier/schema";
 import { projectKey } from "../projectStorage.ts";
@@ -23,6 +24,8 @@ export interface MapRow {
   /** When it last changed, in milliseconds; null when the server did not say. */
   edited: number | null;
   preview: MapPreview | null;
+  /** Its tags, as the map's file has them (stage 39). */
+  tags: string[];
 }
 
 export const KIND_WORD: Record<Kind, string> = {
@@ -56,6 +59,7 @@ export function rowOf(m: {
   state: string;
   edited?: string | null | undefined;
   preview?: MapPreview | null | undefined;
+  tags?: string[] | undefined;
 }): MapRow {
   const kind: Kind =
     m.space.kind === "sphere" || m.space.kind === "stars" || m.space.kind === "system"
@@ -72,6 +76,7 @@ export function rowOf(m: {
     under: m.under,
     edited: Number.isFinite(edited) ? edited : null,
     preview: m.preview ?? null,
+    tags: m.tags ?? [],
   };
 }
 
@@ -117,10 +122,14 @@ export function deckDepth(id: string, rows: MapRow[]): 0 | 1 | 2 {
   return Math.min(2, below(id, rows).length) as 0 | 1 | 2;
 }
 
-/** What a search is matched against: the title, the kind, and the titles of the maps it lies under. */
+/**
+ * What a search is matched against: the title, the kind, the tags, and the titles of the maps it
+ * lies under.
+ */
 function haystack(r: MapRow, rows: MapRow[]): string {
   return [
     r.title,
+    ...r.tags,
     KIND_WORD[r.kind],
     KIND_PLURAL[r.kind],
     r.schematic ? "schematic diagram" : "",
@@ -138,15 +147,30 @@ export function matches(r: MapRow, query: string, rows: MapRow[]): boolean {
   return words.every((w) => text.includes(w));
 }
 
+/** The tag chip for the maps that have none. */
+export const NO_TAG = "\u0000none";
+
 export interface Filters {
   query: string;
   kind: Kind | "all";
   /** Only maps that are not published yet or have unpublished changes. */
   needsPublishing: boolean;
+  /** One tag, the maps with no tag (`NO_TAG`), or every map (stage 39). */
+  tag: string;
 }
-export const NO_FILTERS: Filters = { query: "", kind: "all", needsPublishing: false };
+export const NO_FILTERS: Filters = { query: "", kind: "all", needsPublishing: false, tag: "all" };
 export const isFiltered = (f: Filters) =>
-  f.query.trim() !== "" || f.kind !== "all" || f.needsPublishing;
+  f.query.trim() !== "" || f.kind !== "all" || f.needsPublishing || f.tag !== "all";
+
+/** Whether a map has a tag, whatever its case. */
+export const hasTag = (r: MapRow, tag: string) =>
+  r.tags.some((t) => t.toLowerCase() === tag.toLowerCase());
+
+function tagMatches(r: MapRow, tag: string): boolean {
+  if (tag === "all") return true;
+  if (tag === NO_TAG) return r.tags.length === 0;
+  return hasTag(r, tag);
+}
 
 export type Sort = "recent" | "name" | "kind";
 
@@ -157,6 +181,7 @@ export function filterAndSort(rows: MapRow[], f: Filters, sort: Sort): MapRow[] 
     (r) =>
       (f.kind === "all" || r.kind === f.kind) &&
       (!f.needsPublishing || r.state !== "published") &&
+      tagMatches(r, f.tag) &&
       matches(r, f.query, rows),
   );
   const compare: Record<Sort, (a: MapRow, b: MapRow) => number> = {
@@ -182,6 +207,97 @@ export function byKind(rows: MapRow[]): { kind: Kind; rows: MapRow[] }[] {
   return KINDS.map((kind) => ({ kind, rows: rows.filter((r) => r.kind === kind) })).filter(
     (g) => g.rows.length,
   );
+}
+
+// ---- Tags and pins (stage 39) ---------------------------------------------------------------------
+
+/** Each tag used and on how many maps, most used first, then by name. */
+export function tagCounts(rows: MapRow[]): { tag: string; count: number }[] {
+  const out = new Map<string, { tag: string; count: number }>();
+  for (const r of rows) {
+    for (const tag of r.tags) {
+      const key = tag.toLowerCase();
+      const now = out.get(key) ?? { tag, count: 0 };
+      now.count++;
+      out.set(key, now);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+/** The row of tag chips shows this many; the rest are in "More tags". */
+export const TAG_CHIPS = 8;
+
+/**
+ * The tag chips: the most used, and the rest for the "More tags" list. A chosen tag among the rest
+ * is shown with the chips too, so the choice is always in sight.
+ */
+export function tagRow(
+  counts: { tag: string; count: number }[],
+  chosen: string,
+): { chips: { tag: string; count: number }[]; more: { tag: string; count: number }[] } {
+  if (counts.length <= TAG_CHIPS) return { chips: counts, more: [] };
+  const chips = counts.slice(0, TAG_CHIPS);
+  const more = counts.slice(TAG_CHIPS);
+  const pick = more.find((c) => c.tag.toLowerCase() === chosen.toLowerCase());
+  return pick ? { chips: [...chips, pick], more: more.filter((c) => c !== pick) } : { chips, more };
+}
+
+/** The chosen tag when it is still used by a map, else "all": a tag with no maps left goes. */
+export function tagStillUsed(rows: MapRow[], tag: string): string {
+  if (tag === "all" || tag === NO_TAG) return tag;
+  return rows.some((r) => hasTag(r, tag)) ? tag : "all";
+}
+
+/**
+ * The maps shown, the pinned ones first in the order of the pins, then the rest as sorted. `pins`
+ * are the ids of the pinned maps, in order.
+ */
+export function pinnedFirst(
+  rows: MapRow[],
+  pins: readonly string[],
+): { pinned: MapRow[]; rest: MapRow[] } {
+  const at = new Map(pins.map((id, i) => [id, i]));
+  const pinned = rows.filter((r) => at.has(r.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return { pinned, rest: rows.filter((r) => !at.has(r.id)) };
+}
+
+/**
+ * The selection after a click on a map. A plain click ticks or unticks it and makes it the anchor;
+ * Shift with an anchor in sight adds every map from the anchor to it, in the order shown.
+ */
+export function clickSelect(
+  selected: ReadonlySet<string>,
+  order: readonly string[],
+  anchor: string | null,
+  id: string,
+  shift: boolean,
+): { selected: Set<string>; anchor: string | null } {
+  const next = new Set(selected);
+  if (shift && anchor !== null && order.includes(anchor) && order.includes(id)) {
+    const [a, b] = [order.indexOf(anchor), order.indexOf(id)];
+    for (const x of order.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(x);
+    return { selected: next, anchor };
+  }
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return { selected: next, anchor: id };
+}
+
+/** "Ezob", "Ezob and Salt Road", "Ezob, Salt Road and 4 more": the names of a few maps. */
+export function someTitles(rows: MapRow[], shown = 3): string {
+  const names = rows.slice(0, shown).map((r) => r.title);
+  const left = rows.length - names.length;
+  if (left > 0) return `${names.join(", ")} and ${left} more`;
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The tags a map has after a tick in the Tags panel: added at the end, or taken away. */
+export function toggledTags(tags: readonly string[], tag: string, on: boolean): string[] {
+  const has = tags.some((t) => t.toLowerCase() === tag.toLowerCase());
+  if (on) return has ? [...tags] : [...tags, tag];
+  return tags.filter((t) => t.toLowerCase() !== tag.toLowerCase());
 }
 
 // ---- What shows at each size of library -------------------------------------------------------

@@ -15,6 +15,7 @@ import {
   parseMap,
   repairGroups,
   serialiseMap,
+  withMapIds,
 } from "@frontier/schema";
 import { basename, isImage, isNote, makeEntryId, readFields, stem } from "@frontier/vault";
 import sharp from "sharp";
@@ -89,6 +90,16 @@ export class MapStore {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Whether a map exists as the author sees it, without reading it: a draft that is not a deletion,
+   * or else a published file. For the pins, which ask about many at once.
+   */
+  exists(id: string): boolean {
+    const draft = this.draftOf(id);
+    if (draft) return draft.kind !== "delete";
+    return this.published.has(id);
   }
 
   /** The map as the author sees it: his draft, or else what is published. */
@@ -364,6 +375,71 @@ export class MapStore {
       baseBlob: (await this.d.git.blobHash(path)) ?? "",
       lineEnding: "lf",
     });
+  }
+
+  /**
+   * Deletes several maps as one change (stage 39). Every id must name a map, or nothing is
+   * deleted. Maps lying under them stay, as they do when one is deleted.
+   */
+  async removeMany(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      if (!this.exists(id)) throw new ApiError("not_found", "There is no such map.");
+    }
+    for (const id of new Set(ids)) await this.remove(id);
+  }
+
+  /**
+   * Makes a copy of a map (stage 39): everything in it, its features, layers, styles, links to
+   * entries, tags, terrain and the map it lies under; the images are shared, not copied. With
+   * `withUnder`, the maps lying under it are copied too, at every depth, and the copies lie under
+   * the copy. Each copy is a new map, not yet published. Answers the new ids, the copy first.
+   */
+  async duplicate(
+    id: string,
+    title: string,
+    withUnder: boolean,
+  ): Promise<{ id: string; under: string[] }> {
+    const source = await this.get(id);
+    if (!source) throw new ApiError("not_found", "There is no such map.");
+    const all = await this.list();
+    const copied: MapFile[] = [source.map];
+    if (withUnder) {
+      // The maps below, level by level, each once.
+      const seen = new Set([id]);
+      let level = [id];
+      while (level.length > 0) {
+        const next = all.filter(
+          (m) => m.map.under != null && level.includes(m.map.under) && !seen.has(m.map.id),
+        );
+        for (const m of next) seen.add(m.map.id);
+        copied.push(...next.map((m) => m.map));
+        level = next.map((m) => m.map.id);
+      }
+    }
+    const taken = new Set(all.map((m) => m.map.id));
+    const ids = new Map<string, string>();
+    for (const m of copied) {
+      let fresh = makeEntryId(randomBytes);
+      while (taken.has(fresh) || this.exists(fresh)) fresh = makeEntryId(randomBytes);
+      taken.add(fresh);
+      ids.set(m.id, fresh);
+    }
+    for (const m of copied) {
+      const copy = withMapIds(
+        { ...m, id: ids.get(m.id)!, ...(m === source.map ? { title } : {}) },
+        ids,
+      );
+      await this.d.drafts.saveFrom({
+        id: makeId(randomBytes),
+        path: mapPath(copy.id),
+        kind: "create",
+        content: serialiseMap(copy),
+        baseBlob: "",
+        lineEnding: "lf",
+      });
+    }
+    const made = copied.map((m) => ids.get(m.id)!);
+    return { id: made[0]!, under: made.slice(1) };
   }
 
   /** Settles a map that changed here and in the vault in ways that cannot be merged. */
