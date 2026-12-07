@@ -10,11 +10,12 @@ export function settingsLink(error: ApiError): { href?: string } {
   const m = /No model is chosen for ([a-z ]+)/i.exec(error.message);
   if (!m) return { href: "/settings/you/ai-models" };
   const what = m[1]!.toLowerCase();
-  const task = what.includes("fields")
-    ? "extraction"
-    : what.includes("art")
-      ? "art"
-      : "conversation";
+  const task =
+    what.includes("fields") || what.includes("lettering")
+      ? "extraction"
+      : what.includes("art")
+        ? "art"
+        : "conversation";
   return { href: `/settings/you/ai-models/${task}` };
 }
 

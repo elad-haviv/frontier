@@ -640,6 +640,16 @@ export default function FindPaths(p: {
   // A height map built from hints is the owner's terrain, not a guess; but never mistaken for a
   // surveyed one (stage 21).
   const fromHints = !guessed && !!terrain?.generated;
+  // Out of date: the hints as used now, tied features and all, are not those it was built from.
+  const staleHints = useMemo(
+    () =>
+      hintsChanged(
+        map,
+        p.resolved.map((r) => r.feature),
+        p.styles,
+      ),
+    [map, p.resolved, p.styles],
+  );
   const terrainNote = guessed
     ? "Terrain guessed from the picture."
     : fromHints
@@ -1876,19 +1886,19 @@ export default function FindPaths(p: {
     ) : fromHints ? (
       <Tip
         label={
-          hintsChanged(map)
+          staleHints
             ? "The hints changed since the height map was built: build it again in Terrain"
             : "Built from terrain hints: adjust them in Terrain"
         }
       >
         <button
           type="button"
-          className={`paths-terrain${hintsChanged(map) ? " is-guess" : ""}`}
+          className={`paths-terrain${staleHints ? " is-guess" : ""}`}
           onClick={p.onTerrain}
         >
           <Mountain size={14} aria-hidden />
           <span>
-            {hintsChanged(map)
+            {staleHints
               ? "Hints changed since it was built · Build again"
               : "Terrain from hints (generated)"}
           </span>

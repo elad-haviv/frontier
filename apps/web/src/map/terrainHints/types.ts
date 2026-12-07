@@ -6,6 +6,9 @@
 import type { TerrainHintKind } from "@frontier/schema";
 import type { Px } from "../findAreas/contour.ts";
 
+/** Found hints at or above this start in use; the others wait (stage 21, decision 2). */
+export const LIKELY = 0.7;
+
 export interface PxHint {
   id: string;
   kind: TerrainHintKind;

@@ -27,8 +27,7 @@ export interface HintPicture {
   kmPerPx?: number | null;
 }
 
-/** Found hints at or above this start in use; the others wait (decision 2). */
-export const LIKELY = 0.7;
+export { LIKELY } from "./types.ts";
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const COMPASS = [
