@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   catmullRom,
   densify,
+  latBand,
   measure,
   midpointOn,
   outline,
@@ -348,5 +349,66 @@ describe("the centripetal spline", () => {
     expect(out).toHaveLength(4);
     expect(out[3]).toEqual([10, 0]);
     expect(out.every((v) => v.every(Number.isFinite))).toBe(true);
+  });
+});
+
+describe("latBand", () => {
+  const box: Position[] = [
+    [5, 36],
+    [20, 36],
+    [20, 46],
+    [5, 46],
+  ];
+
+  it("reads a zone's south and north edges", () => {
+    const band = latBand(box, false);
+    // The northern side is a great circle, which bows a little to the north between its corners.
+    expect(band.south).toBeCloseTo(36, 0);
+    expect(band.south).toBeLessThanOrEqual(36);
+    expect(band.north).toBeGreaterThan(46);
+    expect(band.north).toBeLessThan(46.5);
+  });
+
+  it("takes a curved zone's band from its curve, not its control points", () => {
+    const diamond: Position[] = [
+      [0, 30],
+      [10, 40],
+      [0, 50],
+      [-10, 40],
+    ];
+    const straight = latBand(diamond, false);
+    const curved = latBand(diamond, true);
+    expect(straight.north).toBeCloseTo(50, 6);
+    // The spline passes through the points, so it reaches them; it bulges beyond the straight
+    // sides between them, never past the control points at the ends of the diamond.
+    expect(curved.north).toBeCloseTo(50, 6);
+    expect(curved.south).toBeCloseTo(30, 6);
+    const square: Position[] = [
+      [0, 30],
+      [10, 30],
+      [10, 40],
+      [0, 40],
+    ];
+    expect(latBand(square, true).north).toBeGreaterThan(latBand(square, false).north);
+  });
+
+  it("gives a marker its own latitude, and a path its band", () => {
+    expect(latBand([[12, -3]], false)).toEqual({ south: -3, north: -3 });
+    const path: Position[] = [
+      [0, -5],
+      [0, 8],
+    ];
+    expect(latBand(path, false, false)).toEqual({ south: -5, north: 8 });
+  });
+
+  it("is cut at the poles", () => {
+    const cap: Position[] = [
+      [0, 80],
+      [120, 80],
+      [240, 80],
+    ];
+    const band = latBand(cap, true);
+    expect(band.north).toBeLessThanOrEqual(90);
+    expect(band.south).toBeGreaterThanOrEqual(79);
   });
 });

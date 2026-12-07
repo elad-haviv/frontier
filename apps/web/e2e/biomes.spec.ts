@@ -8,13 +8,15 @@ import {
   open,
   saved,
   stored,
+  upload,
 } from "./pathsHelpers.ts";
 
 /**
  * Biome zones (stage 21): a biome on a zone, drawn by hand or found, its pattern and legend, what
  * it does to a route, the owner's own biomes, and Suggest biomes from the terrain. The map is the
  * Find paths fixture (fixtures/make-find-paths.mjs: 600 × 400, a position is a pixel and a km): a
- * mainland from x = 100 to 430, an island from x = 490, and a height map rising east.
+ * mainland from x = 100 to 430, an island from x = 490, and a height map rising east. On a map
+ * that is the "Map of this place" of a zone on a globe, the latitude follows the zone (stage 41).
  */
 
 test.describe.configure({ mode: "serial" });
@@ -249,5 +251,270 @@ test("on a phone, a tap accepts a suggestion and Options opens the world's setti
   await saved(page);
   expect(await zones(page)).toHaveLength(1);
   await shot(page, "p-accepted");
+  await cleanUp(page, [id]);
+});
+
+type Pair = [number, number];
+/** A zone on a globe from `south` to `north`, a few degrees wide, so its band is just that. */
+const band = (south: number, north: number): Pair[] => [
+  [5, south],
+  [8, south],
+  [8, north],
+  [5, north],
+];
+
+/** Makes a globe with a zone named Ostmark whose "Map of this place" is `child`. */
+async function globeWith(page: Page, child: string, points: Pair[]): Promise<string> {
+  const image = await upload(page, "find-paths.png");
+  return page.evaluate(
+    async ({ image, child, points }) => {
+      const json = { "content-type": "application/json" };
+      const made = await fetch(`${API}/maps`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ title: "Globe of tests", kind: "sphere", image }),
+      });
+      const { id } = (await made.json()) as { id: string };
+      const loaded = await (await fetch(`${API}/maps/${id}`)).json();
+      const map = loaded.map;
+      map.features = [
+        {
+          id: "ostzone",
+          kind: "zone",
+          layer: map.layers[0].id,
+          points,
+          entry: null,
+          label: "Ostmark",
+          child,
+        },
+      ];
+      const put = await fetch(`${API}/maps/${id}`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ map, revision: loaded.revision, baseBlob: loaded.blob }),
+      });
+      if (!put.ok) throw new Error(await put.text());
+      return id;
+    },
+    { image, child, points },
+  );
+}
+
+/** Moves the globe's zone, as someone working on the globe would. */
+const moveZone = (page: Page, globe: string, points: Pair[]) =>
+  page.evaluate(
+    async ({ globe, points }) => {
+      const loaded = await (await fetch(`${API}/maps/${globe}`)).json();
+      const map = loaded.map;
+      map.features[0].points = points;
+      const put = await fetch(`${API}/maps/${globe}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ map, revision: loaded.revision, baseBlob: loaded.blob }),
+      });
+      if (!put.ok) throw new Error(await put.text());
+    },
+    { globe, points },
+  );
+
+type Climate = { lat: number; span: number | null; from?: string };
+const climateOf = async (page: Page) =>
+  (await stored(page)) as unknown as { climate: Climate | null };
+
+/** Turns Suggest biomes off and on, which reads the globe again, and waits for its answer. */
+async function suggestAgain(page: Page) {
+  const bar = page.getByRole("group", { name: "Suggest biomes" });
+  if (await bar.isVisible()) {
+    await page.keyboard.press("v");
+    await expect(bar).toBeHidden();
+  }
+  await page.keyboard.press("b");
+  await expect(bar).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  return bar;
+}
+
+test("on a map of a place on a globe, the latitude and span follow the globe's zone", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "The bar's popover; the phone has its own test");
+  const id = await makeMap(page, "Ostmark", { heights: true });
+  await resetLibrary(page);
+  await open(page, id);
+
+  // Not on a globe yet: the slider, and a quiet note that says how to place it.
+  let bar = await suggestAgain(page);
+  await expect(bar.getByRole("slider", { name: "Latitude" })).toBeVisible();
+  const note = bar.getByText("Not placed on a globe");
+  await note.hover();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "A place on a globe whose “Map of this place” is Ostmark gives the latitude and span.",
+  );
+
+  // A zone on the globe from 36° N to 46° N: the button reads 41° N and 10° from the globe.
+  const globe = await globeWith(page, id, band(36, 46));
+  bar = await suggestAgain(page);
+  const button = bar.getByRole("button", {
+    name: "Latitude 41 degrees north, span 10 degrees, from Globe of tests. Change",
+  });
+  await expect(button).toBeVisible();
+  await expect(button).toContainText("41° N");
+  await expect(bar.getByRole("slider", { name: "Latitude" })).toHaveCount(0);
+  await shot(page, "d-globe-button");
+
+  // Its popover says where it was read, with the scale's own span (400 km is 3.6°) beside it.
+  await button.press("Enter");
+  const pop = page.getByRole("dialog", { name: "Where Ostmark lies" });
+  await expect(pop).toContainText("Read from the Ostmark zone on Globe of tests");
+  await expect(pop).toContainText("36° N to 46° N");
+  await expect(pop).toContainText("This map's scale gives 3.6°");
+  await expect(pop.getByRole("radio", { name: "Follow the globe" })).toBeFocused();
+  await expect(pop.getByRole("link", { name: /Open Globe of tests at Ostmark/ })).toBeVisible();
+  await shot(page, "d-globe-popover");
+  await page.keyboard.press("Escape");
+  await expect(pop).toBeHidden();
+  await expect(button).toBeFocused();
+
+  // Accepting keeps the latitude and span as used, and that they followed the globe.
+  await expect.poll(async () => Number(await bar.getAttribute("data-ghosts"))).toBeGreaterThan(0);
+  await bar.getByRole("button", { name: "List" }).click();
+  await page
+    .getByRole("tabpanel")
+    .getByRole("button", { name: /^Accept / })
+    .first()
+    .click();
+  await saved(page);
+  let kept = (await climateOf(page)).climate!;
+  expect(kept.from).toBe("globe");
+  expect(kept.lat).toBeCloseTo(41, 0);
+  expect(kept.span).toBeCloseTo(10, 0);
+
+  // The zone moved north on the globe: the next time the tool opens, the latitude follows.
+  await moveZone(page, globe, band(56, 66));
+  bar = await suggestAgain(page);
+  const north = bar.getByRole("button", { name: /^Latitude 61 degrees north, span 10 degrees/ });
+  await expect(north).toBeVisible();
+
+  // Set by hand brings the slider back, from the globe's values, with the way back after it.
+  await north.click();
+  await page.getByRole("radio", { name: "Set by hand" }).click();
+  const slider = bar.getByRole("slider", { name: "Latitude" });
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveValue("61");
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveValue("60");
+  const back = bar.getByRole("button", { name: "Follow Globe of tests (61° N)" });
+  await expect(back).toBeVisible();
+  await shot(page, "d-globe-by-hand");
+  // Accepted by hand: kept without "from".
+  await page
+    .getByRole("tabpanel")
+    .getByRole("button", { name: /^Accept / })
+    .first()
+    .click();
+  await saved(page);
+  kept = (await climateOf(page)).climate!;
+  expect(kept.from).toBeUndefined();
+  expect(kept.lat).toBe(60);
+  // A climate set by hand stays so the next time, with the way back to the globe.
+  bar = await suggestAgain(page);
+  await expect(bar.getByRole("slider", { name: "Latitude" })).toHaveValue("60");
+  await bar.getByRole("button", { name: "Follow Globe of tests (61° N)" }).click();
+  await expect(bar.getByRole("button", { name: /^Latitude 61 degrees north/ })).toBeVisible();
+  await page
+    .getByRole("tabpanel")
+    .getByRole("button", { name: /^Accept / })
+    .first()
+    .click();
+  await saved(page);
+  expect((await climateOf(page)).climate!.from).toBe("globe");
+
+  // The globe can't be read: what was kept with the map, in amber, as last read.
+  await page.route(`**/maps/${id}`, (route) =>
+    route.request().method() === "GET" ? route.abort() : route.continue(),
+  );
+  bar = await suggestAgain(page);
+  const lastRead = bar.getByRole("button", { name: /^Latitude 61 degrees north.*as last read/ });
+  await expect(lastRead).toBeVisible();
+  await expect(lastRead).toHaveClass(/is-stale/);
+  await lastRead.click();
+  await expect(page.getByRole("dialog", { name: "Where Ostmark lies" })).toContainText(
+    "isn't on this device just now",
+  );
+  await page.unroute(`**/maps/${id}`);
+  await cleanUp(page, [id, globe]);
+});
+
+test("on a phone, the globe's latitude is a row in Options, and the count is not cut off", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "phone", "The phone's strip");
+  const id = await makeMap(page, "Pocket", { heights: true });
+  const globe = await globeWith(page, id, band(-8, 2));
+  await resetLibrary(page);
+  await open(page, id);
+  await page.getByRole("button", { name: "Suggest biomes" }).click();
+  const bar = page.getByRole("group", { name: "Suggest biomes" });
+  await expect(bar).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  await expect.poll(async () => Number(await bar.getAttribute("data-ghosts"))).toBeGreaterThan(0);
+  // The count over "suggested", whole.
+  const count = bar.getByRole("status").locator("b");
+  await expect(count).toHaveText(/^\d+$/);
+  const words = (await bar.getByRole("status").boundingBox())!;
+  const options = (await bar.getByRole("button", { name: "Options" }).boundingBox())!;
+  expect(words.x + words.width).toBeLessThanOrEqual(options.x);
+  const fits = await bar
+    .getByRole("status")
+    .evaluate((e) => e.scrollWidth <= e.clientWidth && e.textContent!.endsWith("suggested"));
+  expect(fits).toBe(true);
+  await bar.getByRole("button", { name: "Options" }).click();
+  const row = bar.getByRole("button", { name: /^Latitude 3 degrees south, span 10 degrees/ });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("from Globe of tests");
+  await expect(bar).toContainText("Read from the Ostmark zone on Globe of tests");
+  await shot(page, "p-globe-row");
+  await bar.getByRole("radio", { name: "Set by hand" }).click();
+  await expect(bar.getByRole("slider", { name: "Latitude" })).toHaveValue("-3");
+  await cleanUp(page, [id, globe]);
+});
+
+test("two accepted neighbours share their points along their border", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Once is enough");
+  const id = await makeMap(page, "Shared", { heights: true });
+  await resetLibrary(page);
+  await open(page, id);
+  const bar = await suggestAgain(page);
+  await expect.poll(async () => Number(await bar.getAttribute("data-ghosts"))).toBeGreaterThan(1);
+  const key = (p: Pair) => `${p[0]},${p[1]}`;
+  /** The most points any other zone shares with this one. */
+  const mostShared = (z: Zone, all: Zone[]) => {
+    const mine = new Set(z.points!.map(key));
+    return Math.max(
+      0,
+      ...all
+        .filter((o) => o.id !== z.id)
+        .map((o) => o.points!.filter((p) => mine.has(key(p))).length),
+    );
+  };
+  // One first; then, with the wind changed, the rest: the first still shares its border.
+  await bar.getByRole("button", { name: "List" }).click();
+  await page
+    .getByRole("tabpanel")
+    .getByRole("button", { name: /^Accept / })
+    .first()
+    .click();
+  await saved(page);
+  const [first] = await zones(page);
+  const before = await bar.getByRole("status").textContent();
+  await bar.getByRole("radio", { name: "From the east" }).click();
+  await expect(bar.getByRole("status")).not.toHaveText(before ?? "", { timeout: 20_000 });
+  await bar.getByRole("button", { name: "Accept all" }).click();
+  await saved(page);
+  const all = await zones(page);
+  expect(all.length).toBeGreaterThan(2);
+  const firstZone = all.find((z) => z.id === first!.id)!;
+  expect(mostShared(firstZone, all)).toBeGreaterThanOrEqual(4);
+  // Ghosts of one suggestion: every zone that meets another shares whole stretches of points.
+  const counts = all.map((z) => mostShared(z, all));
+  expect(Math.max(...counts)).toBeGreaterThanOrEqual(5);
   await cleanUp(page, [id]);
 });

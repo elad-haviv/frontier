@@ -176,3 +176,23 @@ on moves both zones. Decision 4 covers ghosts next to zones already accepted.
   latitude; Set by hand and Follow; the not-placed tooltip; two accepted neighbours share their points.
 - **Size:** about 3–4 days: server and schema 0.5, the button and popover with phone 1, the shared arcs
   1.5, tests 1.
+
+## Built
+
+As designed, with these differences:
+
+- **The server sends shapes, not bands.** `placedOn` gives each place's points (with `curve` and
+  whether it is closed; a group's pieces each), and the web works out the band with `latBand` from
+  `packages/geo` and a place's rows on a flat map with `outline`. So the server needs no new
+  dependency, and the band is exactly the line the globe draws. The reverse lookup reads the maps
+  list on each `GET /api/maps/:id`, as `mapsFor` does, rather than keeping a table with the index.
+- **Several places:** the popover has a "Placed on" list to choose from; the choice is not saved.
+- **A followed zone's span is used as it is**, even when it is less than the map's scale gives
+  (the popover's one line says what the scale gives). Set by hand keeps the scale's lower limit.
+- **The tiny globe** draws the sea, the graticule, the place and its band; it has no lands, as the
+  globe's picture is not read for it.
+- **A globe that is gone** (deleted, or the link removed) with a climate kept "from the globe" shows
+  the kept values in amber as "the globe, as last read", since its title is not kept.
+- **Shared arcs:** a junction that touches a drawn biome zone is moved onto that zone's line, so the
+  arcs meeting there and the zone share the point. Map corners are still rounded a little by the
+  smoothing of the arc along the edge.

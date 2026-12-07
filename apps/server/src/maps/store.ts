@@ -33,6 +33,18 @@ export interface LoadedMap {
   state: MapState;
 }
 
+/**
+ * A place on another map whose "Map of this place" is a map (stage 41): the map it is on, the
+ * feature or group, and its shapes there (a marker's point, a zone's or path's points, one for
+ * each piece of a group). On a flat map, where that map itself lies on globes, one level up.
+ */
+export interface PlacedOn {
+  map: { id: string; title: string; space: MapFile["space"] };
+  feature: { id: string; kind: "marker" | "zone" | "path" | "group"; name: string | null };
+  shapes: { points: [number, number][]; curve: boolean; closed: boolean }[];
+  placedOn?: PlacedOn[];
+}
+
 export interface MapStoreDeps {
   vaultDir: string;
   iconFolder: string;
@@ -420,6 +432,58 @@ export class MapStore {
   async entryId(path: string): Promise<string | null> {
     const text = await this.d.changer.text(path);
     return text === null ? null : readFields(text).id;
+  }
+
+  /**
+   * The places, on globes and flat maps, drafts included, whose "Map of this place" is this map,
+   * the maps by title. For a place on a flat map, that map's own places on globes are added, so a
+   * city map inside a region map that is on a globe can be followed up to the globe.
+   */
+  async placesOf(id: string, depth = 0): Promise<PlacedOn[]> {
+    const out: PlacedOn[] = [];
+    for (const { map } of await this.list()) {
+      const space = map.space;
+      if (map.id === id || (space.kind !== "sphere" && space.kind !== "flat")) continue;
+      const shapeOf = (f: MapFile["features"][number]): PlacedOn["shapes"][number] | null =>
+        f.kind === "marker"
+          ? { points: [f.at], curve: false, closed: false }
+          : f.kind === "zone" || f.kind === "path"
+            ? { points: f.points, curve: f.curve === "smooth", closed: f.kind === "zone" }
+            : null;
+      const name = async (f: { label: string | null; entry: string | null }) => {
+        if (f.label) return f.label;
+        const path = f.entry ? await this.entryPath(f.entry) : null;
+        return path ? stem(path) : null;
+      };
+      const places: PlacedOn[] = [];
+      for (const f of map.features) {
+        const shape = f.child === id ? shapeOf(f) : null;
+        if (!shape) continue;
+        const kind = f.kind as "marker" | "zone" | "path";
+        places.push({
+          map: { id: map.id, title: map.title, space },
+          feature: { id: f.id, kind, name: await name(f) },
+          shapes: [shape],
+        });
+      }
+      for (const g of map.groups ?? []) {
+        if (g.child !== id) continue;
+        const shapes = map.features.filter((f) => f.group === g.id).map(shapeOf);
+        places.push({
+          map: { id: map.id, title: map.title, space },
+          feature: { id: g.id, kind: "group", name: await name(g) },
+          shapes: shapes.filter((s) => s !== null),
+        });
+      }
+      if (space.kind === "flat" && places.length > 0) {
+        // One level up only: a city map in a region map on a globe.
+        const above = depth === 0 ? await this.placesOf(map.id, 1) : [];
+        const onGlobes = above.filter((p) => p.map.space.kind === "sphere");
+        for (const p of places) p.placedOn = onGlobes;
+      }
+      out.push(...places);
+    }
+    return out;
   }
 
   /** The maps, drafts included, that have a feature for this entry id. */

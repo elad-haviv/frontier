@@ -11,6 +11,7 @@ import {
   featureCountsAs,
   LIBRARY_FILE_NAMES,
   libraryFileNamed,
+  MapClimate,
   type MapFeature,
   type MapFile,
   mergeBiomes,
@@ -168,6 +169,13 @@ describe("a zone's biome in the map file", () => {
       map([zone("a")], { climate: { ...climate, wind: "N" } }),
     );
     expect(both.clashes).toEqual(["climate"]);
+  });
+
+  it("keeps a climate followed from a globe, and refuses another source", () => {
+    const climate = { ...DEFAULT_CLIMATE, lat: 41, span: 10, from: "globe" as const };
+    const read = parseMap(serialiseMap(map([zone("a")], { climate })));
+    expect(read.ok && read.map.climate).toEqual(climate);
+    expect(MapClimate.safeParse({ ...climate, from: "hand" }).success).toBe(false);
   });
 });
 

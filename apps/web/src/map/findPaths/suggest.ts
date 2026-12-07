@@ -25,6 +25,11 @@ export interface SuggestRequest {
   lat: number;
   /** Null: what the map's scale gives. */
   span: number | null;
+  /**
+   * The span is the place's own on a globe (stage 41), used as it is; otherwise it is never less
+   * than what the map's scale gives.
+   */
+  exact?: boolean;
   temp: number;
   wet: number;
   /** km²; without a scale, in the grid's own cells' km as the span gives them. */
@@ -158,7 +163,11 @@ export function suggestBiomes(t: TerrainNow, req: SuggestRequest): SuggestReply 
   const engineKm = t.kmPerCell;
   const leastSpan = engineKm !== null ? (h * f * engineKm) / 111 : null;
   const span =
-    leastSpan !== null ? Math.max(req.span ?? leastSpan, leastSpan) : (req.span ?? UNSCALED_SPAN);
+    req.exact && req.span !== null
+      ? req.span
+      : leastSpan !== null
+        ? Math.max(req.span ?? leastSpan, leastSpan)
+        : (req.span ?? UNSCALED_SPAN);
   const km = engineKm !== null ? engineKm * f : (span * 111) / h;
   const catchment = new Float32Array(n);
   const engineCellKm2 = (km / f) * (km / f);
@@ -179,12 +188,21 @@ export function suggestBiomes(t: TerrainNow, req: SuggestRequest): SuggestReply 
   });
   // What is drawn already is not suggested again.
   const work = flatGrid(w, h, g.cell * f);
-  const drawn = biomeCells(work, req.biomes);
-  const blocked = drawn ? Uint8Array.from(drawn.at, (v) => (v ? 1 : 0)) : null;
-  const minCells = Math.max(4, req.minArea / (km * km));
+  const cells = biomeCells(work, req.biomes);
   const cellPx = g.cell * f;
+  // Their outlines in the grid's cells, whose middles are at x + 0.5: a ghost that meets one
+  // takes its points.
+  const drawn = cells
+    ? {
+        at: cells.at,
+        rings: cells.list.map((b) =>
+          b.ring.map(([x, y]): Px => [(x + 0.5) / cellPx, (y + 0.5) / cellPx]),
+        ),
+      }
+    : null;
+  const minCells = Math.max(4, req.minArea / (km * km));
   const toPx = ([x, y]: Px): Px => [x * cellPx - 0.5, y * cellPx - 0.5];
-  const ghosts: Ghost[] = regionsOf(climate.label, w, h, blocked, minCells).map((r) => ({
+  const ghosts: Ghost[] = regionsOf(climate.label, w, h, drawn, minCells).map((r) => ({
     key: `${r.kind}:${r.first}`,
     kind: r.kind,
     km2: engineKm !== null ? r.cells * km * km : null,

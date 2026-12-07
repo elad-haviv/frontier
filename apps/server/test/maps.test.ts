@@ -163,6 +163,66 @@ describe("map files", () => {
     expect((await load(globe)).map.features).toEqual(next.features);
   });
 
+  it("says where a map lies: on a globe, and through a flat map that is on one", async () => {
+    const globe = await create("sphere", "Sample world");
+    const region = await create("flat", "Ostmark");
+    const city = await create("flat", "Harbor town");
+    const lone = await create("flat", "Nowhere");
+    const g = await load(globe);
+    const gl = g.map.layers[0]!.id;
+    const zone = {
+      id: "ostzone",
+      kind: "zone" as const,
+      layer: gl,
+      points: [
+        [5, 36],
+        [20, 36],
+        [20, 46],
+        [5, 46],
+      ] as [number, number][],
+      entry: null,
+      label: "Ostmark",
+      child: region,
+    };
+    const pin = { ...marker("pin", gl, [-40, -3]), child: city };
+    expect((await save(globe, { ...g.map, features: [zone, pin] }, g.revision)).statusCode).toBe(
+      200,
+    );
+    const r = await load(region);
+    const town = {
+      ...marker("town", r.map.layers[0]!.id, [120, 80]),
+      label: null,
+      child: city,
+    };
+    expect((await save(region, { ...r.map, features: [town] }, r.revision)).statusCode).toBe(200);
+
+    const placed = (await t.get(`/api/maps/${region}`)).json().placedOn;
+    expect(placed).toEqual([
+      {
+        map: { id: globe, title: "Sample world", space: g.map.space },
+        feature: { id: "ostzone", kind: "zone", name: "Ostmark" },
+        shapes: [{ points: zone.points, curve: false, closed: true }],
+      },
+    ]);
+    // The city is on the globe by a marker and in Ostmark, which is on the globe in its turn.
+    const inCity = (await t.get(`/api/maps/${city}`)).json().placedOn as {
+      map: { title: string };
+      feature: { id: string; kind: string; name: string | null };
+      shapes: { points: number[][] }[];
+      placedOn?: { map: { title: string }; feature: { id: string } }[];
+    }[];
+    expect(inCity.map((p) => [p.map.title, p.feature.kind, p.feature.name])).toEqual([
+      ["Ostmark", "marker", null],
+      ["Sample world", "marker", "pin"],
+    ]);
+    expect(inCity[0]!.shapes[0]!.points).toEqual([[120, 80]]);
+    expect(inCity[0]!.placedOn!.map((p) => [p.map.title, p.feature.id])).toEqual([
+      ["Sample world", "ostzone"],
+    ]);
+    expect(inCity[1]!.placedOn).toBeUndefined();
+    expect((await t.get(`/api/maps/${lone}`)).json().placedOn).toEqual([]);
+  });
+
   it("keeps a star's height and a route's stops through a save", async () => {
     const res = await t.post("/api/maps", { title: "Stars", kind: "stars" });
     const id = res.json().id as string;
