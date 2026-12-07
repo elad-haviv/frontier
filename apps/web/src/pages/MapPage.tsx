@@ -23,8 +23,10 @@ import {
   biomeById,
   hiddenWithin,
   isLined,
+  type MapFeature,
   type MapFile,
   type MapGroup,
+  type MapLayer,
   type MapStyle,
   type MapTerrain,
   type MapTerrainHint,
@@ -137,7 +139,11 @@ import {
 } from "../map/groups.ts";
 import { useGroupSelection } from "../map/useGroupSelection.ts";
 import { presenceOf } from "../map/time.ts";
-import { hintsChanged } from "../map/terrainHints/hash.ts";
+import { hintsChanged, hintsInUse, restamped } from "../map/terrainHints/hash.ts";
+import { projectWork } from "../projectWork.ts";
+import { useConnection } from "../sync/connection.ts";
+import { type StaleReason, staleReason } from "../map/terrainHints/stale.ts";
+import type { Hint } from "../map/terrainHints/tied.ts";
 import {
   GroupCard,
   GroupEditor,
@@ -539,26 +545,111 @@ export function MapPage() {
   };
   /**
    * Built from hints in the Terrain dialog: the generated terrain and the hints as one change,
-   * with Undo in the toast. Offline, with no terrain, only the hints are kept.
+   * with Undo in the toast; the named peaks ticked go on the map as markers in the same change
+   * (stage 40). Offline, with no terrain, only the hints are kept.
    */
   const setTerrainFromHints = (
     terrain: MapTerrain | null,
     hints: MapTerrainHint[],
     count: number,
+    peaks?: { markers: MapFeature[]; layer: MapLayer | null },
   ) => {
     setTerrainOpen(false);
     const now = file.mapRef.current;
     if (!now) return;
     const next: MapFile = withTerrainHints(now, hints);
     if (terrain) next.terrain = terrain;
+    const markers = peaks?.markers ?? [];
+    if (peaks?.layer) next.layers = [...next.layers, peaks.layer];
+    if (markers.length) next.features = [...next.features, ...markers];
     change(next);
+    const built = `Height map built from ${count} ${count === 1 ? "hint" : "hints"}`;
     toast({
-      message: terrain
-        ? `Height map built from ${count} ${count === 1 ? "hint" : "hints"}: Find paths and Relief now use it.`
-        : "Hints kept. Build the height map and use it when you are back online.",
+      message: !terrain
+        ? "Hints kept. Build the height map and use it when you are back online."
+        : markers.length
+          ? `${built}, and ${markers.length} ${markers.length === 1 ? "peak" : "peaks"} added as markers: Find paths and Relief now use it.`
+          : `${built}: Find paths and Relief now use it.`,
       action: { label: "Undo", run: file.undo },
     });
   };
+
+  // ---- A height map from hints that is out of date (stage 40) ----------------------------------
+
+  const online = useConnection().state === "online";
+  const drawnNow = useMemo(() => shown.resolved.map((r) => r.feature), [shown.resolved]);
+  /** A height map built from hints, and whether the hints as used have changed since. */
+  const staleHints = useMemo(
+    () => !!map && hintsChanged(map, drawnNow, styles),
+    [map, drawnNow, styles],
+  );
+  /** The picture the height map is built over: the newest shown. */
+  const hintsPicture = map
+    ? ([...map.images].reverse().find((i) => shownImages.has(i.id)) ?? null)
+    : null;
+  const [rebuilding, setRebuilding] = useState(false);
+  /** Build again where it is: the same hints, settings and seed, one change with Undo. */
+  const buildAgainRef = useRef<() => void>(() => {});
+  buildAgainRef.current = () => {
+    const now = file.mapRef.current;
+    if (!now || !hintsPicture || rebuilding || !online) return;
+    const work = projectWork();
+    setRebuilding(true);
+    import("../map/terrainHints/rebuild.ts")
+      .then(({ buildAgain }) => buildAgain(work, now, hintsPicture, drawnNow, styles))
+      .then(
+        ({ terrain, count }) => {
+          setRebuilding(false);
+          const at = file.mapRef.current;
+          if (!at || !work.open()) return;
+          change({ ...at, terrain });
+          toast({
+            message: `Height map built again from ${count} ${count === 1 ? "hint" : "hints"}.`,
+            action: { label: "Undo", run: file.undo },
+          });
+        },
+        () => {
+          setRebuilding(false);
+          toast({ message: "The height map could not be built again. Try Adjust… instead." });
+        },
+      );
+  };
+  const buildAgainNow = () => buildAgainRef.current();
+  // The hints as used while the height map was up to date, to say what changed when it is not.
+  const lastFresh = useRef<{ hints: Hint[]; drawn: readonly MapFeature[] } | null>(null);
+  const [staleWhy, setStaleWhy] = useState<StaleReason | null>(null);
+  const toldStale = useRef(false);
+  useEffect(() => {
+    if (!map?.terrain?.generated) {
+      lastFresh.current = null;
+      setStaleWhy(null);
+      return;
+    }
+    if (!staleHints) {
+      lastFresh.current = { hints: hintsInUse(map, drawnNow, styles), drawn: drawnNow };
+      setStaleWhy(null);
+      return;
+    }
+    const was = lastFresh.current;
+    if (!was) return;
+    lastFresh.current = null;
+    const why = staleReason(was.hints, hintsInUse(map, drawnNow, styles), was.drawn, drawnNow);
+    setStaleWhy(why);
+    // Once in a visit, as the change is made.
+    if (toldStale.current || !editing) return;
+    toldStale.current = true;
+    toast({
+      message: `${why ? why.short : "The terrain hints changed"}: the height map is now out of date.`,
+      ...(online ? { action: { label: "Build again", run: buildAgainNow } } : {}),
+    });
+  }, [staleHints, map, drawnNow, styles]);
+  // A height map built before stage 40 that is up to date is stamped with the new hash, quietly.
+  useEffect(() => {
+    if (!map || !editing) return;
+    const terrain = restamped(map, drawnNow, styles);
+    if (terrain) change({ ...map, terrain }, false);
+  }, [map?.terrain, editing]);
+
   useShortcut("map.relief", () => {
     if (!map?.terrain && tool !== "paths") return false;
     setRelief(!relief);
@@ -843,9 +934,17 @@ export function MapPage() {
     : map.terrain
       ? (map.terrain.image.split("/").pop() ?? "").replace(/\.[^.]+$/, "")
       : "";
-  /** A height map built from hints, and whether the hints have changed since. */
   const generated = !!map.terrain?.generated;
-  const staleHints = hintsChanged(map);
+  /** "from 13 hints · coast 94% · rivers 4/4", as the build kept it. */
+  const builtFrom = (() => {
+    const g = map.terrain?.generated;
+    if (!g) return "";
+    const n = (map.terrainHints ?? []).filter((h) => h.state === "accepted").length;
+    const bits = [`from ${n} ${n === 1 ? "hint" : "hints"}`];
+    if (typeof g.coast === "number") bits.push(`coast ${Math.round(g.coast * 100)}%`);
+    if (g.rivers && g.rivers[1] > 0) bits.push(`rivers ${g.rivers[0]}/${g.rivers[1]}`);
+    return bits.join(" · ");
+  })();
 
   // What the mouse is over, as the tooltip and the preview show it.
   const hoveredFeature = pointer.hovered
@@ -1015,16 +1114,25 @@ export function MapPage() {
                     <span>
                       {terrainName}
                       {generated && (
-                        <span className="terrain-tag" title="Built by Frontier from terrain hints">
-                          generated
-                        </span>
+                        <>
+                          {" · "}
+                          <span
+                            className="terrain-tag"
+                            title="Built by Frontier from terrain hints"
+                          >
+                            generated
+                          </span>
+                        </>
                       )}
                     </span>
                     {generated && (
-                      <span className="muted terrain-from">
+                      <span
+                        className={staleHints ? "terrain-from is-stale" : "muted terrain-from"}
+                        role={staleHints ? "status" : undefined}
+                      >
                         {staleHints
-                          ? "Hints changed since it was built"
-                          : `from ${(map.terrainHints ?? []).filter((h) => h.state === "accepted").length} hints`}
+                          ? `Hints changed since it was built${staleWhy ? `: ${staleWhy.text}` : ""}.`
+                          : builtFrom}
                       </span>
                     )}
                     <label>
@@ -1035,8 +1143,26 @@ export function MapPage() {
                       />{" "}
                       Relief
                     </label>
+                    {staleHints && (
+                      <Tip
+                        label={
+                          online
+                            ? "The same hints and settings"
+                            : "Needs a connection to save the image"
+                        }
+                      >
+                        <button
+                          type="button"
+                          className="primary terrain-again"
+                          disabled={!online || !hintsPicture || rebuilding}
+                          onClick={buildAgainNow}
+                        >
+                          {rebuilding ? "Building…" : "Build again"}
+                        </button>
+                      </Tip>
+                    )}
                     <button type="button" className="quiet" onClick={() => setTerrainOpen(true)}>
-                      {staleHints ? "Build again" : "Adjust…"}
+                      Adjust…
                     </button>
                   </>
                 ) : (
@@ -1428,11 +1554,30 @@ export function MapPage() {
           </Suspense>
         )}
         {map.terrain && (
-          <span className="terrain-chip" role="group" aria-label="Terrain">
+          <span
+            className={staleHints ? "terrain-chip is-stale" : "terrain-chip"}
+            role="group"
+            aria-label="Terrain"
+          >
             {editing && (
-              <Tip label="Adjust the height map in Terrain">
-                <button type="button" onClick={() => setTerrainOpen(true)}>
-                  <Mountain size={14} aria-hidden /> Terrain · {terrainName}
+              <Tip
+                label={
+                  staleHints
+                    ? "The hints changed since the height map was built"
+                    : "Adjust the height map in Terrain"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => (staleHints && phone ? bar.show("layers") : setTerrainOpen(true))}
+                >
+                  {staleHints && <i className="terrain-amber" aria-hidden />}
+                  <Mountain size={14} aria-hidden />{" "}
+                  {staleHints
+                    ? phone
+                      ? "Out of date"
+                      : "Terrain · out of date"
+                    : `Terrain · ${terrainName}`}
                 </button>
               </Tip>
             )}

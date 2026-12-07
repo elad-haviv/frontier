@@ -10,6 +10,7 @@ import {
   type MapFeature,
   type MapFile,
   type MapImage,
+  type MapLayer,
   type MapStyle,
   type MapTerrain,
   type MapTerrainHint,
@@ -78,7 +79,12 @@ export default function TerrainDialog(p: {
    * Built from hints: the generated terrain and the hints it was built from, as one change; with
    * no terrain (offline), the hints alone are kept.
    */
-  onHints: (terrain: MapTerrain | null, hints: MapTerrainHint[], count: number) => void;
+  onHints: (
+    terrain: MapTerrain | null,
+    hints: MapTerrainHint[],
+    count: number,
+    peaks?: { markers: MapFeature[]; layer: MapLayer | null },
+  ) => void;
   onCancel: () => void;
 }) {
   const { map, picture } = p;
@@ -942,7 +948,7 @@ export default function TerrainDialog(p: {
         phone={phone}
         water={seen?.water ? { w: seen.gw, h: seen.gh, data: seen.water } : null}
         find={work.find}
-        onUse={(terrain, hints, count) => p.onHints(terrain, hints, count)}
+        onUse={(terrain, hints, count, peaks) => p.onHints(terrain, hints, count, peaks)}
         onKeep={(hints) => p.onHints(null, hints, 0)}
         onCancel={p.onCancel}
         {...(had?.generated ? { onPlain: () => setWork(null) } : {})}

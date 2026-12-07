@@ -19,6 +19,7 @@ import {
   tiedHints,
 } from "./page.ts";
 import { greyPng } from "./png.ts";
+import { staleReason } from "./stale.ts";
 import type { HintsFound } from "./protocol.ts";
 
 const space = { kind: "flat", width: 1200, height: 800, scale: 1, unit: "km" } as const;
@@ -242,6 +243,28 @@ describe("peak names and tied features (stage 40)", () => {
     // A feature that counts for nothing changes nothing.
     const other = f("mark0002", "marker", { at: [1, 1], icon: null, label: "Harbor" });
     expect(hintsChanged(map, [...drawn, other], styles)).toBe(false);
+  });
+
+  it("says why it is out of date, as what was done to the feature", () => {
+    const before = tiedHints(space, drawn, styles, kept);
+    const moved = { ...corran, at: [520, 140] } as MapFeature;
+    const after = tiedHints(space, [moved, range], styles, kept);
+    expect(staleReason(before, after, drawn, [moved, range])).toEqual({
+      text: "you moved the marker “Mt. Corran”, which holds a peak",
+      short: "“Mt. Corran” holds a peak",
+    });
+    const restyled = { ...range, style: "styhill1" } as MapFeature;
+    expect(
+      staleReason(before, tiedHints(space, [corran, restyled], styles, kept), drawn, [
+        corran,
+        restyled,
+      ])?.text,
+    ).toBe("you restyled a zone, which was a highland");
+    expect(staleReason(before, tiedHints(space, [range], styles, kept), drawn, [range])?.text).toBe(
+      "you removed the marker “Mt. Corran”, which held a peak",
+    );
+    // The hints themselves changed: no feature to name.
+    expect(staleReason(before, before, drawn, drawn)).toBeNull();
   });
 
   it("keeps a peak made into a marker at Use, whatever the marker is called", () => {
