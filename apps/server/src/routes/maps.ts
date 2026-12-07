@@ -114,7 +114,9 @@ export function mapRoutes(app: RouteApp, s: Services): void {
         if (child) children[f.child] = child.map.title;
       }
     }
-    return { ...loaded, entries, children };
+    // Where this map lies on other maps (stage 41): Suggest biomes reads its latitude there.
+    const placedOn = await s.maps.placesOf(id);
+    return { ...loaded, entries, children, placedOn };
   });
 
   app.post("/api/maps", async (request) => {

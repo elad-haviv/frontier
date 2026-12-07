@@ -174,9 +174,17 @@ describe("the regions suggested", () => {
   });
 
   it("leaves out what is already drawn", () => {
-    const blocked = new Uint8Array(40 * 20);
-    for (let y = 0; y < 20; y++) for (let x = 0; x < 24; x++) blocked[y * 40 + x] = 1;
-    expect(regionsOf(label, 40, 20, blocked, 10).map((r) => r.kind)).toEqual(["grassland"]);
+    const at = new Uint16Array(40 * 20);
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 24; x++) at[y * 40 + x] = 1;
+    const ring: Px[] = [
+      [0, 0],
+      [24, 0],
+      [24, 20],
+      [0, 20],
+    ];
+    expect(regionsOf(label, 40, 20, { at, rings: [ring] }, 10).map((r) => r.kind)).toEqual([
+      "grassland",
+    ]);
   });
 });
 

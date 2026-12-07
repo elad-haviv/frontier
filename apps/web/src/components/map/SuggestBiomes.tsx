@@ -4,8 +4,9 @@
  * accepted with a click (a tap on a phone), skipped with Delete, or all at once. Accepted ghosts
  * become ordinary zones in the Biomes layer; ghosts never cover a biome already on the map, and
  * the world settings are kept on the map once something is accepted. It runs in Find paths'
- * worker, on the same engine. Loaded only when the tool is first chosen.
- * See docs/designs/stage-21-biome-zones.md.
+ * worker, on the same engine. Loaded only when the tool is first chosen. On a map that is the
+ * "Map of this place" of a place on a globe, the latitude and span follow that place (stage 41).
+ * See docs/designs/stage-21-biome-zones.md and docs/designs/stage-41-globe-child-biomes.md.
  */
 import { makeView, type Position, type Space, type ViewState } from "@frontier/geo";
 import {
@@ -23,9 +24,9 @@ import {
   type Wind,
   WINDS,
 } from "@frontier/schema";
-import { Leaf, SlidersHorizontal } from "lucide-react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { mapImageUrl } from "../../api.ts";
+import { ChevronDown, ChevronUp, Globe, Leaf, SlidersHorizontal } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { mapImageUrl, type PlacedOn } from "../../api.ts";
 import { focusIsFree, shortcutText, useShortcut } from "../../keys.ts";
 import { asBiomeZones } from "../../map/biomes.ts";
 import { openPicture } from "../../map/findAreas/client.ts";
@@ -53,11 +54,21 @@ import type { Resolved } from "../../map/time.ts";
 import { useBiomes } from "../../map/useBiomes.ts";
 import type { FindPointer } from "../../map/usePointer.ts";
 import { newItemId } from "../../map/viewUrl.ts";
+import {
+  latText,
+  latWords,
+  spanText,
+  whereItLies,
+  type Whereabouts,
+} from "../../map/whereItLies.ts";
+import { servedFromDevice } from "../../offline/copy.ts";
+import { useProjectWork } from "../../projectWork.ts";
 import { usePanel, useRightBar } from "../shell/panels.tsx";
 import { usePhone } from "../Shell.tsx";
 import { Tip } from "../ui/Tip.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { BiomeSwatch } from "./BiomePicker.tsx";
+import { TinyGlobe, WhereBody } from "./WhereItLies.tsx";
 import "./Biomes.css";
 import "./FindAreas.css";
 
@@ -238,20 +249,115 @@ export default function SuggestBiomes(p: {
       ? (perUnit * (imageFrame.extent[2] - imageFrame.extent[0])) / imageFrame.w
       : null;
 
+  // ---- Where the map lies on a globe (stage 41) ---------------------------------------------------
+
+  const work = useProjectWork();
+  // Read again each time the tool opens, so a place moved on the globe moves the suggestion.
+  const [placedOn, setPlacedOn] = useState<
+    { status: "looking" } | { status: "read" | "unread"; list: PlacedOn[] }
+  >({ status: "looking" });
+  useEffect(() => {
+    let stale = false;
+    work.api.map(map.id).then(
+      (loaded) =>
+        !stale &&
+        setPlacedOn({
+          // A copy kept on this device is not the globe as it is now.
+          status: servedFromDevice(loaded) !== null ? "unread" : "read",
+          list: loaded.placedOn ?? [],
+        }),
+      () => !stale && setPlacedOn({ status: "unread", list: [] }),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [map.id]);
+  const northSouthKm =
+    perUnit !== null && extent ? Math.abs(extent[3] - extent[1]) * perUnit : null;
+  const places = useMemo(() => {
+    if (placedOn.status === "looking") return [];
+    const parentKm = (s: PlacedOn["map"]["space"]) => {
+      const k = kmPerUnit(s);
+      return k !== null && s.kind === "flat" ? s.height * k : null;
+    };
+    return whereItLies(placedOn.list, northSouthKm, parentKm);
+  }, [placedOn, northSouthKm]);
+  const [picked, setPicked] = useState(0);
+  const where: Whereabouts | null =
+    placedOn.status === "read" ? (places[picked] ?? places[0] ?? null) : null;
+  /** The latitude and span kept with the map when it last followed its globe. */
+  const kept = map.climate?.from === "globe" ? map.climate : null;
+  const [follow, setFollow] = useState(() => !map.climate || map.climate.from === "globe");
+  const mode: "looking" | "globe" | "stale" | "hand" =
+    placedOn.status === "looking"
+      ? "looking"
+      : follow && where
+        ? "globe"
+        : follow && kept
+          ? "stale"
+          : "hand";
+  /** What the map's own scale gives, in the globe's degrees; null without a scale. */
+  const scaleSpan =
+    northSouthKm !== null
+      ? northSouthKm / (where?.kmPerDegree ?? places[0]?.kmPerDegree ?? 111)
+      : null;
+  const used: { lat: number; span: number | null; exact: boolean } =
+    mode === "globe"
+      ? { lat: where!.lat, span: where!.span, exact: where!.span !== null }
+      : mode === "stale"
+        ? { lat: climate.lat, span: climate.span, exact: climate.span !== null }
+        : { lat: climate.lat, span: climate.span, exact: false };
+  const globeTitle = where?.globe.title ?? places[0]?.globe.title ?? (kept ? "the globe" : null);
+  const [pop, setPop] = useState(false);
+  const [phoneDetail, setPhoneDetail] = useState(true);
+  const latButton = useRef<HTMLButtonElement>(null);
+  const latInput = useRef<HTMLInputElement>(null);
+  const firstChoice = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const byHand = () => {
+    set({
+      lat: Math.round(used.lat),
+      span: used.span === null ? null : Math.round(used.span * 10) / 10,
+    });
+    setFollow(false);
+    setPop(false);
+    window.requestAnimationFrame(() => latInput.current?.focus());
+  };
+  const followGlobe = (on: boolean) => (on ? setFollow(true) : byHand());
+  useEffect(() => {
+    if (!pop) return;
+    firstChoice.current?.focus();
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!popover.current?.contains(t) && !latButton.current?.contains(t)) setPop(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [pop]);
+
   // ---- The suggestion ----------------------------------------------------------------------------
 
   const [reply, setReply] = useState<{ key: string; value: SuggestReply } | null>(null);
   const [failed, setFailed] = useState(false);
-  const askKey = JSON.stringify([sessionKey, features, biomes, kmPerPx, settled, showView]);
+  const askKey = JSON.stringify([
+    sessionKey,
+    features,
+    biomes,
+    kmPerPx,
+    settled,
+    showView,
+    mode === "hand" ? null : used,
+  ]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || mode === "looking") return;
     let stale = false;
     (async () => {
       await setTerrain({ useHeights: true, follow: false, features, biomes, kmPerPx });
       return suggestOf({
         wind: settled.wind,
-        lat: settled.lat,
-        span: settled.span,
+        lat: mode === "hand" ? settled.lat : used.lat,
+        span: mode === "hand" ? settled.span : used.span,
+        exact: used.exact,
         temp: settled.temp,
         wet: settled.wet,
         minArea: settled.minArea,
@@ -270,7 +376,7 @@ export default function SuggestBiomes(p: {
     return () => {
       stale = true;
     };
-  }, [askKey, ready]);
+  }, [askKey, ready, mode]);
   const current = reply?.value ?? null;
 
   // ---- Skipped and accepted, with the tool's own undo -------------------------------------------
@@ -336,8 +442,17 @@ export default function SuggestBiomes(p: {
       if (done.add) added.push(done.add);
       next = done.map;
     }
-    // The world's settings are kept with what they made.
-    next = { ...next, climate: { ...climate } };
+    // The world's settings are kept with what they made: the latitude and span as used, and
+    // whether they followed the globe.
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    const keep: MapClimate = {
+      ...climate,
+      lat: round2(used.lat),
+      span: used.span === null ? null : round2(used.span),
+    };
+    if (mode === "globe" || mode === "stale") keep.from = "globe";
+    else delete keep.from;
+    next = { ...next, climate: keep };
     if (added.length) p.addStyles(added);
     p.change(next);
     past.current.push({ kind: "accept" });
@@ -610,7 +725,7 @@ export default function SuggestBiomes(p: {
   const kinds = new Set(ghosts.map((g) => g.kind)).size;
   const area = ghosts.reduce((s, g) => s + (g.km2 ?? 0), 0);
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-  let status: string;
+  let status: ReactNode;
   if (session.status === "failed")
     status = offline ? "The height map isn't on this device." : "The map could not be read.";
   else if (!ready || !current)
@@ -622,7 +737,12 @@ export default function SuggestBiomes(p: {
         : biomes.length > 0
           ? "Every place here has a biome."
           : "Nothing to suggest here.";
-  else if (phone) status = `${ghosts.length} suggestion${ghosts.length === 1 ? "" : "s"}`;
+  else if (phone)
+    status = (
+      <>
+        <b>{ghosts.length}</b> suggested
+      </>
+    );
   else
     status = `${ghosts.length} suggestion${ghosts.length === 1 ? "" : "s"} · ${kinds} biome${kinds === 1 ? "" : "s"}${area > 0 ? ` · ${km2Text(area)}` : ""}`;
 
@@ -664,15 +784,12 @@ export default function SuggestBiomes(p: {
       ))}
     </div>
   );
-  const options = (
-    <div className="find-options suggest-options">
-      <span className="suggest-wind">
-        <span className="suggest-label">Wind from</span>
-        {wind}
-      </span>
+  const handSet = (
+    <>
       <label>
         Latitude
         <input
+          ref={latInput}
           type="range"
           min={-80}
           max={80}
@@ -697,6 +814,127 @@ export default function SuggestBiomes(p: {
         />
         <small>°</small>
       </label>
+    </>
+  );
+  const shownSpan = used.span ?? scaleSpan ?? current?.span ?? 10;
+  const stale = mode === "stale";
+  const fromWords = stale ? `${globeTitle}, as last read` : (where?.globe.title ?? "");
+  const latName = `Latitude ${latWords(used.lat)}, span ${spanText(shownSpan).replace("°", "")} degrees, from ${fromWords}. Change`;
+  const body = (
+    <WhereBody
+      mapTitle={map.title}
+      where={mode === "globe" ? where : null}
+      kept={stale ? { lat: used.lat, span: used.span, title: globeTitle ?? "The globe" } : null}
+      others={places}
+      picked={picked}
+      onPick={setPicked}
+      scaleSpan={scaleSpan}
+      follow={follow}
+      onFollow={followGlobe}
+      first={firstChoice}
+      phone={phone}
+    />
+  );
+  const notPlaced = `A place on a globe whose “Map of this place” is ${map.title} gives the latitude and span.`;
+  // While the places are read, nothing: the button or the slider follows at once.
+  let latitude: ReactNode = null;
+  if (mode === "globe" || mode === "stale") {
+    latitude = phone ? (
+      <div className="where-phone">
+        <button
+          type="button"
+          className={`where-phone-row${stale ? " is-stale" : ""}`}
+          aria-expanded={phoneDetail}
+          aria-label={latName}
+          onClick={() => setPhoneDetail(!phoneDetail)}
+        >
+          <TinyGlobe size={34} where={where} stale={stale} />
+          <span className="where-phone-text">
+            <b>
+              Latitude {latText(used.lat)} · span {spanText(shownSpan)}
+            </b>
+            <span>{stale ? `as last read from ${globeTitle}` : `from ${fromWords}`}</span>
+          </span>
+          {phoneDetail ? (
+            <ChevronUp size={16} aria-hidden />
+          ) : (
+            <ChevronDown size={16} aria-hidden />
+          )}
+        </button>
+        {phoneDetail && <div className="where-phone-detail">{body}</div>}
+      </div>
+    ) : (
+      <span className="where-anchor">
+        <button
+          ref={latButton}
+          type="button"
+          className={`where-button${stale ? " is-stale" : ""}`}
+          aria-expanded={pop}
+          aria-haspopup="dialog"
+          aria-label={latName}
+          onClick={() => setPop(!pop)}
+        >
+          <TinyGlobe size={24} where={where} stale={stale} />
+          <span className="k">Latitude</span>
+          <b>{latText(used.lat)}</b>
+          <span className="k">· span</span>
+          <b>{spanText(shownSpan)}</b>
+          <span className="from">· {fromWords}</span>
+          <ChevronDown size={14} aria-hidden className="chev" />
+        </button>
+        {pop && (
+          <div
+            ref={popover}
+            className="where-pop"
+            role="dialog"
+            aria-label={`Where ${map.title} lies`}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.stopPropagation();
+              setPop(false);
+              latButton.current?.focus();
+            }}
+          >
+            <h4>Where {map.title} lies</h4>
+            {body}
+          </div>
+        )}
+      </span>
+    );
+  } else if (mode === "hand" && where) {
+    latitude = (
+      <>
+        {handSet}
+        <button type="button" className="plain where-follow" onClick={() => setFollow(true)}>
+          <Globe size={14} aria-hidden /> Follow {where.globe.title} ({latText(where.lat)})
+        </button>
+      </>
+    );
+  } else if (mode === "hand") {
+    latitude = (
+      <>
+        {handSet}
+        {phone ? (
+          <span className="where-none">
+            <Globe size={14} aria-hidden /> Not placed on a globe. {notPlaced}
+          </span>
+        ) : (
+          <Tip label={notPlaced}>
+            <span className="where-none" tabIndex={0}>
+              <Globe size={14} aria-hidden /> Not placed on a globe
+            </span>
+          </Tip>
+        )}
+      </>
+    );
+  }
+  const options = (
+    <div className="find-options suggest-options">
+      <span className="suggest-wind">
+        <span className="suggest-label">Wind from</span>
+        {wind}
+      </span>
+      {latitude}
       <label>
         Temperature
         <input

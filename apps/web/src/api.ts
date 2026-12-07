@@ -1424,6 +1424,19 @@ export interface LoadedMap {
   blob: string;
   entries: Record<string, { path: string; title: string }>;
   children: Record<string, string>;
+  /** Where this map lies on other maps (stage 41); absent from an older server. */
+  placedOn?: PlacedOn[];
+}
+
+/**
+ * A place on another map whose "Map of this place" is this map: the map it is on, the feature or
+ * group, its shapes there, and for a flat map, where that map lies on globes in its turn.
+ */
+export interface PlacedOn {
+  map: { id: string; title: string; space: MapFile["space"] };
+  feature: { id: string; kind: "marker" | "zone" | "path" | "group"; name: string | null };
+  shapes: { points: [number, number][]; curve: boolean; closed: boolean }[];
+  placedOn?: PlacedOn[];
 }
 
 /** The address of a map image at the size maps ask for: 4096, or 2560 on a small or modest device. */

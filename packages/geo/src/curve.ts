@@ -227,3 +227,25 @@ export function midpointOn(space: Space, o: Outline, i: number): Position | null
   /* c8 ignore next */
   return run[run.length - 1]!;
 }
+
+/**
+ * How far south and north a zone (or, with `closed` false, a path) on a globe reaches: from the
+ * line the globe draws, so a curved zone's band comes from its curve and a long straight side
+ * from its great circle, not from the control points alone. A single point gives its own
+ * latitude twice.
+ */
+export function latBand(
+  points: Position[],
+  curved: boolean,
+  closed = true,
+): { south: number; north: number } {
+  const sphere: Space = { kind: "sphere", radius: null, unit: "" };
+  const { line } = outline(sphere, points, { curve: curved, closed });
+  let south = Infinity;
+  let north = -Infinity;
+  for (const p of line) {
+    south = Math.min(south, p[1]);
+    north = Math.max(north, p[1]);
+  }
+  return { south: Math.max(-90, south), north: Math.min(90, north) };
+}

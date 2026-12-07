@@ -338,3 +338,249 @@
     width: auto;
   }
 }
+
+/* Where the map lies on its globe (stage 41): the latitude button, its popover, and on a phone
+   the row in Options with its detail. */
+.where-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.where-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  padding: 2px 0.5rem 2px 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.where-button[aria-expanded="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.where-button .k {
+  color: var(--ink-soft);
+}
+.where-button b,
+.where-phone-text b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.where-button .from,
+.where-button .chev {
+  color: var(--ink-faint);
+}
+.where-button.is-stale .from,
+.where-phone-row.is-stale .where-phone-text span {
+  color: var(--amber, #b7791f);
+}
+.where-pop {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 340px;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 0.85rem;
+  white-space: normal;
+}
+.where-pop h4 {
+  margin: 0 0 0.5rem;
+  font-family: var(--serif);
+  font-size: 0.95rem;
+}
+.where-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.where-row dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.where-row dt {
+  color: var(--ink-soft);
+}
+.where-row dd {
+  margin: 0;
+  font-weight: 600;
+}
+.where-row dd small {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.where-pop p,
+.where-phone-detail p {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  line-height: 1.38;
+}
+.where-pop p.warn,
+.where-phone-detail p.warn {
+  color: var(--amber, #b7791f);
+}
+.where-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+}
+.where-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 2px;
+}
+.follow-switch {
+  display: flex;
+  margin-top: 0.65rem;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.follow-switch button {
+  flex: 1;
+  padding: 0.4rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+.follow-switch button + button {
+  border-left: 1px solid var(--rule);
+}
+.follow-switch button[aria-checked="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.where-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--ink-soft);
+  font-size: 0.84rem;
+  text-decoration: underline dotted;
+  white-space: nowrap;
+}
+.where-none {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: help;
+}
+.tiny-globe {
+  display: block;
+  flex: none;
+}
+.tiny-globe-sea {
+  fill: #a9c3c7;
+  stroke: #6f8a8e;
+}
+.tiny-globe-grid {
+  fill: none;
+  stroke: #8ea6aa;
+  stroke-width: 0.5;
+  opacity: 0.8;
+}
+.tiny-globe-band {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 3 2;
+  opacity: 0.85;
+}
+.tiny-globe-place {
+  fill: var(--accent);
+  fill-opacity: 0.45;
+  stroke: var(--accent);
+}
+.tiny-globe-place.is-line {
+  fill: none;
+  stroke-width: 2;
+}
+.tiny-globe-place.is-stale {
+  fill-opacity: 0.25;
+  stroke-dasharray: 2 2;
+}
+.tiny-globe-marker {
+  fill: var(--accent);
+  stroke: var(--paper-raised);
+  stroke-width: 1.2;
+}
+.where-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.where-phone-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: left;
+}
+.where-phone-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.where-phone-text span {
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+.where-phone-detail {
+  padding: 2px 2px 0;
+  font-size: 0.82rem;
+}
+.where-phone-detail p:first-child {
+  margin-top: 0;
+}
+.where-phone-detail .follow-switch button {
+  padding: 0.55rem 0.4rem;
+}
+@media (max-width: 47.99rem) {
+  .where-none {
+    white-space: normal;
+  }
+  /* The count over "suggested", so it is never cut off; the view switch a little tighter. */
+  .suggest-bar .find-mode button {
+    padding: 0 0.42rem;
+    font-size: 0.8rem;
+  }
+  .suggest-bar .find-status {
+    flex: 1 0 auto;
+    font-size: 0.74rem;
+    line-height: 1.15;
+  }
+  .suggest-bar .find-status b {
+    display: block;
+    color: var(--ink);
+    font-size: 0.9rem;
+  }
+}
