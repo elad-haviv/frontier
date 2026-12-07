@@ -67,7 +67,7 @@ One place for what is being built, what is waiting, and ideas. The design in
       [Design](designs/stage-28-library-pane.md)
 - Known: with the pane docked, comment bubbles in the editor's margin need a wider window (the comments
   stay in the Comments panel); the editor could start with the pane closed if that matters more.
-- Known: the folded library state is kept in session memory only (`ShellStore.openFolders`), not on disk.
+- Fixed: the folded library folders are kept on the device for the person and the project, so a reload keeps them.
 
 ## Done: stage 29 (2026-11-27)
 
@@ -106,8 +106,8 @@ Stages 12 (entries and editor), 13 (maps), 14 (graph) and 15 (offline) each get 
       entry with a folder, the phone map header, contrast
 - [x] 11a-2 Saving and connection: one save queue on the device, saves that say what they started
       from, one kept copy per device on the server, one connection signal, loading and failure shown
-- [ ] 11b The shell: left and right side bars, the phone drawer and bottom sheet
-- [ ] 11c The folder tree: the folder file, drag and drop, folder icons, colours and default types
+- [x] 11b The shell: left and right side bars, the phone drawer and bottom sheet
+- [x] 11c The folder tree: the folder file, drag and drop, folder icons, colours and default types
 
 The author's list, as it came in through the ideas inbox:
 
