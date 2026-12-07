@@ -7,7 +7,8 @@ import { type MapFeature, type MapFile, type MapStyle, planarSpace } from "@fron
 import { useCallback, useEffect, useRef, useState } from "react";
 import { imageUrl, mapImageUrl } from "../api.ts";
 import type { PointerKind } from "./gesture.ts";
-import { type DrawnShape, drawOverlay, type OverlayInput } from "./overlay.ts";
+import type { NameState } from "./featureNames.ts";
+import { type DrawnShape, drawOverlay, type NameReport, type OverlayInput } from "./overlay.ts";
 import { MapRenderer, MapsNeedWebGL } from "./renderer.ts";
 import type { Tool } from "./tools.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
@@ -40,11 +41,18 @@ export function useMapDraw(
     groups: Pick<OverlayInput, "picked" | "groupBox" | "groupNames" | "unpickable">;
     /** Biome zones: the owner's biomes, and whether patterns and Soft edges are on. */
     biomes: NonNullable<OverlayInput["biomes"]>;
+    /** The names of paths and zones are written (Layers › Names). */
+    pathNames?: boolean;
   },
 ) {
   const { shownMap, presence, view, size, hidden, shownImages, selected, vertex } = input;
   const { sketch, tool, editing, names, pendingNames, sets, curve, pressKind, styles } = input;
   const { groups, biomes } = input;
+  const namesOn = input.pathNames !== false;
+  /** The names of paths and zones written at the last draw, and what each did. */
+  const written = useRef<NameReport>({ placed: [], states: new Map() });
+  /** What the selected feature's name did at the last draw, for its side bar. */
+  const [selectedName, setSelectedName] = useState<NameState | null>(null);
   const glCanvas = useRef<HTMLCanvasElement>(null);
   const topCanvas = useRef<HTMLCanvasElement>(null);
   /** The canvas above the features, for what follows the pointer: the hover halo. */
@@ -126,7 +134,13 @@ export function useMapDraw(
         pluses: editing && tool === "select" ? pressKind : null,
         ...groups,
         biomes,
+        pathNames: { on: namesOn, report: written.current },
       });
+      // The names written, for the browser tests, which cannot read the canvas.
+      canvas.dataset["names"] = [
+        ...new Set(written.current.placed.map((n) => n.letters.map((l) => l.ch).join(""))),
+      ].join("|");
+      setSelectedName(selected ? (written.current.states.get(selected) ?? null) : null);
     });
     return () => cancelAnimationFrame(handle);
   }, [
@@ -147,6 +161,7 @@ export function useMapDraw(
     styles,
     groups,
     biomes,
+    namesOn,
     redraw,
     iconsLoaded,
     titleOf,
@@ -162,6 +177,7 @@ export function useMapDraw(
     glError,
     titleOf,
     iconFor,
+    selectedName,
     /** What a saved picture draws over its images. */
     overlay: {
       hidden,
@@ -172,6 +188,11 @@ export function useMapDraw(
       biomes,
       // The saved picture writes the names as the screen does, with no selection.
       groupNames: groups.groupNames?.map((g) => ({ ...g, ring: false })) ?? [],
+      // The names of paths and zones as they were written on the screen, read when the picture
+      // is made; the picture writes them again at its own size.
+      get pathNames() {
+        return { on: namesOn, again: { placed: written.current.placed, scale: 1 } };
+      },
     },
     /** Draws again, as after a pan with a finger, at the full resolution. */
     redrawNow: () => setRedraw((n) => n + 1),

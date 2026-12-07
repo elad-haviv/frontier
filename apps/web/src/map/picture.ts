@@ -63,8 +63,11 @@ export async function mapPicture(input: {
   renderer.draw(planarSpace(input.map.space), state, input.images, w, h, false);
   // Copied at once, before the browser may clear a canvas it has not been asked to keep.
   ctx.drawImage(glCanvas, 0, 0, out.width, out.height);
+  // The names of paths and zones are written where they were on the screen, `f` times larger.
+  const again = input.overlay.pathNames?.again;
   drawOverlay(top.getContext("2d")!, {
     ...input.overlay,
+    ...(again ? { pathNames: { on: true, again: { placed: again.placed, scale: f } } } : {}),
     map: input.map,
     view: makeView(state, w, h),
     selected: null,

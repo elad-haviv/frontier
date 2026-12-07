@@ -41,6 +41,13 @@ export const COUNTS_FOR: Record<"path" | "zone", readonly CountsAs[]> = {
   zone: ["water", "forest", "marsh", "mountains"],
 };
 
+/**
+ * How the names of a style's paths and zones are written on the map: upright, in italics (water,
+ * marsh and biomes, as a cartographer letters them) or in spaced capitals (a realm).
+ */
+export const LETTERINGS = ["upright", "italic", "caps"] as const;
+export type Lettering = (typeof LETTERINGS)[number];
+
 export const MapStyle = z
   .object({
     id: StyleId,
@@ -58,6 +65,8 @@ export const MapStyle = z
     fill: z.number().min(0).max(0.8).optional(),
     /** What its features count as to Find paths; left out: as the usual style of its id, else nothing. */
     counts: z.enum([...COUNTS_AS, "nothing"]).optional(),
+    /** How its features' names are written; left out: as the usual style of its id, else upright. */
+    lettering: z.enum(LETTERINGS).optional(),
   })
   .passthrough()
   .refine((s) => s.for === "zone" || s.fill === undefined, "Only a zone style has a fill")
@@ -97,7 +106,7 @@ export const MAP_STYLES: LibraryFileKind<MapStylesFile> = {
   schema: MapStylesFile,
   list: "styles",
   topKeys: ["version", "styles"],
-  itemKeys: ["id", "name", "for", "color", "width", "dash", "fill", "counts"],
+  itemKeys: ["id", "name", "for", "color", "width", "dash", "fill", "counts", "lettering"],
   key: (item) => (item as MapStyle).id,
   conflict: "map_styles_changed_on_both",
   empty: () => ({ version: 1, styles: [] }),
@@ -119,6 +128,7 @@ export const STARTER_STYLES: MapStyle[] = [
     width: 3,
     dash: "solid",
     counts: "river",
+    lettering: "italic",
   },
   {
     id: "strroad1",
@@ -128,9 +138,27 @@ export const STARTER_STYLES: MapStyle[] = [
     width: 2,
     dash: "long",
     counts: "road",
+    lettering: "upright",
   },
-  { id: "strborde", name: "Border", for: "path", color: null, width: 2, dash: "dash-dot" },
-  { id: "strrealm", name: "Realm", for: "zone", color: null, width: 1.5, dash: "solid", fill: 0.2 },
+  {
+    id: "strborde",
+    name: "Border",
+    for: "path",
+    color: null,
+    width: 2,
+    dash: "dash-dot",
+    lettering: "upright",
+  },
+  {
+    id: "strrealm",
+    name: "Realm",
+    for: "zone",
+    color: null,
+    width: 1.5,
+    dash: "solid",
+    fill: 0.2,
+    lettering: "caps",
+  },
   {
     id: "strfores",
     name: "Forest",
@@ -140,6 +168,7 @@ export const STARTER_STYLES: MapStyle[] = [
     dash: "solid",
     fill: 0.3,
     counts: "forest",
+    lettering: "italic",
   },
   {
     id: "strwater",
@@ -150,6 +179,7 @@ export const STARTER_STYLES: MapStyle[] = [
     dash: "solid",
     fill: 0.35,
     counts: "water",
+    lettering: "italic",
   },
   {
     id: "strmarsh",
@@ -160,6 +190,7 @@ export const STARTER_STYLES: MapStyle[] = [
     dash: "dashed",
     fill: 0.25,
     counts: "marsh",
+    lettering: "italic",
   },
   {
     id: "strmount",
@@ -170,6 +201,7 @@ export const STARTER_STYLES: MapStyle[] = [
     dash: "solid",
     fill: 0.25,
     counts: "mountains",
+    lettering: "italic",
   },
 ];
 

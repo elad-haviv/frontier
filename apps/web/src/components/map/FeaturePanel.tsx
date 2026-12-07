@@ -22,6 +22,8 @@ import type { GeneratedFeature } from "../../api.ts";
 import { BiomeFields } from "./BiomeFields.tsx";
 import { FeatureEditor } from "./FeatureEditor.tsx";
 import { FeatureGenerate } from "./FeatureGenerate.tsx";
+import { NameOnMap } from "./NameOnMap.tsx";
+import type { NameState } from "../../map/featureNames.ts";
 
 /**
  * The selected feature in the side bar: its card while reading (the Selected tab), its form while
@@ -47,7 +49,13 @@ export function FeaturePanel({
   onMakeEntry,
   memberTop,
   joinPaths = false,
+  nameState = null,
+  canWrite = true,
 }: {
+  /** What the feature's name did at the last draw (stage 42). */
+  nameState?: NameState | null;
+  /** Whether the reader can change the map: the card's name switch is theirs to turn. */
+  canWrite?: boolean;
   /** Snapping to paths is on: a path given a road's style gets crossroads with roads it crosses. */
   joinPaths?: boolean;
   /** The library's path and zone styles. */
@@ -83,6 +91,16 @@ export function FeaturePanel({
 }) {
   const { names, setFeature, change } = file;
   const { seen, year, spanName, carry, pin, setPin } = time;
+  const nameOnMap = isLined(feature) ? (
+    <NameOnMap
+      feature={feature}
+      title={titleOf(feature)}
+      state={nameState}
+      biome={feature.kind === "zone" && !!feature.biome}
+      disabled={!canWrite}
+      onChange={setFeature}
+    />
+  ) : null;
   if (!editing) {
     return (
       <FeatureCard
@@ -95,6 +113,7 @@ export function FeaturePanel({
         onCopyLink={onCopyLink}
         onEdit={onEdit}
         onClose={() => onSelect(null)}
+        nameOnMap={nameOnMap}
       />
     );
   }
@@ -130,6 +149,7 @@ export function FeaturePanel({
       {...(feature.kind === "zone"
         ? { biome: <BiomeFields feature={feature} onChange={setFeature} /> }
         : {})}
+      nameOnMap={nameOnMap}
       sets={file.sets}
       otherMaps={file.otherMaps}
       vertex={vertex}

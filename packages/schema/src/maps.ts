@@ -356,6 +356,8 @@ export const MapFeature = z.discriminatedUnion("kind", [
       endAs: z.enum(["sinks", "dries"]).optional(),
       /** The chevrons on its climbs are hidden; left out: shown. */
       steepShown: z.literal(false).optional(),
+      /** Its name is not written along it on the map; left out: it is, where it fits. */
+      nameOnMap: z.literal(false).optional(),
     })
     .passthrough(),
   z
@@ -375,6 +377,8 @@ export const MapFeature = z.discriminatedUnion("kind", [
         .optional(),
       /** The biome's pattern is not drawn over this zone; left out: it is. */
       pattern: z.literal(false).optional(),
+      /** Its name is not written in it on the map; left out: it is, where it fits. */
+      nameOnMap: z.literal(false).optional(),
     })
     .passthrough(),
   /**
@@ -555,6 +559,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "steepShown",
     "biome",
     "pattern",
+    "nameOnMap",
   ],
   groups: [
     "id",

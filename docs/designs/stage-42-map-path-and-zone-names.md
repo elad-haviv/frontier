@@ -159,3 +159,25 @@ the back of the globe is not written.
    b) Saved in the map file, so every reader sees the same.
    **Recommend a.** It matches Patterns and Soft edges. The author decides once per feature (decision
    1), and readers can declutter for themselves.
+
+## Built
+
+Built as designed, with these small differences and choices the design left open:
+
+- **Sizes not in the table.** A zone in an upright style is 12 px, as a path; a path in spaced
+  capitals is 13 px. The starter Forest and Mountains styles (not in the table) are italic, as
+  their biome counterparts are.
+- **A starter style added before the field existed** letters as its usual style, known by its id (as
+  "Counts as" does), so an old River is italic without a change to the styles file.
+- **Collision order.** Markers' names keep today's rule among themselves; zone and path names give
+  way to labels, group names, markers and their names, and to each other in the designed order.
+- **Notes beyond the four.** The card also says "Off screen.", "Not written on the map." (switch
+  off), "Its group's name is written instead." and, for a path or zone with no name that is not a
+  biome zone, "Give it a name or an entry to write it."
+- **The saved picture** writes the names placed on the screen at the last draw, at their places
+  and sizes times the picture's scale, rather than placing them again, so they are exactly those
+  on screen. Labels, group names and markers' names are drawn as before.
+- **Not yet and gone** features drawn faint while editing write no name.
+- The code is in `apps/web/src/map/featureNames.ts` (placement, lettering, drawing),
+  `namesSetting.ts` (the view on this device) and `components/map/NameOnMap.tsx`,
+  `NamesSection.tsx`.
