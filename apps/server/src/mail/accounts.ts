@@ -284,14 +284,13 @@ export function noteAddressChanged(
 ): void {
   server.mail.background(async () => {
     if (!oldAddress.trim() || emailKey(oldAddress) === emailKey(newAddress)) return;
-    // The "asked" notice goes to an address a stranger may type in, so it counts against that
-    // address's mail allowance like any other mail, and is skipped quietly when it is used up.
-    if (phase === "asked") {
-      try {
-        server.mailLimit.attempt(recipientKey(oldAddress));
-      } catch {
-        return;
-      }
+    // Both notices count against the old address's mail allowance like any other mail, and are
+    // skipped quietly when it is used up: "asked" goes to an address a stranger may type in, and
+    // "done" could otherwise be sent over and over by changing an address back and forth.
+    try {
+      server.mailLimit.attempt(recipientKey(oldAddress));
+    } catch {
+      return;
     }
     try {
       await server.mail.send({

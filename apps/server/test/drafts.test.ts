@@ -305,3 +305,31 @@ describe("an edit of an entry renamed or moved elsewhere", () => {
     expect(t.services.drafts.renamedLog()).toHaveLength(500);
   });
 });
+
+describe("an entry whose unsaved change is cleared while it is read", () => {
+  it("reads as the saved entry, never as no such draft", async () => {
+    const res = await t.put("/api/drafts", {
+      id: "racedraft001",
+      path: MIRA,
+      kind: "edit",
+      text: "Mine.\n",
+      revision: 0,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const drafts = t.services.drafts;
+    const text = drafts.text.bind(drafts);
+    // The change is discarded between finding it and reading its text, as the fetch after a
+    // keep-theirs resolve does.
+    drafts.text = async (id: string) => {
+      await drafts.discard(id);
+      return text(id);
+    };
+    try {
+      const entry = await t.get(`/api/entries?path=${encodeURIComponent(MIRA)}`);
+      expect(entry.statusCode, entry.body).toBe(200);
+      expect(entry.json()).toMatchObject({ state: "published", draft: null });
+    } finally {
+      drafts.text = text;
+    }
+  });
+});

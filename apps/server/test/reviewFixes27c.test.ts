@@ -777,6 +777,12 @@ describe("a request from another site", () => {
     expect((await post({ "sec-fetch-site": "same-origin" })).statusCode).toBe(200);
     expect((await post({ "sec-fetch-site": "none" })).statusCode).toBe(200);
     expect((await post({})).statusCode).toBe(200);
+    // A browser that sends no Sec-Fetch-Site is judged by its Origin, or else its Referer.
+    expect((await post({ origin: "http://evil.example" })).statusCode).toBe(403);
+    expect((await post({ origin: "http://localhost:3000" })).statusCode).toBe(200);
+    expect((await post({ referer: "http://evil.example/page" })).statusCode).toBe(403);
+    expect((await post({ referer: "http://localhost:3000/join/x" })).statusCode).toBe(200);
+    expect((await post({ origin: "null" })).statusCode).toBe(403);
     // Reading is never refused for this, so the Google callback (a GET) and links from other sites work.
     const read = await t.app.inject({
       method: "GET",

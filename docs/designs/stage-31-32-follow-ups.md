@@ -37,36 +37,44 @@ findings of every review were fixed; these are the low ones and the accepted ris
 - A device still running the app from before stage 31c opens `/join/<code>` as a not-found page until
   it takes the update.
 
-## Low findings left for later
+## Low findings, settled (board card F-32, 2026-12-07)
 
-Accounts, joining and Google:
-- Body-less state-changing requests rely on `SameSite=Lax` plus the `Sec-Fetch-Site` check; browsers
-  that send neither header are not covered.
-- The invite code can be told from the log only if the parameter name is percent-encoded.
-- After a login on the join page whose accepting then fails for a reason other than a dead link, the
-  page reloads and the reason is not shown.
+Fixed:
+- **Body-less requests from older browsers.** A changing request with no `Sec-Fetch-Site` is now
+  judged by its `Origin`, or else its `Referer`: one from another origin is refused. Scripts and
+  webhooks, which send neither, go on as before.
+- **The log and percent-encoded parameter names.** `redactAddress` decodes each query parameter's
+  name before matching it, so `%69nvite=` is redacted as surely as `invite=`.
+- **The join page after a login whose accepting failed.** The reason is kept for the reload (in
+  the tab's session storage, for that link only) and said on the page; a dead link still shows as one.
+- **Deleting a project with unsent changes** has its browser test (`projects.spec.ts`).
+- **The compared version for the old resolve request** is kept beside the draft
+  (`drafts/<id>/compared.json`), so a restart between the compare and the resolve does not lose it.
+- **Presence after a logout in another tab.** The page names the person it was set up for; the
+  server announces nothing for a page of someone else (409) and the page stops its heartbeat, as it
+  does on a 401.
+- **`GET /entries` right after a keep-theirs resolve.** An unsaved change cleared while the entry is
+  read reads as the saved entry, never as "no such draft".
+- **The "address has been changed" notice** counts against the old address's mail allowance, as
+  the "is being changed" one does.
+- **Implicit TLS and STARTTLS** are tested against a stand-in relay that speaks TLS
+  (`smtpTls.test.ts`): opportunistic STARTTLS upgrades, required STARTTLS and implicit TLS refuse a
+  certificate nobody vouches for, and none never upgrades. A real relay is still the deploy check.
 
-Projects and the device:
-- With IndexedDB unavailable, stranded changes and per-person lookup do not survive a reload.
-- The confirm dialog for deleting a project with unsent changes has no browser test.
+Checked and already right:
+- **A waiting delete and someone else's saved rename.** Since 31d's rename following, the delete
+  moves with the file and still deletes it; `sharedSaves.test.ts` now covers it.
 
-Unsaved changes, authors and presence:
-- The "compared version" remembered for the old resolve request is in memory only; after a restart
-  the person plans again.
-- Members removed before former members were recorded show Git's name on their old versions.
-- A person's waiting delete of an entry is dropped when someone else's saved rename moves it.
-- Presence of a page left open after a logout in another tab keeps its heartbeat until the page is
-  closed or reloaded.
-- `GET /entries` can answer "no such draft" for a moment right after a keep-theirs resolve.
+Accepted, with the reason:
+- **IndexedDB unavailable.** The queue then runs in memory and says so ("kept on this device" is not
+  shown). Every browser Frontier supports has IndexedDB in private windows today; a localStorage
+  copy of the queue would need its own cross-tab locking for a case that no longer occurs.
+- **Members removed before former members were recorded** show Git's name on their old versions:
+  who they were was never stored, so there is nothing to show instead.
+- **A change of address set while mail was off** is the account's own and unconfirmed. With mail
+  switched on, that person sees "Confirm your email" (above) and gets reset links once confirmed.
 
-Email:
-- A change of address set while mail was off is "set by the account itself": if mail is switched on
-  later, that address gets no reset link until it is confirmed.
-- The "address has been changed" notice is not counted against the old address's mail allowance
-  (the "is being changed" notice is).
-- Implicit TLS and a real STARTTLS upgrade were not tested against a real relay.
-
-Tests:
+Flaky tests (their own board card, F-33):
 - `graph/layout.test.ts` ("gives the same positions for the same input") times out under heavy
   machine load and passes alone.
 - `keepgoing.spec.ts` "after Publish … goes away after ten seconds" and `reader.spec.ts` "outline"

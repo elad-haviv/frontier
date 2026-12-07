@@ -102,8 +102,14 @@ export function statusRoutes(app: RouteApp, s: Services): void {
  * the project is the one in the address: presence never crosses projects.
  */
 export function presenceRoutes(app: RouteApp, s: Services): void {
-  app.put("/api/presence", async (request) => {
-    const { path, client } = PresenceRequest.parse(request.body);
+  app.put("/api/presence", async (request, reply) => {
+    const { path, client, person } = PresenceRequest.parse(request.body);
+    // A page that was set up for someone else (logged out, or another login, in another tab) is
+    // not this person reading: it is told so, and stops.
+    if (person !== undefined && person !== personOf(request).id) {
+      reply.status(409);
+      return { ok: false as const, code: "other_person" };
+    }
     // Only a published entry is announced: what a person reads of their own unsaved new entry, or
     // of a path that is nothing, tells others nothing and is dropped (as if they had none open).
     const shown = path !== null && s.index.hasFile(path) ? path : null;

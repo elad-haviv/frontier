@@ -7,7 +7,15 @@ interface Sent {
   body: unknown;
 }
 
-function setup(over: { online?: boolean; beacon?: boolean; project?: string | null } = {}) {
+function setup(
+  over: {
+    online?: boolean;
+    beacon?: boolean;
+    project?: string | null;
+    person?: string;
+    answer?: number;
+  } = {},
+) {
   const sent: Sent[] = [];
   const beacons: { url: string; body: Blob }[] = [];
   let online = over.online ?? true;
@@ -24,12 +32,13 @@ function setup(over: { online?: boolean; beacon?: boolean; project?: string | nu
               ? "blob"
               : init?.body,
       });
-      return new Response("{}");
+      return new Response("{}", { status: over.answer ?? 200 });
     }) as unknown as typeof fetch,
     project: () => project,
     online: () => online,
     beacon: over.beacon === false ? undefined : (url, body) => (beacons.push({ url, body }), true),
     client: "tab1",
+    ...(over.person ? { person: () => over.person! } : {}),
   });
   return {
     presence,
@@ -161,5 +170,26 @@ describe("a tab that is hidden or closing", () => {
     presence.set("a.md");
     presence.hide();
     expect(sent.at(-1)).toMatchObject({ method: "POST", url: "/api/p/alpha/presence/leave" });
+  });
+});
+
+describe("a page set up for someone who is no longer logged in here", () => {
+  it("names its person, and stops beating once the server says it is someone else's", async () => {
+    vi.useFakeTimers();
+    const { presence, sent } = setup({ person: "p1", answer: 409 });
+    presence.set("a.md");
+    expect(sent[0]!.body).toEqual({ path: "a.md", client: "tab1", person: "p1" });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stops beating when logged out (401)", async () => {
+    vi.useFakeTimers();
+    const { presence, sent } = setup({ answer: 401 });
+    presence.set("a.md");
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    expect(sent).toHaveLength(1);
   });
 });

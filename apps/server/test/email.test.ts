@@ -1024,6 +1024,29 @@ describe("changing the address", () => {
     expect(await mailTo(t, next)).toHaveLength(1);
   });
 
+  it("counts the has-been-changed notice against the old address's allowance too", async () => {
+    productionLimits();
+    const a = await joined();
+    const next = fresh();
+    await change(a.cookie, { email: next, password: "a long enough password" });
+    const code = codeIn((await mailTo(t, next))[0]!, "confirm");
+    // The old address has used its hour by now.
+    for (let i = 0; i < 6; i++) {
+      try {
+        t.server.mailLimit.attempt(a.email);
+      } catch {
+        break;
+      }
+    }
+    await clearMail(t);
+    const res = await anon(t, "POST", `/api/confirm/${code}`);
+    expect(res.json()).toMatchObject({ status: "changed" });
+    await t.server.mail.settled();
+    // The change is done; only the notice is dropped.
+    expect((await meOf(a.cookie)).email).toBe(next);
+    expect(await mailTo(t, a.email)).toHaveLength(0);
+  });
+
   it("opening the link ends nothing it should not, and a resend that lost a race to a cancel brings nothing back", async () => {
     const a = await joined();
     await t.server.people.update(a.id, (p) => ({

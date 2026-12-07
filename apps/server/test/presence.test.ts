@@ -225,6 +225,20 @@ describe("who is reading, through the server", () => {
     await t.post(`${base}/presence/leave`);
   });
 
+  it("announces nothing for a page set up for another person, and says so", async () => {
+    const stale = await wren.put(`${base}/presence`, {
+      path: MIRA,
+      client: "tab9",
+      person: rex.id,
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toEqual({ ok: false, code: "other_person" });
+    expect((await status(rex)).presence).toEqual([]);
+    const own = await wren.put(`${base}/presence`, { path: MIRA, client: "tab9", person: wren.id });
+    expect(own.json()).toEqual({ ok: true });
+    await wren.post(`${base}/presence/leave`, { client: "tab9" });
+  });
+
   it("puts it on the stream as it changes, and clears it when the person's stream ends", async () => {
     const rexStream = await stream(rex);
     await rexStream.until(() => true);

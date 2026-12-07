@@ -133,9 +133,35 @@ export interface RegisteredRoute {
 
 /** An address as it may be logged: no invitation code, no OAuth code or state. */
 export function redactAddress(url: string | undefined): string {
-  return (url ?? "")
-    .replace(/(\/(?:(?:api|%61pi)\/)?(?:join|confirm|reset)\/)[^/?#]+/i, "$1:code")
-    .replace(/([?&](?:invite|code|state|returnTo|m)=)[^&#]*/gi, "$1:redacted");
+  const path = (url ?? "").replace(
+    /(\/(?:(?:api|%61pi)\/)?(?:join|confirm|reset)\/)[^/?#]+/i,
+    "$1:code",
+  );
+  // Each query parameter's name is read as the server reads it, decoded, so `%69nvite=` is
+  // caught as surely as `invite=`.
+  return path.replace(/([?&])([^=&#]*)=([^&#]*)/g, (whole, sep: string, name: string) =>
+    SECRET_PARAMS.has(decodedName(name)) ? `${sep}${name}=:redacted` : whole,
+  );
+}
+
+const SECRET_PARAMS = new Set(["invite", "code", "state", "returnto", "m"]);
+
+function decodedName(name: string): string {
+  try {
+    return decodeURIComponent(name.replace(/\+/g, " ")).toLowerCase();
+  } catch {
+    return name.toLowerCase();
+  }
+}
+
+/** The origin of a Referer, or undefined when there is none or it can't be read. */
+function originOf(referer: string | undefined): string | undefined {
+  if (!referer) return undefined;
+  try {
+    return new URL(referer).origin;
+  } catch {
+    return "null";
+  }
 }
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -317,7 +343,14 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
       return;
     if (!isApiRequest(request)) return;
     const site = request.headers["sec-fetch-site"];
-    if (site === undefined || site === "same-origin" || site === "none") return;
+    if (site === undefined) {
+      // An older browser that does not say: what it does send, Origin or else Referer, must be
+      // our own when there is one. Scripts and webhooks send neither and go on as before.
+      const from = request.headers.origin ?? originOf(request.headers.referer);
+      if (from === undefined || from === ownOrigin) return;
+      throw new ApiError("not_allowed", "This request came from another site, so it was refused.");
+    }
+    if (site === "same-origin" || site === "none") return;
     if (site === "same-site" && request.headers.origin === ownOrigin) return;
     throw new ApiError("not_allowed", "This request came from another site, so it was refused.");
   });
