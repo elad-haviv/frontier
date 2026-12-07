@@ -702,6 +702,12 @@ keys.register(
   },
   { id: "map.relief", keys: ["h"], scope: "map", label: "Show or hide the relief of the terrain" },
   {
+    id: "map.names",
+    keys: ["n"],
+    scope: "map",
+    label: "Show or hide the names of paths and zones",
+  },
+  {
     id: "map.snap",
     keys: ["s"],
     scope: "map",

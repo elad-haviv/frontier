@@ -144,3 +144,39 @@
     height: 2.4rem;
   }
 }
+/* A style's Lettering (stage 42): each choice written in its own lettering, in the map's font. */
+.style-letterings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.style-lettering {
+  min-height: 2rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    600 0.85rem Georgia,
+    "Times New Roman",
+    serif;
+  cursor: pointer;
+}
+.style-lettering.is-italic {
+  font-style: italic;
+}
+.style-lettering.is-caps {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.style-lettering[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (pointer: coarse) {
+  .style-lettering {
+    min-height: 2.5rem;
+  }
+}

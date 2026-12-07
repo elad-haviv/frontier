@@ -4,6 +4,8 @@ import {
   countsAs,
   DASH_NAMES,
   type Dash,
+  type Lettering,
+  LETTERINGS,
   type MapStyle,
   STARTER_STYLES,
   styleNameTaken,
@@ -11,6 +13,7 @@ import {
 import { useEffect, useId, useState } from "react";
 import { Tip } from "../ui/Tip.tsx";
 import { StyleSample } from "./StyleSample.tsx";
+import { letteringOf } from "../../map/featureNames.ts";
 
 /** The eight named colours a style can take, beside its layer's and a custom one. */
 export const STYLE_SWATCHES = [
@@ -29,6 +32,12 @@ export const DASH_LABELS: Record<Dash, string> = {
   dashed: "Dashed",
   long: "Long dashes",
   "dash-dot": "Dash and dot",
+};
+
+export const LETTERING_LABELS: Record<Lettering, string> = {
+  upright: "Upright",
+  italic: "Italic",
+  caps: "Spaced capitals",
 };
 
 export const COUNTS_LABELS: Record<CountsAs, string> = {
@@ -196,6 +205,24 @@ export function StyleForm({
           />
         </label>
       )}
+      <div className="field">
+        <span id={`${ids}-lettering`}>Lettering</span>
+        <div className="style-letterings" role="radiogroup" aria-labelledby={`${ids}-lettering`}>
+          {LETTERINGS.map((lettering) => (
+            <button
+              key={lettering}
+              type="button"
+              role="radio"
+              aria-checked={letteringOf(style.for, style) === lettering}
+              className={`style-lettering is-${lettering}`}
+              onClick={() => set({ lettering })}
+            >
+              {LETTERING_LABELS[lettering]}
+            </button>
+          ))}
+        </div>
+        <small className="muted">How the names of its {style.for}s are written on the map.</small>
+      </div>
       <label className="field">
         <span>Counts as</span>
         <select

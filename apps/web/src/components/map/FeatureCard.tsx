@@ -1,5 +1,5 @@
 import { biomeById, type MapFeature } from "@frontier/schema";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "../../nav.tsx";
 import { api, ApiFailure, entryUrl, mapUrl } from "../../api.ts";
 import { NEEDS_CONNECTION } from "../../sync/connection.ts";
@@ -19,7 +19,10 @@ export function FeatureCard({
   onCopyLink,
   onEdit,
   onClose,
+  nameOnMap,
 }: {
+  /** A path's or zone's "Write the name on the map". */
+  nameOnMap?: ReactNode;
   feature: MapFeature;
   title: string;
   names: Names;
@@ -66,6 +69,7 @@ export function FeatureCard({
           <strong>{biome.name}</strong> <span className="muted">{biomeMeaning(biome)}</span>
         </p>
       )}
+      {nameOnMap}
       {text && <p className="card-text">{text}</p>}
       {feature.entry && !entry && <p className="muted">Its entry could not be found.</p>}
       <p className="change-actions">

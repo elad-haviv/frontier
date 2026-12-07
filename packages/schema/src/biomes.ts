@@ -425,6 +425,7 @@ export function biomeStyle(kind: BiomeKind): MapStyle {
     width: 1,
     dash: "solid",
     fill: k.style.fill,
+    lettering: "italic",
   };
 }
 

@@ -68,6 +68,7 @@ import { GhostPins, PlacePanel, usePlace } from "../components/map/PlacePanel.ts
 import { LayerPanel } from "../components/map/LayerPanel.tsx";
 import { Legend } from "../components/map/Legend.tsx";
 import { BiomeKeyList, BiomeLegendCard, BiomeViewOptions } from "../components/map/BiomeLegend.tsx";
+import { NamesSection } from "../components/map/NamesSection.tsx";
 import { biomeMeaning } from "../components/map/BiomeFields.tsx";
 import { BiomePicker } from "../components/map/BiomePicker.tsx";
 import type { SuggestHandle, SuggestLegend } from "../components/map/SuggestBiomes.tsx";
@@ -115,6 +116,7 @@ import { choicesFor, ghostMarker, withProposal } from "../map/place.ts";
 import { useSnapSetting, useSnapTargets } from "../map/snap.ts";
 import { nearestOnPath } from "../map/joins.ts";
 import { useReliefSetting } from "../map/reliefSetting.ts";
+import { useNamesSetting } from "../map/namesSetting.ts";
 import { useDiscovery } from "../map/useDiscovery.ts";
 import { useCanWrite } from "../components/projectContext.ts";
 import { sendable, useExplore } from "../map/spots/useExplore.ts";
@@ -235,6 +237,8 @@ export function MapPage() {
   const phone = usePhone();
   // The terrain in use drawn as relief: a view, remembered on this device.
   const [relief, setRelief] = useReliefSetting();
+  // The names of paths and zones written on the map: a view, remembered on this device.
+  const [pathNames, setPathNames] = useNamesSetting();
   const [terrainOpen, setTerrainOpen] = useState(false);
   const [pressKind, setPressKind] = useState<PointerKind>(() =>
     window.matchMedia("(pointer: coarse)").matches ? "touch" : "mouse",
@@ -340,6 +344,7 @@ export function MapPage() {
     styles,
     groups: groups.draw,
     biomes: drawBiomes,
+    pathNames,
   });
   const { titleOf } = draw;
   const discovery = useDiscovery(id, { ...time, setNotice, enabled: canWrite });
@@ -650,6 +655,10 @@ export function MapPage() {
     if (terrain) change({ ...map, terrain }, false);
   }, [map?.terrain, editing]);
 
+  useShortcut("map.names", () => {
+    setPathNames(!pathNames);
+    say(pathNames ? "Names of paths and zones hidden" : "Names of paths and zones shown");
+  });
   useShortcut("map.relief", () => {
     if (!map?.terrain && tool !== "paths") return false;
     setRelief(!relief);
@@ -1099,6 +1108,11 @@ export function MapPage() {
               <BiomeViewOptions view={biomeView} onView={setBiomeView} />
             </section>
           )}
+          <NamesSection
+            on={pathNames}
+            onChange={setPathNames}
+            anyNamed={map.features.some((f) => isLined(f) && titleOf(f).trim() !== "")}
+          />
         </>
       }
       timeLine={shown.timeLine}
@@ -1333,6 +1347,8 @@ export function MapPage() {
         onEdit={() => startEditing(feature.id)}
         styles={styles}
         joinPaths={joinPaths}
+        nameState={draw.selectedName}
+        canWrite={canWrite}
         onEditStyles={() => bar.show("styles")}
         generate={
           found.ready
