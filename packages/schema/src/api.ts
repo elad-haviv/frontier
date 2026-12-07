@@ -1036,5 +1036,9 @@ export const MakePictureRequest = z.object({
 export type MakePictureRequest = z.infer<typeof MakePictureRequest>;
 
 /** `POST /api/pictures/:id/insert`: keeps a try as an unpublished image, named as asked. */
-export const InsertPictureRequest = z.object({ name: z.string().max(120).default("") });
+export const InsertPictureRequest = z.object({
+  name: z.string().max(120).default(""),
+  /** Stage 43: keep the prompt as one of the person's private notes on the entry. */
+  keepNote: z.boolean().default(false),
+});
 export type InsertPictureRequest = z.infer<typeof InsertPictureRequest>;

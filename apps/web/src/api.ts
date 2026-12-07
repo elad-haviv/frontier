@@ -1,5 +1,15 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { AI_KEYS_HEADER, type AiProviderKind, CLIENT_API } from "@frontier/schema";
+import {
+  AI_KEYS_HEADER,
+  type AiProviderKind,
+  CLIENT_API,
+  type NewPrivateNote,
+  type PrivateNote,
+  type PrivateNoteChange,
+  type PrivateNoteHit,
+  type PrivateNoteMove,
+  type PrivateNotesResponse,
+} from "@frontier/schema";
 import { keysHeaderValue, recordCheck } from "./aiKeys.ts";
 import { currentSlug } from "./project.ts";
 import { connection } from "./sync/connection.ts";
@@ -791,8 +801,8 @@ function projectCalls(slugOf: () => string) {
       shape: PictureShape;
     }) => post<{ try: PictureTry }>("/pictures", input),
     /** Keeps a try as an unpublished image, as an upload. */
-    insertPicture: (id: string, name: string) =>
-      post<{ path: string; embed: string }>(`/pictures/${id}/insert`, { name }),
+    insertPicture: (id: string, name: string, keepNote = false) =>
+      post<{ path: string; embed: string }>(`/pictures/${id}/insert`, { name, keepNote }),
     rename: (from: string, to: string) => post<CreateRenameResponse>("/renames", { from, to }),
 
     /** Pages save through the queue (`sync/queue.ts`), which calls this. */
@@ -1085,6 +1095,17 @@ function projectCalls(slugOf: () => string) {
       paragraphs: string[];
       againstLore: { paragraph: number; path: string }[];
     }) => post<{ draft: string; path: string }>("/lore/draft/keep", body),
+    /** Stage 43: the person's own private notes on an entry. */
+    notes: (path: string) => call<PrivateNotesResponse>(`/notes?path=${encodeURIComponent(path)}`),
+    addNote: (body: NewPrivateNote) => post<{ note: PrivateNote }>("/notes", body),
+    changeNote: (id: string, change: PrivateNoteChange) =>
+      send<{ note: PrivateNote }>("PATCH", `/notes/${id}`, change),
+    moveNote: (id: string, to: PrivateNoteMove) =>
+      post<PrivateNotesResponse>(`/notes/${id}/move`, to),
+    removeNote: (id: string) => send<{ ok: true }>("DELETE", `/notes/${id}`),
+    restoreNote: (id: string) => post<PrivateNotesResponse>(`/notes/${id}/restore`, {}),
+    searchNotes: (query: string) =>
+      call<{ results: PrivateNoteHit[] }>(`/notes/search?q=${encodeURIComponent(query)}`),
     comments: (path: string) =>
       call<{ comments: PassageComment[] }>(`/comments?path=${encodeURIComponent(path)}`),
     commentCount: (path: string) =>

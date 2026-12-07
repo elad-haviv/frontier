@@ -1,5 +1,10 @@
 import type { RouteApp } from "../projects/facade.js";
-import { InsertPictureRequest, MakePictureRequest, type PicturesResponse } from "@frontier/schema";
+import {
+  InsertPictureRequest,
+  MakePictureRequest,
+  type PicturesResponse,
+  roleAtLeast,
+} from "@frontier/schema";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
@@ -43,7 +48,26 @@ export function pictureRoutes(app: RouteApp, s: Services): void {
 
   app.post("/api/pictures/:id/insert", async (request) => {
     const { id } = TryParam.parse(request.params);
-    const { name } = InsertPictureRequest.parse(request.body ?? {});
-    return s.pictures.insert(id, name);
+    const { name, keepNote } = InsertPictureRequest.parse(request.body ?? {});
+    const made = keepNote ? await s.pictures.find(id) : null;
+    const saved = await s.pictures.insert(id, name);
+    // Stage 43: the prompt is kept as a private note on the entry, with the picture.
+    if (made && request.person && request.project && roleAtLeast(request.project.role, "writer")) {
+      const style = made.styleName
+        ? `Style: ${made.styleName}`
+        : made.style
+          ? `Style: ${made.style}`
+          : "";
+      await s.notes
+        .add(request.person.id, {
+          path: made.entry,
+          parent: null,
+          title: saved.path.split("/").pop() ?? "Picture",
+          text: [made.prompt.trim(), style].filter(Boolean).join("\n\n"),
+          picture: saved.path,
+        })
+        .catch(() => undefined);
+    }
+    return saved;
   });
 }

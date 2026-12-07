@@ -205,7 +205,8 @@ export class EntryPictures {
     });
   }
 
-  private async find(id: string): Promise<StoredTry> {
+  /** One of the person's own tries; another person's is not there. */
+  async find(id: string): Promise<StoredTry> {
     const found = (await this.all()).find((t) => t.id === id && t.person === who());
     if (!found) throw new ApiError("not_found", "That picture is no longer kept.");
     return found;

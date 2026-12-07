@@ -24,6 +24,7 @@ import { authRoutes } from "./routes/auth.js";
 import { characterRoutes } from "./routes/characters.js";
 import { chronicleRoutes } from "./routes/chronicles.js";
 import { commentRoutes } from "./routes/comments.js";
+import { noteRoutes } from "./routes/notes.js";
 import { emailRoutes } from "./routes/email.js";
 import { discoverRoutes } from "./routes/discover.js";
 import { draftRoutes } from "./routes/drafts.js";
@@ -435,6 +436,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   keepGoingRoutes(forProject, s);
   writingRoutes(forProject, s);
   commentRoutes(forProject, s);
+  noteRoutes(forProject, s);
   characterRoutes(forProject, s);
   discoverRoutes(forProject, s);
   exportRoutes(forProject, s);

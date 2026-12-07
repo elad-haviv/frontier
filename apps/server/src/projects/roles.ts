@@ -31,6 +31,8 @@ import type { ProjectRole } from "@frontier/schema";
  * resolving is the author's, a writer's or an owner's: those rules are in `comments/rules.ts`,
  * checked in the route, as a route's role is only the least any caller needs. A comment for the AI
  * is its writer's alone.
+ *
+ * Private notes (stage 43) are each writer's own: nobody else reads them, an owner included.
  */
 export const ROUTE_ROLES: Record<string, ProjectRole> = {
   // The project itself
@@ -226,6 +228,14 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /comments/:id/share": "writer",
   // The writing help works on a comment for the AI, which only a writer has.
   "POST /comments/:id/work": "writer",
+  // Private notes (stage 43): each writer's own; the route acts on the caller's notes only.
+  "GET /notes": "writer",
+  "GET /notes/search": "writer",
+  "POST /notes": "writer",
+  "PATCH /notes/:id": "writer",
+  "POST /notes/:id/move": "writer",
+  "DELETE /notes/:id": "writer",
+  "POST /notes/:id/restore": "writer",
 };
 
 /** The role a route needs, by method and the path after `/api`; HEAD needs what GET needs. */

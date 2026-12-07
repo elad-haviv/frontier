@@ -58,6 +58,8 @@ export function GeneratePanel({
   onChange: (ready: boolean) => void;
 }) {
   const status = useAsync(() => api.pictures(subject.path), `pictures:${subject.path}`);
+  /** Stage 43: the prompt is kept as one of the person's private notes on the entry. */
+  const [keepNote, setKeepNote] = useState(true);
   const offline = useNeedsConnection();
   const [from, setFrom] = useState<"selection" | "opening">(
     subject.selection ? "selection" : "opening",
@@ -146,7 +148,7 @@ export function GeneratePanel({
     setBusy("inserting");
     setProblem(null);
     try {
-      const got = await api.insertPicture(current.id, name.trim());
+      const got = await api.insertPicture(current.id, name.trim(), keepNote);
       onPick([got.path], [got.embed.replace(/^!\[\[|\]\]$/g, "")]);
     } catch (err) {
       setProblem({
@@ -404,6 +406,16 @@ export function GeneratePanel({
             />
             <span className="muted">.{current.ext}</span>
           </div>
+        )}
+        {current && (
+          <label className="generate-keep">
+            <input
+              type="checkbox"
+              checked={keepNote}
+              onChange={(e) => setKeepNote(e.target.checked)}
+            />{" "}
+            Keep the prompt in my notes on this entry
+          </label>
         )}
         {list.length > 0 && (
           <>

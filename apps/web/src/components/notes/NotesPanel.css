@@ -1,0 +1,169 @@
+/* Stage 43: private notes, in the entry's side bar. */
+.notes-who {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.7rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.notes-who svg {
+  flex: none;
+}
+.notes-add {
+  margin: 0 0 0.6rem;
+}
+.notes-empty,
+.notes-offline {
+  font-size: 0.9rem;
+}
+.note-list,
+.note-kids {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.note-kids {
+  margin: 0.45rem 0 0 0.6rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--rule);
+}
+.note-list > li + li,
+.note-kids > li + li {
+  margin-top: 0.5rem;
+}
+.note-card {
+  padding: 0.5rem 0.65rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.note-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.note-card.is-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+.note-card.is-dragging {
+  opacity: 0.45;
+}
+.note-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.75rem;
+}
+.note-grip {
+  display: inline-flex;
+  color: var(--ink-faint);
+  cursor: grab;
+}
+.note-fold {
+  min-width: 1.5rem;
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+.note-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 600 0.93rem/1.3 var(--sans);
+  overflow-wrap: anywhere;
+}
+.note-text {
+  font-family: var(--sans);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.note-text p {
+  margin: 0.35rem 0;
+}
+.note-text > :first-child {
+  margin-top: 0.2rem;
+}
+.note-text > :last-child {
+  margin-bottom: 0.2rem;
+}
+.note-folded {
+  margin: 0.2rem 0 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.note-folded-count {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+}
+.note-picture {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0.2rem;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.note-picture img {
+  width: 3rem;
+  height: 3.6rem;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+.note-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.7rem;
+  font-size: 0.78rem;
+}
+.note-foot > .muted {
+  margin-right: auto;
+}
+.note-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.note-form .change-actions {
+  margin: 0;
+}
+.note-ai {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+@media (max-width: 47.99rem) {
+  .note-kids {
+    margin-left: 0.25rem;
+    padding-left: 0.45rem;
+  }
+  .note-grip {
+    display: none;
+  }
+  .note-foot button {
+    min-height: 2.75rem;
+  }
+}

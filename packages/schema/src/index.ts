@@ -22,3 +22,4 @@ export * from "./members.js";
 export * from "./relations.js";
 export * from "./entryTypes.js";
 export * from "./typeTable.js";
+export * from "./notes.js";

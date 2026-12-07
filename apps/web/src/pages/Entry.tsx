@@ -16,6 +16,8 @@ import { type Adding, CommentsPanel } from "../components/CommentsPanel.tsx";
 import { openCount } from "../components/comments/model.ts";
 import { SelectionComment } from "../components/comments/SelectionComment.tsx";
 import { useComments } from "../components/comments/useComments.ts";
+import { NotesPanel } from "../components/notes/NotesPanel.tsx";
+import { useNotes } from "../components/notes/useNotes.ts";
 import { CommentBubbles, useMargin } from "../components/comments/CommentBubbles.tsx";
 import { passageRange } from "../components/comments/passage.ts";
 import { HoverPreview } from "../components/HoverPreview.tsx";
@@ -44,6 +46,7 @@ import {
   ArrowLeft,
   FileDown,
   History,
+  Lock,
   MessageSquare,
   TableOfContents,
   Network,
@@ -132,7 +135,7 @@ export function EntryPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const navigation = useNavigationType();
-  const { pathname, hash, key } = useLocation();
+  const { pathname, hash, key, search } = useLocation();
   const path = currentEntryPath(pathname);
   /** This showing of the entry: a new one at each visit, as a reload of the same entry is not. */
   const visit = `${path}@${key}`;
@@ -154,6 +157,8 @@ export function EntryPage() {
   const canWrite = useCanWrite();
   const commentsOf = useComments(path);
   const passageComments = commentsOf.comments;
+  // Private notes (stage 43): the writer's own, which nobody else reads.
+  const notesOf = useNotes(path, canWrite);
   const openComments = openCount(passageComments);
   /** A passage the person chose to comment on, or the whole entry (empty words); `n` makes each a new form. */
   const [commenting, setCommenting] = useState<{ adding: Adding | null; n: number }>({
@@ -399,6 +404,35 @@ export function EntryPage() {
         },
   );
 
+  usePanel(
+    !e || !canWrite
+      ? null
+      : {
+          id: "notes",
+          title: "Notes",
+          icon: Lock,
+          ...(notesOf.notes.length > 0 ? { badge: notesOf.notes.length } : {}),
+          render: () => (
+            <NotesPanel
+              key={e.path}
+              path={e.path}
+              notes={notesOf.notes}
+              fromDevice={notesOf.fromDevice}
+              onNotes={notesOf.set}
+              onChanged={notesOf.reload}
+              onClose={() => bar.hide()}
+            />
+          ),
+        },
+  );
+
+  // Coming from a search of one's notes (`?notes=1`), the notes are opened.
+  const notesAsked = new URLSearchParams(search).has("notes");
+  const notesReady = !!e && canWrite;
+  useEffect(() => {
+    if (notesAsked && notesReady) openPanel("notes");
+  }, [notesAsked, notesReady, key, openPanel]);
+
   // While the side bar is closed, comments show as bubbles in the margin beside their passages.
   const margin = useMargin(
     article,
@@ -581,6 +615,9 @@ export function EntryPage() {
     onComments: toggle("comments"),
     commentsOpen: bar.open === "comments",
     openComments,
+    ...(canWrite
+      ? { onNotes: toggle("notes"), notesOpen: bar.open === "notes", notes: notesOf.notes.length }
+      : {}),
     graphOpen: bar.open === "graph",
     onRelations: toggle("relations"),
     relationsOpen: bar.open === "relations",
