@@ -582,6 +582,9 @@
     display: block;
     color: var(--ink);
     font-size: 0.9rem;
+  }
+}
+
 /* Layers › Names (stage 42). */
 .map-names-note {
   margin: 0.2rem 0 0;
