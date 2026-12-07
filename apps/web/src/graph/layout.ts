@@ -66,6 +66,9 @@ export class Layout {
   nodes: LayoutNode[] = [];
   /** Positions by path, kept across changes of what is shown. */
   readonly held = new Map<string, Point>();
+  /** Nodes the author dropped by hand: they stay where they were put, for this visit (stage 45). */
+  readonly pinned = new Map<string, Point>();
+  private centre: number | null = null;
   private sim: Simulation<LayoutNode, SimulationLinkDatum<LayoutNode>> | null = null;
   private until = ALPHA_MIN;
   ticks = 0;
@@ -86,9 +89,13 @@ export class Layout {
       const path = model.nodes[i]!.path;
       const at = this.held.get(path) ?? seedOf(path, shown.nodes.length);
       const node: LayoutNode = { i, path, r: radiusOf(shown.degree[i]!), x: at.x, y: at.y };
+      const pin = this.pinned.get(path);
       if (i === centre) {
         node.fx = 0;
         node.fy = 0;
+      } else if (pin) {
+        node.x = node.fx = pin.x;
+        node.y = node.fy = pin.y;
       }
       return node;
     });
@@ -101,6 +108,7 @@ export class Layout {
     }
 
     this.sim?.stop();
+    this.centre = centre;
     this.nodes = nodes;
     this.sim = forceSimulation(nodes)
       .stop()
@@ -137,6 +145,37 @@ export class Layout {
   /** Runs to the end at once. */
   finish(): void {
     while (!this.done) this.tick();
+  }
+
+  /**
+   * A node is being carried to (x, y): it is held there and the others, pulled by their links,
+   * settle about it. It stays there when let go.
+   */
+  drag(i: number, x: number, y: number): void {
+    const node = this.nodes.find((n) => n.i === i);
+    if (!node || !this.sim) return;
+    node.x = node.fx = x;
+    node.y = node.fy = y;
+    this.pinned.set(node.path, { x, y });
+    this.reheat();
+    this.keep();
+  }
+
+  /** Lets every hand-placed node go, and the layout settles again. */
+  rearrange(): void {
+    this.pinned.clear();
+    for (const n of this.nodes) {
+      if (n.i === this.centre) continue;
+      n.fx = null;
+      n.fy = null;
+    }
+    this.reheat();
+  }
+
+  private reheat(): void {
+    if (!this.sim) return;
+    this.sim.alpha(Math.max(this.sim.alpha(), 0.3));
+    this.until = WARM.until;
   }
 
   /** The current place of a node by path. */

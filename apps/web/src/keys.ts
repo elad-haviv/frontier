@@ -845,6 +845,30 @@ keys.register(
   { id: "graph.zoomIn", keys: ["="], scope: "graph", label: "Zoom in" },
   { id: "graph.zoomOut", keys: ["-"], scope: "graph", label: "Zoom out" },
   { id: "graph.colour", keys: ["c"], scope: "graph", label: "Colour by the next choice" },
+  {
+    id: "graph.nudgeLeft",
+    keys: ["Alt-ArrowLeft"],
+    scope: "graph",
+    label: "Move the selected node left",
+  },
+  {
+    id: "graph.nudgeRight",
+    keys: ["Alt-ArrowRight"],
+    scope: "graph",
+    label: "Move the selected node right",
+  },
+  {
+    id: "graph.nudgeUp",
+    keys: ["Alt-ArrowUp"],
+    scope: "graph",
+    label: "Move the selected node up",
+  },
+  {
+    id: "graph.nudgeDown",
+    keys: ["Alt-ArrowDown"],
+    scope: "graph",
+    label: "Move the selected node down",
+  },
 
   // Trees (stage 30). The drawing takes its own arrow keys while it has the focus.
   { id: "trees.new", keys: ["n"], scope: "trees", label: "New tree" },

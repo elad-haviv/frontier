@@ -16,6 +16,7 @@ export function SelectionCard({
   keys = true,
   onOpen,
   onClear,
+  onDetails,
 }: {
   node: ModelNode;
   /** Its colour in the graph; null for the faint ink. */
@@ -28,6 +29,8 @@ export function SelectionCard({
   keys?: boolean;
   onOpen: () => void;
   onClear: () => void;
+  /** Opens the entry's links in a sheet, where the side bar is not beside the graph (stage 45). */
+  onDetails?: () => void;
 }) {
   return (
     <section className="graph-card" aria-label="Selected entry">
@@ -43,6 +46,11 @@ export function SelectionCard({
           {node.unpublished && <span className="graph-card-state">Unpublished</span>}
         </p>
       </div>
+      {onDetails && (
+        <button type="button" className="graph-card-details" onClick={onDetails}>
+          Details
+        </button>
+      )}
       <button type="button" className="primary graph-card-open" onClick={onOpen}>
         Open
       </button>

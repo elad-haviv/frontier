@@ -66,3 +66,25 @@
   color: var(--ink-faint);
   font-size: 0.9rem;
 }
+
+.graph-find-count {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.graph-find-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  padding: 0.15rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.graph-find-clear:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}

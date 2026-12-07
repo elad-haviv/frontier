@@ -1,0 +1,62 @@
+.graph-selected {
+  padding: 0.25rem 0.25rem 1rem;
+}
+.graph-selected h2 {
+  font-family: var(--serif);
+  font-size: 1.4rem;
+  margin: 0.1rem 0;
+  overflow-wrap: anywhere;
+}
+.graph-selected-where {
+  margin: 0.2rem 0 0.8rem;
+  font-size: 0.85rem;
+}
+.graph-selected-none {
+  padding: 0.5rem;
+}
+.graph-selected-group h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 1rem 0 0.3rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.graph-selected-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.graph-selected-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.4rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-selected-row:hover,
+.graph-selected-row:focus-visible {
+  background: var(--accent-soft);
+}
+.graph-selected-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.graph-selected-type {
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+.graph-selected-hidden {
+  margin-top: 1rem;
+  font-size: 0.8rem;
+}

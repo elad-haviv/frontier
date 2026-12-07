@@ -6,7 +6,16 @@
  */
 import { OfflineCopy } from "../components/OfflineCopy.tsx";
 import { type FolderColor, TYPES, typeColours, withTypeColour } from "@frontier/schema";
-import { ChevronDown, List, Maximize, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ChevronDown,
+  List,
+  Maximize,
+  MousePointer2,
+  Shuffle,
+  SlidersHorizontal,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useNavigate } from "../nav.tsx";
@@ -46,6 +55,9 @@ import { describeNode, emptyReason, type GraphModel } from "../graph/model.ts";
 import type { FlatView } from "../graph/pointer.ts";
 import { readView, writeView } from "../graph/settings.ts";
 import { SelectionCard } from "../graph/SelectionCard.tsx";
+import { SelectedPanel } from "../graph/SelectedPanel.tsx";
+import { searchSet } from "../graph/search.ts";
+import { usePhone } from "../components/Shell.tsx";
 import { useShortcut } from "../keys.ts";
 import { libraryFileClient } from "../sync/libraryFile.ts";
 import "./Graph.css";
@@ -84,6 +96,10 @@ export function GraphPage() {
   const [filters, setFilters] = useState(readFilters);
   const [lit, setLit] = useState<string | null>(null);
   const [said, setSaid] = useState("");
+  const [query, setQuery] = useState("");
+  /** How many nodes were carried by hand and stay where they were put (stage 45). */
+  const [held, setHeld] = useState(0);
+  const phone = usePhone();
   const [chosen, setChosen] = useState<ReadonlyMap<string, FolderColor | undefined>>(new Map());
   const canvas = useRef<GraphCanvasHandle>(null);
   const find = useRef<HTMLInputElement>(null);
@@ -98,10 +114,16 @@ export function GraphPage() {
     [colour, theme],
   );
   const shown = useMemo(() => (model ? applyFilters(model, filters) : null), [model, filters]);
+  // What is typed in the find field lights the entries that match; else a legend row's entries.
+  const found = useMemo(
+    () => (model && shown ? searchSet(model, shown, query) : null),
+    [model, shown, query],
+  );
   const highlight = useMemo(() => {
+    if (found) return found;
     if (!colour || lit === null) return null;
     return new Set(colour.rowOf.flatMap((k, i) => (k === lit ? [i] : [])));
-  }, [colour, lit]);
+  }, [colour, lit, found]);
   const focusPath = params.get("focus");
   const wanted = model && focusPath !== null ? (model.byPath.get(focusPath) ?? null) : null;
   const selected = wanted !== null && shown?.has[wanted] ? wanted : null;
@@ -169,6 +191,14 @@ export function GraphPage() {
     },
     model !== null,
   );
+  const nudge = (dx: number, dy: number) => {
+    if (selected === null || !graphHasKeys()) return false;
+    canvas.current?.nudge(selected, dx, dy);
+  };
+  useShortcut("graph.nudgeLeft", () => nudge(-20, 0), model !== null);
+  useShortcut("graph.nudgeRight", () => nudge(20, 0), model !== null);
+  useShortcut("graph.nudgeUp", () => nudge(0, -20), model !== null);
+  useShortcut("graph.nudgeDown", () => nudge(0, 20), model !== null);
   useShortcut("graph.fit", () => canvas.current?.fit(), model !== null);
   useShortcut("graph.zoomIn", () => canvas.current?.zoom(ZOOM_STEP), model !== null);
   useShortcut("graph.zoomOut", () => canvas.current?.zoom(1 / ZOOM_STEP), model !== null);
@@ -199,6 +229,26 @@ export function GraphPage() {
               model={model}
               shown={shown}
               selected={selected}
+              onSelect={selectAndCentre}
+              onOpen={open}
+            />
+          ),
+        }
+      : null,
+  );
+  usePanel(
+    model && shown && colour
+      ? {
+          id: "selected",
+          title: "Selected",
+          icon: MousePointer2,
+          render: () => (
+            <SelectedPanel
+              model={model}
+              shown={shown}
+              selected={selected}
+              colourOf={(i) => folderColour(colour.colourOf[i], theme)}
+              hollowOf={(i) => colour.hollow[i] === true}
               onSelect={selectAndCentre}
               onOpen={open}
             />
@@ -282,8 +332,21 @@ export function GraphPage() {
             shown={shown}
             layout={layout}
             selected={selected}
-            onSelect={select}
+            onSelect={(i) => {
+              select(i);
+              // On a desktop the side bar's Selected tab follows a node picked on the graph.
+              if (i !== null && !phone) bar.show("selected");
+            }}
             onOpen={open}
+            draggable
+            onMoved={(i, n) => {
+              setHeld(n);
+              setSaid(
+                i === null
+                  ? "Nodes arranged again"
+                  : `Moved ${model.nodes[i]!.title}. It stays where it is until Re-arrange.`,
+              );
+            }}
             arrival={arrival.current!}
             onViewSettled={writeView}
             label={describeGraph(shown.nodes.length, shown.edges.length)}
@@ -302,6 +365,8 @@ export function GraphPage() {
               canvas.current?.focus();
             }}
             onLeave={() => canvas.current?.focus()}
+            onQuery={setQuery}
+            matches={found ? found.size : null}
           />
           <div className="graph-zoom" role="group" aria-label="Zoom">
             <IconButton
@@ -322,6 +387,14 @@ export function GraphPage() {
               shortcut="graph.fit"
               onClick={() => canvas.current?.fit()}
             />
+            {held > 0 && (
+              <IconButton
+                label="Re-arrange"
+                icon={Shuffle}
+                showLabel
+                onClick={() => canvas.current?.rearrange()}
+              />
+            )}
           </div>
         </div>
         <button
@@ -383,6 +456,7 @@ export function GraphPage() {
             value={valueOf(selected!)}
             onOpen={() => open(selected!)}
             onClear={() => select(null)}
+            {...(phone ? { onDetails: () => bar.show("selected") } : {})}
           />
         )}
       </div>
