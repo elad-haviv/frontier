@@ -70,6 +70,9 @@ export interface BuildChecks {
   peaksAsked: number;
   lakes: number;
   lakesHeld: number;
+  /** Cliffs whose step is there along their whole length (stage 40). */
+  cliffs: number;
+  cliffsStand: number;
   ms: number;
 }
 
@@ -83,4 +86,6 @@ export interface Built {
   heights: Float32Array;
   sea: Uint8Array;
   checks: BuildChecks;
+  /** The fill between the hints: smooth slope (Draft) or smooth curvature (stage 40). */
+  solve: "laplace" | "thin-plate";
 }

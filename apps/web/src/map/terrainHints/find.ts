@@ -4,8 +4,10 @@
  * line is a river, flowing to the sea or a lake at one end (or into the river it joins, or towards
  * the end drawn wider); crowds of small dark marks wider than tall are mountain symbols, whose
  * spine is a ridge and whose largest symbols are peaks; short level greenish strokes are reeds,
- * a marsh; red-brown lines are roads, a weak hint of gentle ground. Forests are looked at and left
- * out: they grow on hills and plains alike. No DOM: it runs in the worker and under the tests.
+ * a marsh; red-brown lines are roads, a weak hint of gentle ground. Since stage 40, a line with a
+ * row of short ticks on one side (hachures) is a cliff, high on the side the ticks hang from, and
+ * low arcs with no point (⌒) drawn close together are hills. Forests are looked at and left out:
+ * they grow on hills and plains alike. No DOM: it runs in the worker and under the tests.
  */
 import type { Px } from "../findAreas/contour.ts";
 import { boxMean } from "../findAreas/ink.ts";
@@ -13,7 +15,7 @@ import type { LabPicture } from "../findAreas/lab.ts";
 import { inkMasks, type PictureGround } from "../findPaths/classes.ts";
 import { lineLength, simplifyOpen, smoothOpen } from "../findPaths/lines.ts";
 import type { TraceReply } from "../findPaths/protocol.ts";
-import { outlineOf, pieces, stepsFrom } from "./masks.ts";
+import { outlineOf, type Piece, pieces, stepsFrom } from "./masks.ts";
 import type { Found, FoundHint } from "./types.ts";
 
 export interface HintPicture {
@@ -323,25 +325,48 @@ export function findHints(src: HintPicture): Found {
     cand[i] = 1;
   }
   const marks = pieces(cand, w, h, true);
+
+  // ---- Cliffs: a line with a row of short ticks on one side of it (hachures), stage 40.
+  const combs = new Set<number>();
+  marks.list.forEach((p, k) => {
+    const found = hachures(p, cand, w, h, S, (q) => ground.water[cellOf(q)] === 1);
+    if (!found) return;
+    combs.add(k);
+    hints.push(found);
+  });
+
   const symbols: Symbol_[] = [];
-  for (const p of marks.list) {
+  const hillMarks: Symbol_[] = [];
+  marks.list.forEach((p, k) => {
+    if (combs.has(k)) return;
     const sw = p.x1 - p.x0 + 1;
     const sh = p.y1 - p.y0 + 1;
     const count = p.cells.length;
-    if (count < 10 || sh < 5 || sh > 40 * Math.max(1, S) || sw < 8) continue;
-    if (sw / sh < 1.05 || count > sw * sh * 0.7) continue;
-    if (ground.water[cellOf([(p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2])]) continue;
+    // A hill mark (⌒, stage 40): much wider than tall, rounded, with one top and no point.
+    if (sw >= 8 && sh >= 3 && count >= 8 && sw / sh >= 2.1 && sh <= 14 * Math.max(1, S)) {
+      if (ground.water[cellOf([(p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2])]) return;
+      let a = 0;
+      for (const i of p.cells) a += pic.A[i]!;
+      if (a / count < meanA - 4) return;
+      if (oneRoundTop(p, w)) {
+        hillMarks.push({ x: (p.x0 + p.x1) / 2, y: (p.y0 + p.y1) / 2, w: sw });
+        return;
+      }
+    }
+    if (count < 10 || sh < 5 || sh > 40 * Math.max(1, S) || sw < 8) return;
+    if (sw / sh < 1.05 || count > sw * sh * 0.7) return;
+    if (ground.water[cellOf([(p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2])]) return;
     // Green as a whole (reeds, trees), its edges blended with the ground: not a mountain.
     let a = 0;
     for (const i of p.cells) a += pic.A[i]!;
-    if (a / count < meanA - 4) continue;
+    if (a / count < meanA - 4) return;
     // A chain of symbols drawn touching: cut into pieces about as wide as tall-and-a-half.
-    const k = sw > 3 * sh ? Math.round(sw / (1.6 * sh)) : 1;
-    if (k > 8) continue;
-    for (let j = 0; j < k; j++) {
-      symbols.push({ x: p.x0 + ((j + 0.5) * sw) / k, y: (p.y0 + p.y1) / 2, w: sw / k });
+    const n = sw > 3 * sh ? Math.round(sw / (1.6 * sh)) : 1;
+    if (n > 8) return;
+    for (let j = 0; j < n; j++) {
+      symbols.push({ x: p.x0 + ((j + 0.5) * sw) / n, y: (p.y0 + p.y1) / 2, w: sw / n });
     }
-  }
+  });
   const allWidths = symbols.map((s) => s.w).sort((a, b) => a - b);
   const medAll = allWidths[allWidths.length >> 1] ?? 15;
   /** A symbol's width against the picture's usual one, as a height 0 to 1. */
@@ -467,6 +492,38 @@ export function findHints(src: HintPicture): Found {
     }
   }
 
+  // ---- Hill marks drawn close together: rolling ground, lower than mountains (stage 40).
+  if (hillMarks.length >= 6) {
+    const hillG = new Float32Array(gn);
+    for (const s of hillMarks) hillG[cellOf([s.x, s.y])] = hillG[cellOf([s.x, s.y])]! + 1;
+    const d = boxMean(
+      boxMean(hillG, gw, gh, Math.max(1, Math.round((28 * S) / c))),
+      gw,
+      gh,
+      Math.max(1, Math.round((20 * S) / c)),
+    );
+    let most = 0;
+    for (let i = 0; i < gn; i++) if (d[i]! > most) most = d[i]!;
+    const m = new Uint8Array(gn);
+    for (let i = 0; i < gn; i++) m[i] = d[i]! > most * 0.2 && !ground.water[i] ? 1 : 0;
+    for (const p of pieces(m, gw, gh, true).list.sort((a, b) => b.cells.length - a.cells.length)) {
+      const own = new Uint8Array(gn);
+      for (const i of p.cells) own[i] = 1;
+      const mine = hillMarks.filter((s) => own[cellOf([s.x, s.y])]);
+      if (mine.length < 6) continue;
+      const ring = outlineOf(own, gw, gh, c, 3 * Math.max(1, S));
+      if (!ring) continue;
+      hints.push({
+        kind: "hills",
+        points: ring,
+        h: 0.15,
+        h2: 0.35,
+        conf: Math.min(0.86, 0.56 + mine.length / 80),
+        why: `${mine.length} hill marks (⌒, wider than tall, no point) drawn close together: rolling ground, lower than mountains.`,
+      });
+    }
+  }
+
   // ---- Reed marks: short level greenish strokes with tufts; marsh lies very low and flat.
   {
     const reeds = new Float32Array(gn);
@@ -537,3 +594,241 @@ export function findHints(src: HintPicture): Found {
   }
   return { hints, notUsed, ms: performance.now() - t0 };
 }
+
+/**
+ * Whether a mark's top is one rounded hump (⌒), not a point (^) and not two tops side by side:
+ * the topmost ink of each column falls away from one top on both sides, never rising again, and
+ * the top is broad. A point's top is a column or two wide; an arc's a third of its width or so.
+ */
+function oneRoundTop(p: Piece, w: number): boolean {
+  const sw = p.x1 - p.x0 + 1;
+  const tops = new Array<number>(sw).fill(Infinity);
+  for (const i of p.cells) {
+    const x = (i % w) - p.x0;
+    const y = (i / w) | 0;
+    if (y < tops[x]!) tops[x] = y;
+  }
+  let best = 0;
+  for (let x = 1; x < sw; x++) if (tops[x]! < tops[best]!) best = x;
+  // The top is about in the middle.
+  if (best < sw * 0.2 || best > sw * 0.8) return false;
+  for (const step of [1, -1]) {
+    let deepest = tops[best]!;
+    for (let x = best + step; x >= 0 && x < sw; x += step) {
+      const t = tops[x]!;
+      if (t === Infinity) continue;
+      if (t < deepest - 1.5) return false;
+      deepest = Math.max(deepest, t);
+    }
+  }
+  // Broad on top: the columns within a pixel of the top.
+  let broad = 0;
+  for (let x = 0; x < sw; x++) if (tops[x]! <= tops[best]! + 1) broad++;
+  return broad >= Math.max(3, sw * 0.22);
+}
+
+/**
+ * A cliff drawn as hachures: a line with a row of short ticks all on one side of it, about evenly
+ * spaced. The mark is cut into stretches along its length; in each, the line is the direction and
+ * offset where most of the ink lines up, and the ticks are the ink beside it, counted as runs a
+ * few pixels off the line. Ink on both sides (crossed hatching), ticks that are long, or no line
+ * at all, is not a cliff; nor is a row along the water's edge (shore ripples, painted surf). The
+ * cliff runs so that its ticks are on its right: high on its left, as the Cliff tool draws it.
+ */
+function hachures(
+  p: Piece,
+  ink: Uint8Array,
+  w: number,
+  h: number,
+  S: number,
+  wet: (q: Px) => boolean,
+): FoundHint | null {
+  const bw = p.x1 - p.x0 + 1;
+  const bh = p.y1 - p.y0 + 1;
+  const long = Math.max(bw, bh);
+  if (long < 40 * S || long > 0.5 * Math.max(w, h) || p.cells.length < 30) return null;
+  const xs = p.cells.map((i) => i % w);
+  const ys = p.cells.map((i) => (i / w) | 0);
+  const n = xs.length;
+  // The mark's main direction.
+  let mx = 0;
+  let my = 0;
+  for (let k = 0; k < n; k++) {
+    mx += xs[k]!;
+    my += ys[k]!;
+  }
+  mx /= n;
+  my /= n;
+  let cxx = 0;
+  let cxy = 0;
+  let cyy = 0;
+  for (let k = 0; k < n; k++) {
+    const dx = xs[k]! - mx;
+    const dy = ys[k]! - my;
+    cxx += dx * dx;
+    cxy += dx * dy;
+    cyy += dy * dy;
+  }
+  const th0 = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  const ux = Math.cos(th0);
+  const uy = Math.sin(th0);
+  const along = xs.map((x, k) => (x - mx) * ux + (ys[k]! - my) * uy);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const t of along) {
+    lo = Math.min(lo, t);
+    hi = Math.max(hi, t);
+  }
+  const L = Math.max(10, 20 * S);
+  const bins = Math.max(1, Math.round((hi - lo) / L));
+  const span = (hi - lo) / bins;
+  const tickMost = Math.max(6, 14 * S);
+  const at = (x: number, y: number) => {
+    const xi = Math.round(x);
+    const yi = Math.round(y);
+    return xi >= 0 && yi >= 0 && xi < w && yi < h && ink[yi * w + xi] === 1;
+  };
+  type Stretch = { side: 1 | -1; ticks: number; mid: Px; nx: number; ny: number } | null;
+  const stretches: Stretch[] = [];
+  for (let b = 0; b < bins; b++) {
+    const mine: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const t = (along[k]! - lo) / span;
+      if (Math.min(bins - 1, Math.floor(t)) === b) mine.push(k);
+    }
+    if (mine.length < span) {
+      stretches.push(null);
+      continue;
+    }
+    // The line: the direction and offset where most of the stretch's ink lines up.
+    let best = { count: 0, a: th0, o: 0 };
+    for (let da = -0.6; da <= 0.6001; da += 0.05) {
+      const a = th0 + da;
+      const nx = -Math.sin(a);
+      const ny = Math.cos(a);
+      const hist = new Map<number, number>();
+      for (const k of mine) {
+        const o = Math.round(xs[k]! * nx + ys[k]! * ny);
+        hist.set(o, (hist.get(o) ?? 0) + 1);
+      }
+      for (const [o, c] of hist) {
+        const count = c + (hist.get(o - 1) ?? 0) + (hist.get(o + 1) ?? 0);
+        if (count > best.count) best = { count, a, o };
+      }
+    }
+    const nx = -Math.sin(best.a);
+    const ny = Math.cos(best.a);
+    const dx = Math.cos(best.a);
+    const dy = Math.sin(best.a);
+    let plus = 0;
+    let minus = 0;
+    let far = 0;
+    let lx = 0;
+    let ly = 0;
+    let ln = 0;
+    let t0 = Infinity;
+    let t1 = -Infinity;
+    for (const k of mine) {
+      const d = xs[k]! * nx + ys[k]! * ny - best.o;
+      if (Math.abs(d) <= 1.5) {
+        lx += xs[k]!;
+        ly += ys[k]!;
+        ln++;
+        const t = xs[k]! * dx + ys[k]! * dy;
+        t0 = Math.min(t0, t);
+        t1 = Math.max(t1, t);
+      } else if (d > 1.5 && d <= tickMost + 2) plus++;
+      else if (d < -1.5 && d >= -tickMost - 2) minus++;
+      else far++;
+    }
+    // A line runs the length of the stretch.
+    if (ln < span || t1 - t0 < span * 0.7) {
+      stretches.push(null);
+      continue;
+    }
+    const side: 1 | -1 = plus >= minus ? 1 : -1;
+    const strong = Math.max(plus, minus);
+    const weak = Math.min(plus, minus);
+    // Ticks on one side only, short, and enough of them.
+    if (strong < 4 || weak * 3 > strong || far * 4 > strong) {
+      stretches.push(null);
+      continue;
+    }
+    // The ticks, counted as runs of ink a few pixels off the line.
+    const cx = lx / ln;
+    const cy = ly / ln;
+    const off = Math.min(3.5, tickMost * 0.5);
+    let runs = 0;
+    let on = false;
+    const tm = cx * dx + cy * dy;
+    for (let t = t0 - tm; t <= t1 - tm; t += 0.5) {
+      const x = cx + dx * t + nx * off * side;
+      const y = cy + dy * t + ny * off * side;
+      const now = at(x, y);
+      if (now && !on) runs++;
+      on = now;
+    }
+    if (runs < 1 || runs > (t1 - t0) / 2) {
+      stretches.push(null);
+      continue;
+    }
+    // Normals point along the mark's main direction's right.
+    const flipN = dx * ux + dy * uy < 0 ? -1 : 1;
+    stretches.push({
+      side: (side * flipN) as 1 | -1,
+      ticks: runs,
+      mid: [cx, cy],
+      nx: nx * flipN,
+      ny: ny * flipN,
+    });
+  }
+  // The longest run of stretches with ticks on the same side.
+  let bestRun: NonNullable<Stretch>[] = [];
+  let cur: NonNullable<Stretch>[] = [];
+  for (const st of stretches) {
+    if (st && (cur.length === 0 || cur[0]!.side === st.side)) cur.push(st);
+    else cur = st ? [st] : [];
+    if (cur.length > bestRun.length) bestRun = cur.slice();
+  }
+  const ticks = bestRun.reduce((a, s) => a + s.ticks, 0);
+  if (bestRun.length < 3 || ticks < 8) return null;
+  const side = bestRun[0]!.side;
+  // Not along the water's edge: shore ripples and painted surf.
+  const reach = tickMost + 8 * S;
+  let shore = 0;
+  for (const st of bestRun) {
+    for (const sgn of [1, -1]) {
+      const q: Px = [st.mid[0] + st.nx * reach * sgn, st.mid[1] + st.ny * reach * sgn];
+      if (wet(q)) {
+        shore++;
+        break;
+      }
+    }
+  }
+  if (shore * 2 > bestRun.length) return null;
+  let points: Px[] = simplifyOpen(
+    bestRun.map((st) => st.mid),
+    1.2 * Math.max(1, S),
+  );
+  // Ticks on the right as drawn: with them on the left, the line runs the other way.
+  if (side < 0) points = points.reverse();
+  let nx = 0;
+  let ny = 0;
+  for (const st of bestRun) {
+    nx += st.nx * side;
+    ny += st.ny * side;
+  }
+  const low = compassOf(nx, ny);
+  const highSide = compassOf(-nx, -ny);
+  return {
+    kind: "cliff",
+    points,
+    h: 0.14,
+    // Cliffs always wait for review in this first version (decision 3).
+    conf: Math.min(0.69, 0.33 + 0.01 * ticks),
+    why: `${ticks} short ticks in a row along a line, all on its ${low} side: hachures. A cliff, high on its ${highSide} side.`,
+  };
+}
+
+const compassOf = (x: number, y: number): string =>
+  COMPASS[((Math.round(Math.atan2(y, x) / (Math.PI / 4)) % 8) + 8) % 8]!;

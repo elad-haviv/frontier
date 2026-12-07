@@ -229,7 +229,7 @@ export interface NearCell {
   d: number;
   /** How far along the line its nearest point is, 0 to 1. */
   t: number;
-  /** Which side of the line it lies on: 1 left as drawn (on screen), -1 right. */
+  /** Which side of the line it lies on: -1 left as drawn (on screen, where y is down), 1 right. */
   side: number;
 }
 

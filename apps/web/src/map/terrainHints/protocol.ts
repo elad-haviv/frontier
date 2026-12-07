@@ -25,6 +25,8 @@ export interface HintsBuilt {
   /** The picture's water on the same grid, for the preview's coast. */
   water: Uint8Array;
   checks: BuildChecks;
+  /** The fill used: smooth slope (Draft) or smooth curvature (Normal and Fine). */
+  solve: "laplace" | "thin-plate";
 }
 
 export interface HintsImage {
@@ -37,6 +39,9 @@ export interface HintsImage {
   /** The heights of black and white, in the builder's units (the highest hint is about 1). */
   low: number;
   high: number;
+  /** The build's checks and its fill, kept with the terrain. */
+  checks: BuildChecks;
+  solve: "laplace" | "thin-plate";
 }
 
 export type HintsRequest =
