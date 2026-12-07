@@ -53,6 +53,22 @@ One place for what is being built, what is waiting, and ideas. The design in
 - [ ] Have the sync on the Hermes box changed for quarantine (the changes will be written in
       `docs/sync-changes.md`)
 
+## Done: stages 39 to 42, maps (2026-12-07)
+
+- [x] 39 The Maps page organised: pins (shared with entries' pins), tags kept in the map file with a
+      tag row, Duplicate… (optionally with the maps under it), and selecting several maps for Pin,
+      Tags…, Duplicate and Delete. ([design](designs/stage-39-maps-page-organise.md))
+- [x] 40 Reading a height map: cliffs from hachures, hill marks as Hills, peak names (and "Read names"
+      through the project's AI), named peaks as markers, a thin-plate fill at Normal and Fine, and a
+      height map that says it is out of date when a feature it was built from changes, with Build
+      again. ([design](designs/stage-40-height-map-cliffs-and-peaks.md))
+- [x] 41 Suggest biomes on a map inside a globe takes its latitude and span from the globe, with Set
+      by hand; neighbouring zones share their borders exactly. ([design](designs/stage-41-globe-child-biomes.md))
+- [x] 42 Names of paths and zones written on the map: along a path's line, at a zone's centre, biome
+      zones in italics; a Lettering choice per style, a switch per feature, Layers › Names (`N`), and
+      in the saved picture. ([design](designs/stage-42-map-path-and-zone-names.md))
+- [ ] Elad tries them on his own maps
+
 ## Done: stages 25 to 28 (2026-11-26)
 
 - [x] 25 Keep going: Home with the work queue (needs love, wanted, orphans, dead ends), a "From here"

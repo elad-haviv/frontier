@@ -5,6 +5,7 @@ import {
   agoText,
   below,
   byKind,
+  clickSelect,
   counts,
   deckDepth,
   defaultView,
@@ -15,9 +16,17 @@ import {
   metaText,
   noteOpened,
   NO_FILTERS,
+  NO_TAG,
+  pinnedFirst,
   recentMaps,
   rowOf,
+  someTitles,
   stackText,
+  TAG_CHIPS,
+  tagCounts,
+  tagRow,
+  tagStillUsed,
+  toggledTags,
   toolsFor,
 } from "./mapsList.ts";
 
@@ -38,6 +47,7 @@ const row = (
   under: null,
   edited: NOW - 5 * DAY,
   preview: null,
+  tags: [],
   ...extra,
 });
 const rows = [
@@ -239,5 +249,78 @@ describe("recently opened", () => {
     noteOpened("harbor", 4);
     expect(recentMaps(rows).map((r) => r.id)).toEqual(["harbor", "ezob"]);
     expect(recentMaps(rows, 1).map((r) => r.id)).toEqual(["harbor"]);
+  });
+});
+
+describe("tags (stage 39)", () => {
+  const tagged = [
+    row("salt", "Saltmarsh", "flat", { tags: ["Saltmarsh"] }),
+    row("s12", "Session 12", "flat", { tags: ["Saltmarsh", "Sessions"] }),
+    row("s13", "Session 13", "flat", { tags: ["saltmarsh", "Sessions", "Handouts"] }),
+    row("oe", "Old Empire", "sphere", { tags: ["Old Empire"] }),
+    row("lone", "Lone", "stars"),
+  ];
+  it("counts each tag whatever its case, most used first", () => {
+    expect(tagCounts(tagged)).toEqual([
+      { tag: "Saltmarsh", count: 3 },
+      { tag: "Sessions", count: 2 },
+      { tag: "Handouts", count: 1 },
+      { tag: "Old Empire", count: 1 },
+    ]);
+  });
+  it("filters by one tag, by no tag, and with the search, which finds tags too", () => {
+    const by = (tag: string, query = "") =>
+      filterAndSort(tagged, { ...NO_FILTERS, tag, query }, "name").map((r) => r.id);
+    expect(by("Sessions")).toEqual(["s12", "s13"]);
+    expect(by("SALTMARSH")).toEqual(["salt", "s12", "s13"]);
+    expect(by(NO_TAG)).toEqual(["lone"]);
+    expect(by("all", "handouts")).toEqual(["s13"]);
+    expect(by("Saltmarsh", "13")).toEqual(["s13"]);
+  });
+  it("shows eight chips and keeps a chosen tag from the rest in sight", () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({ tag: `T${i}`, count: 20 - i }));
+    const plain = tagRow(many, "all");
+    expect(plain.chips).toHaveLength(TAG_CHIPS);
+    expect(plain.more.map((c) => c.tag)).toEqual(["T8", "T9", "T10"]);
+    const picked = tagRow(many, "t9");
+    expect(picked.chips.map((c) => c.tag)).toContain("T9");
+    expect(picked.more.map((c) => c.tag)).toEqual(["T8", "T10"]);
+  });
+  it("goes back to All when the chosen tag has no map left", () => {
+    expect(tagStillUsed(tagged, "Handouts")).toBe("Handouts");
+    expect(tagStillUsed(tagged, "Gone")).toBe("all");
+    expect(tagStillUsed(tagged, NO_TAG)).toBe(NO_TAG);
+  });
+  it("adds a tag once and takes it away whatever its case", () => {
+    expect(toggledTags(["A"], "B", true)).toEqual(["A", "B"]);
+    expect(toggledTags(["A"], "a", true)).toEqual(["A"]);
+    expect(toggledTags(["A", "B"], "a", false)).toEqual(["B"]);
+  });
+});
+
+describe("pins and selection (stage 39)", () => {
+  it("puts the pinned maps first, in the order of the pins", () => {
+    const { pinned, rest } = pinnedFirst(rows, ["near", "ezob", "gone"]);
+    expect(pinned.map((r) => r.id)).toEqual(["near", "ezob"]);
+    expect(rest.map((r) => r.id)).toEqual(["lab", "l2", "harbor", "solen"]);
+  });
+  it("ticks one map, and with Shift the run from the anchor", () => {
+    const order = ["a", "b", "c", "d", "e"];
+    let s = clickSelect(new Set(), order, null, "b", false);
+    expect([...s.selected]).toEqual(["b"]);
+    expect(s.anchor).toBe("b");
+    s = clickSelect(s.selected, order, s.anchor, "e", true);
+    expect([...s.selected].sort()).toEqual(["b", "c", "d", "e"]);
+    s = clickSelect(s.selected, order, s.anchor, "a", true);
+    expect([...s.selected].sort()).toEqual(["a", "b", "c", "d", "e"]);
+    s = clickSelect(s.selected, order, s.anchor, "c", false);
+    expect(s.selected.has("c")).toBe(false);
+    // Shift with no anchor ticks the one map.
+    expect([...clickSelect(new Set(), order, null, "d", true).selected]).toEqual(["d"]);
+  });
+  it("names a few maps", () => {
+    expect(someTitles([row("a", "Ezob")])).toBe("Ezob");
+    expect(someTitles([row("a", "Ezob"), row("b", "Salt")])).toBe("Ezob and Salt");
+    expect(someTitles(["A", "B", "C", "D", "E"].map((t) => row(t, t)))).toBe("A, B, C and 2 more");
   });
 });

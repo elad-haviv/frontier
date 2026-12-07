@@ -1,32 +1,22 @@
 /**
  * Terrain hints on the page: hints as the map keeps them (map positions), what the picture found
  * turned into them, hints tied to the map's own features by their styles' "counts as", Find
- * again's merge, the hash that says a built map is stale, and the words the dialog shows.
- * Plain functions, so the tests can call them. See docs/designs/stage-21-infer-height-map.md.
+ * again's merge, the hash that says a built map is stale, peaks named from the picture's
+ * lettering, and the words the dialog shows. Plain functions, so the tests can call them.
+ * See docs/designs/stage-21-infer-height-map.md and stage-40-height-map-cliffs-and-peaks.md.
  */
-import { outline, type Position, type Space } from "@frontier/geo";
-import {
-  countsAs,
-  type MapFeature,
-  type MapStyle,
-  type MapTerrainHint,
-  type TerrainHintKind,
-} from "@frontier/schema";
+import type { Position } from "@frontier/geo";
+import type { MapFeature, MapLayer, MapTerrainHint, TerrainHintKind } from "@frontier/schema";
 import type { Px } from "../findAreas/contour.ts";
 import { type ImageFrame, toPosition, toPx } from "../findAreas/frame.ts";
 import { newItemId } from "../viewUrl.ts";
 import { DEFAULT_HEIGHT } from "./build.ts";
-import { compass, LIKELY } from "./find.ts";
+import { compass } from "./find.ts";
 import type { HintsFound } from "./protocol.ts";
-import type { PxHint } from "./types.ts";
+import { type Hint, PEAK_NAME, round } from "./tied.ts";
+import { LIKELY, type PxHint } from "./types.ts";
 
-/** A hint in the dialog: as the map keeps it, with what is said of it while the dialog is open. */
-export type Hint = MapTerrainHint & {
-  /** Why it was found, in words; not kept in the map. */
-  why?: string;
-  /** Moved or changed by the owner since it was found: Find again leaves it as it is. */
-  touched?: boolean;
-};
+export { type Hint, tiedHints, resolvedHints } from "./tied.ts";
 
 /** The kinds in the order the Hints tab lists them, with their names. */
 export const KINDS: { kind: TerrainHintKind; name: string; one: string }[] = [
@@ -37,6 +27,7 @@ export const KINDS: { kind: TerrainHintKind; name: string; one: string }[] = [
   { kind: "ridge", name: "Ridges", one: "Ridge" },
   { kind: "peak", name: "Peaks", one: "Peak" },
   { kind: "highland", name: "Highlands", one: "Highland" },
+  { kind: "hills", name: "Hills", one: "Hills" },
   { kind: "hollow", name: "Hollows", one: "Hollow" },
   { kind: "valley", name: "Valleys", one: "Valley" },
   { kind: "cliff", name: "Cliffs", one: "Cliff" },
@@ -50,12 +41,15 @@ export const kindName = (k: TerrainHintKind): string => KINDS.find((x) => x.kind
 /** Kinds that are a point, a line, a ring, or the picture's water. */
 export const POINT_KINDS: TerrainHintKind[] = ["peak", "hollow"];
 export const LINE_KINDS: TerrainHintKind[] = ["river", "ridge", "valley", "cliff", "road"];
-export const ZONE_KINDS: TerrainHintKind[] = ["lake", "highland", "lowland", "plain", "marsh"];
-
-const round = (p: readonly number[]): [number, number] => [
-  Math.round(p[0]! * 1000) / 1000,
-  Math.round(p[1]! * 1000) / 1000,
+export const ZONE_KINDS: TerrainHintKind[] = [
+  "lake",
+  "highland",
+  "hills",
+  "lowland",
+  "plain",
+  "marsh",
 ];
+
 const frameOf = (extent: readonly number[], w: number, h: number): ImageFrame => ({
   extent: extent as [number, number, number, number],
   sphere: false,
@@ -63,7 +57,10 @@ const frameOf = (extent: readonly number[], w: number, h: number): ImageFrame =>
   h,
 });
 
-/** What the picture found, as hints of the map: likely ones in use, the rest waiting (decision 2). */
+/**
+ * What the picture found, as hints of the map: likely ones in use, the rest waiting (stage 21,
+ * decision 2). A found cliff always waits (stage 40, decision 3): a wrong one walls off the land.
+ */
 export function foundHints(found: HintsFound, extent: readonly number[]): Hint[] {
   const f = frameOf(extent, found.w, found.h);
   return found.hints.map((x) => {
@@ -74,7 +71,7 @@ export function foundHints(found: HintsFound, extent: readonly number[]): Hint[]
       ...(x.points ? { points: x.points.map((p) => round(toPosition(f, p))) } : {}),
       ...(x.h !== undefined ? { h: Math.round(x.h * 1000) / 1000 } : {}),
       ...(x.h2 !== undefined ? { h2: Math.round(x.h2 * 1000) / 1000 } : {}),
-      state: x.conf >= LIKELY ? "accepted" : "waiting",
+      state: x.conf >= LIKELY && x.kind !== "cliff" ? "accepted" : "waiting",
       by: "found",
       conf: Math.round(x.conf * 100) / 100,
       why: x.why,
@@ -124,79 +121,6 @@ export function mergeFound(now: readonly Hint[], fresh: readonly Hint[], near: n
   return out;
 }
 
-/** "Mt. Corran", "Mount Arn", "Grey Peak": a marker named as a mountain. */
-const PEAK_NAME = /^(mt\.?|mount|mont|monte)\s|\bpeak$|\bpeaks?\s|\bmountain$/i;
-
-/** The shape of a feature as it is drawn, in map positions. */
-function shapeOf(space: Space, f: MapFeature): Position[] | null {
-  if (f.kind !== "path" && f.kind !== "zone") return null;
-  const { line } = outline(space, f.points, {
-    curve: f.curve === "smooth",
-    closed: f.kind === "zone",
-  });
-  return line.map(round);
-}
-
-/**
- * Hints from the map's own features, by their styles' "counts as": a zone that counts as water is
- * a lake, as mountains a highland, as marsh a marsh; a path that counts as a river is a river, as
- * a road a road. Markers named as mountains are peaks (a suggestion). Each is tied to its feature
- * and takes its shape from it; what the map keeps of one (its state, its height) is kept here.
- */
-export function tiedHints(
-  space: Space,
-  drawn: readonly MapFeature[],
-  styles: readonly MapStyle[],
-  kept: readonly MapTerrainHint[],
-): Hint[] {
-  const out: Hint[] = [];
-  for (const f of drawn) {
-    const by = `feature:${f.id}`;
-    const was = kept.find((h) => h.by === by);
-    let kind: TerrainHintKind | null = null;
-    let at: Position | undefined;
-    let points: Position[] | undefined;
-    let conf = 1;
-    let label = f.label ?? "";
-    if (f.kind === "marker" || f.kind === "label") {
-      if (!PEAK_NAME.test(label.trim())) continue;
-      kind = "peak";
-      at = round(f.at);
-      conf = 0.6;
-    } else {
-      const counts = f.style
-        ? countsAs(styles.find((s) => s.id === f.style && s.for === f.kind))
-        : null;
-      const as: Partial<Record<string, TerrainHintKind>> =
-        f.kind === "zone"
-          ? { water: "lake", mountains: "highland", marsh: "marsh" }
-          : { river: "river", road: "road" };
-      kind = counts ? (as[counts] ?? null) : null;
-      if (!kind) continue;
-      points = shapeOf(space, f) ?? undefined;
-      label = label || (styles.find((s) => s.id === f.style)?.name ?? "");
-    }
-    const hint: Hint = {
-      ...(was ?? {}),
-      id: was?.id ?? newItemId(),
-      kind,
-      state: was?.state ?? (conf >= LIKELY ? "accepted" : "waiting"),
-      by,
-      ...(conf < 1 ? { conf } : {}),
-      why:
-        kind === "peak"
-          ? `A marker named ${label}.`
-          : `From the ${f.kind} ${label ? `“${label}”` : "on your map"}: its style counts as ${kind === "lake" ? "water" : kind === "highland" ? "mountains" : kind}.`,
-    };
-    delete hint.at;
-    delete hint.points;
-    if (at) hint.at = at;
-    if (points) hint.points = points;
-    out.push(hint);
-  }
-  return out;
-}
-
 /** The hints as the map keeps them: no words, and no shape for a hint tied to a feature. */
 export function forStore(hints: readonly Hint[]): MapTerrainHint[] {
   return hints.map((h) => {
@@ -206,6 +130,8 @@ export function forStore(hints: readonly Hint[]): MapTerrainHint[] {
     if (rest.by.startsWith("feature:")) {
       delete rest.at;
       delete rest.points;
+      delete rest.name;
+      delete rest.named;
     }
     return rest;
   });
@@ -291,9 +217,13 @@ export function hintName(
     case "ridge":
       return `Ridge · ${words(heightOf(h))}${length()}`;
     case "cliff":
-      return `Cliff · a step${length()}`;
+      return `Cliff · ${stepWords(heightOf(h))}${length()}`;
     case "highland":
       return `Highland · ${words(heightOf(h))} to ${words(h.h2 ?? Math.max(heightOf(h), 0.75))}`;
+    case "hills":
+      return `Hills · ${words(heightOf(h))} to ${words(h.h2 ?? Math.max(heightOf(h), 0.35))}`;
+    case "peak":
+      return `${h.name ?? "Peak"} · ${words(heightOf(h))}`;
     case "marsh":
       return "Marsh · very low and flat";
     case "road":
@@ -303,6 +233,21 @@ export function hintName(
   }
 }
 
+/** A cliff's step in words, from a bank to a wall. */
+export const stepWords = (h: number): string =>
+  h < 0.08 ? "a bank" : h < 0.16 ? "a step" : h < 0.26 ? "a tall step" : "a wall";
+
+/** Where a peak's name came from, as the selected peak says it. */
+export function nameSource(h: MapTerrainHint, read: boolean): string {
+  if (h.by.startsWith("feature:")) return h.name ? `From the marker ${h.name}.` : "From a marker.";
+  if (!h.name) {
+    return read
+      ? "No name in the lettering beside it."
+      : "Read names finds names in the picture's lettering.";
+  }
+  return h.named === "lettering" ? "Read from the lettering beside it." : "Named by you.";
+}
+
 /** Why a hint is there, for one that has no words of its own (kept from an earlier visit). */
 export function reasonOf(h: Hint): string {
   if (h.why) return h.why;
@@ -310,4 +255,159 @@ export function reasonOf(h: Hint): string {
   if (h.by.startsWith("feature:"))
     return "From a feature of your map, by what its style counts as.";
   return "Found in the picture.";
+}
+
+// ---- Names in the lettering (stage 40) --------------------------------------------------------
+
+/** A piece of the picture's lettering, as the AI read it: where its middle is, 0 to 1 across. */
+export interface Lettering {
+  text: string;
+  x: number;
+  y: number;
+}
+
+export interface NamesRead {
+  hints: Hint[];
+  /** Names given to peaks found in the picture. */
+  named: string[];
+  /** Names like "Mt. X" with no peak beside them: new peaks, waiting for review. */
+  added: string[];
+  /** Names that name no peak. */
+  unused: string[];
+  /** How many pieces of lettering were read. */
+  read: number;
+}
+
+/**
+ * Peaks named from the picture's lettering. A name beside a peak (within about two symbol widths:
+ * 7% of the picture's larger side) names the nearest one, nearest first, unless the owner named
+ * it already or it takes its name from a marker. A name like "Mt. X" or "X Peak" with no peak
+ * beside it is a new peak there, waiting for review. The rest name no peak (ranges, lakes, seas):
+ * they are listed as not used.
+ */
+export function namesFromLettering(
+  hints: readonly Hint[],
+  read: readonly Lettering[],
+  extent: readonly number[],
+): NamesRead {
+  const [x0, y0, x1, y1] = extent as [number, number, number, number];
+  const near = Math.max(x1 - x0, y1 - y0) * 0.07;
+  const places = read
+    .map((r) => ({
+      text: r.text.trim().replace(/\s+/g, " ").slice(0, 80),
+      at: round([x0 + r.x * (x1 - x0), y0 + r.y * (y1 - y0)]),
+    }))
+    .filter((r) => r.text !== "");
+  const open = hints.filter(
+    (h) =>
+      h.kind === "peak" &&
+      h.at &&
+      h.state !== "rejected" &&
+      !h.by.startsWith("feature:") &&
+      h.named !== "you",
+  );
+  const pairs: { peak: Hint; name: (typeof places)[number]; d: number }[] = [];
+  for (const peak of open) {
+    for (const name of places) {
+      const d = Math.hypot(name.at[0] - peak.at![0], name.at[1] - peak.at![1]);
+      if (d <= near) pairs.push({ peak, name, d });
+    }
+  }
+  pairs.sort((a, b) => a.d - b.d);
+  const given = new Map<string, string>();
+  const used = new Set<(typeof places)[number]>();
+  for (const { peak, name } of pairs) {
+    if (given.has(peak.id) || used.has(name)) continue;
+    given.set(peak.id, name.text);
+    used.add(name);
+  }
+  const out: Hint[] = hints.map((h) =>
+    given.has(h.id) ? { ...h, name: given.get(h.id)!, named: "lettering", touched: true } : h,
+  );
+  const added: string[] = [];
+  const unused: string[] = [];
+  for (const name of places) {
+    if (used.has(name)) continue;
+    // Already the name of a peak (the owner's, or a marker's): nothing to add.
+    if (hints.some((h) => h.kind === "peak" && h.name === name.text)) continue;
+    if (PEAK_NAME.test(name.text)) {
+      added.push(name.text);
+      out.push({
+        id: newItemId(),
+        kind: "peak",
+        at: name.at,
+        name: name.text,
+        named: "lettering",
+        state: "waiting",
+        by: "found",
+        conf: 0.6,
+        why: `The lettering “${name.text}” names a peak, with no peak symbol beside it.`,
+      });
+    } else unused.push(name.text);
+  }
+  const named = places.filter((p) => used.has(p)).map((p) => p.text);
+  return { hints: out, named, added, unused, read: places.length };
+}
+
+/** What Read names says it did, in a sentence or two. */
+export function namesNote(r: Omit<NamesRead, "hints">): string {
+  if (r.read === 0) return "No lettering found in the picture.";
+  const list = (xs: string[]) => xs.join(", ");
+  const parts = [`Read ${r.read} ${r.read === 1 ? "name" : "names"}.`];
+  if (r.named.length === 0 && r.added.length === 0) {
+    parts.push("None is beside a peak. Name a peak by selecting it.");
+  } else if (r.named.length) {
+    parts.push(
+      `${r.named.length} ${r.named.length === 1 ? "is" : "are"} beside a peak and name${r.named.length === 1 ? "s" : ""} it: ${list(r.named)}.`,
+    );
+  }
+  if (r.added.length) {
+    parts.push(
+      `${list(r.added)}: ${r.added.length === 1 ? "a peak" : "peaks"} with no symbol beside ${r.added.length === 1 ? "it" : "them"}, waiting for you.`,
+    );
+  }
+  if (r.unused.length) parts.push(`Not used, as they name no peak: ${list(r.unused)}.`);
+  return parts.join(" ");
+}
+
+// ---- Peak names on your map (stage 40) ---------------------------------------------------------
+
+/** The named peaks in use that no marker holds: the ones Use can put on the map. */
+export const namedWithoutMarker = (hints: readonly Hint[]): Hint[] =>
+  hints.filter(
+    (h) =>
+      h.kind === "peak" &&
+      h.state === "accepted" &&
+      !!h.name &&
+      !!h.at &&
+      !h.by.startsWith("feature:"),
+  );
+
+/**
+ * Markers for the ticked named peaks, in a layer (a new one when `layer` is not among the map's),
+ * and each peak tied to its marker: the marker holds it, so moving the marker moves the peak.
+ */
+export function peakMarkers(
+  hints: readonly Hint[],
+  ticked: ReadonlySet<string>,
+  layer: string | MapLayer,
+): { hints: Hint[]; markers: MapFeature[] } {
+  const layerId = typeof layer === "string" ? layer : layer.id;
+  const markers: MapFeature[] = [];
+  const out = hints.map((h) => {
+    if (!ticked.has(h.id) || !h.name || !h.at || h.by.startsWith("feature:")) return h;
+    const marker: MapFeature = {
+      id: newItemId(),
+      kind: "marker",
+      layer: layerId,
+      at: h.at as Position,
+      entry: null,
+      label: h.name,
+      icon: null,
+      child: null,
+    };
+    markers.push(marker);
+    return { ...h, by: `feature:${marker.id}` };
+  });
+  return { hints: out, markers };
 }

@@ -334,6 +334,9 @@ mark {
   color: var(--ink-faint);
   font-weight: 400;
 }
+.maps-group.is-pinned .ui-icon {
+  color: var(--accent);
+}
 .map-card {
   position: relative;
   padding: 0 10px 10px 0;
@@ -469,10 +472,21 @@ mark {
     animation: none;
   }
 }
-.map-badge {
+/* The kind, and a pin on a pinned map's picture (stage 39). They move aside for the tick. */
+.map-badges {
   position: absolute;
   left: 0.5rem;
   top: 0.5rem;
+  display: flex;
+  gap: 0.3rem;
+  transition: transform 0.15s;
+}
+.selecting .map-badges,
+.map-card:hover .map-badges,
+.map-card:focus-within .map-badges {
+  transform: translateX(1.95rem);
+}
+.map-badge {
   display: inline-flex;
   align-items: center;
   height: 1.35rem;
@@ -484,6 +498,10 @@ mark {
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--paper) 82%, transparent);
   backdrop-filter: blur(4px);
+}
+.map-badge.pin {
+  padding: 0 0.35rem;
+  color: var(--accent);
 }
 .map-body {
   padding: 0.65rem 0.75rem 0.6rem;
@@ -567,6 +585,519 @@ mark {
     opacity: 1;
   }
 }
+.selecting .maps-card-menu {
+  display: none;
+}
+
+/* ---- Stage 39: ticks, the selection, tags on cards ------------------------------------------ */
+.map-tick {
+  position: absolute;
+  z-index: 5;
+  left: 0.5rem;
+  top: 0.5rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent);
+  background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+  backdrop-filter: blur(4px);
+  color: transparent;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.map-tick input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.map-tick .ui-icon {
+  pointer-events: none;
+}
+.map-tick:has(input:checked) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
+}
+.map-tick:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.map-card:hover .map-tick,
+.map-card:focus-within .map-tick,
+.selecting .map-tick {
+  opacity: 1;
+}
+.map-card.selected .map-face {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: none;
+}
+.map-card.selected .map-body {
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--paper-raised));
+}
+.map-card.flash .map-face,
+.map-row.flash {
+  animation: map-flash 1.6s ease-out;
+}
+@keyframes map-flash {
+  0%,
+  30% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.map-tags {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin: 0.15rem 0 0.05rem;
+  min-height: 1.3rem;
+}
+.map-tags span {
+  display: inline-flex;
+  align-items: center;
+  height: 1.3rem;
+  padding: 0 0.45rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  white-space: nowrap;
+}
+.map-tags span.more {
+  background: none;
+  color: var(--ink-faint);
+  padding: 0 0.1rem;
+}
+.maps-select-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+  align-self: center;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+}
+.maps-select-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.maps-tag-chips {
+  flex-basis: 100%;
+}
+.maps-tag-chips .lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+  margin-right: 0.15rem;
+}
+.maps-more-tags .ui-combobox-trigger {
+  min-height: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  width: auto;
+}
+
+/* The selection bar floats at the foot of the page. */
+.maps-selbar-wrap {
+  position: sticky;
+  bottom: 1.2rem;
+  z-index: var(--layer-popover);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.maps-selbar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.4rem 0.35rem 0.9rem;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 10px;
+  box-shadow: 0 10px 34px rgb(0 0 0 / 0.3);
+  font-size: 0.9rem;
+  animation: maps-up 0.18s ease-out;
+}
+@keyframes maps-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+.maps-selbar .count {
+  color: var(--paper);
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-right: 0.3rem;
+  white-space: nowrap;
+}
+.maps-selbar .all {
+  border: 0;
+  background: none;
+  color: color-mix(in srgb, var(--paper) 75%, var(--ink));
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  padding: 0.35rem 0.5rem;
+  white-space: nowrap;
+}
+.maps-selbar .vr {
+  width: 1px;
+  height: 1.5rem;
+  background: color-mix(in srgb, var(--paper) 25%, var(--ink));
+  margin: 0 0.3rem;
+}
+.maps-selbar .act {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.maps-selbar .act:disabled {
+  opacity: 0.45;
+}
+.maps-selbar .act:hover:not(:disabled),
+.maps-selbar .x:hover {
+  background: color-mix(in srgb, var(--paper) 14%, var(--ink));
+}
+.maps-selbar .act.danger {
+  color: color-mix(in srgb, #f08c82 85%, var(--paper));
+}
+@media (prefers-color-scheme: dark) {
+  .maps-selbar .act.danger {
+    color: #a12a22;
+  }
+}
+.maps-selbar .x {
+  border: 0;
+  background: none;
+  color: var(--paper);
+  width: 2.2rem;
+  height: 2.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+
+/* On a phone the selection takes the top bar, and its actions sit at the bottom. */
+.maps-phone-selhead {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--top, 3.25rem);
+  z-index: calc(var(--layer-sticky) + 5);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.6rem 0 0.5rem;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--rule);
+}
+.maps-phone-selhead b {
+  flex: 1;
+  font: 600 1rem var(--sans);
+  color: var(--accent);
+}
+.maps-phone-selhead .x {
+  border: 0;
+  background: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.maps-phone-selhead .txt {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 0.4rem 0.6rem;
+}
+.maps-phone-actbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--layer-sticky) + 5);
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0.35rem 0.3rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+  animation: maps-up 0.18s ease-out;
+}
+.maps-phone-actbar.is-reader {
+  grid-template-columns: 1fr;
+}
+.maps-phone-actbar button {
+  border: 0;
+  background: none;
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  padding: 0.35rem 0;
+  min-height: 2.75rem;
+}
+.maps-phone-actbar button .ui-icon {
+  color: var(--ink);
+}
+.maps-phone-actbar button.danger,
+.maps-phone-actbar button.danger .ui-icon {
+  color: var(--warn);
+}
+.maps-phone-actbar button:disabled {
+  opacity: 0.4;
+}
+
+/* Tags… : a small panel beside what opened it, a bottom sheet on a phone. */
+.map-tags-pop {
+  z-index: var(--layer-popover);
+  width: 19rem;
+  max-width: calc(100vw - 1rem);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  font-size: 0.92rem;
+}
+.map-tags-panel {
+  display: grid;
+}
+.map-tags-panel header {
+  padding: 0.7rem 0.8rem 0.2rem;
+}
+.map-tags-panel header b {
+  font: 600 1rem var(--serif);
+  display: block;
+}
+.map-tags-panel header small {
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+.map-tags-find {
+  margin: 0.4rem 0.8rem 0.3rem;
+  position: relative;
+}
+.map-tags-find input {
+  width: 100%;
+  height: 2.3rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 0.6rem 0 2rem;
+  font: inherit;
+}
+.map-tags-find .ui-icon {
+  position: absolute;
+  left: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-faint);
+}
+.map-tags-list {
+  max-height: 15rem;
+  overflow: auto;
+  padding: 0.2rem 0.4rem;
+  display: grid;
+}
+.map-tag-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 0;
+  background: none;
+  padding: 0.4rem 0.45rem;
+  border-radius: 4px;
+  text-align: left;
+  color: var(--ink);
+  width: 100%;
+  font: inherit;
+}
+.map-tag-line:hover,
+.map-tag-line:focus-visible {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  outline: none;
+}
+.map-tag-line .box {
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink-faint);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--paper-raised);
+}
+.map-tag-line[aria-checked="true"] .box,
+.map-tag-line[aria-checked="mixed"] .box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.map-tag-line .box .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.map-tag-line .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-tag-line small {
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.map-tag-line.make {
+  color: var(--accent);
+}
+.map-tag-line.make .box {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.map-tags-empty {
+  margin: 0;
+  padding: 0.3rem 0.9rem 0.6rem;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+.map-tags-panel footer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-top: 1px solid var(--rule);
+  padding: 0.55rem 0.8rem;
+}
+.map-tags-panel footer small {
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  flex: 1;
+}
+.map-tags-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-dialog);
+  background: rgb(20 16 12 / 0.45);
+  display: flex;
+  align-items: flex-end;
+}
+.map-tags-sheet {
+  width: 100%;
+  max-height: 80%;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-raised);
+  border-radius: 14px 14px 0 0;
+  padding: 0.4rem 0.6rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  animation: maps-up 0.2s ease-out;
+}
+.map-tags-sheet .grab {
+  width: 2.4rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule);
+  margin: 0.2rem auto 0.5rem;
+}
+.map-tags-sheet h3 {
+  margin: 0 0.4rem 0.4rem;
+  font: 600 1.05rem var(--serif);
+}
+.map-tags-sheet h3 small {
+  display: block;
+  font: 0.8rem var(--sans);
+  color: var(--ink-faint);
+}
+.map-tags-sheet .map-tags-panel {
+  min-height: 0;
+  overflow: auto;
+}
+.map-tags-sheet .map-tags-find {
+  margin: 0.2rem 0.3rem 0.4rem;
+}
+.map-tags-sheet .map-tags-find input {
+  height: 2.75rem;
+  font-size: 1rem;
+}
+.map-tags-sheet .map-tags-list {
+  max-height: 19rem;
+}
+.map-tags-sheet .map-tag-line {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+.map-tags-sheet footer {
+  padding: 0.7rem 0.4rem 0;
+}
+
+/* Duplicate… */
+.dialog.duplicate-map-dialog {
+  width: min(27rem, calc(100vw - 2rem));
+  display: grid;
+  gap: 0.7rem;
+}
+.duplicate-map-dialog .field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.duplicate-map-dialog .field input {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 1rem;
+}
+.duplicate-under {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-size: 0.92rem;
+}
+.duplicate-under input {
+  margin-top: 0.25rem;
+  accent-color: var(--accent);
+}
+.duplicate-under small {
+  display: block;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}
+.duplicate-note {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
 .map-newtile {
   margin: 0 10px 10px 0;
 }
@@ -687,7 +1218,7 @@ mark {
 .maps-list-head,
 .map-row {
   display: grid;
-  grid-template-columns: 3rem 1fr 7rem 4.5rem 11rem 2.4rem;
+  grid-template-columns: 1.4rem 3rem minmax(0, 1fr) 10rem 4.2rem 9rem 2.4rem;
   gap: 0.8rem;
   align-items: center;
   padding: 0.2rem 0.6rem;
@@ -704,7 +1235,7 @@ mark {
   background: var(--paper);
   z-index: var(--layer-sticky);
 }
-.maps-list-head span:nth-child(4) {
+.maps-list-head span:nth-child(5) {
   text-align: right;
 }
 .map-row {
@@ -714,6 +1245,32 @@ mark {
 }
 .map-row:hover {
   background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.map-row.selected {
+  background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
+}
+.map-row.pinned-last {
+  border-bottom: 2px solid var(--rule);
+}
+.map-row .map-tick {
+  opacity: 1;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 4px;
+  position: relative;
+  left: auto;
+  top: auto;
+}
+.map-pinmark {
+  display: inline-flex;
+  color: var(--accent);
+}
+.map-row .map-tags {
+  margin: 0;
+}
+.map-no-tags {
+  color: var(--ink-faint);
+  font-size: 0.82rem;
 }
 .map-row .map-thumb {
   width: 3rem;
@@ -735,13 +1292,15 @@ mark {
   color: var(--ink-faint);
 }
 .map-sub {
-  display: none;
+  display: block;
   font-size: 0.75rem;
   color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.map-kind-cell {
-  font-size: 0.8rem;
-  color: var(--ink-faint);
+.map-row-name {
+  min-width: 0;
 }
 .map-features {
   text-align: right;
@@ -762,6 +1321,7 @@ mark {
 
 @media (max-width: 47.99rem) {
   .maps-page .lede,
+  .maps-tag-chips .lbl,
   .maps-new-label,
   .maps-search kbd {
     display: none;
@@ -824,20 +1384,63 @@ mark {
     display: none;
   }
   .map-row {
-    grid-template-columns: 3rem 1fr 2.4rem;
+    grid-template-columns: 3rem minmax(0, 1fr) 2.4rem;
     min-height: 3.25rem;
   }
-  .map-kind-cell,
+  .selecting .map-row {
+    grid-template-columns: 1.4rem 3rem minmax(0, 1fr) 2.4rem;
+  }
+  .map-row .map-tick {
+    display: none;
+  }
+  .selecting .map-row .map-tick {
+    display: grid;
+  }
+  .map-tags-cell,
   .map-features,
   .map-state-cell {
     display: none;
   }
-  .map-sub {
-    display: block;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  /* On a phone the tick shows only while selecting; a long press starts it. */
+  .map-card .map-tick,
+  .map-card:hover .map-tick,
+  .map-card:focus-within .map-tick {
+    opacity: 0;
+    pointer-events: none;
+    left: 0.4rem;
+    top: 0.4rem;
   }
+  .selecting .map-card .map-tick {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .map-card:hover .map-badges,
+  .map-card:focus-within .map-badges {
+    transform: none;
+  }
+  .selecting .map-card .map-badges {
+    transform: translateX(1.8rem);
+  }
+  .map-card:hover .map-face,
+  .map-card:focus-within .map-face {
+    transform: none;
+  }
+  .maps-page {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .maps-page input {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .selecting .maps-card-menu {
+    display: grid;
+    visibility: hidden;
+  }
+  .maps-page.selecting {
+    padding-bottom: 5rem;
+  }
+
   .maps-four {
     grid-template-columns: repeat(2, minmax(0, 6.5rem));
   }
@@ -848,4 +1451,10 @@ mark {
   -webkit-appearance: none;
   appearance: none;
   display: none;
+}
+
+/* The cards and the tools never widen the page past the screen. */
+.maps-cards,
+.maps-tools {
+  min-width: 0;
 }

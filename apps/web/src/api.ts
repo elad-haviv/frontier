@@ -156,7 +156,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -229,6 +229,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/characters/.test(url)) return "Talking with a character";
   if (/\/art$/.test(url)) return "Concept art";
   if (/^\/api\/pictures/.test(url)) return "Pictures for entries";
+  if (/^\/api\/maps\/[^/]+\/read-names/.test(url)) return "Reading the lettering";
   if (/^\/api\/maps\//.test(url)) return "Exploring the map";
   if (/^\/api\/comments\//.test(url)) return "Work on it";
   if (/^\/api\/proposals/.test(url)) return "Proposing fields";
@@ -850,9 +851,19 @@ function projectCalls(slugOf: () => string) {
           preview?: MapPreview | null;
           /** The version mark the device compares (stage 15b). */
           v?: string;
+          /** Its tags, and whether the person has it pinned (stage 39). */
+          tags?: string[];
+          pinned?: boolean;
         }[];
         problems: { path: string; message: string }[];
       }>("/maps"),
+    /** The tags entries use, most used first, offered by a map's Tags panel (stage 39). */
+    mapEntryTags: () => call<{ entries: string[] }>("/maps/tags"),
+    /** A copy of a map, and of the maps lying under it with `withUnder` (stage 39). */
+    duplicateMap: (id: string, title: string, withUnder: boolean) =>
+      post<{ id: string; under: string[] }>(`/maps/${id}/duplicate`, { title, withUnder }),
+    /** Several maps deleted as one change (stage 39). */
+    deleteMaps: (ids: string[]) => post<{ ok: true }>("/maps/delete", { ids }),
     map: (id: string) => call<LoadedMap>(`/maps/${id}`),
     createMap: (title: string, kind: "sphere" | "flat" | "stars" | "system", image?: string) =>
       post<{ id: string }>("/maps", { title, kind, ...(image ? { image } : {}) }),
@@ -1193,6 +1204,14 @@ function projectCalls(slugOf: () => string) {
       }),
     generateFeatures: (map: string, ask: GenerateAsk) =>
       post<{ items: GeneratedFeature[] }>(`/maps/${map}/generate`, ask),
+    /** Whether a map picture's lettering can be read: a model chosen, and one that reads pictures. */
+    readNamesReady: (map: string) =>
+      call<{ ready: boolean; pictures: boolean | null }>(`/maps/${map}/read-names`),
+    /** The lettering of a map's picture, read by the project's AI (stage 40). */
+    readNames: (map: string, image: string) =>
+      post<{ names: { text: string; x: number; y: number }[] }>(`/maps/${map}/read-names`, {
+        image,
+      }),
     discoveryArt: (map: string, id: string) =>
       post<{ discovery: Discovery }>(`/maps/${map}/discoveries/${id}/art`, {}),
     keepDiscovery: (map: string, id: string, folder: string) =>
@@ -1318,6 +1337,9 @@ function projectCalls(slugOf: () => string) {
     pin: (path: string) => post<PinsResponse>("/pins", { path }),
     unpin: (path: string) => send<PinsResponse>("DELETE", `/pins?path=${encodeURIComponent(path)}`),
     reorderPins: (paths: string[]) => send<PinsResponse>("PUT", "/pins", { paths }),
+    /** A map pinned beside the entries (stage 39). */
+    pinMap: (id: string) => post<PinsResponse>("/pins", { map: id }),
+    unpinMap: (id: string) => send<PinsResponse>("DELETE", `/pins?map=${encodeURIComponent(id)}`),
   };
 }
 
@@ -1423,6 +1445,19 @@ export interface LoadedMap {
   blob: string;
   entries: Record<string, { path: string; title: string }>;
   children: Record<string, string>;
+  /** Where this map lies on other maps (stage 41); absent from an older server. */
+  placedOn?: PlacedOn[];
+}
+
+/**
+ * A place on another map whose "Map of this place" is this map: the map it is on, the feature or
+ * group, its shapes there, and for a flat map, where that map lies on globes in its turn.
+ */
+export interface PlacedOn {
+  map: { id: string; title: string; space: MapFile["space"] };
+  feature: { id: string; kind: "marker" | "zone" | "path" | "group"; name: string | null };
+  shapes: { points: [number, number][]; curve: boolean; closed: boolean }[];
+  placedOn?: PlacedOn[];
 }
 
 /** The address of a map image at the size maps ask for: 4096, or 2560 on a small or modest device. */

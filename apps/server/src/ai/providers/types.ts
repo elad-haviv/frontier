@@ -7,6 +7,14 @@ import type { AiProviderKind, ModelAbilities } from "@frontier/schema";
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  /** Pictures sent with the message, for a model that reads them (stage 40: a map's lettering). */
+  images?: ImageInput[];
+}
+
+/** A picture in a message: its type and its bytes as base64. */
+export interface ImageInput {
+  mime: string;
+  data: string;
 }
 
 /** A tool the model may call, with a JSON Schema for its arguments. */

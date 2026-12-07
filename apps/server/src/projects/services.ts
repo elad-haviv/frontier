@@ -520,6 +520,7 @@ export async function buildServices(
     state: files,
     stateDir,
     legacyOwner,
+    mapExists: (id) => maps.exists(id),
   });
   await quarantine.load();
 

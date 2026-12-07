@@ -138,7 +138,10 @@ export class GoogleAdapter implements ProviderAdapter {
       systemInstruction: { parts: [{ text: req.system }] },
       contents: req.messages.map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
+        parts: [
+          ...(m.images ?? []).map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })),
+          { text: m.content },
+        ],
       })),
       ...(req.tools?.length
         ? {

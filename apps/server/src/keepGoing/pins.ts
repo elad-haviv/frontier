@@ -8,10 +8,14 @@
  * has none kept yet, and is left as it is: the first change the owner makes writes their list here.
  *
  * A pin whose entry is gone is left out when the list is read and dropped by the next change.
+ *
+ * A map can be pinned too (stage 39): it is kept in the same list, by its file's path, so the
+ * entries and maps a person works on share one order and one limit. A deleted map's pin goes the
+ * way a deleted entry's does.
  */
 import { join } from "node:path";
 import { z } from "zod";
-import { MAX_PINS, type PinsFile, type PinsResponse } from "@frontier/schema";
+import { MAX_PINS, mapIdOf, type PinsFile, type PinsResponse } from "@frontier/schema";
 import { ApiError } from "../errors.js";
 import type { VaultIndex } from "../index/build.js";
 import { movedPath } from "../publish/publish.js";
@@ -28,6 +32,8 @@ export interface PinStoreDeps {
   stateDir: string;
   /** The person whose pins the library's old pins file holds; null for a project made since. */
   legacyOwner: () => string | null;
+  /** Whether a map exists, for the person asking: their draft, or else as published. */
+  mapExists: (id: string) => boolean;
 }
 
 const Kept = z.object({
@@ -53,8 +59,13 @@ export class PinStore {
     return this.loaded;
   }
 
-  /** Whether an entry exists: published and not marked for deletion, or a new draft. */
+  /**
+   * Whether an entry exists: published and not marked for deletion, or a new draft. A map's file
+   * stands for the map.
+   */
   private exists(path: string): boolean {
+    const map = mapIdOf(path);
+    if (map !== null) return this.d.mapExists(map);
     const draft = this.d.drafts.byPath(path);
     if (draft) return draft.kind !== "delete" && !draft.binary;
     return this.d.index.note(path) !== undefined;
@@ -77,19 +88,23 @@ export class PinStore {
     return this.live(await this.all(), person);
   }
 
-  /** The pinned entries that still exist, in order, with their names. */
+  /** The pinned entries and maps that still exist, in order, with their names. */
   async list(
     person: string,
     titleOf: (path: string) => string,
     wordsOf: (path: string) => number,
+    mapTitleOf: (id: string) => Promise<string>,
   ): Promise<PinsResponse> {
-    return {
-      pins: (await this.paths(person)).map((path) => ({
-        path,
-        title: titleOf(path),
-        words: wordsOf(path),
-      })),
-    };
+    const pins: PinsResponse["pins"] = [];
+    for (const path of await this.paths(person)) {
+      const map = mapIdOf(path);
+      pins.push(
+        map === null
+          ? { path, title: titleOf(path), words: wordsOf(path) }
+          : { path, title: await mapTitleOf(map), words: 0, map },
+      );
+    }
+    return { pins };
   }
 
   /**
@@ -115,10 +130,18 @@ export class PinStore {
 
   async add(person: string, path: string): Promise<void> {
     await this.edit(person, (now) => {
-      if (!this.exists(path)) throw new ApiError("not_found", `There is no entry at "${path}".`);
+      if (!this.exists(path)) {
+        throw new ApiError(
+          "not_found",
+          mapIdOf(path) !== null ? "There is no such map." : `There is no entry at "${path}".`,
+        );
+      }
       if (now.includes(path)) return null;
       if (now.length >= MAX_PINS) {
-        throw new ApiError("invalid", `You can pin up to ${MAX_PINS} entries. Unpin one first.`);
+        throw new ApiError(
+          "invalid",
+          `You can pin up to ${MAX_PINS} entries and maps. Unpin one first.`,
+        );
       }
       return [...now, path];
     });

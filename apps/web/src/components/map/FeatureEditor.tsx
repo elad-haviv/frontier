@@ -71,9 +71,12 @@ export function FeatureEditor({
   onEditStyles,
   top,
   biome,
+  nameOnMap,
 }: {
   /** A zone's biome, under its style. */
   biome?: ReactNode;
+  /** A path's or zone's "Write the name on the map", under its label. */
+  nameOnMap?: ReactNode;
   /** The library's path and zone styles. */
   styles?: MapStyle[];
   /** Gives the path or zone a style, or none. */
@@ -159,6 +162,7 @@ export function FeatureEditor({
           />
         </label>
       )}
+      {isLined(feature) && nameOnMap}
       {generate}
       <label className="field">
         <span>Layer</span>

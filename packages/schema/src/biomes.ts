@@ -425,6 +425,7 @@ export function biomeStyle(kind: BiomeKind): MapStyle {
     width: 1,
     dash: "solid",
     fill: k.style.fill,
+    lettering: "italic",
   };
 }
 
@@ -459,7 +460,9 @@ export type Wind = (typeof WINDS)[number];
  * Suggest biomes' world settings, kept on the map once something is accepted: the prevailing
  * wind (where it blows from), the latitude of the map's middle and its north–south span in
  * degrees (null: what the map's scale gives), a shift of the temperature in °C, a scale of the
- * rain, and the smallest region suggested, in km².
+ * rain, and the smallest region suggested, in km². `from` is "globe" when the latitude and span
+ * were followed from the place on a globe whose "Map of this place" is this map (stage 41), so
+ * they are read again from the globe the next time; left out, they were set by hand.
  */
 export const MapClimate = z
   .object({
@@ -469,10 +472,11 @@ export const MapClimate = z
     temp: z.number().min(-10).max(10),
     wet: z.number().min(0.4).max(2.5),
     minArea: z.number().min(1).max(1_000_000),
+    from: z.literal("globe").optional(),
   })
   .passthrough();
 export type MapClimate = z.infer<typeof MapClimate>;
-export const CLIMATE_KEYS = ["wind", "lat", "span", "temp", "wet", "minArea"];
+export const CLIMATE_KEYS = ["wind", "lat", "span", "temp", "wet", "minArea", "from"];
 export const DEFAULT_CLIMATE: MapClimate = {
   wind: "W",
   lat: 40,

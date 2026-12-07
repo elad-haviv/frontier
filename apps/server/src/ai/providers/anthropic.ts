@@ -113,7 +113,20 @@ export class AnthropicAdapter implements ProviderAdapter {
       model: req.model,
       max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
       system: req.system,
-      messages: req.messages,
+      messages: req.messages.map((m) =>
+        m.images?.length
+          ? {
+              role: m.role,
+              content: [
+                ...m.images.map((i) => ({
+                  type: "image",
+                  source: { type: "base64", media_type: i.mime, data: i.data },
+                })),
+                { type: "text", text: m.content },
+              ],
+            }
+          : { role: m.role, content: m.content },
+      ),
       ...(tools.length ? { tools } : {}),
       // A forced tool call cannot be combined with thinking, so thinking is not asked for then.
       ...(viaTool && req.schema ? { tool_choice: { type: "tool", name: req.schema.name } } : {}),

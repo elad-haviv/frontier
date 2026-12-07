@@ -65,6 +65,10 @@
   color: var(--ink-faint);
   font-size: 0.8rem;
 }
+.ui-menu-note.is-hint {
+  color: var(--accent);
+  font-size: 0.75rem;
+}
 .ui-menu-keys {
   margin-left: auto;
   padding-left: 0.8rem;

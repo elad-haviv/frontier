@@ -30,6 +30,17 @@ import {
 import { geoContains, geoOrthographic, geoPath } from "d3-geo";
 import type { PointerKind } from "./gesture.ts";
 import { autoAnchor, boxOf, clearOfMarkers, nameFits } from "./groupLabel.ts";
+import {
+  type Box,
+  drawName,
+  letteringOf,
+  type NameCandidate,
+  nameColour,
+  nameLook,
+  type NameState,
+  type PlacedName,
+  placeNames,
+} from "./featureNames.ts";
 import { ringArea } from "./biomes.ts";
 import { outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
 import { patternFor } from "./patterns.ts";
@@ -91,6 +102,22 @@ export interface OverlayInput {
    * view setting; a zone can also turn its own off), and Soft edges, which blurs their fills.
    */
   biomes?: { custom: readonly CustomBiome[]; patterns: boolean; soft: boolean };
+  /**
+   * The names of paths and zones (stage 42): whether they are written (Layers › Names); the names
+   * placed on the screen before, to be written again `scale` times larger instead of placed anew
+   * (the saved picture); and a report filled in with what was written and what each name did.
+   */
+  pathNames?: {
+    on: boolean;
+    again?: { placed: readonly PlacedName[]; scale: number };
+    report?: NameReport;
+  };
+}
+
+/** What the names of paths and zones did at a draw. */
+export interface NameReport {
+  placed: PlacedName[];
+  states: Map<string, NameState>;
 }
 
 /** A group's name as the overlay writes it. */
@@ -725,6 +752,16 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
 
   plain();
 
+  // The names of paths and zones, clear of every name and marker written before them.
+  if (input.pathNames?.again) {
+    const { placed, scale } = input.pathNames.again;
+    for (const name of placed) drawName(ctx, name, scale);
+  } else if (input.pathNames) {
+    writePathNames(ctx, input, features, shapes, taken, colours);
+  }
+
+  plain();
+
   // The selected group: a dashed box around all its pieces, with a tag that names it.
   if (input.groupBox) {
     const { members, tag, faint } = input.groupBox;
@@ -824,4 +861,73 @@ export function labelWidth(
     letters.reduce((sum, l) => sum + ctx.measureText(l).width, 0) +
     gap * Math.max(0, letters.length - 1)
   );
+}
+
+/**
+ * Places and writes the names of the paths and zones drawn now (stage 42), after the labels, the
+ * group names and the markers' names, which they give way to, and says in `pathNames.report` what
+ * each did.
+ */
+function writePathNames(
+  ctx: CanvasRenderingContext2D,
+  input: OverlayInput,
+  features: readonly MapFeature[],
+  shapes: readonly DrawnShape[],
+  markerNames: readonly Box[],
+  colours: ReadonlyMap<string, string>,
+): void {
+  const { on, report } = input.pathNames!;
+  const states = new Map<string, NameState>();
+  const candidates: NameCandidate[] = [];
+  // A zone in a group that writes its name is named by the group.
+  const byGroup = new Set((input.groupNames ?? []).flatMap((g) => [...g.members]));
+  const kinds = new Map(features.map((f) => [f.id, f.kind]));
+  for (const f of features) {
+    if (f.kind !== "path" && f.kind !== "zone") continue;
+    const words = input.titleOf(f).trim();
+    const opacity = input.presence?.get(f.id)?.opacity ?? 1;
+    if (!words) states.set(f.id, "none");
+    else if (!on) states.set(f.id, "off");
+    else if (f.nameOnMap === false) states.set(f.id, "mine");
+    else if (f.kind === "zone" && byGroup.has(f.id)) states.set(f.id, "group");
+    // Not there at the year shown (drawn faint while editing): nothing is written.
+    else if (opacity < 0.3) states.set(f.id, "away");
+    else {
+      const paint = paintOf(f, colours.get(f.layer), input.styles ?? []);
+      const biome = f.kind === "zone" && biomeById(f.biome, input.biomes?.custom ?? []) !== null;
+      candidates.push({
+        id: f.id,
+        kind: f.kind,
+        words,
+        look: nameLook(f.kind, letteringOf(f.kind, paint.style, biome)),
+        colour: nameColour(paint.colour, biome),
+        opacity,
+        lines: shapes.flatMap((s) => (s.id === f.id && s.kind !== "marker" ? [s.points] : [])),
+        lineWidth: paint.width,
+      });
+    }
+  }
+  // What was written before: the markers and their names, the labels and the group names.
+  const taken: Box[] = [...markerNames];
+  for (const s of shapes) {
+    if (s.kind === "marker") {
+      const r = s.radius ?? 7;
+      taken.push([s.at[0] - r, s.at[1] - r, s.at[0] + r, s.at[1] + r]);
+    } else if (kinds.get(s.id) === "label" || !kinds.has(s.id)) {
+      const box = boxOf(s.points);
+      if (box) taken.push(box);
+    }
+  }
+  const done = placeNames(ctx, candidates, {
+    width: input.view.width,
+    height: input.view.height,
+    taken,
+    selected: input.selected,
+  });
+  for (const name of done.placed) drawName(ctx, name);
+  for (const [id, state] of done.states) states.set(id, state);
+  if (report) {
+    report.placed = done.placed;
+    report.states = states;
+  }
 }

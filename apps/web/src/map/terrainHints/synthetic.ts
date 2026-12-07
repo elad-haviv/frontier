@@ -1,8 +1,10 @@
 /**
  * A small painted island for the tests of finding hints and building heights: a sea all round,
  * a lake, a river from the hills to the sea with a tributary, a chain of mountain symbols drawn
- * larger in its middle, a marsh of reed marks and a road. Everything is where `ISLAND` says, so a
- * test can check what was found against what was painted.
+ * larger in its middle, a marsh of reed marks and a road; and since stage 40 a cliff drawn as a
+ * line with hachures on its low side, rolling ground drawn as hill marks (⌒), and shore ripples
+ * off the south-west coast, short strokes along it that are not a cliff. Everything is where
+ * `ISLAND` says, so a test can check what was found against what was painted.
  */
 import type { Px } from "../findAreas/contour.ts";
 import { Painter, rgb } from "../findPaths/paint.ts";
@@ -38,7 +40,51 @@ export const ISLAND = {
     [150, 60],
     [150, 270],
   ] as Px[],
+  /** The cliff's edge, drawn west to east, with its ticks hanging south: high on its north. */
+  cliff: [
+    [178, 246],
+    [215, 252],
+    [255, 256],
+    [292, 251],
+  ] as Px[],
+  /** The middle of the hill marks. */
+  hills: { at: [252, 212] as Px, rx: 40, ry: 16 },
 };
+
+/** Short ticks every `every` pixels along a line, `length` long, on its right as drawn. */
+export function ticksAlong(line: readonly Px[], every: number, length: number): Px[][] {
+  const out: Px[][] = [];
+  let carry = every / 2;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1]!;
+    const [bx, by] = line[i]!;
+    const d = Math.hypot(bx - ax, by - ay);
+    const ux = (bx - ax) / d;
+    const uy = (by - ay) / d;
+    let t = carry;
+    for (; t < d; t += every) {
+      const x = ax + ux * t;
+      const y = ay + uy * t;
+      out.push([
+        [x, y],
+        [x - uy * length, y + ux * length],
+      ]);
+    }
+    carry = t - d;
+  }
+  return out;
+}
+
+/** A hill mark: a low arc with no point, `k` pixels either side of its middle. */
+export function hillMark(x: number, y: number, k: number): Px[] {
+  const out: Px[] = [];
+  for (let j = 0; j <= 12; j++) {
+    const t = j / 12;
+    // A quadratic curve from (x − k, y) over (x, y − 1.1k) to (x + k, y).
+    out.push([x - k + 2 * k * t, y - 2 * t * (1 - t) * 1.1 * k]);
+  }
+  return out;
+}
 
 /** The island as painted. */
 export function island(): Painter {
@@ -107,6 +153,28 @@ export function island(): Painter {
         );
       }
     }
+  }
+  // The cliff: its edge, and hachures hanging from it down the slope.
+  const brown = rgb("#4a3a2a");
+  p.line(ISLAND.cliff as [number, number][], 1.6, brown);
+  for (const tick of ticksAlong(ISLAND.cliff, 4.5, 6)) p.line(tick as [number, number][], 1, brown);
+  // Hill marks, in loose rows.
+  const { hills } = ISLAND;
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 5; col++) {
+      const x = hills.at[0] - hills.rx + 8 + col * 17 + (row % 2) * 8;
+      const y = hills.at[1] - hills.ry + 7 + row * 12;
+      p.line(hillMark(x, y, 6 + ((row + col) % 3)) as [number, number][], 1.3, brown);
+    }
+  }
+  // Shore ripples off the south-west coast: short strokes that follow the coast, in the sea.
+  for (const off of [7, 12]) {
+    const arc: [number, number][] = [];
+    for (let k = 0; k <= 30; k++) {
+      const a = Math.PI * (0.62 + (k / 30) * 0.25);
+      arc.push([240 + (200 + off) * Math.cos(a), 160 + (130 + off) * Math.sin(a)]);
+    }
+    p.line(arc, 1, brown, [5, 4]);
   }
   return p;
 }

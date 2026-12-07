@@ -115,6 +115,14 @@ export const MapTerrain = z
         carve: z.boolean(),
         lakes: z.boolean(),
         hints: z.string().max(40),
+        /**
+         * The fill between the hints (stage 40): smooth curvature ("thin-plate") or smooth slope
+         * ("laplace"). Left out by builds before stage 40, which used the smooth slope.
+         */
+        solve: z.enum(["laplace", "thin-plate"]).optional(),
+        /** What the build's checks said, for the Layers row: the coast match and the rivers. */
+        coast: z.number().min(0).max(1).nullable().optional(),
+        rivers: z.tuple([z.number().int().min(0), z.number().int().min(0)]).optional(),
       })
       .passthrough()
       .optional(),
@@ -133,6 +141,7 @@ export const TERRAIN_HINT_KINDS = [
   "valley",
   "cliff",
   "highland",
+  "hills",
   "lowland",
   "plain",
   "marsh",
@@ -167,6 +176,13 @@ export const MapTerrainHint = z
     by: z.string().min(1).max(60),
     /** How sure the finding was, 0 to 1; only for found hints. */
     conf: z.number().min(0).max(1).optional(),
+    /**
+     * A peak's name, "Mt. Corran" (stage 40). A peak tied to a marker takes the marker's name, so
+     * none is kept for it.
+     */
+    name: z.string().trim().min(1).max(80).optional(),
+    /** Where the name came from: read from the picture's lettering, or typed by the owner. */
+    named: z.enum(["lettering", "you"]).optional(),
   })
   .passthrough();
 export type MapTerrainHint = z.infer<typeof MapTerrainHint>;
@@ -356,6 +372,8 @@ export const MapFeature = z.discriminatedUnion("kind", [
       endAs: z.enum(["sinks", "dries"]).optional(),
       /** The chevrons on its climbs are hidden; left out: shown. */
       steepShown: z.literal(false).optional(),
+      /** Its name is not written along it on the map; left out: it is, where it fits. */
+      nameOnMap: z.literal(false).optional(),
     })
     .passthrough(),
   z
@@ -375,6 +393,8 @@ export const MapFeature = z.discriminatedUnion("kind", [
         .optional(),
       /** The biome's pattern is not drawn over this zone; left out: it is. */
       pattern: z.literal(false).optional(),
+      /** Its name is not written in it on the map; left out: it is, where it fits. */
+      nameOnMap: z.literal(false).optional(),
     })
     .passthrough(),
   /**
@@ -447,11 +467,43 @@ export const GROUP_LOOK = { size: 18, rotate: 0, spacing: 0.25 } as const;
 
 const unique = (items: { id: string }[]) => new Set(items.map((i) => i.id)).size === items.length;
 
+/** A map has at most this many tags (stage 39). */
+export const MAX_MAP_TAGS = 20;
+/** A tag is at most this long. */
+export const MAX_TAG_LENGTH = 60;
+
+/**
+ * A map's tags as they are kept: each trimmed, none empty, each once whatever its case (the first
+ * spelling wins), at most `MAX_MAP_TAGS`. A file written by hand is put right this way, never
+ * refused.
+ */
+export function cleanTags(tags: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const tag = raw.trim().replace(/\s+/g, " ").slice(0, MAX_TAG_LENGTH);
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length === MAX_MAP_TAGS) break;
+  }
+  return out;
+}
+
 export const MapFile = z
   .object({
     version: z.literal(1),
     id: z.string().regex(/^[a-z0-9]{8}$/),
     title: z.string().min(1),
+    /**
+     * Words that group maps on the Maps page (stage 39): part of the map like its title, so
+     * shared with everyone and published with it. Left out when there are none.
+     */
+    tags: z
+      .array(z.string())
+      .optional()
+      .transform((t) => (t === undefined ? undefined : cleanTags(t))),
     space: MapSpace,
     /** The id of the map this one lies under, sharing its longitude and latitude. */
     under: z
@@ -512,6 +564,7 @@ const TOP = [
   "version",
   "id",
   "title",
+  "tags",
   "space",
   "under",
   "images",
@@ -555,6 +608,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "steepShown",
     "biome",
     "pattern",
+    "nameOnMap",
   ],
   groups: [
     "id",
@@ -583,6 +637,8 @@ const ITEM_KEYS: Record<string, string[]> = {
     "state",
     "by",
     "conf",
+    "name",
+    "named",
   ],
 };
 
@@ -668,11 +724,12 @@ export function orderGroup<T extends MapGroup>(group: T): T {
 }
 
 const ordered = (map: MapFile): MapFile => {
-  // "Lies under nothing", "no groups", "no terrain", "no hints" and "no climate" are written by
-  // leaving the key out.
-  const { under, groups, terrain, terrainHints, climate, ...rest } = map;
+  // "Lies under nothing", "no tags", "no groups", "no terrain", "no hints" and "no climate" are
+  // written by leaving the key out.
+  const { tags, under, groups, terrain, terrainHints, climate, ...rest } = map;
   return {
     ...rest,
+    ...(tags && tags.length > 0 ? { tags } : {}),
     ...(under != null ? { under } : {}),
     layers: map.layers.map(orderLayer),
     features: map.features.map(orderFeature),
@@ -736,7 +793,9 @@ export function mergeMaps(base0: MapFile, mine0: MapFile, theirs0: MapFile): Map
   // The same feature must compare as equal whatever order its keys were set in.
   const [base, mine, theirs] = [ordered(base0), ordered(mine0), ordered(theirs0)];
   const clashes: string[] = [];
-  const pick = <K extends "title" | "space" | "markerSets" | "under" | "terrain" | "climate">(
+  const pick = <
+    K extends "title" | "tags" | "space" | "markerSets" | "under" | "terrain" | "climate",
+  >(
     key: K,
   ): MapFile[K] => {
     if (same(mine[key], theirs[key]) || same(base[key], theirs[key])) return mine[key];
@@ -774,6 +833,10 @@ export function mergeMaps(base0: MapFile, mine0: MapFile, theirs0: MapFile): Map
     ...theirs,
     ...mine,
     title: pick("title"),
+    // The tags are one item, as the title is (stage 39).
+    ...(mine.tags != null || theirs.tags != null || base.tags != null
+      ? { tags: pick("tags") ?? [] }
+      : {}),
     ...(mine.under != null || theirs.under != null || base.under != null
       ? { under: pick("under") }
       : {}),
@@ -1184,3 +1247,28 @@ export type MapPreview =
       /** Each planet's orbit as a share of the widest (0 to 1), where it is (radians) and its colour. */
       rings: { r: number; a: number; c: string }[];
     };
+
+// ---- Duplicate (stage 39) ----------------------------------------------------------------------
+
+/**
+ * A map with other maps' ids changed, as `ids` says (old to new): the map it lies under, and the
+ * maps its places and groups open and pass down to. Used for a copy of a map and of the maps lying
+ * under it, so the copies point at each other and never at the originals.
+ */
+export function withMapIds(map: MapFile, ids: ReadonlyMap<string, string>): MapFile {
+  const to = (id: string) => ids.get(id) ?? id;
+  return {
+    ...map,
+    ...(map.under != null ? { under: to(map.under) } : {}),
+    features: map.features.map((f) => {
+      let out: MapFeature = f.child != null ? { ...f, child: to(f.child) } : f;
+      if (out.kind === "marker" && out.passages) {
+        out = { ...out, passages: out.passages.map((p) => ({ ...p, map: to(p.map) })) };
+      }
+      return out;
+    }),
+    ...(map.groups
+      ? { groups: map.groups.map((g) => (g.child != null ? { ...g, child: to(g.child) } : g)) }
+      : {}),
+  };
+}

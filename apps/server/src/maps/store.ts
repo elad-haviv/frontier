@@ -15,6 +15,7 @@ import {
   parseMap,
   repairGroups,
   serialiseMap,
+  withMapIds,
 } from "@frontier/schema";
 import { basename, isImage, isNote, makeEntryId, readFields, stem } from "@frontier/vault";
 import sharp from "sharp";
@@ -31,6 +32,18 @@ export interface LoadedMap {
   /** The draft's revision; 0 when the map has no draft. */
   revision: number;
   state: MapState;
+}
+
+/**
+ * A place on another map whose "Map of this place" is a map (stage 41): the map it is on, the
+ * feature or group, and its shapes there (a marker's point, a zone's or path's points, one for
+ * each piece of a group). On a flat map, where that map itself lies on globes, one level up.
+ */
+export interface PlacedOn {
+  map: { id: string; title: string; space: MapFile["space"] };
+  feature: { id: string; kind: "marker" | "zone" | "path" | "group"; name: string | null };
+  shapes: { points: [number, number][]; curve: boolean; closed: boolean }[];
+  placedOn?: PlacedOn[];
 }
 
 export interface MapStoreDeps {
@@ -89,6 +102,16 @@ export class MapStore {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Whether a map exists as the author sees it, without reading it: a draft that is not a deletion,
+   * or else a published file. For the pins, which ask about many at once.
+   */
+  exists(id: string): boolean {
+    const draft = this.draftOf(id);
+    if (draft) return draft.kind !== "delete";
+    return this.published.has(id);
   }
 
   /** The map as the author sees it: his draft, or else what is published. */
@@ -366,6 +389,71 @@ export class MapStore {
     });
   }
 
+  /**
+   * Deletes several maps as one change (stage 39). Every id must name a map, or nothing is
+   * deleted. Maps lying under them stay, as they do when one is deleted.
+   */
+  async removeMany(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      if (!this.exists(id)) throw new ApiError("not_found", "There is no such map.");
+    }
+    for (const id of new Set(ids)) await this.remove(id);
+  }
+
+  /**
+   * Makes a copy of a map (stage 39): everything in it, its features, layers, styles, links to
+   * entries, tags, terrain and the map it lies under; the images are shared, not copied. With
+   * `withUnder`, the maps lying under it are copied too, at every depth, and the copies lie under
+   * the copy. Each copy is a new map, not yet published. Answers the new ids, the copy first.
+   */
+  async duplicate(
+    id: string,
+    title: string,
+    withUnder: boolean,
+  ): Promise<{ id: string; under: string[] }> {
+    const source = await this.get(id);
+    if (!source) throw new ApiError("not_found", "There is no such map.");
+    const all = await this.list();
+    const copied: MapFile[] = [source.map];
+    if (withUnder) {
+      // The maps below, level by level, each once.
+      const seen = new Set([id]);
+      let level = [id];
+      while (level.length > 0) {
+        const next = all.filter(
+          (m) => m.map.under != null && level.includes(m.map.under) && !seen.has(m.map.id),
+        );
+        for (const m of next) seen.add(m.map.id);
+        copied.push(...next.map((m) => m.map));
+        level = next.map((m) => m.map.id);
+      }
+    }
+    const taken = new Set(all.map((m) => m.map.id));
+    const ids = new Map<string, string>();
+    for (const m of copied) {
+      let fresh = makeEntryId(randomBytes);
+      while (taken.has(fresh) || this.exists(fresh)) fresh = makeEntryId(randomBytes);
+      taken.add(fresh);
+      ids.set(m.id, fresh);
+    }
+    for (const m of copied) {
+      const copy = withMapIds(
+        { ...m, id: ids.get(m.id)!, ...(m === source.map ? { title } : {}) },
+        ids,
+      );
+      await this.d.drafts.saveFrom({
+        id: makeId(randomBytes),
+        path: mapPath(copy.id),
+        kind: "create",
+        content: serialiseMap(copy),
+        baseBlob: "",
+        lineEnding: "lf",
+      });
+    }
+    const made = copied.map((m) => ids.get(m.id)!);
+    return { id: made[0]!, under: made.slice(1) };
+  }
+
   /** Settles a map that changed here and in the vault in ways that cannot be merged. */
   async resolve(id: string, keep: "mine" | "theirs"): Promise<void> {
     const draft = this.draftOf(id);
@@ -420,6 +508,58 @@ export class MapStore {
   async entryId(path: string): Promise<string | null> {
     const text = await this.d.changer.text(path);
     return text === null ? null : readFields(text).id;
+  }
+
+  /**
+   * The places, on globes and flat maps, drafts included, whose "Map of this place" is this map,
+   * the maps by title. For a place on a flat map, that map's own places on globes are added, so a
+   * city map inside a region map that is on a globe can be followed up to the globe.
+   */
+  async placesOf(id: string, depth = 0): Promise<PlacedOn[]> {
+    const out: PlacedOn[] = [];
+    for (const { map } of await this.list()) {
+      const space = map.space;
+      if (map.id === id || (space.kind !== "sphere" && space.kind !== "flat")) continue;
+      const shapeOf = (f: MapFile["features"][number]): PlacedOn["shapes"][number] | null =>
+        f.kind === "marker"
+          ? { points: [f.at], curve: false, closed: false }
+          : f.kind === "zone" || f.kind === "path"
+            ? { points: f.points, curve: f.curve === "smooth", closed: f.kind === "zone" }
+            : null;
+      const name = async (f: { label: string | null; entry: string | null }) => {
+        if (f.label) return f.label;
+        const path = f.entry ? await this.entryPath(f.entry) : null;
+        return path ? stem(path) : null;
+      };
+      const places: PlacedOn[] = [];
+      for (const f of map.features) {
+        const shape = f.child === id ? shapeOf(f) : null;
+        if (!shape) continue;
+        const kind = f.kind as "marker" | "zone" | "path";
+        places.push({
+          map: { id: map.id, title: map.title, space },
+          feature: { id: f.id, kind, name: await name(f) },
+          shapes: [shape],
+        });
+      }
+      for (const g of map.groups ?? []) {
+        if (g.child !== id) continue;
+        const shapes = map.features.filter((f) => f.group === g.id).map(shapeOf);
+        places.push({
+          map: { id: map.id, title: map.title, space },
+          feature: { id: g.id, kind: "group", name: await name(g) },
+          shapes: shapes.filter((s) => s !== null),
+        });
+      }
+      if (space.kind === "flat" && places.length > 0) {
+        // One level up only: a city map in a region map on a globe.
+        const above = depth === 0 ? await this.placesOf(map.id, 1) : [];
+        const onGlobes = above.filter((p) => p.map.space.kind === "sphere");
+        for (const p of places) p.placedOn = onGlobes;
+      }
+      out.push(...places);
+    }
+    return out;
   }
 
   /** The maps, drafts included, that have a feature for this entry id. */

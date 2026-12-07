@@ -13,6 +13,7 @@ import {
   serialiseLibraryFile,
 } from "./libraryFiles.js";
 import { NeedsLoveRule, NeedsLoveRules } from "./keepGoingSettings.js";
+import { mapIdOf } from "./maps.js";
 import { VaultPath } from "./state.js";
 
 export * from "./keepGoingSettings.js";
@@ -250,10 +251,20 @@ export const OLD_MONTHS = 6;
 // ---- Pins ---------------------------------------------------------------------------------
 
 export const PINS_FILE = ".frontier/pins.json";
-/** At most this many entries are pinned. */
+/** At most this many entries and maps are pinned, together. */
 export const MAX_PINS = 30;
 
 export const PinPath = VaultPath.refine((p) => p.toLowerCase().endsWith(".md"), "An entry.");
+/** A map's id, as a pin names it (stage 39). */
+export const PinMapId = z.string().regex(/^[a-z0-9]{8}$/, "A map's id.");
+/**
+ * What a person's list of pins holds: an entry's path, or a map's file (stage 39), which is how a
+ * pinned map is kept beside the entries, in the same order.
+ */
+export const PinKey = VaultPath.refine(
+  (p) => p.toLowerCase().endsWith(".md") || mapIdOf(p) !== null,
+  "An entry or a map.",
+);
 
 export const PinLine = z.object({ path: PinPath }).passthrough();
 export type PinLine = z.infer<typeof PinLine>;
@@ -312,18 +323,31 @@ export const mergePins = (
   theirs: PinsFile,
 ): { file: PinsFile; clashes: string[] } => mergeLibraryFile(PINS, base, mine, theirs);
 
-/** `GET /api/pins`: the pinned entries that still exist, in order. */
+/**
+ * `GET /api/pins`: the pinned entries and maps that still exist, in order. A pinned map (stage 39)
+ * has its id in `map`, its file as `path` and no words.
+ */
 export const PinsResponse = z.object({
-  pins: z.array(z.object({ path: VaultPath, title: z.string(), words: z.number().int().min(0) })),
+  pins: z.array(
+    z.object({
+      path: VaultPath,
+      title: z.string(),
+      words: z.number().int().min(0),
+      map: PinMapId.optional(),
+    }),
+  ),
 });
 export type PinsResponse = z.infer<typeof PinsResponse>;
 
-/** `POST /api/pins` and `DELETE /api/pins`. */
-export const PinRequest = z.object({ path: PinPath });
+/** `POST /api/pins` and `DELETE /api/pins`: an entry by its path, or a map by its id (stage 39). */
+export const PinRequest = z.union([z.object({ path: PinPath }), z.object({ map: PinMapId })]);
 export type PinRequest = z.infer<typeof PinRequest>;
 
-/** `PUT /api/pins`: the new order. Paths not pinned are ignored; pins left out go to the end. */
-export const PinOrderRequest = z.object({ paths: z.array(PinPath).max(MAX_PINS) });
+/**
+ * `PUT /api/pins`: the new order, a pinned map named by its file. Paths not pinned are ignored;
+ * pins left out go to the end.
+ */
+export const PinOrderRequest = z.object({ paths: z.array(PinKey).max(MAX_PINS) });
 export type PinOrderRequest = z.infer<typeof PinOrderRequest>;
 
 // ---- AI: what's missing here -----------------------------------------------------------

@@ -6,6 +6,8 @@
 // with a tributary from (250, 100) joining it at about (255, 205). A lake lies at (420, 290). A
 // chain of mountain symbols runs from (380, 80) to (500, 160), drawn largest in its middle. Reed
 // marks make a marsh about (140, 280). A dashed red road runs north to south at x = 190.
+// Stage 40: a hachured cliff runs from (235, 318) to (355, 310), its short ticks on its south
+// side (so it is high on the north), and hill marks (low arcs) lie about (285, 262).
 import { Buffer } from "node:buffer";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +41,43 @@ for (let y = 258; y < 302; y += 10) {
   }
 }
 
+// The cliff: a line with a short tick every 4.5 px, all on its south side.
+const CLIFF = [
+  [235, 318],
+  [275, 314],
+  [315, 316],
+  [355, 310],
+];
+const ticks = [];
+let carry = 2.25;
+for (let i = 1; i < CLIFF.length; i++) {
+  const [ax, ay] = CLIFF[i - 1];
+  const [bx, by] = CLIFF[i];
+  const d = Math.hypot(bx - ax, by - ay);
+  const ux = (bx - ax) / d;
+  const uy = (by - ay) / d;
+  let t = carry;
+  for (; t < d; t += 4.5) {
+    const x = ax + ux * t;
+    const y = ay + uy * t;
+    ticks.push(
+      `M${x.toFixed(1)},${y.toFixed(1)} L${(x - uy * 6).toFixed(1)},${(y + ux * 6).toFixed(1)}`,
+    );
+  }
+  carry = t - d;
+}
+// Hill marks: low arcs with no point, in rows about (285, 262).
+const hills = [];
+for (let row = 0; row < 3; row++) {
+  for (let k = 0; k < 5; k++) {
+    const x = 237 + k * 24 + (row % 2) * 12;
+    const y = 248 + row * 14;
+    hills.push(
+      `<path d="M${x - 8},${y} Q${x},${y - 8.8} ${x + 8},${y}" fill="none" stroke="#4a3a2a" stroke-width="1.6"/>`,
+    );
+  }
+}
+
 const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
   <rect width="${W}" height="${H}" fill="#aac5c4"/>
   <ellipse cx="300" cy="200" rx="250" ry="165" fill="#ded2a2" stroke="#3c2f21" stroke-width="2.5"/>
@@ -50,6 +89,9 @@ const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${
   <polyline points="250,100 255,204" ${RIVER} stroke-width="2.2"/>
   ${symbols.join("\n  ")}
   ${reeds.join("\n  ")}
+  <polyline points="${CLIFF.join(" ")}" fill="none" stroke="#4a3a2a" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="${ticks.join(" ")}" stroke="#4a3a2a" stroke-width="1.3" fill="none"/>
+  ${hills.join("\n  ")}
 </svg>`;
 
 await sharp(Buffer.from(picture)).png().toFile(join(here, "infer-heights.png"));

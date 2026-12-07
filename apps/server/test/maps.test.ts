@@ -163,6 +163,66 @@ describe("map files", () => {
     expect((await load(globe)).map.features).toEqual(next.features);
   });
 
+  it("says where a map lies: on a globe, and through a flat map that is on one", async () => {
+    const globe = await create("sphere", "Sample world");
+    const region = await create("flat", "Ostmark");
+    const city = await create("flat", "Harbor town");
+    const lone = await create("flat", "Nowhere");
+    const g = await load(globe);
+    const gl = g.map.layers[0]!.id;
+    const zone = {
+      id: "ostzone",
+      kind: "zone" as const,
+      layer: gl,
+      points: [
+        [5, 36],
+        [20, 36],
+        [20, 46],
+        [5, 46],
+      ] as [number, number][],
+      entry: null,
+      label: "Ostmark",
+      child: region,
+    };
+    const pin = { ...marker("pin", gl, [-40, -3]), child: city };
+    expect((await save(globe, { ...g.map, features: [zone, pin] }, g.revision)).statusCode).toBe(
+      200,
+    );
+    const r = await load(region);
+    const town = {
+      ...marker("town", r.map.layers[0]!.id, [120, 80]),
+      label: null,
+      child: city,
+    };
+    expect((await save(region, { ...r.map, features: [town] }, r.revision)).statusCode).toBe(200);
+
+    const placed = (await t.get(`/api/maps/${region}`)).json().placedOn;
+    expect(placed).toEqual([
+      {
+        map: { id: globe, title: "Sample world", space: g.map.space },
+        feature: { id: "ostzone", kind: "zone", name: "Ostmark" },
+        shapes: [{ points: zone.points, curve: false, closed: true }],
+      },
+    ]);
+    // The city is on the globe by a marker and in Ostmark, which is on the globe in its turn.
+    const inCity = (await t.get(`/api/maps/${city}`)).json().placedOn as {
+      map: { title: string };
+      feature: { id: string; kind: string; name: string | null };
+      shapes: { points: number[][] }[];
+      placedOn?: { map: { title: string }; feature: { id: string } }[];
+    }[];
+    expect(inCity.map((p) => [p.map.title, p.feature.kind, p.feature.name])).toEqual([
+      ["Ostmark", "marker", null],
+      ["Sample world", "marker", "pin"],
+    ]);
+    expect(inCity[0]!.shapes[0]!.points).toEqual([[120, 80]]);
+    expect(inCity[0]!.placedOn!.map((p) => [p.map.title, p.feature.id])).toEqual([
+      ["Sample world", "ostzone"],
+    ]);
+    expect(inCity[1]!.placedOn).toBeUndefined();
+    expect((await t.get(`/api/maps/${lone}`)).json().placedOn).toEqual([]);
+  });
+
   it("keeps a star's height and a route's stops through a save", async () => {
     const res = await t.post("/api/maps", { title: "Stars", kind: "stars" });
     const id = res.json().id as string;
@@ -687,5 +747,138 @@ describe("the other side of an item clash (stage 15c)", () => {
     expect((await t.del(`/api/drafts/zzzzzzzzzzzz/versions/server`)).statusCode).toBe(404);
     // The draft itself stays.
     expect(draftOf(id).id).toBe(draft.id);
+  });
+});
+
+describe("organising the Maps page (stage 39)", () => {
+  /** A map set to lie under another, as the stack's page does. */
+  async function underOf(id: string, parent: string) {
+    const got = await load(id);
+    expect((await save(id, { ...got.map, under: parent }, got.revision)).statusCode).toBe(200);
+  }
+  const list = async () =>
+    (await t.get("/api/maps")).json().maps as {
+      id: string;
+      title: string;
+      tags: string[];
+      pinned: boolean;
+      under: string | null;
+    }[];
+
+  it("keeps tags in the map's file, trimmed and once each, and lists them", async () => {
+    const id = await create("flat", "Saltmarsh");
+    const got = await load(id);
+    const res = await save(
+      id,
+      { ...got.map, tags: [" Saltmarsh ", "Sessions", "saltmarsh", ""] },
+      got.revision,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await load(id)).map.tags).toEqual(["Saltmarsh", "Sessions"]);
+    expect((await list()).find((m) => m.id === id)?.tags).toEqual(["Saltmarsh", "Sessions"]);
+    // No tags is written by leaving the key out.
+    const again = await load(id);
+    await save(id, { ...again.map, tags: [] }, again.revision);
+    expect((await t.get("/api/unpublished")).statusCode).toBe(200);
+    expect((await list()).find((m) => m.id === id)?.tags).toEqual([]);
+  });
+
+  it("offers the tags entries use", async () => {
+    t.repo.pushFromOutside({
+      "10 Test/Tagged.md": "---\ntags: [Saltmarsh, Crown]\n---\n# Tagged\n",
+      "10 Test/Tagged too.md": '---\ntags: "#Saltmarsh"\n---\n# Tagged too\n',
+    });
+    await t.services.sync();
+    const res = await t.get("/api/maps/tags");
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().entries.slice(0, 2)).toEqual(["Saltmarsh", "Crown"]);
+  });
+
+  it("duplicates a map with everything in it, and the maps under it when asked", async () => {
+    const top = await create("sphere", "Ezob");
+    const mid = await create("sphere", "Derdama");
+    const low = await create("sphere", "Deep");
+    await underOf(mid, top);
+    await underOf(low, mid);
+    const got = await load(top);
+    const layer = got.map.layers[0]!.id;
+    await save(
+      top,
+      { ...got.map, tags: ["Old Empire"], features: [{ ...marker("m1", layer), child: mid }] },
+      got.revision,
+    );
+
+    const plain = await t.post(`/api/maps/${top}/duplicate`, { title: "Ezob, year 610" });
+    expect(plain.statusCode, plain.body).toBe(200);
+    expect(plain.json().under).toEqual([]);
+    const copy = await load(plain.json().id);
+    expect(copy.state).toBe("new");
+    expect(copy.map.title).toBe("Ezob, year 610");
+    expect(copy.map.tags).toEqual(["Old Empire"]);
+    expect(copy.map.images).toEqual(got.map.images);
+    // Without its layers the copy still points at the originals.
+    expect(copy.map.features[0]!.child).toBe(mid);
+
+    const deep = await t.post(`/api/maps/${top}/duplicate`, {
+      title: "Ezob again",
+      withUnder: true,
+    });
+    expect(deep.statusCode, deep.body).toBe(200);
+    const { id, under } = deep.json() as { id: string; under: string[] };
+    expect(under).toHaveLength(2);
+    const [midCopy, lowCopy] = await Promise.all(under.map(load));
+    expect(midCopy!.map.under).toBe(id);
+    expect(midCopy!.map.title).toBe("Derdama");
+    expect(lowCopy!.map.under).toBe(midCopy!.map.id);
+    // The copy's places open the copies.
+    expect((await load(id)).map.features[0]!.child).toBe(midCopy!.map.id);
+    // The originals are as they were.
+    expect((await load(mid)).map.under).toBe(top);
+
+    expect((await t.post(`/api/maps/zzzzzzzz/duplicate`, { title: "X" })).statusCode).toBe(404);
+    expect((await t.post(`/api/maps/${top}/duplicate`, { title: " " })).statusCode).toBe(400);
+  });
+
+  it("deletes several maps as one change, and the maps under them stay", async () => {
+    const a = await create("sphere", "A");
+    const b = await create("sphere", "B");
+    const c = await create("sphere", "C");
+    await underOf(c, a);
+    // An id that names no map deletes nothing.
+    const bad = await t.post("/api/maps/delete", { ids: [a, "zzzzzzzz"] });
+    expect(bad.statusCode).toBe(404);
+    expect((await list()).map((m) => m.id)).toContain(a);
+    const res = await t.post("/api/maps/delete", { ids: [a, b] });
+    expect(res.statusCode, res.body).toBe(200);
+    const left = await list();
+    expect(left.map((m) => m.id)).toEqual([c]);
+    expect(left[0]!.under).toBe(a);
+  });
+
+  it("pins a map beside the entries, for the person, and drops the pin of a deleted map", async () => {
+    const id = await create("flat", "Harbor town");
+    const pinned = await t.post("/api/pins", { map: id });
+    expect(pinned.statusCode, pinned.body).toBe(200);
+    await t.post("/api/pins", { path: MIRA });
+    const pins = (await t.get("/api/pins")).json().pins as { path: string; map?: string }[];
+    expect(pins).toEqual([
+      { path: file(id), title: "Harbor town", words: 0, map: id },
+      { path: MIRA, title: "Mira", words: expect.any(Number) },
+    ]);
+    expect((await list()).find((m) => m.id === id)?.pinned).toBe(true);
+    // The order is kept with the map's file as its name.
+    const order = await t.put("/api/pins", { paths: [MIRA, file(id)] });
+    expect(order.statusCode, order.body).toBe(200);
+    expect(order.json().pins.map((p: { path: string }) => p.path)).toEqual([MIRA, file(id)]);
+    expect((await t.post("/api/pins", { map: "zzzzzzzz" })).statusCode).toBe(404);
+    // Deleted, the map leaves the pins.
+    await t.del(`/api/maps/${id}`);
+    expect((await t.get("/api/pins")).json().pins.map((p: { path: string }) => p.path)).toEqual([
+      MIRA,
+    ]);
+    const again = await create("flat", "Another");
+    await t.post("/api/pins", { map: again });
+    const off = await t.del(`/api/pins?map=${again}`);
+    expect(off.json().pins.map((p: { path: string }) => p.path)).toEqual([MIRA]);
   });
 });

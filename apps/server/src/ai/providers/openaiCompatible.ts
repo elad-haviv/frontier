@@ -191,7 +191,23 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
   private body(req: ChatRequest, stream: boolean): Record<string, unknown> {
     return {
       model: req.model,
-      messages: [{ role: "system", content: this.system(req) }, ...req.messages],
+      messages: [
+        { role: "system", content: this.system(req) },
+        ...req.messages.map((m) =>
+          m.images?.length
+            ? {
+                role: m.role,
+                content: [
+                  { type: "text", text: m.content },
+                  ...m.images.map((i) => ({
+                    type: "image_url",
+                    image_url: { url: `data:${i.mime};base64,${i.data}` },
+                  })),
+                ],
+              }
+            : { role: m.role, content: m.content },
+        ),
+      ],
       ...(req.schema && this.flavour.json === "object"
         ? { response_format: { type: "json_object" } }
         : req.schema

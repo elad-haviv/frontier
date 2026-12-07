@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import type { RouteApp } from "../projects/facade.js";
+import { isExcluded, isImage } from "@frontier/vault";
 import { z } from "zod";
 import { PLACES_PER_CALL, SPOT_KIND_IDS } from "../ai/discover.js";
+import { readLettering } from "../ai/lettering.js";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
 
@@ -32,6 +34,7 @@ const Ask = Moment.extend({
 }).refine((b) => b.spots || b.at, "Say which places to explore.");
 const Estimate = Moment.extend({ spots: z.array(Spot).min(1).max(120) });
 const Keep = z.object({ folder: z.string().min(1).max(300) });
+const ReadNames = z.object({ image: z.string().min(1).max(500) });
 const Generate = Discover.extend({
   kind: z.enum(["marker", "path", "zone", "label"]),
   count: z.number().int().min(1).max(5).default(1),
@@ -89,6 +92,27 @@ export function discoverRoutes(app: RouteApp, s: Services): void {
   app.post("/api/maps/:id/generate", async (request) => {
     const { id } = MapParam.parse(request.params);
     return { items: await s.discoverer.generate(id, Generate.parse(request.body)) };
+  });
+
+  // Names in a map picture's lettering (stage 40): whether they can be read, and reading them.
+  app.get("/api/maps/:id/read-names", async (request) => {
+    MapParam.parse(request.params);
+    return {
+      ready: await s.ai.modelChosen("extraction"),
+      pictures: await s.ai.readsPictures("extraction"),
+    };
+  });
+
+  app.post("/api/maps/:id/read-names", async (request) => {
+    MapParam.parse(request.params);
+    const { image } = ReadNames.parse(request.body);
+    // Only an image the library knows, published or uploaded and waiting.
+    const draft = s.index.hasFile(image) ? undefined : s.drafts.byPath(image);
+    if (!isImage(image) || isExcluded(image) || (!s.index.hasFile(image) && !draft?.binary)) {
+      throw new ApiError("not_found", `There is no image at "${image}".`);
+    }
+    const bytes = draft ? await s.drafts.bytes(draft.id) : (await s.images.get(image)).body;
+    return readLettering(s.ai, bytes);
   });
 
   app.post("/api/maps/:id/discoveries/:d/art", async (request) => {

@@ -14,7 +14,7 @@ import {
 import { BookOpen, Dices, PenLine, PinOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "../nav.tsx";
-import { api, ApiFailure, editUrl, entryUrl } from "../api.ts";
+import { api, ApiFailure, editUrl, entryUrl, mapUrl } from "../api.ts";
 import { NewEntry } from "../components/NewEntry.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
 import { useRevealInTree } from "../components/shell/panels.tsx";
@@ -511,9 +511,10 @@ function Pins({ pins }: { pins: readonly Pin[] }) {
         <ul className="home-mini">
           {pins.map((p) => (
             <li key={p.path}>
-              <Link to={entryUrl(p.path)} className="home-lnk">
+              <Link to={p.map ? mapUrl(p.map) : entryUrl(p.path)} className="home-lnk">
                 {p.title}
               </Link>
+              {p.map && <span className="home-tag">map</span>}
               <ActionButton
                 className="home-icon-btn"
                 aria-label={`Unpin ${p.title}`}

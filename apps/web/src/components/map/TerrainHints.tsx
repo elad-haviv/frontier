@@ -4,13 +4,16 @@ import { planarSpace } from "@frontier/schema";
  * picture for what tells height (sea and coast, rivers and the way they flow, mountain symbols,
  * lakes, marsh), marks each as a hint the owner can accept, move or change, lets him draw his
  * own, and builds a height map that agrees with them. Nothing reaches the map until Use, which
- * saves the image in the library with the hints and the settings to build it again.
- * See docs/designs/stage-21-infer-height-map.md.
+ * saves the image in the library with the hints and the settings to build it again. Since stage 40
+ * it also finds cliffs and hills, names peaks (typed, or read from the picture's lettering by the
+ * project's AI), and can put named peaks on the map as markers that hold them.
+ * See docs/designs/stage-21-infer-height-map.md and stage-40-height-map-cliffs-and-peaks.md.
  */
 import type {
   MapFeature,
   MapFile,
   MapImage,
+  MapLayer,
   MapStyle,
   MapTerrain,
   MapTerrainHint,
@@ -38,12 +41,13 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { mapImageUrl } from "../../api.ts";
+import { ApiFailure, mapImageUrl } from "../../api.ts";
 import { openPicture } from "../../map/findAreas/client.ts";
 import { flatGrid } from "../../map/findPaths/grid.ts";
 import { kmPerUnit } from "../../map/findPaths/page.ts";
 import { reliefPicture } from "../../map/findPaths/terrain.ts";
 import { buildFromHints, findTerrainHints, imageFromHints } from "../../map/terrainHints/client.ts";
+import { heightsFile, settingsOf, terrainOf } from "../../map/terrainHints/rebuild.ts";
 import {
   forStore,
   foundHints,
@@ -56,12 +60,18 @@ import {
   KINDS,
   LINE_KINDS,
   mergeFound,
+  namedWithoutMarker,
+  namesFromLettering,
+  namesNote,
+  nameSource,
+  peakMarkers,
   reasonOf,
+  stepWords,
   tiedHints,
   ZONE_KINDS,
 } from "../../map/terrainHints/page.ts";
 import type { HintsBuilt } from "../../map/terrainHints/protocol.ts";
-import { type BuildSettings, DEFAULT_SETTINGS } from "../../map/terrainHints/types.ts";
+import type { BuildSettings } from "../../map/terrainHints/types.ts";
 import { newItemId } from "../../map/viewUrl.ts";
 import { useConnection } from "../../sync/connection.ts";
 import { DialogFrame } from "../Dialogs.tsx";
@@ -73,7 +83,7 @@ type Pos = [number, number];
 type Extent = [number, number, number, number];
 type View = "picture" | "heights" | "relief" | "contours";
 type Tool = "select" | "peak" | "hollow" | "ridge" | "valley" | "cliff" | "zone";
-type ZoneKind = "highland" | "lowland" | "plain" | "marsh";
+type ZoneKind = "highland" | "hills" | "lowland" | "plain" | "marsh";
 type Tab = "hints" | "build";
 
 const TOOLS: { id: Tool; label: string; key: string; tip: string; icon: typeof Mountain }[] = [
@@ -105,7 +115,7 @@ const TOOLS: { id: Tool; label: string; key: string; tip: string; icon: typeof M
     id: "zone",
     label: "Zone",
     key: "Z",
-    tip: "Zone: highland, lowland, plain or marsh",
+    tip: "Zone: highland, hills, lowland, plain or marsh",
     icon: Pentagon,
   },
 ];
@@ -117,6 +127,7 @@ const VIEWS: { id: View; label: string; tip: string }[] = [
 ];
 const ZONE_KINDS_DRAWN: { id: ZoneKind; label: string }[] = [
   { id: "highland", label: "Highland" },
+  { id: "hills", label: "Hills" },
   { id: "lowland", label: "Lowland" },
   { id: "plain", label: "Plain" },
   { id: "marsh", label: "Marsh" },
@@ -138,6 +149,7 @@ const INK: Record<TerrainHintKind, string> = {
   hollow: "#2f6f9f",
   cliff: "#5b4636",
   highland: "#8a5a2b",
+  hills: "#9a7a35",
   lowland: "#5f8a4a",
   plain: "#8a8a3a",
   marsh: "#3f7a6a",
@@ -165,7 +177,16 @@ export default function TerrainHints(p: {
   water: { w: number; h: number; data: Uint8Array } | null;
   /** Look at the picture at once (Find hints), or open the hints the map keeps. */
   find: boolean;
-  onUse: (terrain: MapTerrain, hints: MapTerrainHint[], count: number) => void;
+  /**
+   * Use: the terrain and the hints, and the named peaks ticked to go on the map as markers (in a
+   * new layer, when one is given), all as one change.
+   */
+  onUse: (
+    terrain: MapTerrain,
+    hints: MapTerrainHint[],
+    count: number,
+    peaks: { markers: MapFeature[]; layer: MapLayer | null },
+  ) => void;
   /** Offline: the hints alone are kept, to build and use once back online. */
   onKeep: (hints: MapTerrainHint[]) => void;
   onCancel: () => void;
@@ -189,22 +210,15 @@ export default function TerrainHints(p: {
   }, []);
   const [step, setStep] = useState<Step>(() => ({
     hints: startHints,
-    settings: generated
-      ? {
-          seed: generated.seed,
-          rough: generated.rough,
-          sharp: generated.sharp,
-          erosion: generated.erosion,
-          detail: generated.detail as 1 | 2 | 3,
-          carve: generated.carve,
-          lakes: generated.lakes,
-        }
-      : DEFAULT_SETTINGS,
+    settings: settingsOf(map),
   }));
   const past = useRef<Step[]>([]);
   const future = useRef<Step[]>([]);
   const [, bump] = useState(0);
   const { hints, settings } = step;
+  /** The step now, for work that ends after an await. */
+  const stepRef = useRef(step);
+  stepRef.current = step;
   /** One change, one step to undo. */
   const commit = (next: Partial<Step>) => {
     past.current.push(step);
@@ -353,11 +367,16 @@ export default function TerrainHints(p: {
 
   const [view, setView] = useState<View>(generated ? "relief" : "picture");
   const [showHints, setShowHints] = useState(true);
+  /** Peak names on the preview: they can cover the picture's own lettering (stage 40). */
+  const [showNames, setShowNames] = useState(true);
   const [strength, setStrength] = useState(85);
   const [tool, setTool] = useState<Tool>("select");
   const [zoneKind, setZoneKind] = useState<ZoneKind>("highland");
   const [drawing, setDrawing] = useState<Pos[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  /** The selected peak's name when its field was entered, to know whether it was changed. */
+  const nameStart = useRef<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [cursor, setCursor] = useState<Pos | null>(null);
   const [zoom, setZoom] = useState<{ k: number; cx: number; cy: number }>({
@@ -603,11 +622,46 @@ export default function TerrainHints(p: {
     switch (h.kind) {
       case "lake":
       case "highland":
+      case "hills":
       case "lowland":
       case "plain":
       case "marsh": {
         if (pts.length < 3) break;
         path(true);
+        if (h.kind === "hills") {
+          // A dotted outline filled with faint arcs, as the picture draws hills.
+          if (!faint) {
+            ctx.save();
+            ctx.clip();
+            ctx.globalAlpha *= 0.55;
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([]);
+            let x0 = Infinity;
+            let y0 = Infinity;
+            let x1 = -Infinity;
+            let y1 = -Infinity;
+            for (const q of pts) {
+              x0 = Math.min(x0, q[0]);
+              y0 = Math.min(y0, q[1]);
+              x1 = Math.max(x1, q[0]);
+              y1 = Math.max(y1, q[1]);
+            }
+            for (let y = y0 + 9; y < y1; y += 12) {
+              for (let x = x0 + ((((y - y0) / 12) | 0) % 2) * 8; x < x1; x += 16) {
+                ctx.beginPath();
+                ctx.moveTo(x + 2, y);
+                ctx.quadraticCurveTo(x + 8, y - 6, x + 14, y);
+                ctx.stroke();
+              }
+            }
+            ctx.restore();
+          }
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([2, 3]);
+          path(true);
+          ctx.stroke();
+          break;
+        }
         ctx.globalAlpha *= faint ? 0.12 : h.kind === "lake" ? 0.5 : 0.18;
         ctx.fill();
         ctx.globalAlpha = (waiting ? 0.6 : 1) * (faint ? 0.75 : 1);
@@ -687,7 +741,8 @@ export default function TerrainHints(p: {
         ctx.setLineDash([]);
         ctx.stroke();
         ctx.font = "600 11px system-ui, sans-serif";
-        const text = heightWords(heightOf(h), topH);
+        const words = heightWords(heightOf(h), topH);
+        const text = showNames && h.kind === "peak" && h.name ? `${h.name} · ${words}` : words;
         const tw = ctx.measureText(text).width;
         ctx.fillStyle = "rgba(35,32,27,0.78)";
         ctx.fillRect(x - tw / 2 - 4, y - 26, tw + 8, 15);
@@ -824,6 +879,7 @@ export default function TerrainHints(p: {
       ...(kind === "ridge" ? { h: 0.7 } : {}),
       ...(kind === "cliff" ? { h: 0.12 } : {}),
       ...(kind === "highland" ? { h: 0.45, h2: 0.75 } : {}),
+      ...(kind === "hills" ? { h: 0.15, h2: 0.35 } : {}),
       ...(kind === "lowland" ? { h: 0.08 } : {}),
       ...(kind === "plain" ? { h: 0.16 } : {}),
       ...(["valley", "marsh"].includes(kind) ? {} : { strength: 0.7 }),
@@ -1006,6 +1062,55 @@ export default function TerrainHints(p: {
     );
   const likelyCount = waiting.filter((x) => (x.conf ?? 0) >= 0.5).length;
 
+  // ---- Names in the lettering (stage 40) ---------------------------------------------------------
+
+  /** Whether the project's AI can read the picture: a model chosen, and one that reads pictures. */
+  const [aiReady, setAiReady] = useState<{ ready: boolean; pictures: boolean | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    projectWork()
+      .api.readNamesReady(map.id)
+      .then(
+        (r) => live && setAiReady(r),
+        () => live && setAiReady(null),
+      );
+    return () => {
+      live = false;
+    };
+  }, [map.id, online]);
+  const [namesRead, setNamesRead] = useState<{
+    state: "idle" | "busy" | "done" | "failed";
+    note?: string;
+  }>({ state: "idle" });
+  const canRead = online && !!aiReady?.ready && aiReady.pictures !== false;
+  const readNames = async () => {
+    if (!canRead || namesRead.state === "busy") return;
+    setNamesRead({ state: "busy" });
+    try {
+      const r = await projectWork().api.readNames(map.id, picture.path);
+      const now = stepRef.current;
+      const read = namesFromLettering(now.hints, r.names, ext);
+      past.current.push(now);
+      future.current = [];
+      setStep({ ...now, hints: read.hints });
+      setNamesRead({ state: "done", note: namesNote(read) });
+      setOpen((o) => new Set(o).add("peak"));
+    } catch (e) {
+      setNamesRead({
+        state: "failed",
+        note: e instanceof ApiFailure ? e.message : "The lettering could not be read.",
+      });
+    }
+  };
+
+  // ---- Peak names on your map (stage 40) ----------------------------------------------------------
+
+  const namedOff = namedWithoutMarker(hints);
+  const anyNamed = hints.some((h) => h.kind === "peak" && h.state === "accepted" && !!h.name);
+  /** The named peaks ticked to go on the map at Use: none, until he ticks them (decision 2). */
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [peakLayer, setPeakLayer] = useState<string>(map.layers[0]?.id ?? "new");
+
   // ---- Use ---------------------------------------------------------------------------------------
 
   const [saving, setSaving] = useState<string | null>(null);
@@ -1026,32 +1131,21 @@ export default function TerrainHints(p: {
         settings,
         width: Math.min(2048, naturalW),
       });
+      // The ticked named peaks become markers that hold them, in the layer chosen.
+      const ticks = new Set([...ticked].filter((id) => namedOff.some((h) => h.id === id)));
+      const layer: MapLayer | null =
+        ticks.size && !map.layers.some((l) => l.id === peakLayer)
+          ? { id: newItemId(), name: "Peaks", visible: true, color: INK.peak }
+          : null;
+      const placed = ticks.size
+        ? peakMarkers(hints, ticks, layer ?? peakLayer)
+        : { hints, markers: [] };
+      // The hints as a build uses them once the markers hold their peaks, names as kept.
+      const used = placed.hints.map((h) => (h.name ? { ...h, name: h.name.trim() } : h));
       setSaving("Saving it in the library…");
-      const base = (map.title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "map").toLowerCase();
-      const file = new File(
-        [image.png as BlobPart],
-        `${base.replace(/\s+/g, "-")}-heights-generated.png`,
-        {
-          type: "image/png",
-        },
-      );
-      const { path } = await work.api.upload(file);
-      const high = image.high > 0 ? image.high : 1;
-      const terrain: MapTerrain = {
-        image: path,
-        seaLevel: Math.round(image.seaLevel * 1000) / 1000,
-        ...(topH
-          ? {
-              range: [Math.round((image.low / high) * topH.value), Math.round(topH.value)] as [
-                number,
-                number,
-              ],
-              rangeUnit: topH.unit,
-            }
-          : {}),
-        generated: { from: "hints", ...settings, hints: hintsHash(forStore(hints)) },
-      };
-      p.onUse(terrain, forStore(hints), accepted.length);
+      const { path } = await work.api.upload(heightsFile(map.title, image.png));
+      const terrain = terrainOf(image, path, settings, used, topH);
+      p.onUse(terrain, forStore(used), accepted.length, { markers: placed.markers, layer });
     } catch {
       setSaving(null);
       setFailed("The height map could not be saved. Try again when the connection is steady.");
@@ -1109,6 +1203,19 @@ export default function TerrainHints(p: {
     if (key === "h") {
       done();
       return setShowHints(!showHints);
+    }
+    if (key === "l" && !e.shiftKey) {
+      done();
+      return setShowNames(!showNames);
+    }
+    if (e.key === "F2" && sel?.kind === "peak") {
+      done();
+      if (tab !== "hints") setTab("hints");
+      setTimeout(() => {
+        nameField.current?.focus();
+        nameField.current?.select();
+      });
+      return;
     }
     if (key === "b") {
       done();
@@ -1210,6 +1317,16 @@ export default function TerrainHints(p: {
       checkList.push({
         tone: checks.lakesHeld === checks.lakes ? "good" : "warn",
         text: `Lakes hold water: ${checks.lakesHeld}/${checks.lakes}`,
+      });
+    }
+    if (checks.cliffs) {
+      const ok = checks.cliffsStand === checks.cliffs;
+      checkList.push({
+        tone: ok ? "good" : "warn",
+        text: `Cliffs stand: ${checks.cliffsStand}/${checks.cliffs}`,
+        advice: ok
+          ? "The step is there along each cliff's whole length."
+          : "A river or a peak pulls against a cliff.",
       });
     }
     if (checks.peaksAsked) {
@@ -1334,7 +1451,7 @@ export default function TerrainHints(p: {
           tabIndex={0}
           role="application"
           aria-roledescription="hint editor"
-          aria-label={`The map with its terrain hints. Tools: V select, P peak, O hollow, R ridge, Y valley, C cliff, Z zone. N goes to the next suggestion; A accepts it, X rejects it.${sel ? ` Selected: ${hintName(sel, topH, kpu)}, ${sel.state === "waiting" ? "waiting" : sel.state === "accepted" ? "in use" : "rejected"}.` : ""}`}
+          aria-label={`The map with its terrain hints. Tools: V select, P peak, O hollow, R ridge, Y valley, C cliff, Z zone. N goes to the next suggestion; A accepts it, X rejects it. L shows or hides peak names; F2 names the selected peak.${sel ? ` Selected: ${hintName(sel, topH, kpu)}, ${sel.state === "waiting" ? "waiting" : sel.state === "accepted" ? "in use" : "rejected"}.` : ""}`}
           className={`is-${tool}`}
           style={{ width: canvasSize.w, height: canvasSize.h }}
           onPointerDown={down}
@@ -1367,6 +1484,11 @@ export default function TerrainHints(p: {
               Rivers drain {checks.drain}/{checks.rivers}
             </span>
           )}
+          {checks && checks.cliffs > 0 && (
+            <span className={checks.cliffsStand === checks.cliffs ? "is-good" : "is-warn"}>
+              Cliffs stand {checks.cliffsStand}/{checks.cliffs}
+            </span>
+          )}
           {stale && <span className="is-warn">Hints changed</span>}
           {building && <span>Building…</span>}
         </div>
@@ -1375,10 +1497,10 @@ export default function TerrainHints(p: {
             {banner}
           </p>
         )}
-        {(finding || saving) && (
+        {(finding || saving || namesRead.state === "busy") && (
           <div className="hints-busy" role="status">
             <span />
-            <b>{saving ?? "Looking at the picture…"}</b>
+            <b>{saving ?? (finding ? "Looking at the picture…" : "Reading the lettering…")}</b>
           </div>
         )}
         <div className="hints-zoom">
@@ -1426,6 +1548,16 @@ export default function TerrainHints(p: {
             onClick={() => setShowHints(!showHints)}
           >
             Hints
+          </button>
+        </Tip>
+        <Tip label="Peak names on the preview" keys="L">
+          <button
+            type="button"
+            className="hints-chip"
+            aria-pressed={showNames}
+            onClick={() => setShowNames(!showNames)}
+          >
+            Names
           </button>
         </Tip>
         {!phone && (
@@ -1494,15 +1626,87 @@ export default function TerrainHints(p: {
             : "rejected"}
       </p>
       <p>{reasonOf(sel)}</p>
+      {sel.kind === "peak" && (
+        <label className="hints-name">
+          <span>Name</span>
+          <input
+            ref={nameField}
+            value={sel.name ?? ""}
+            placeholder="No name"
+            aria-label="Name of the peak"
+            maxLength={80}
+            readOnly={sel.by.startsWith("feature:")}
+            onFocus={() => {
+              // The typing is one step to undo, taken when the field is entered.
+              nameStart.current = sel.name ?? "";
+              past.current.push(step);
+              future.current = [];
+            }}
+            onChange={(e) => {
+              const next = { ...sel, touched: true } as Hint;
+              if (e.target.value.trim()) {
+                next.name = e.target.value;
+                next.named = "you";
+              } else {
+                delete next.name;
+                delete next.named;
+              }
+              live({ hints: hints.map((x) => (x.id === sel.id ? next : x)) });
+            }}
+            onBlur={() => {
+              const was = nameStart.current;
+              nameStart.current = null;
+              const now = sel.name?.trim() ?? "";
+              if (now === (was ?? "").trim()) {
+                // Nothing changed: no step to undo.
+                past.current.pop();
+                bump((n) => n + 1);
+              } else if (sel.name && sel.name !== now) {
+                live({
+                  hints: hints.map((x) => (x.id === sel.id ? { ...x, name: now } : x)),
+                });
+              }
+            }}
+            onKeyDown={(e) => {
+              // Enter or Esc leaves the field; Esc here does not close the dialog.
+              if (e.key === "Enter" || e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                canvas.current?.focus();
+              }
+            }}
+          />
+          <small>{nameSource(sel, namesRead.state === "done")}</small>
+        </label>
+      )}
       {["peak", "hollow", "ridge", "lowland", "plain"].includes(sel.kind) &&
         heightSlider(sel, "Height", "h", heightOf(sel))}
-      {sel.kind === "highland" && (
+      {(sel.kind === "highland" || sel.kind === "hills") && (
         <>
           {heightSlider(sel, "From", "h", heightOf(sel))}
-          {heightSlider(sel, "To", "h2", Math.max(heightOf(sel), 0.75))}
+          {heightSlider(
+            sel,
+            "To",
+            "h2",
+            Math.max(heightOf(sel), sel.kind === "hills" ? 0.35 : 0.75),
+          )}
         </>
       )}
-      {sel.kind === "cliff" && heightSlider(sel, "Height of the step", "h", 0.12)}
+      {sel.kind === "cliff" && (
+        <label className="hints-slider">
+          <span>Height of the step</span>
+          <input
+            type="range"
+            min={0.02}
+            max={0.4}
+            step={0.01}
+            aria-label="Height of the step"
+            value={sel.h ?? 0.12}
+            onChange={(e) => change(sel.id, { h: Number(e.target.value) })}
+          />
+          <small>{stepWords(sel.h ?? 0.12)}</small>
+        </label>
+      )}
       {(sel.kind === "cliff" || sel.kind === "river" || sel.kind === "valley") && (
         <label className="hints-check">
           <input
@@ -1563,6 +1767,7 @@ export default function TerrainHints(p: {
     const list = hints.filter((h) => h.kind === k.kind);
     const used = list.filter((h) => h.state === "accepted").length;
     const wait = list.filter((h) => h.state === "waiting").length;
+    const named = k.kind === "peak" ? list.filter((h) => h.name).length : 0;
     const isOpen = open.has(k.kind);
     return (
       <li key={k.kind} className="hints-kind">
@@ -1587,6 +1792,7 @@ export default function TerrainHints(p: {
             <strong>{k.name}</strong>
             <span className="muted">
               {used} of {list.length} used{wait ? ` · ${wait} waiting` : ""}
+              {named ? ` · ${named} named` : ""}
             </span>
           </button>
           <span className="hints-yesno">
@@ -1712,7 +1918,68 @@ export default function TerrainHints(p: {
           </button>
         </Tip>
       </p>
-      <ul className="hints-kinds">{kindRows}</ul>
+      <div
+        className="hints-notused hints-lettering"
+        role="group"
+        aria-label="Names in the lettering"
+      >
+        <h4>Names in the lettering</h4>
+        {namesRead.note ? (
+          <p className="muted" role="status">
+            {namesRead.note}
+          </p>
+        ) : (
+          <p className="muted">
+            Peaks are found from the symbols. Their names are painted as lettering, which Frontier
+            can ask your project's AI to read. The picture is sent to it once.
+          </p>
+        )}
+        <p className="hints-acts">
+          <button
+            type="button"
+            aria-disabled={!canRead || namesRead.state === "busy" || undefined}
+            onClick={() => void readNames()}
+          >
+            {namesRead.state === "busy"
+              ? "Reading the lettering…"
+              : namesRead.state === "done"
+                ? "Read names again"
+                : "Read names"}
+          </button>
+          <small className="muted">
+            {!online
+              ? "Needs a connection."
+              : canRead
+                ? "Uses your project's AI, once."
+                : "Reading the lettering needs the project's AI with a model that reads pictures. Set one up in Settings › AI."}
+          </small>
+        </p>
+      </div>
+      <ul className="hints-kinds">
+        {kindRows}
+        {foundNote && !hints.some((h) => h.kind === "cliff") && (
+          <li className="hints-kind is-quiet">
+            <div className="hints-kind-row">
+              <span className="hints-expand">
+                <span className="hints-swatch" style={{ background: INK.cliff }} aria-hidden />
+                <strong>Cliffs</strong>
+                <span className="muted">none found · draw one with C</span>
+              </span>
+            </div>
+          </li>
+        )}
+        {foundNote && !hints.some((h) => h.kind === "hills") && (
+          <li className="hints-kind is-quiet">
+            <div className="hints-kind-row">
+              <span className="hints-expand">
+                <span className="hints-swatch" style={{ background: INK.hills }} aria-hidden />
+                <strong>Hills</strong>
+                <span className="muted">none found in the picture</span>
+              </span>
+            </div>
+          </li>
+        )}
+      </ul>
       {hints.length === 0 && !finding && (
         <p className="muted">
           No hints yet. Find hints looks at the picture; the tools above the map draw your own.
@@ -1878,7 +2145,9 @@ export default function TerrainHints(p: {
         {checks && (
           <span className="muted">
             Built in {(checks.ms / 1000).toFixed(2)} s from {plural(accepted.length, "hint")} ·{" "}
-            {built!.value.w} × {built!.value.h} working grid
+            {built!.value.solve === "thin-plate"
+              ? "mountains rounded (thin-plate)"
+              : "the quick smooth fill (Draft)"}
           </span>
         )}
       </p>
@@ -1890,6 +2159,57 @@ export default function TerrainHints(p: {
           </li>
         ))}
       </ul>
+      <div
+        className="hints-notused hints-peaknames"
+        role="group"
+        aria-label="Peak names on your map"
+      >
+        <h4>Peak names on your map</h4>
+        {!anyNamed ? (
+          <p className="muted">
+            No peak has a name. Name one on the Hints tab
+            {namesRead.state === "done" ? "." : ", or Read names."}
+          </p>
+        ) : namedOff.length === 0 ? (
+          <p className="muted">Every named peak is on your map.</p>
+        ) : (
+          <>
+            <p className="muted">
+              {namedOff.length === 1
+                ? "1 named peak is not on your map yet."
+                : `${namedOff.length} named peaks are not on your map yet.`}{" "}
+              Add them as markers when you use this height map: a marker then holds its peak, so
+              moving it moves the peak.
+            </p>
+            {namedOff.map((h) => (
+              <label key={h.id} className="hints-check">
+                <input
+                  type="checkbox"
+                  checked={ticked.has(h.id)}
+                  onChange={(e) => {
+                    const next = new Set(ticked);
+                    if (e.target.checked) next.add(h.id);
+                    else next.delete(h.id);
+                    setTicked(next);
+                  }}
+                />
+                ▲ {h.name} <span className="muted">· {heightWords(heightOf(h), topH)}</span>
+              </label>
+            ))}
+            <label className="hints-slider">
+              <span>In the layer</span>
+              <select value={peakLayer} onChange={(e) => setPeakLayer(e.target.value)}>
+                {map.layers.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+                <option value="new">Peaks (a new layer)</option>
+              </select>
+            </label>
+          </>
+        )}
+      </div>
       <p className="hints-acts">
         <button
           type="button"

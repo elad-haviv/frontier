@@ -60,6 +60,7 @@ export async function answerHints(
       sea: built.sea,
       water,
       checks: built.checks,
+      solve: built.solve,
     };
     return { value, transfer: [built.heights.buffer, built.sea.buffer, water.buffer] };
   }
@@ -74,6 +75,8 @@ export async function answerHints(
     seaLevel: image.seaLevel,
     low: image.low,
     high: image.high,
+    checks: built.checks,
+    solve: built.solve,
   };
   return { value, transfer: [png.buffer] };
 }

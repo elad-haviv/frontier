@@ -2,10 +2,13 @@
  * The pinned entries ("Working on"), shared by every place that shows or changes them: the left
  * bar, Home, and the pin button on an entry. One copy for the page, loaded once and kept in step
  * with the server's answer to each change.
+ *
+ * A pinned map (stage 39) is in the same list, its file as its path and its id in `map`: pinned
+ * from the Maps page, it shows in Working on with the entries.
  */
 import { onProjectChange } from "../project.ts";
 import { useSyncExternalStore } from "react";
-import type { PinsResponse } from "@frontier/schema";
+import { mapIdOf, type PinsResponse } from "@frontier/schema";
 import { api } from "../api.ts";
 import { projectWork } from "../projectWork.ts";
 import { connection } from "../sync/connection.ts";
@@ -62,7 +65,16 @@ export async function togglePin(path: string): Promise<boolean | null> {
     await loadPins();
     if (!work.open()) return null;
     const on = pins.some((p) => p.path === path);
-    const r = on ? await work.api.unpin(path) : await work.api.pin(path);
+    // A map's pin is named by the map's id.
+    const map = mapIdOf(path);
+    const r =
+      map !== null
+        ? on
+          ? await work.api.unpinMap(map)
+          : await work.api.pinMap(map)
+        : on
+          ? await work.api.unpin(path)
+          : await work.api.pin(path);
     if (work.open()) set(r.pins);
     return !on;
   } finally {
@@ -79,6 +91,29 @@ onProjectChange(() => {
   for (const fn of listeners) fn();
   if (listeners.size > 0) void loadPins();
 });
+
+/** The ids of the pinned maps, in the order of the pins. */
+export function pinnedMaps(list: readonly Pin[]): string[] {
+  return list.flatMap((p) => (p.map ? [p.map] : []));
+}
+
+/**
+ * Pins several maps, or unpins them (stage 39), one after another, by what the server has now. The
+ * list shown follows each answer. Rejects at the first that fails, such as one past the limit;
+ * those before it stay as they were changed.
+ */
+export async function pinMaps(ids: string[], on: boolean): Promise<void> {
+  const work = projectWork();
+  await loadPins();
+  if (!work.open()) return;
+  for (const id of ids) {
+    const now = pins.some((p) => p.map === id);
+    if (now === on) continue;
+    const r = on ? await work.api.pinMap(id) : await work.api.unpinMap(id);
+    if (!work.open()) return;
+    set(r.pins);
+  }
+}
 
 export async function reorderPins(paths: string[]): Promise<void> {
   const work = projectWork();

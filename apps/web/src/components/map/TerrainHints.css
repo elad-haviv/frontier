@@ -538,3 +538,39 @@
     justify-content: center;
   }
 }
+
+/* Stage 40: a peak's name, the names read from the lettering, and the peaks put on the map. */
+.hints-name {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hints-name input {
+  min-width: 0;
+}
+.hints-name input[readonly] {
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+}
+.hints-kind-row .hints-name {
+  display: inline;
+  font-style: italic;
+}
+.hints-lettering .hints-acts,
+.hints-peaknames .hints-slider {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.hints-peaknames .hints-check {
+  min-height: 2rem;
+}
+.hints-kind.is-quiet {
+  opacity: 0.75;
+}
+@media (max-width: 47.99rem) {
+  .hints-name input {
+    min-height: 44px;
+  }
+}

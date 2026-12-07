@@ -153,6 +153,7 @@ export function MenuItem({
   disabledReason,
   checked,
   textValue,
+  note,
 }: {
   children: ReactNode;
   onSelect: () => void;
@@ -167,6 +168,8 @@ export function MenuItem({
   checked?: boolean;
   /** What typing a letter matches, when the item's own words are more than its name. */
   textValue?: string;
+  /** A short hint beside the item, in place of its keys, such as what it is for. */
+  note?: string | undefined;
 }) {
   return (
     <Dropdown.Item
@@ -180,6 +183,8 @@ export function MenuItem({
       <span>{children}</span>
       {disabled && disabledReason ? (
         <span className="ui-menu-note">{disabledReason}</span>
+      ) : note ? (
+        <span className="ui-menu-note is-hint">{note}</span>
       ) : (
         keys && <kbd className="ui-menu-keys">{keys}</kbd>
       )}
