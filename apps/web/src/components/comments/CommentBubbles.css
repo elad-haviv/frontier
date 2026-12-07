@@ -49,3 +49,36 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+
+/* With little room beside the text a comment is a small round marker (stage 46); its words show
+   in a card over the text while it is pointed at or has the focus. */
+.comment-bubble.is-marker {
+  right: auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+.comment-bubble.is-marker .ui-icon {
+  margin-top: 0;
+}
+.comment-bubble.is-marker .comment-bubble-text {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 15rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px 2px 10px 10px;
+  background: var(--paper-raised);
+  box-shadow: 0 8px 24px rgba(20, 16, 10, 0.2);
+  color: var(--ink);
+  z-index: 3;
+}
+.comment-bubble.is-marker:hover .comment-bubble-text,
+.comment-bubble.is-marker:focus-visible .comment-bubble-text {
+  display: block;
+}

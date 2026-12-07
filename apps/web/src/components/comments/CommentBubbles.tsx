@@ -15,6 +15,9 @@ export interface Bubble {
 /** The narrowest margin bubbles are shown in, and the widest they grow. */
 const NARROWEST = 150;
 const WIDEST = 256;
+/** Less room than a bubble needs, but enough for a small round marker (stage 46). */
+const MARKER = 28;
+const SMALLEST = MARKER + 8;
 /** Space kept between the column and the bubbles, and between two bubbles. */
 const GAP = 16;
 const BETWEEN = 6;
@@ -67,7 +70,7 @@ export function useMargin(
       const box = el.getBoundingClientRect();
       const areaBox = area.getBoundingClientRect();
       const room = areaBox.left + area.clientWidth - box.right - GAP * 2;
-      const width = room >= NARROWEST ? Math.min(WIDEST, room) : 0;
+      const width = room >= NARROWEST ? Math.min(WIDEST, room) : room >= SMALLEST ? MARKER : 0;
       const bubbles = width > 0 ? latest.current(box) : [];
       setState((s) =>
         s.width === width && JSON.stringify(s.bubbles) === JSON.stringify(bubbles)
@@ -118,6 +121,8 @@ export function CommentBubbles({
     });
   }, [bubbles, width]);
   if (width === 0 || bubbles.length === 0) return null;
+  // Too narrow for a bubble: a marker beside its passage, which shows the comment on hover or focus.
+  const compact = width < NARROWEST;
   return (
     <div
       ref={box}
@@ -130,14 +135,17 @@ export function CommentBubbles({
         <button
           key={b.id}
           type="button"
-          className={`comment-bubble${b.for === "ai" ? " is-ai" : ""}`}
+          className={`comment-bubble${b.for === "ai" ? " is-ai" : ""}${compact ? " is-marker" : ""}`}
           style={{ top: b.top }}
           data-id={b.id}
-          title="Open this comment"
+          title={compact ? undefined : "Open this comment"}
+          aria-label={compact ? `Comment: ${b.text}` : undefined}
           onClick={() => onOpen(b.id)}
         >
           <Icon icon={b.for === "ai" ? Sparkles : MessageSquare} size="sm" />
-          <span className="comment-bubble-text">{b.text}</span>
+          <span className="comment-bubble-text" aria-hidden={compact || undefined}>
+            {b.text}
+          </span>
           {b.for === "ai" && <span className="sr-only"> (for the AI)</span>}
         </button>
       ))}

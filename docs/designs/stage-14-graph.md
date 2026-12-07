@@ -570,9 +570,9 @@ outgrows the simple form.
 - **Timed CI budgets:** settle and frame times under CPU throttling, with test hooks; today a hand check
   on an iPhone.
 - **Arrow keys** that move the selection to the neighbour in that direction.
-- **A Selected side-bar tab** and a phone Details sheet with links out and in.
-- **Dragging a node** to pull its neighbours about.
-- **Search dimming:** nodes matching a search drawn full, the rest dimmed.
+- ~~**A Selected side-bar tab** and a phone Details sheet with links out and in.~~ Built in stage 45.
+- ~~**Dragging a node** to pull its neighbours about.~~ Built in stage 45.
+- ~~**Search dimming:** nodes matching a search drawn full, the rest dimmed.~~ Built in stage 45.
 - **More fields in the response:** an edge's link count, a node's neighbour count, a version.
 - **The filters of 14c,** if 14c is not built: type, orphans, top-level notes, remembered.
 
