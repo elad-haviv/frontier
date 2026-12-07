@@ -268,6 +268,8 @@ describe("the feature a request is for", () => {
     expect(featureOf("/api/characters/say")).toBe("Talking with a character");
     expect(featureOf("/api/p/alpha/pictures?entry=a.md")).toBe("Pictures for entries");
     expect(featureOf("/api/maps/m/discover")).toBe("Exploring the map");
+    expect(featureOf("/api/maps/m/read-names")).toBe("Reading the lettering");
+    expect(needsAiKeys("/api/maps/m/read-names")).toBe(true);
     expect(featureOf("/api/maps/m/discoveries/d/art")).toBe("Concept art");
     expect(featureOf("/api/comments/c/work")).toBe("Work on it");
     expect(featureOf("/api/proposals/job")).toBe("Proposing fields");

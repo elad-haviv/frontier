@@ -434,6 +434,24 @@ const ai = createServer((req, res) => {
       return;
     }
     const asked = JSON.parse(raw);
+    // A picture sent with the question (stage 40): the lettering of a map, "read" in the places
+    // the Terrain hints fixture (fixtures/make-infer-heights.mjs) has a peak, hills and a lake.
+    if (Array.isArray(asked.messages[1].content)) {
+      const names = {
+        names: [
+          { text: "Mt. Corran", x: 0.74, y: 0.28 },
+          { text: "The Grey Downs", x: 0.47, y: 0.62 },
+          { text: "Lough Ama", x: 0.7, y: 0.8 },
+        ],
+      };
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(names) } }],
+          usage: { prompt_tokens: 1500, completion_tokens: 60, cost: 0.02 },
+        }),
+      );
+      return;
+    }
     const user = asked.messages[1].content;
     // A model that spends its room thinking: the answer stops at the token limit, cut off.
     if (user.includes('"Truncated Point"')) {

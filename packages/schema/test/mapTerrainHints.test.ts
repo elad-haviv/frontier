@@ -119,6 +119,52 @@ describe("a map's terrain hints", () => {
     expect(read.ok && read.map.terrain?.generated).toEqual(generated);
   });
 
+  it("keeps a peak's name and where it came from, hills, and the solve a build used", () => {
+    const named: MapTerrainHint = { ...peak, name: "Mt. Corran", named: "lettering" };
+    const hills: MapTerrainHint = {
+      id: "h2l9s0qe",
+      kind: "hills",
+      points: [
+        [20, 10],
+        [30, 12],
+        [25, 20],
+      ],
+      h: 0.15,
+      h2: 0.35,
+      state: "accepted",
+      by: "found",
+      conf: 0.74,
+    };
+    const generated = {
+      from: "hints",
+      seed: 1,
+      rough: 0.5,
+      sharp: 0.55,
+      erosion: 0.45,
+      detail: 2,
+      carve: true,
+      lakes: true,
+      hints: "9e1c0000",
+      solve: "thin-plate",
+      coast: 1,
+      rivers: [2, 2],
+    } as const;
+    const map = withHints({ ...flat, terrain: { image: "maps/h.png", generated } } as MapFile, [
+      named,
+      hills,
+    ]);
+    const text = serialiseMap(map);
+    expect(text).toContain('"conf":0.88,"name":"Mt. Corran","named":"lettering"}');
+    const read = parseMap(text);
+    expect(read.ok && read.map.terrainHints).toEqual([named, hills]);
+    expect(read.ok && read.map.terrain?.generated).toEqual(generated);
+    // A name is at most 80 characters, and an empty one is no name.
+    expect(parseMap(JSON.stringify(withHints(flat, [{ ...peak, name: "x".repeat(81) }]))).ok).toBe(
+      false,
+    );
+    expect(parseMap(JSON.stringify(withHints(flat, [{ ...peak, name: "  " }]))).ok).toBe(false);
+  });
+
   it("refuses a hint of an unknown kind and two hints with one id", () => {
     const bad = { ...peak, kind: "volcano" };
     expect(parseMap(JSON.stringify(withHints(flat, [bad as never]))).ok).toBe(false);

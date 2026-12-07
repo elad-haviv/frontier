@@ -84,6 +84,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /marker-sets": "reader",
   "GET /maps/:id/discoveries": "writer",
   "GET /maps/:id/discoveries/:d/art": "writer",
+  "GET /maps/:id/read-names": "writer",
   "GET /chronicles": "reader",
   "GET /chronicles/:id": "reader",
 
@@ -194,6 +195,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /maps/:id/discover": "writer",
   "POST /maps/:id/discover/estimate": "writer",
   "POST /maps/:id/generate": "writer",
+  "POST /maps/:id/read-names": "writer",
   "POST /maps/:id/discoveries/:d/art": "writer",
   "POST /maps/:id/discoveries/:d/keep": "writer",
   "DELETE /maps/:id/discoveries/:d": "writer",

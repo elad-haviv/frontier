@@ -146,7 +146,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -219,6 +219,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/characters/.test(url)) return "Talking with a character";
   if (/\/art$/.test(url)) return "Concept art";
   if (/^\/api\/pictures/.test(url)) return "Pictures for entries";
+  if (/^\/api\/maps\/[^/]+\/read-names/.test(url)) return "Reading the lettering";
   if (/^\/api\/maps\//.test(url)) return "Exploring the map";
   if (/^\/api\/comments\//.test(url)) return "Work on it";
   if (/^\/api\/proposals/.test(url)) return "Proposing fields";
@@ -1182,6 +1183,14 @@ function projectCalls(slugOf: () => string) {
       }),
     generateFeatures: (map: string, ask: GenerateAsk) =>
       post<{ items: GeneratedFeature[] }>(`/maps/${map}/generate`, ask),
+    /** Whether a map picture's lettering can be read: a model chosen, and one that reads pictures. */
+    readNamesReady: (map: string) =>
+      call<{ ready: boolean; pictures: boolean | null }>(`/maps/${map}/read-names`),
+    /** The lettering of a map's picture, read by the project's AI (stage 40). */
+    readNames: (map: string, image: string) =>
+      post<{ names: { text: string; x: number; y: number }[] }>(`/maps/${map}/read-names`, {
+        image,
+      }),
     discoveryArt: (map: string, id: string) =>
       post<{ discovery: Discovery }>(`/maps/${map}/discoveries/${id}/art`, {}),
     keepDiscovery: (map: string, id: string, folder: string) =>

@@ -221,3 +221,24 @@ new" outlines the changes in purple). Screens of today's app and of the mockup a
 - Names for ranges, lakes and seas from the lettering (they're read, then listed as not used).
 - Hiding a marker's label, so a lettered peak isn't printed twice.
 - Cliffs found in a real height map. This stage only reads the painted picture.
+
+## Built
+
+How the build differs from the plan above:
+
+- Detection and the solve live in `apps/web/src/map/terrainHints/` (with their tests there,
+  `cliffs.test.ts` and `page.test.ts`), where the stage 21 finder and builder are, not in
+  `packages/geo`.
+- A cliff is found from its backbone: the line the ticks hang from, with ticks on one side only.
+  Hachures drawn with no line joining them are not found; draw those with C.
+- A cliff lifts its high side rather than cutting a trench on its low side, so it reads as the
+  edge of higher ground. Near a cliff the build adds less detail and does no thermal settling,
+  which would wear the step away.
+- A marker or label holds its peak whatever it is called once the peak is tied to it (made at
+  Use, or kept tied before), so renaming "Mt. Corran" to "The Anvil" keeps the peak.
+- The refusal for a model that cannot read pictures uses the existing `ai_off` code, with the
+  wording of the design.
+- Thin-plate at Normal and Fine stayed within the time budget on the test pictures, so there is
+  no fallback to the quick fill on phones.
+- Out of date is worked out from the features as drawn at the map's year, as Find paths and the
+  Terrain dialog see them.

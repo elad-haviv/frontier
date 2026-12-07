@@ -17,6 +17,7 @@ import {
   type ChatMessage,
   type ChatRequest,
   type ChatResult,
+  type ImageInput,
   type ImageRequest,
   type ProviderAdapter,
   ProviderError,
@@ -46,6 +47,8 @@ export interface CompleteInput<T> {
   schema: AnswerSchema<T>;
   /** The entry the call is about, for the log. */
   entry?: string;
+  /** Pictures sent with the question, for a model that reads them. */
+  images?: ImageInput[];
   /** Overrides the model set for the task. A bare id is OpenRouter's. */
   model?: string;
   /**
@@ -209,6 +212,18 @@ export class AiProvider {
   /** Whether a model is chosen for a task. Whether this device has the key for it shows on use. */
   async modelChosen(task: AiTask): Promise<boolean> {
     return Boolean((await this.d.settings.current()).ai.models[task]);
+  }
+
+  /**
+   * Whether the model chosen for a task reads pictures, as its provider's list says: null when
+   * the list does not say, or no model is chosen.
+   */
+  async readsPictures(task: AiTask): Promise<boolean | null> {
+    const chosen = (await this.d.settings.current()).ai.models[task];
+    if (!chosen) return null;
+    const { provider, model } = splitModelId(chosen);
+    const listed = await this.catalog?.find(`${provider}:${model}`);
+    return listed?.abilities.imagesIn ?? null;
   }
 
   /** Says why a task cannot run for this request, if it cannot: no model, or no key on the device. */
@@ -410,7 +425,13 @@ export class AiProvider {
         t,
         {
           system: input.system,
-          messages: [{ role: "user", content: input.user }],
+          messages: [
+            {
+              role: "user",
+              content: input.user,
+              ...(input.images?.length ? { images: input.images } : {}),
+            },
+          ],
           schema: { name: input.schema.name, json: input.schema.json },
           maxTokens: input.maxTokens,
           reasoning: input.reasoning,

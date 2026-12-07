@@ -115,6 +115,14 @@ export const MapTerrain = z
         carve: z.boolean(),
         lakes: z.boolean(),
         hints: z.string().max(40),
+        /**
+         * The fill between the hints (stage 40): smooth curvature ("thin-plate") or smooth slope
+         * ("laplace"). Left out by builds before stage 40, which used the smooth slope.
+         */
+        solve: z.enum(["laplace", "thin-plate"]).optional(),
+        /** What the build's checks said, for the Layers row: the coast match and the rivers. */
+        coast: z.number().min(0).max(1).nullable().optional(),
+        rivers: z.tuple([z.number().int().min(0), z.number().int().min(0)]).optional(),
       })
       .passthrough()
       .optional(),
@@ -133,6 +141,7 @@ export const TERRAIN_HINT_KINDS = [
   "valley",
   "cliff",
   "highland",
+  "hills",
   "lowland",
   "plain",
   "marsh",
@@ -167,6 +176,13 @@ export const MapTerrainHint = z
     by: z.string().min(1).max(60),
     /** How sure the finding was, 0 to 1; only for found hints. */
     conf: z.number().min(0).max(1).optional(),
+    /**
+     * A peak's name, "Mt. Corran" (stage 40). A peak tied to a marker takes the marker's name, so
+     * none is kept for it.
+     */
+    name: z.string().trim().min(1).max(80).optional(),
+    /** Where the name came from: read from the picture's lettering, or typed by the owner. */
+    named: z.enum(["lettering", "you"]).optional(),
   })
   .passthrough();
 export type MapTerrainHint = z.infer<typeof MapTerrainHint>;
@@ -616,6 +632,8 @@ const ITEM_KEYS: Record<string, string[]> = {
     "state",
     "by",
     "conf",
+    "name",
+    "named",
   ],
 };
 
