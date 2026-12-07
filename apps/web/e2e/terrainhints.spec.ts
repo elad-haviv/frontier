@@ -1,16 +1,30 @@
 import { expect, type Page, test } from "./test.ts";
-import { bar, cleanUp, findPaths, open, upload } from "./pathsHelpers.ts";
-import { proj } from "./helpers.ts";
+import { bar, cleanUp, findPaths, onMap, open, upload } from "./pathsHelpers.ts";
+import { proj, setUpAi } from "./helpers.ts";
 
 /**
  * Height map from hints (stage 21): find hints in the fixture picture (an island with a river
  * and its tributary, a lake, a chain of mountain symbols, a marsh and a road; see
  * fixtures/make-infer-heights.mjs), review them, draw one, build, use, and Find paths reads it.
+ * Stage 40: the picture also has a hachured cliff and hill marks, and lettering the AI stand-in
+ * reads (see server.mjs); a named peak goes on the map as a marker that holds it.
  */
 
 type Stored = {
-  terrain?: { image: string; seaLevel?: number; generated?: { hints: string; seed: number } };
-  terrainHints?: { id: string; kind: string; state: string; by: string; points?: number[][] }[];
+  terrain?: {
+    image: string;
+    seaLevel?: number;
+    generated?: { hints: string; seed: number; solve?: string };
+  };
+  terrainHints?: {
+    id: string;
+    kind: string;
+    state: string;
+    by: string;
+    name?: string;
+    points?: number[][];
+  }[];
+  features: { id: string; kind: string; label?: string | null; at?: [number, number] }[];
 };
 const stored = (page: Page) =>
   page.evaluate(async () => {
@@ -189,5 +203,109 @@ test("on a phone: find hints, place a peak, build and use", async ({ page }, inf
   await expect.poll(async () => (await stored(page)).terrain?.generated?.seed).toBe(1);
   const hints = (await stored(page)).terrainHints!;
   expect(hints.some((h) => h.kind === "peak" && h.by === "you")).toBe(true);
+  await cleanUp(page, [id]);
+});
+
+test("finds a cliff and hills, reads and types peak names, puts a peak on the map, and builds again when its marker moves", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "The desktop workspace");
+  await page.goto(proj("/maps"));
+  await setUpAi(page, { extraction: "openrouter:sample/writer" });
+  const id = await makeMap(page, "Hints cliffs");
+  await open(page, id);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Terrain…" }).click();
+  await dialog(page).getByRole("button", { name: "Find hints" }).click();
+  const kinds = dialog(page).getByRole("list").first();
+  await expect(kinds.getByRole("button", { name: /^Rivers 2 of 2 used/ })).toBeVisible({
+    timeout: 20_000,
+  });
+
+  // The hachures are a cliff, waiting for a look; the hill marks are hills, in use.
+  await expect(
+    kinds.getByRole("button", { name: /^Cliffs 0 of 1 used · 1 waiting/ }),
+  ).toBeVisible();
+  await expect(kinds.getByRole("button", { name: /^Hills 1 of 1 used/ })).toBeVisible();
+  await kinds.getByRole("button", { name: /^Cliffs/ }).click();
+  await dialog(page)
+    .getByRole("button", { name: /^Use Cliff/ })
+    .click();
+  await expect(kinds.getByRole("button", { name: /^Cliffs 1 of 1 used$/ })).toBeVisible();
+
+  // Read names: the AI stand-in reads Mt. Corran beside the peak of the mountain chain.
+  const lettering = dialog(page).getByRole("group", { name: "Names in the lettering" });
+  await expect(lettering.getByText("Uses your project's AI, once.")).toBeVisible();
+  await lettering.getByRole("button", { name: "Read names" }).click();
+  await expect(lettering.getByRole("status")).toContainText(
+    "is beside a peak and names it: Mt. Corran.",
+    { timeout: 20_000 },
+  );
+  await expect(kinds.getByRole("button", { name: /^Peaks.* · 1 named/ })).toBeVisible();
+
+  // A peak drawn by you, named with F2.
+  await dialog(page).getByRole("button", { name: "Peak", exact: true }).click();
+  const at = await onEditor(page, [300, 140]);
+  await page.mouse.click(at.x, at.y);
+  await expect(dialog(page).getByRole("region", { name: "The selected hint" })).toContainText(
+    "Drawn by you",
+  );
+  await page.keyboard.press("F2");
+  await expect(dialog(page).getByLabel("Name of the peak")).toBeFocused();
+  await page.keyboard.type("Grey Peak");
+  await page.keyboard.press("Enter");
+  await expect(kinds.getByRole("button", { name: /^Peaks.* · 2 named/ })).toBeVisible();
+
+  // Build: the cliff stands. Mt. Corran alone goes on the map as a marker.
+  await dialog(page).getByRole("tab", { name: "Build" }).click();
+  await dialog(page).getByRole("button", { name: "Build height map" }).click();
+  await expect(badges(page)).toContainText("Cliffs stand 1/1", { timeout: 20_000 });
+  const names = dialog(page).getByRole("group", { name: "Peak names on your map" });
+  await expect(names.getByRole("checkbox", { name: /Mt\. Corran/ })).not.toBeChecked();
+  await names.getByRole("checkbox", { name: /Mt\. Corran/ }).check();
+  await dialog(page).getByRole("button", { name: "Use this height map" }).click();
+  await expect(page.getByText(/and 1 peak added as markers/)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(async () => (await stored(page)).terrain?.generated?.solve).toBe("thin-plate");
+  const map = await stored(page);
+  const marker = map.features.find((f) => f.kind === "marker" && f.label === "Mt. Corran")!;
+  expect(marker).toBeTruthy();
+  expect(map.terrainHints!.find((h) => h.by === `feature:${marker.id}`)?.kind).toBe("peak");
+  expect(map.terrainHints!.find((h) => h.name === "Grey Peak")?.state).toBe("accepted");
+  expect(map.terrainHints!.find((h) => h.kind === "cliff")?.state).toBe("accepted");
+  const chip = page.getByRole("group", { name: "Terrain" });
+  await expect(chip).toContainText("Terrain · from hints");
+
+  // Moving the marker moves its peak: the height map is out of date, with one toast.
+  // Selected first: its panel opens beside the map, which moves the map.
+  const first = await onMap(page, marker.at!);
+  await page.mouse.click(first.x, first.y);
+  await expect(page.getByRole("tab", { name: /^Edit feat/ })).toBeVisible();
+  await page.waitForTimeout(300);
+  const from = await onMap(page, marker.at!);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(chip).toContainText("Terrain · out of date");
+  await expect(
+    page.getByText("“Mt. Corran” holds a peak: the height map is now out of date."),
+  ).toBeVisible();
+  const was = (await stored(page)).terrain!.generated!.hints;
+
+  // The Layers row says why; Build again builds where it is.
+  const row = page.locator(".layer-terrain");
+  if (!(await row.isVisible()))
+    await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await expect(row).toContainText(
+    "Hints changed since it was built: you moved the marker “Mt. Corran”, which holds a peak.",
+  );
+  await row.getByRole("button", { name: "Build again" }).click();
+  await expect(page.getByText(/Height map built again from \d+ hints/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(chip).toContainText("Terrain · from hints");
+  await expect(row).toContainText(/from \d+ hints · coast \d+%/);
+  await expect.poll(async () => (await stored(page)).terrain?.generated?.hints).not.toBe(was);
   await cleanUp(page, [id]);
 });
