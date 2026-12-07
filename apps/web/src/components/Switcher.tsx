@@ -9,6 +9,7 @@ import { currentEntryPath } from "./shell/entryPath.ts";
 import { Problem } from "./ui/Problem.tsx";
 import "./Switcher.css";
 import { projectWork } from "../projectWork.ts";
+import { useCanWriteOrNot } from "./projectContext.ts";
 
 interface Row {
   path: string;
@@ -20,7 +21,7 @@ interface Row {
    * Where the row comes from: a name or the text of an entry (a search), or what the box shows
    * while empty: the way back, the dice, and the entries read or edited lately.
    */
-  kind: "name" | "text" | "back" | "random" | "recent" | "type";
+  kind: "name" | "text" | "note" | "back" | "random" | "recent" | "type";
   /** A small word after the name: "stub", or how a recent entry was last used. */
   tag?: string;
 }
@@ -37,6 +38,7 @@ export function Switcher({ onClose }: { onClose: () => void }) {
   const { pathname } = useLocation();
   const snapshot = useRecents();
   const roll = useRandom();
+  const canWrite = useCanWriteOrNot();
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Row[]>([]);
   const [at, setAt] = useState(0);
@@ -99,6 +101,11 @@ export function Switcher({ onClose }: { onClose: () => void }) {
         q.length >= 2 && !offline
           ? await work.api.search(q).catch(() => ({ results: [] }))
           : { results: [] };
+      // Stage 43: the person's own private notes (a writer's; a reader is refused and finds none).
+      const mine =
+        q.length >= 2 && !offline && canWrite
+          ? await work.api.searchNotes(q).catch(() => ({ results: [] }))
+          : { results: [] };
       if (!live) return;
       setUnreachable(lost);
       const stub = (words: number | undefined) =>
@@ -128,14 +135,20 @@ export function Switcher({ onClose }: { onClose: () => void }) {
         detail: `table of ${t.entries}`,
         kind: "type",
       }));
-      setFound([...byName, ...byType, ...byText]);
+      const byNotes: Row[] = mine.results.slice(0, 10).map((r) => ({
+        path: r.path,
+        name: r.title,
+        detail: r.snippet,
+        kind: "note",
+      }));
+      setFound([...byName, ...byType, ...byText, ...byNotes]);
       setAt(0);
     }, 100);
     return () => {
       live = false;
       window.clearTimeout(wait);
     };
-  }, [query, searching, attempt, offline]);
+  }, [query, searching, attempt, offline, canWrite]);
 
   const rows = searching ? found : idle;
 
@@ -148,10 +161,12 @@ export function Switcher({ onClose }: { onClose: () => void }) {
     onClose();
     if (row.kind === "random") void roll();
     else if (row.kind === "type") navigate(typeUrl(row.path));
+    else if (row.kind === "note") navigate(`${entryUrl(row.path)}?notes=1`);
     else navigate(entryUrl(row.path));
   }
 
   const firstText = rows.findIndex((r) => r.kind === "text");
+  const firstNote = rows.findIndex((r) => r.kind === "note");
   const firstRecent = rows.findIndex((r) => r.kind === "recent");
   const firstType = rows.findIndex((r) => r.kind === "type");
 
@@ -192,6 +207,7 @@ export function Switcher({ onClose }: { onClose: () => void }) {
             <li key={`${row.kind}|${row.path}|${row.name}`} role="option" aria-selected={i === at}>
               {i === firstType && <p className="switcher-label">Tables</p>}
               {i === firstText && <p className="switcher-label">In the text</p>}
+              {i === firstNote && <p className="switcher-label">In your private notes</p>}
               {i === firstRecent && <p className="switcher-label">Recent</p>}
               <button
                 type="button"
@@ -202,7 +218,9 @@ export function Switcher({ onClose }: { onClose: () => void }) {
                   {row.name}
                   {row.tag && <span className="switcher-tag">{row.tag}</span>}
                 </span>
-                <span className={`switcher-where${row.kind === "text" ? " is-snippet" : ""}`}>
+                <span
+                  className={`switcher-where${row.kind === "text" || row.kind === "note" ? " is-snippet" : ""}`}
+                >
                   {row.detail}
                 </span>
               </button>

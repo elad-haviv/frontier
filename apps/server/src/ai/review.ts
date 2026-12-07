@@ -12,6 +12,7 @@ import type { SearchIndex } from "../index/search.js";
 import type { SettingsStore } from "../state/settings.js";
 import { lookUp, plainForQuotes } from "./lore.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
+import { notesBlock } from "./writing.js";
 
 export const REVIEW_PROMPT_VERSION = 1;
 
@@ -351,6 +352,8 @@ export interface ReviewInput {
   /** What the author asked for specifically. */
   how?: string | undefined;
   signal?: AbortSignal | undefined;
+  /** Stage 43: the author's own private notes on the entry that the AI may read. */
+  notes?: string | undefined;
 }
 
 export interface ReviewedFinding {
@@ -472,6 +475,7 @@ export class EditReviewer {
         : "(none)",
       "",
       `The entry being edited: ${stem(input.path)}`,
+      ...notesBlock(input.notes),
       partial || partialEdits
         ? "Only the start of the entry and the changed passages are shown (a partial review)."
         : "",

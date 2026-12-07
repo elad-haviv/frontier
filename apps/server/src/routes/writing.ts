@@ -1,6 +1,6 @@
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { RouteApp } from "../projects/facade.js";
-import { VaultPath } from "@frontier/schema";
+import { roleAtLeast, VaultPath } from "@frontier/schema";
 import { isNote } from "@frontier/vault";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
@@ -77,6 +77,18 @@ export function whileAsked(reply: FastifyReply): AbortSignal {
   return stop.signal;
 }
 
+/** Stage 43: the asking person's own notes on the entry that the AI may read, if any. */
+async function notesForAi(
+  request: FastifyRequest,
+  s: Services,
+  path: string,
+): Promise<string | undefined> {
+  if (!request.person || !request.project || !roleAtLeast(request.project.role, "writer")) {
+    return undefined;
+  }
+  return (await s.notes.forAi(request.person.id, path)) || undefined;
+}
+
 export function writingRoutes(app: RouteApp, s: Services): void {
   /** A selected passage rewritten as asked. Nothing is saved: the editor puts it in the text. */
   app.post("/api/write/rewrite", async (request, reply) => {
@@ -85,7 +97,8 @@ export function writingRoutes(app: RouteApp, s: Services): void {
     // A note waiting in quarantine is never sent to the AI.
     const held = s.quarantine.aiMayRead(input.path);
     if (held !== null) throw new ApiError("not_allowed", held);
-    return { text: await s.writing.rewrite({ ...input, signal: whileAsked(reply) }) };
+    const notes = await notesForAi(request, s, input.path);
+    return { text: await s.writing.rewrite({ ...input, notes, signal: whileAsked(reply) }) };
   });
 
   /** An opinion of the entry in the editor: of its unsaved changes, or of the whole. Advice only. */
@@ -94,7 +107,8 @@ export function writingRoutes(app: RouteApp, s: Services): void {
     if (!isNote(input.path)) throw new ApiError("invalid", "Only an entry can be reviewed.");
     const held = s.quarantine.aiMayRead(input.path);
     if (held !== null) throw new ApiError("not_allowed", held);
-    const result = await s.review.review({ ...input, signal: whileAsked(reply) });
+    const notes = await notesForAi(request, s, input.path);
+    const result = await s.review.review({ ...input, notes, signal: whileAsked(reply) });
     // Kept, so leaving the page loses nothing; the answer carries the saved review's id.
     return s.consults.add({
       path: input.path,

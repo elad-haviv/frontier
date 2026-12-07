@@ -46,6 +46,7 @@ import { KeepGoingHistory } from "../keepGoing/history.js";
 import { PinStore } from "../keepGoing/pins.js";
 import { KeepGoing } from "../keepGoing/service.js";
 import { CommentStore } from "../comments/store.js";
+import { PrivateNoteStore } from "../notes/store.js";
 import { ConsultStore } from "../consults/store.js";
 import { Discoverer } from "../ai/discover.js";
 import { CharacterTalk } from "../ai/characters.js";
@@ -122,6 +123,8 @@ export interface Services {
   /** Pictures made for entries, kept as each person's tries until one is inserted. */
   pictures: EntryPictures;
   comments: CommentStore;
+  /** Stage 43: each person's private notes on entries. */
+  notes: PrivateNoteStore;
   consults: ConsultStore;
   backup: Backup;
   search: SearchIndex;
@@ -363,6 +366,7 @@ export async function buildServices(
     onChange: (path) => status.commentsChanged(path),
   });
   await comments.load();
+  const notes = new PrivateNoteStore(stateDir, files);
   const consults = new ConsultStore(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
   const characters = new CharacterTalk({
@@ -602,6 +606,7 @@ export async function buildServices(
     talks,
     pictures,
     comments,
+    notes,
     consults,
     async bringUp() {
       brought ??= (async () => {
@@ -680,6 +685,7 @@ export async function buildServices(
       await drafts.noteRenamed(from, to);
       await proposals.renamed(from, to);
       await comments.renamed(from, to);
+      await notes.renamed(from, to);
       await consults.renamed(from, to);
       await pins.renamed(from, to);
     },
