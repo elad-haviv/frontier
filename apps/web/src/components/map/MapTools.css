@@ -236,11 +236,20 @@
   .map-snap .ui-icon-button-label {
     display: none;
   }
+  /* A phone's map is short: the words on one small line, the controls on one row under them. */
   .map-options:not(.map-draw-hint) {
     top: auto;
     bottom: 0.6rem;
     flex-wrap: wrap;
-    width: auto;
+    justify-content: center;
+    gap: 0.25rem 0.5rem;
+    width: max-content;
+    padding: 0.3rem 0.6rem;
+  }
+  .map-options:not(.map-draw-hint) .map-options-caption {
+    flex-basis: 100%;
+    font-size: 0.8rem;
+    text-align: center;
   }
 }
 @media (max-width: 47.99rem) {
