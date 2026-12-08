@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "./test.ts";
 import { proj } from "./helpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * What the Find paths, joins and Terrain browser tests share: a map made of the fixture picture
@@ -193,7 +194,7 @@ export const status = (page: Page) => bar(page).getByRole("status");
 
 /** Chooses Find paths and a kind, and waits until the map has been looked at. */
 export async function findPaths(page: Page, kind: "River" | "Route" | "Trace") {
-  await page.getByRole("button", { name: "Find paths" }).click();
+  await pickTool(page, "Find paths");
   await bar(page).getByRole("button", { name: kind, exact: true }).click();
   await expect(bar(page)).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
 }

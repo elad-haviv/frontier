@@ -783,6 +783,31 @@ keys.register(
     label: "Turn the map to the typed angle",
     handledBy: "the Turn panel",
   },
+  // Stage 49: a selected label, in its frame on the map.
+  {
+    id: "map.labelTurn",
+    keys: ["[", "]"],
+    scope: "map",
+    label: "Turn the selected label a degree (with Shift, 15°)",
+    when: "editing",
+    handledBy: "the label's frame",
+  },
+  {
+    id: "map.labelSize",
+    keys: ["+", "-"],
+    scope: "map",
+    label: "Make the selected label's words bigger or smaller",
+    when: "editing",
+    handledBy: "the label's frame",
+  },
+  {
+    id: "map.labelWords",
+    keys: ["Enter"],
+    scope: "map",
+    label: "Type the selected label's words",
+    when: "editing",
+    handledBy: "the label's frame",
+  },
 
   // The list of maps
   { id: "maps.find", keys: ["/"], scope: "maps", label: "Find a map" },

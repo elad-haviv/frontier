@@ -349,6 +349,14 @@ export function drawSample(
 }
 
 /** Where a place is drawn on the screen: once on a globe, once per repeat of a flat picture. */
+/** How much of a label is seen at this point of a globe: all of it, fading in the outer tenth. */
+export function rimFade(view: View, [x, y]: Point): number {
+  const state = view.state;
+  if (state.kind !== "globe") return 1;
+  const r = Math.hypot(x - view.width / 2, y - view.height / 2) / state.k;
+  return Math.max(0.15, Math.min(1, (1 - r) / 0.1));
+}
+
 function spotsOf(view: View, at: Position): Point[] {
   return view.state.kind === "globe"
     ? [view.project(at)].filter((p): p is Point => p !== null)
@@ -713,7 +721,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     if (f.kind !== "label") continue;
     // Seen in time, a label fades as a marker does.
     look(f);
+    const seen = ctx.globalAlpha;
     for (const at of spotsOf(view, f.at)) {
+      // On a globe a label fades as it nears the rim, as the land under it turns away (stage 49).
+      ctx.globalAlpha = seen * rimFade(view, at);
       // Tapped and hovered by the box around its words, as a zone is by its outline.
       const box = drawLabel(ctx, f, at, isPicked(f.id) ? accent : null);
       shapes.push({ id: f.id, kind: "zone", points: box, width: 1 });

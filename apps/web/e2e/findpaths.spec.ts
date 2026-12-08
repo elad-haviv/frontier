@@ -22,6 +22,7 @@ import {
   WATER_STYLE,
 } from "./pathsHelpers.ts";
 import { proj } from "./helpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * Find paths (stage 20): rivers, routes and traced lines from the map's picture and its heights.
@@ -284,7 +285,7 @@ test("on a phone: taps make a route, Options opens, and Make path opens the path
   test.skip(info.project.name !== "phone", "Touch only");
   const id = await makeMap(page, "Tapped route");
   await open(page, id);
-  await page.getByRole("button", { name: "Find paths" }).click();
+  await pickTool(page, "Find paths");
   await bar(page).getByRole("button", { name: "Route", exact: true }).click();
   await expect(bar(page)).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
   await expect(status(page)).toContainText("Tap the start, then the end");

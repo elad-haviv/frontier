@@ -10,6 +10,7 @@ import {
   publish,
   review,
 } from "./helpers.ts";
+import { chooseView, pickTool } from "./mapTools.ts";
 
 const makeMap = newMapInForm;
 
@@ -71,7 +72,8 @@ test("CUJ 7: places a marker for an entry, opens the entry from the map and come
   // The map and the id written into the entry are published together.
   await review(page);
   await publish(page, `Add ${title}`);
-  expect(onMain("02 People/Mira.md")).toMatch(/^---\nid: [a-z0-9]{8}\n---\n/);
+  // YAML quotes an id that reads as a number, such as 464678e3.
+  expect(onMain("02 People/Mira.md")).toMatch(/^---\nid: ("?)[a-z0-9]{8}\1\n---\n/);
   await page.goto(entry("02 People/Mira.md"));
   await page.locator(".on-maps a", { hasText: title }).click();
   // Opened from the entry, the map is centred on the marker and shows its card.
@@ -89,14 +91,15 @@ test("CUJ 5: on a phone, Done, Undo and the menu stay on screen, and Delete map 
   await expect(page.locator(".feature-editor")).toBeVisible();
   await page.locator(".feature-editor .card-close").click();
 
-  for (const name of ["Done", "Undo", "Redo", "More actions"]) {
+  // Redo, Label, Measure and Find & suggest wait in More tools (stage 49).
+  for (const name of ["Done", "Undo", "More tools", "More actions"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
-  // The tools are icons in a bar below the map, each named for screen readers.
+  // The tools are a row with names below the map.
   const tools = (await page.locator(".map-tools").boundingBox())!;
   const frame = (await page.locator(".map-frame").boundingBox())!;
   expect(tools.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
-  for (const name of ["Select", "Marker", "Path", "Zone", "Measure"]) {
+  for (const name of ["Select", "Marker", "Path", "Zone"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
   // Delete map is no longer in a row beside Undo; it waits in the menu.
@@ -154,7 +157,7 @@ test("draws a path and a zone, hides a layer, and undoes", async ({ page }, info
   await expect.poll(count).toBe(2);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(count).toBe(1);
-  await page.getByRole("button", { name: "Redo" }).click();
+  await pickTool(page, "Redo");
   await expect.poll(count).toBe(2);
 
   // Hiding the layer is kept in the address and changes nothing in the map.
@@ -170,7 +173,7 @@ test("draws a path and a zone, hides a layer, and undoes", async ({ page }, info
 test("CUJ 10: measures on a globe of unknown size, then with a radius", async ({ page }, info) => {
   await makeMap(page, `World ${info.project.name}`, "sphere");
   const c = await centre(page);
-  await page.getByRole("button", { name: "Measure" }).click();
+  await pickTool(page, "Measure");
   await page.mouse.click(c.x - 40, c.y);
   await page.mouse.click(c.x + 40, c.y);
   const hint = page.locator(".map-hint");
@@ -183,9 +186,9 @@ test("CUJ 10: measures on a globe of unknown size, then with a radius", async ({
   await expect(hint).toContainText("km");
 
   // The same world laid flat, and back.
-  await page.getByLabel("View").selectOption("plate");
+  await chooseView(page, "plate");
   await expect(page).toHaveURL(/v=p(,|%2C)/);
-  await page.getByLabel("View").selectOption("globe");
+  await chooseView(page, "globe");
   await expect(page).toHaveURL(/v=g(,|%2C)/);
   await expect(page.locator(".save-saved")).toBeVisible();
   await discardMap(page);
@@ -356,7 +359,7 @@ test("a zone around a pole is filled up to the pole in the flat view of a globe"
   page,
 }, info) => {
   await makeMap(page, `Polar ${info.project.name}`, "sphere");
-  await page.getByLabel("View").selectOption("plate");
+  await chooseView(page, "plate");
   await page.getByRole("button", { name: "Zoom out" }).click();
   await page.getByRole("button", { name: "Zoom out" }).click();
   // The address says where the view is; from it, where a position falls on the screen.

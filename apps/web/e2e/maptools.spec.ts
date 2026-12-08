@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "./test.ts";
 import type { Position } from "@frontier/geo";
 import { drawn, setUpAi as setUpAiAs, proj } from "./helpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * The map tools of stage 16d: labels, snapping, making a feature's entry from its entry list,
@@ -107,7 +108,7 @@ test("writes a label on the map, sets its look, and selects it by its words", as
   const id = await makeMap(page, "Labelled coast");
   await open(page, id);
   const c = await onMap(page, [0.5, 0.5]);
-  await page.getByRole("button", { name: "Label", exact: true }).click();
+  await pickTool(page, "Label");
   await page.mouse.click(c.x, c.y);
   const editor = page.locator(".feature-editor");
   await editor.getByLabel("Words").fill("The Grey Sea");
@@ -171,6 +172,8 @@ test("snaps a path to a zone's corner and edge, unless Alt is held or snapping i
   const free = await drawPath(true);
   expect(free[0]).not.toEqual(corner);
 
+  // Snapping is set with the tools that place points (stage 49).
+  await pickTool(page, "Path");
   const toggle = page.getByRole("button", { name: "Snapping" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await toggle.click();
@@ -179,6 +182,7 @@ test("snaps a path to a zone's corner and edge, unless Alt is held or snapping i
   expect(off[0]).not.toEqual(corner);
   // Remembered on this device.
   await page.reload();
+  await pickTool(page, "Path");
   await expect(page.getByRole("button", { name: "Snapping" })).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -307,7 +311,7 @@ test("generates a feature's name, makes its entry, and places features with AI",
   expect(text).toContain("A watchtower the test made up.");
 
   // Place with AI: a spot, two proposals shown on the map, one placed.
-  await page.getByRole("button", { name: "Place with AI" }).click();
+  await pickTool(page, "Place with AI");
   const spot = await onMap(page, [0.3, 0.3]);
   await page.mouse.click(spot.x, spot.y);
   const panel = page.getByRole("region", { name: "Place with AI" });

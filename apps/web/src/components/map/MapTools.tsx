@@ -1,144 +1,295 @@
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   type LucideIcon,
-  ChevronDown,
+  CircleHelp,
+  Ellipsis,
+  Image,
   LayoutGrid,
   Leaf,
-  Magnet,
+  Map as MapIcon,
   MapPin,
   MousePointer2,
   Pentagon,
   Redo2,
   Route,
   Ruler,
+  Settings,
   Sparkles,
   Spline,
   Type,
   Undo2,
   WandSparkles,
 } from "lucide-react";
-import { type SnapTargets, TARGET_LABELS, targetsText } from "../../map/snap.ts";
+import { forwardRef, type ReactNode } from "react";
+import { shortcutText } from "../../keys.ts";
 import type { Tool } from "../../map/tools.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
-import { Menu, MenuItem } from "../ui/Menu.tsx";
+import { MenuHeading, MenuItem, MenuLink, MenuSeparator } from "../ui/Menu.tsx";
+import { Tip } from "../ui/Tip.tsx";
+import "./MapTools.css";
 
-const TOOLS: { tool: Tool; label: string; icon: LucideIcon; shortcut: string }[] = [
+interface ToolInfo {
+  tool: Tool;
+  label: string;
+  icon: LucideIcon;
+  shortcut: string;
+  /** One line on what it does, in the Find & suggest list. */
+  about?: string;
+}
+
+/** The drawing tools: the top of the rail, and the phone's bottom row (with Label in More). */
+const DRAW: ToolInfo[] = [
   { tool: "select", label: "Select", icon: MousePointer2, shortcut: "map.select" },
   { tool: "marker", label: "Marker", icon: MapPin, shortcut: "map.marker" },
   { tool: "path", label: "Path", icon: Spline, shortcut: "map.path" },
   { tool: "zone", label: "Zone", icon: Pentagon, shortcut: "map.zone" },
-  { tool: "find", label: "Find areas", icon: WandSparkles, shortcut: "map.find" },
-  { tool: "paths", label: "Find paths", icon: Route, shortcut: "map.paths" },
-  { tool: "biomes", label: "Suggest biomes", icon: Leaf, shortcut: "map.biomes" },
   { tool: "label", label: "Label", icon: Type, shortcut: "map.label" },
-  { tool: "measure", label: "Measure", icon: Ruler, shortcut: "map.measure" },
-  { tool: "place", label: "Place with AI", icon: Sparkles, shortcut: "map.place" },
 ];
+const MEASURE: ToolInfo = {
+  tool: "measure",
+  label: "Measure",
+  icon: Ruler,
+  shortcut: "map.measure",
+};
+/** The tools that read the picture or ask the AI: one button, and a list (stage 49). */
+const FIND: ToolInfo[] = [
+  {
+    tool: "find",
+    label: "Find areas",
+    icon: WandSparkles,
+    shortcut: "map.find",
+    about: "Pick out land, sea or forest in the picture and make it a zone",
+  },
+  {
+    tool: "paths",
+    label: "Find paths",
+    icon: Route,
+    shortcut: "map.paths",
+    about: "Trace a road or river between two points",
+  },
+  {
+    tool: "place",
+    label: "Place with AI",
+    icon: Sparkles,
+    shortcut: "map.place",
+    about: "Ask for towns, ruins or names to be placed for you",
+  },
+  {
+    tool: "biomes",
+    label: "Suggest biomes",
+    icon: Leaf,
+    shortcut: "map.biomes",
+    about: "Colour the land by climate, from the terrain",
+  },
+];
+const FIND_TOOLS = new Set<Tool>(FIND.map((t) => t.tool));
+
+/** Ways out for a tool that cannot be used now, shown under the list. */
+export interface ToolWaysOut {
+  /** Opens Layers, where a picture is added. */
+  onAddPicture?: (() => void) | undefined;
+  /** Shows the map laid flat, where Suggest biomes works. */
+  onFlat?: (() => void) | undefined;
+}
 
 /**
- * The tools while editing, with snapping, undo and redo. A schematic map has no measuring; Place
- * with AI is there once a model is chosen; Find areas needs a picture to look at.
+ * The tools while editing (stage 49, docs/designs/stage-49-globe-map-tools.md). On a desktop, a
+ * rail down the map's left edge: the drawing tools, Measure, one "Find & suggest" button whose
+ * list holds the tools that read the picture or ask the AI, then Undo, Redo and the keys sheet.
+ * On a phone, one row at the foot: Select, Marker, Path, Zone, More tools and Undo. A tool that
+ * cannot be used now stays in the list, greyed, saying why.
  */
 export function MapTools({
   tool,
+  phone,
   schematic,
-  canPlace,
+  placeReason,
   findReason,
   pathsReason,
   biomesReason = null,
+  waysOut = {},
   onTool,
-  snap,
-  onSnap,
-  snapTargets,
-  onSnapTargets,
   canUndo,
   canRedo,
   onUndo,
   onRedo,
+  onKeys,
   picking = false,
   onPicking,
 }: {
   tool: Tool;
+  phone: boolean;
   schematic: boolean;
-  canPlace: boolean;
+  /** Why Place with AI cannot be used, or null when it can. */
+  placeReason: string | null;
   /** Why Find areas cannot be used, or null when it can. */
   findReason: string | null;
   /** Why Find paths cannot be used, or null when it can. */
   pathsReason: string | null;
   /** Why Suggest biomes cannot be used, or null when it can. */
   biomesReason?: string | null;
+  waysOut?: ToolWaysOut;
   onTool: (tool: Tool) => void;
-  /** Points of paths and zones snap to others near them. */
-  snap: boolean;
-  onSnap: (on: boolean) => void;
-  /** What snapping snaps to: paths, zones, markers and labels. */
-  snapTargets: SnapTargets;
-  onSnapTargets: (next: SnapTargets) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Opens the keyboard shortcuts. */
+  onKeys: () => void;
   /** "Select several": each tap on the map picks, to group or delete them (on a phone). */
   picking?: boolean;
   onPicking?: (on: boolean) => void;
 }) {
-  return (
-    <div className="map-tools" role="toolbar" aria-label="Map tools">
-      {TOOLS.filter(
-        (t) => !(t.tool === "measure" && schematic) && !(t.tool === "place" && !canPlace),
-      ).map((t) => (
-        <IconButton
-          key={t.tool}
-          label={t.label}
-          icon={t.icon}
-          shortcut={t.shortcut}
-          showLabel
-          aria-pressed={tool === t.tool}
-          {...(t.tool === "find" && findReason
-            ? { disabled: true, disabledReason: findReason }
-            : {})}
-          {...(t.tool === "paths" && pathsReason
-            ? { disabled: true, disabledReason: pathsReason }
-            : {})}
-          {...(t.tool === "biomes" && biomesReason
-            ? { disabled: true, disabledReason: biomesReason }
-            : {})}
-          onClick={() => onTool(t.tool)}
-        />
-      ))}
-      <span className="edit-toolbar-gap" />
-      <IconButton
-        label="Snapping"
-        icon={Magnet}
-        shortcut="map.snap"
-        aria-pressed={snap}
-        note={targetsText(snap, snapTargets)}
-        onClick={() => onSnap(!snap)}
-      />
-      <Menu label="Snap to" icon={ChevronDown} className="snap-targets">
-        {(Object.keys(TARGET_LABELS) as (keyof SnapTargets)[]).map((k) => (
+  const reasons: Partial<Record<Tool, string | null>> = {
+    find: findReason,
+    paths: pathsReason,
+    place: placeReason,
+    biomes: biomesReason,
+  };
+  const toolButton = (t: ToolInfo, showLabel: boolean) => (
+    <IconButton
+      key={t.tool}
+      label={t.label}
+      icon={t.icon}
+      shortcut={t.shortcut}
+      showLabel={showLabel}
+      tipSide={phone ? "top" : "right"}
+      aria-pressed={tool === t.tool}
+      onClick={() => onTool(t.tool)}
+    />
+  );
+  /** The Find & suggest tools, each with its line and key, or why it cannot be used. */
+  const findItems = (
+    <>
+      {FIND.map((t) => {
+        const why = reasons[t.tool] ?? null;
+        return (
           <MenuItem
-            key={k}
-            checked={snapTargets[k]}
-            onSelect={() => onSnapTargets({ ...snapTargets, [k]: !snapTargets[k] })}
+            key={t.tool}
+            icon={t.icon}
+            disabled={why !== null}
+            checked={tool === t.tool}
+            textValue={t.label}
+            keys={shortcutText(t.shortcut)}
+            onSelect={() => onTool(t.tool)}
           >
-            {snapTargets[k] ? "✓ " : ""}
-            {TARGET_LABELS[k]}
+            <span className="map-find-name">{t.label}</span>
+            <span className="map-find-about">{why ? reasonText(why, t.label) : t.about}</span>
           </MenuItem>
-        ))}
-      </Menu>
+        );
+      })}
+      {(findReason || pathsReason) && waysOut.onAddPicture && (
+        <MenuItem icon={Image} onSelect={waysOut.onAddPicture}>
+          Add a map picture in Layers
+        </MenuItem>
+      )}
+      {placeReason && (
+        <MenuLink to="/settings/you/ai-models" icon={Settings}>
+          Choose an AI model in Settings
+        </MenuLink>
+      )}
+      {biomesReason && waysOut.onFlat && (
+        <MenuItem icon={MapIcon} onSelect={waysOut.onFlat}>
+          Show the map laid flat
+        </MenuItem>
+      )}
+    </>
+  );
+  const findActive = FIND.find((t) => t.tool === tool);
+
+  if (phone) {
+    const moreActive = tool === "label" || tool === "measure" ? tool : (findActive?.tool ?? null);
+    const moreInfo = [...DRAW, MEASURE, ...FIND].find((t) => t.tool === moreActive);
+    return (
+      <div className="map-tools is-phone" role="toolbar" aria-label="Map tools">
+        {DRAW.filter((t) => t.tool !== "label").map((t) => toolButton(t, true))}
+        <ToolList
+          label="More tools"
+          side="top"
+          trigger={
+            <RailButton
+              label={moreInfo ? moreInfo.label : "More tools"}
+              aria-label="More tools"
+              icon={moreInfo?.icon ?? Ellipsis}
+              pressed={moreInfo !== undefined}
+              showLabel
+            />
+          }
+        >
+          {toolItem(DRAW[4]!, tool, onTool)}
+          {!schematic && toolItem(MEASURE, tool, onTool)}
+          <MenuItem icon={Redo2} disabled={!canRedo} onSelect={onRedo}>
+            Redo
+          </MenuItem>
+          {onPicking && (
+            <MenuItem icon={LayoutGrid} checked={picking} onSelect={() => onPicking(!picking)}>
+              Select several
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          <MenuHeading>Find &amp; suggest</MenuHeading>
+          {findItems}
+        </ToolList>
+        <IconButton
+          label="Undo"
+          icon={Undo2}
+          shortcut="map.undo"
+          showLabel
+          disabled={!canUndo}
+          disabledReason="Nothing to undo yet"
+          onClick={onUndo}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="map-tools map-rail"
+      role="toolbar"
+      aria-label="Map tools"
+      aria-orientation="vertical"
+    >
+      {DRAW.map((t) => toolButton(t, false))}
+      {!schematic && (
+        <>
+          <span className="map-rail-rule" aria-hidden="true" />
+          {toolButton(MEASURE, false)}
+        </>
+      )}
+      <span className="map-rail-rule" aria-hidden="true" />
+      <ToolList
+        label="Find & suggest"
+        side="right"
+        trigger={
+          <RailButton
+            label={findActive ? `Find & suggest: ${findActive.label}` : "Find & suggest"}
+            aria-label="Find & suggest"
+            icon={findActive?.icon ?? Sparkles}
+            pressed={findActive !== undefined}
+            more
+          />
+        }
+      >
+        {findItems}
+      </ToolList>
       {onPicking && (
         <IconButton
           label="Select several"
           icon={LayoutGrid}
+          tipSide="right"
           className="pick-several"
           aria-pressed={picking}
           onClick={() => onPicking(!picking)}
         />
       )}
+      <span className="map-rail-gap" />
       <IconButton
         label="Undo"
         icon={Undo2}
         shortcut="map.undo"
+        tipSide="right"
         disabled={!canUndo}
         disabledReason="Nothing to undo yet"
         onClick={onUndo}
@@ -147,10 +298,105 @@ export function MapTools({
         label="Redo"
         icon={Redo2}
         shortcut="map.redo"
+        tipSide="right"
         disabled={!canRedo}
         disabledReason="Nothing to redo"
         onClick={onRedo}
       />
+      <IconButton
+        label="Keyboard shortcuts"
+        icon={CircleHelp}
+        shortcut="app.keys"
+        tipSide="right"
+        onClick={onKeys}
+      />
     </div>
   );
 }
+
+/** Why a tool cannot be used, without its own name in front: "Works on flat maps for now". */
+function reasonText(why: string, name: string): string {
+  const rest = why.startsWith(`${name} `) ? why.slice(name.length + 1) : why;
+  return rest[0]!.toUpperCase() + rest.slice(1);
+}
+
+/** Whether a tool is one of those in the Find & suggest list. */
+export const isFindTool = (tool: Tool) => FIND_TOOLS.has(tool);
+
+/** One tool as an item of a list, marked when it is the one in use. */
+function toolItem(t: ToolInfo, tool: Tool, onTool: (tool: Tool) => void) {
+  return (
+    <MenuItem
+      key={t.tool}
+      icon={t.icon}
+      checked={tool === t.tool}
+      keys={shortcutText(t.shortcut)}
+      onSelect={() => onTool(t.tool)}
+    >
+      {t.label}
+    </MenuItem>
+  );
+}
+
+/** A list of tools that opens from a button of the rail or the phone's row. */
+function ToolList({
+  label,
+  side,
+  trigger,
+  children,
+}: {
+  label: string;
+  side: "right" | "top";
+  trigger: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>{trigger}</Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          className={`ui-menu map-tool-list${side === "top" ? " is-sheet" : ""}`}
+          side={side}
+          align={side === "right" ? "start" : "center"}
+          sideOffset={8}
+          collisionPadding={8}
+          aria-label={label}
+        >
+          {children}
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}
+
+/** A rail button that opens a list: its icon, a small corner mark, and its name in a tooltip. */
+const RailButton = forwardRef<
+  HTMLButtonElement,
+  {
+    label: string;
+    icon: LucideIcon;
+    pressed: boolean;
+    showLabel?: boolean;
+    more?: boolean;
+    "aria-label": string;
+  }
+>(function RailButton({ label, icon, pressed, showLabel = false, more = false, ...rest }, ref) {
+  return (
+    <Tip label={label} side={showLabel ? "top" : "right"}>
+      <button
+        {...rest}
+        ref={ref}
+        type="button"
+        aria-pressed={pressed}
+        className={`ui-icon-button${showLabel ? " has-label" : ""}${more ? " has-more" : ""}`}
+      >
+        <Icon icon={icon} size="md" />
+        {showLabel && (
+          <span className="ui-icon-button-label" aria-hidden="true">
+            {label}
+          </span>
+        )}
+      </button>
+    </Tip>
+  );
+});

@@ -10,6 +10,7 @@ import {
   stored,
   upload,
 } from "./pathsHelpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * Biome zones (stage 21): a biome on a zone, drawn by hand or found, its pattern and legend, what
@@ -104,7 +105,7 @@ test("draws a desert by hand in the Biomes layer, and a cart's route through it 
   await shot(page, "d-desert");
 
   // A route by cart through it: the bar says what the biomes added, and the km in it.
-  await page.getByRole("button", { name: "Find paths" }).click();
+  await pickTool(page, "Find paths");
   const paths = page.getByRole("group", { name: "Find paths" });
   await paths.getByRole("button", { name: "Route", exact: true }).click();
   await expect(paths).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
@@ -237,7 +238,7 @@ test("on a phone, a tap accepts a suggestion and Options opens the world's setti
   const id = await makeMap(page, "Pocket", { heights: true });
   await resetLibrary(page);
   await open(page, id);
-  await page.getByRole("button", { name: "Suggest biomes" }).click();
+  await pickTool(page, "Suggest biomes");
   const bar = page.getByRole("group", { name: "Suggest biomes" });
   await expect(bar).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
   await expect.poll(async () => Number(await bar.getAttribute("data-ghosts"))).toBeGreaterThan(0);
@@ -453,7 +454,7 @@ test("on a phone, the globe's latitude is a row in Options, and the count is not
   const globe = await globeWith(page, id, band(-8, 2));
   await resetLibrary(page);
   await open(page, id);
-  await page.getByRole("button", { name: "Suggest biomes" }).click();
+  await pickTool(page, "Suggest biomes");
   const bar = page.getByRole("group", { name: "Suggest biomes" });
   await expect(bar).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
   await expect.poll(async () => Number(await bar.getAttribute("data-ghosts"))).toBeGreaterThan(0);
