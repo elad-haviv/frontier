@@ -493,6 +493,11 @@ export const PresenceRequest = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9_-]+$/)
     .optional(),
+  /**
+   * The person the page is set up for. A page left open after a logout (or another login) in
+   * another tab names the person it had: the server then announces nothing, and says so.
+   */
+  person: z.string().min(1).max(64).optional(),
 });
 export type PresenceRequest = z.infer<typeof PresenceRequest>;
 

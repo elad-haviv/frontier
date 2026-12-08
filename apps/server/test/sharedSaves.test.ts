@@ -493,6 +493,39 @@ describe.each(["own", "github"] as const)(
         ).toEqual([]);
       });
 
+      it("moves a person's waiting delete with someone else's saved rename, and it still deletes", async () => {
+        const gone = await rex.put(`${base}/drafts`, {
+          id: newId(),
+          path: MIRA,
+          kind: "delete",
+          text: "",
+          revision: 0,
+          baseBlob: (await entry(rex, MIRA)).blob,
+        });
+        expect(gone.statusCode, gone.body).toBe(200);
+        const rd = gone.json().id as string;
+        const rename = await wren.post(`${base}/renames`, {
+          from: MIRA,
+          to: "02 People/Mirabel.md",
+        });
+        expect(rename.statusCode, rename.body).toBe(200);
+        expect(
+          (await confirm(wren, (await plan(wren, [], [rename.json().id])).planId)).statusCode,
+        ).toBe(200);
+        expect(main("02 People/Mirabel.md")).toBeTruthy();
+        // Rex's delete is still waiting, at the new path.
+        const un = (await rex.get(`${base}/unpublished`)).json() as UnpublishedResponse;
+        const waiting = un.drafts.find((d) => d.id === rd);
+        expect(waiting, JSON.stringify(un.drafts)).toMatchObject({
+          path: "02 People/Mirabel.md",
+          kind: "delete",
+        });
+        const p = await plan(rex, [rd]);
+        expect(p.conflicts).toEqual([]);
+        expect((await confirm(rex, p.planId)).statusCode).toBe(200);
+        expect(main("02 People/Mirabel.md")).toBeNull();
+      });
+
       it("follows a folder that someone else renamed", async () => {
         const r = await edit(rex, MIRA, "# Mira\n\nRex's change.\n");
         const rename = await wren.post(`${base}/renames`, { from: "02 People", to: "02 Folk" });

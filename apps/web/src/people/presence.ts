@@ -8,6 +8,7 @@
  *   page can still send), and says it is back when it is shown again.
  * - Everything here is quiet: a failed announcement is not an error, the next one tries again.
  */
+import { keysOwner } from "../aiKeys.ts";
 import { projectUrl } from "../api.ts";
 import { currentSlug } from "../project.ts";
 import { connection } from "../sync/connection.ts";
@@ -25,6 +26,8 @@ export interface PresenceDeps {
   /** `navigator.sendBeacon`; absent where the browser has none. */
   beacon?: ((url: string, data: Blob) => boolean) | undefined;
   client: string;
+  /** The person the page is set up for; null when nobody is. */
+  person?: () => string | null;
   setTimer?: typeof setInterval;
   clearTimer?: typeof clearInterval;
 }
@@ -99,13 +102,22 @@ export class Presence {
 
   private send(path: string | null, slug: string | null): void {
     if (slug === null || !this.d.online()) return;
+    const person = this.d.person?.() ?? null;
     void this.d
       .fetch(projectUrl("/presence", slug), {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path, client: this.d.client }),
+        body: JSON.stringify({ path, client: this.d.client, ...(person ? { person } : {}) }),
         keepalive: true,
         credentials: "same-origin",
+      })
+      .then((answer) => {
+        // Logged out, or someone else logged in, in another tab: this page stops announcing
+        // until it is set up again (a reload, or a new entry opened).
+        if (answer.status === 401 || answer.status === 409) {
+          this.stopBeats();
+          this.announced = false;
+        }
       })
       .catch(() => undefined);
   }
@@ -132,6 +144,7 @@ export const presence = new Presence({
       ? (url, data) => navigator.sendBeacon(url, data)
       : undefined,
   client: TAB_CLIENT,
+  person: keysOwner,
 });
 
 if (typeof window !== "undefined") {

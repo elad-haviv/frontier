@@ -171,3 +171,30 @@ describe("the drafts count", () => {
     }
   });
 });
+
+describe("what an unsaved change was compared with", () => {
+  it("is kept across a restart, and forgotten once the change is moved onto the saved version", async () => {
+    const drafts = new DraftStore(dir, new StateFiles());
+    const published = { blob: "", text: null, lineEnding: "lf" as const };
+    await drafts.save(
+      { id: "cmpdraft0001", path: "a.md", kind: "create", text: "One", revision: 0 },
+      published,
+    );
+    drafts.noteCompared("cmpdraft0001", "abc123");
+    await drafts.comparedSettled();
+    const again = new DraftStore(dir, new StateFiles());
+    await again.load();
+    expect(again.comparedBlob("cmpdraft0001")).toBe("abc123");
+    // None (a file that was not there) is kept as none, not as never compared.
+    again.noteCompared("cmpdraft0001", null);
+    await again.comparedSettled();
+    const third = new DraftStore(dir, new StateFiles());
+    await third.load();
+    expect(third.comparedBlob("cmpdraft0001")).toBeNull();
+    await third.rebase("cmpdraft0001", "One", "def456", false);
+    await third.comparedSettled();
+    const fourth = new DraftStore(dir, new StateFiles());
+    await fourth.load();
+    expect(fourth.comparedBlob("cmpdraft0001")).toBeUndefined();
+  });
+});

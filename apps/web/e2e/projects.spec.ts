@@ -366,6 +366,47 @@ test("deleting asks for the project's name, and the first project cannot be dele
   await expect(first.getByRole("textbox")).toBeDisabled();
 });
 
+test("deleting a project with a change not sent yet says so, and Cancel keeps both", async ({
+  page,
+}) => {
+  await made(page, "Salt Coast", "salt-coast", "sample");
+  await page.goto(
+    "/p/salt-coast/edit/" +
+      "01 Places/Marsh/The Marsh.md".split("/").map(encodeURIComponent).join("/"),
+  );
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Control+End");
+  // Saves cannot get through, so the change stays on this device.
+  await page.route("**/api/p/salt-coast/drafts", (route) => route.abort("internetdisconnected"));
+  await page.keyboard.type("\nNot sent yet.\n");
+  await expect(page.locator(".save-offline")).toHaveText("Unsent: kept on this device", {
+    timeout: 15_000,
+  });
+  await page.goto("/p/salt-coast/settings/general");
+  const area = page.locator(".general-danger");
+  await area.getByRole("textbox").fill("Salt Coast");
+  await area.getByRole("button", { name: "Delete this project" }).click();
+  const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await expect(confirm).toContainText("1 change is not sent yet");
+  await expect(confirm).toContainText("Deleting the project throws it away.");
+  // Cancel: the project stays.
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  let list = (await (await page.request.get("/api/projects")).json()) as {
+    projects: { slug: string }[];
+  };
+  expect(list.projects.map((p) => p.slug)).toContain("salt-coast");
+  // Again, and this time the project goes with the change.
+  await area.getByRole("button", { name: "Delete this project" }).click();
+  await confirm.getByRole("button", { name: "Delete the project and lose them" }).click();
+  await expect(page).toHaveURL(/\/p\/sample$|\/projects$/);
+  list = (await (await page.request.get("/api/projects")).json()) as {
+    projects: { slug: string }[];
+  };
+  expect(list.projects.map((p) => p.slug)).toEqual(["sample"]);
+  await page.unroute("**/api/p/salt-coast/drafts");
+});
+
 test("a project that is not on this device, with no connection, says so and gives a way back", async ({
   page,
   context,

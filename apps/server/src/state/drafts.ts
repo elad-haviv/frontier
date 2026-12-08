@@ -47,6 +47,10 @@ import {
 } from "@frontier/schema";
 import { ApiError } from "../errors.js";
 import type { StateFiles } from "./files.js";
+import { z } from "zod";
+
+/** `drafts/<id>/compared.json`: the saved version the draft was last compared with. */
+const ComparedFile = z.object({ blob: z.string().nullable() });
 
 export interface SaveInput {
   id: string;
@@ -172,10 +176,13 @@ export class DraftStore {
   private serverChangeCounts = new Map<string, number>();
   /**
    * The blob of the saved version each unsaved change was last compared with (a plan or a compare
-   * found it needs choosing, or merging), by draft id; null when there was no file. In memory: what
-   * the web app before 31d relies on when it resolves without saying which version it compared.
+   * found it needs choosing, or merging), by draft id; null when there was no file. What the web app
+   * before 31d relies on when it resolves without saying which version it compared. Kept beside the
+   * draft (`compared.json`), so a restart between the plan and the resolve does not lose it.
    */
   private compared = new Map<string, string | null>();
+  /** The last write of each draft's `compared.json`, so the writes land in the order made. */
+  private comparedWrites = new Map<string, Promise<void>>();
   /**
    * The ids a person's devices use for a draft whose own id is different, by person and device id.
    * A device may name an id of a draft someone else has (a draft from before people, shared by the
@@ -251,7 +258,39 @@ export class DraftStore {
   /** Notes the saved version an unsaved change of the person was just compared with. */
   noteCompared(id: string, blob: string | null): void {
     const record = this.owned(id);
-    if (record) this.compared.set(record.id, blob);
+    if (!record) return;
+    this.compared.set(record.id, blob);
+    this.keepCompared(record.id);
+  }
+
+  /** Writes (or removes) a draft's `compared.json` after its earlier writes, as it is in memory now. */
+  private keepCompared(id: string): Promise<void> {
+    const file = join(this.folder(id), "compared.json");
+    const write = async () => {
+      if (!this.records.has(id)) return;
+      if (this.compared.has(id))
+        await this.files.writeJson(file, { blob: this.compared.get(id) ?? null });
+      else await this.files.remove(file);
+    };
+    const next = (this.comparedWrites.get(id) ?? Promise.resolve()).then(write, write).catch(() => {
+      // Lost on a restart only: the person compares again.
+    });
+    this.comparedWrites.set(id, next);
+    void next.then(() => {
+      if (this.comparedWrites.get(id) === next) this.comparedWrites.delete(id);
+    });
+    return next;
+  }
+
+  /** Every write of a `compared.json` begun, landed (for the tests and for closing). */
+  async comparedSettled(): Promise<void> {
+    await Promise.all([...this.comparedWrites.values()]);
+  }
+
+  /** Forgets what a draft was compared with, here and beside it. */
+  private forgetCompared(id: string): void {
+    if (!this.compared.delete(id)) return;
+    void this.keepCompared(id);
   }
 
   /** The saved version the change was last compared with: its blob, null for none, undefined if never. */
@@ -326,6 +365,7 @@ export class DraftStore {
     this.renamed = [];
     this.away = {};
     this.aliases.clear();
+    this.compared.clear();
     if (!existsSync(this.dir)) return;
     this.renamed =
       (await this.files.readJson(this.renamedFile(), RenamedLog).catch(() => null)) ?? [];
@@ -339,6 +379,10 @@ export class DraftStore {
       if (record && existsSync(join(this.dir, name, "content"))) {
         this.records.set(record.id, record);
         this.countKept(record.id);
+        const compared = await this.files
+          .readJson(join(this.dir, name, "compared.json"), ComparedFile)
+          .catch(() => null);
+        if (compared) this.compared.set(record.id, compared.blob);
       }
     }
     // The aliases are read after every record is: the person of a record from before is not known yet.
@@ -918,7 +962,7 @@ export class DraftStore {
       updatedAt: now.toISOString(),
     };
     await this.put(next, text);
-    this.compared.delete(id);
+    this.forgetCompared(id);
     return next;
   }
 

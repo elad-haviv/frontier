@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ACCOUNT_EXISTS,
   AI_KEY_NOTE,
@@ -93,5 +93,22 @@ describe("why a Google trip did not work", () => {
     expect(googleProblem("")).toBeNull();
     expect(googleProblem("account_exists")).toBeNull();
     expect(googleProblem("something_else")).toBeNull();
+  });
+});
+
+describe("a reason kept across the reload after a login", () => {
+  it("is said once, for its own link only", async () => {
+    const { keepJoinProblem, takeJoinProblem } = await import("./joinModel.ts");
+    const store = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    keepJoinProblem("abc", "The project is full.");
+    expect(takeJoinProblem("other")).toBeNull();
+    expect(takeJoinProblem("abc")).toBe("The project is full.");
+    expect(takeJoinProblem("abc")).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

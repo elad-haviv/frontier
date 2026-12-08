@@ -211,7 +211,19 @@ export function entryRoutes(app: RouteApp, s: Services): void {
       throw new ApiError("not_found", `No single entry has the id "${query.id}".`);
     }
     const note = s.index.note(path);
-    const draft = s.drafts.byPath(path);
+    let draft = s.drafts.byPath(path);
+    // The unsaved change's text, read now: a change cleared meanwhile (a keep-theirs resolve that
+    // made it the saved version, which the next fetch discards) reads as the saved entry, never
+    // as "no such draft".
+    let draftText: string | null = null;
+    if (draft && draft.kind !== "delete" && !draft.binary) {
+      const id = draft.id;
+      draftText = await s.drafts.text(id).catch((err: unknown) => {
+        if (s.drafts.get(id)) throw err;
+        return null;
+      });
+      if (draftText === null) draft = undefined;
+    }
     if (!note && (!draft || draft.kind === "delete")) {
       throw new ApiError("not_found", `There is no note at "${path}".`);
     }
@@ -242,8 +254,8 @@ export function entryRoutes(app: RouteApp, s: Services): void {
     const rename = intent ? { id: intent.id, to: intent.to } : null;
     // The library file's blob, which a save sends back to say which text it started from.
     const blob = note ? ((await s.git.blobHash(path)) ?? "") : "";
-    if (draft && draft.kind !== "delete" && !draft.binary) {
-      const text = await s.drafts.text(draft.id);
+    if (draft && draftText !== null) {
+      const text = draftText;
       const { added, removed } = overlay(s);
       const { headings, links } = s.index.analyse(path, text, added, removed);
       return {

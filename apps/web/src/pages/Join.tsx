@@ -23,9 +23,11 @@ import {
   inviteHeading,
   joinAddress,
   joinFailure,
+  keepJoinProblem,
   projectCounts,
   proofOf,
   ROLE_ALLOWS,
+  takeJoinProblem,
 } from "./joinModel.ts";
 import "./Join.css";
 
@@ -249,7 +251,9 @@ function Invitation({
   );
   // The Google profile waiting for a click (stage 31c): shown until it is joined with or dropped.
   const [waiting, setWaiting] = useState(info.pendingGoogle);
-  const [error, setError] = useState<string | null>(googleProblem(problem));
+  const [error, setError] = useState<string | null>(
+    () => googleProblem(problem) ?? takeJoinProblem(code),
+  );
   // Why the page turned into a login form, when it did by itself.
   const [switched, setSwitched] = useState<string | null>(
     problem === "account_exists" ? ACCOUNT_EXISTS : null,
@@ -451,6 +455,14 @@ function Invitation({
         await onJoined(err.project, role, name, true, true);
         return;
       }
+      // A dead link shows as one after the reload; any other reason is said on the page again.
+      if (!(err instanceof ApiFailure && deadLink(err.code, err.inviter)))
+        keepJoinProblem(
+          code,
+          err instanceof ApiFailure
+            ? joinFailure(err.code, err.message)
+            : "You are logged in, but joining did not work. Try again.",
+        );
       reload(joinAddress(code, m));
     }
   }

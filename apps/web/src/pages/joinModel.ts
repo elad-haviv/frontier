@@ -126,6 +126,31 @@ export function proofOf(search: string): string | null {
 }
 
 /** The address of an invitation's page, keeping the proof of an emailed link so it is not lost. */
+/**
+ * Why taking an invitation failed after a login on the join page: the page is loaded afresh after
+ * a login, so the reason is kept for that one load (per link) and said there.
+ */
+const PROBLEM_KEY = (code: string) => `frontier:join-problem:${code}`;
+
+export function keepJoinProblem(code: string, message: string): void {
+  try {
+    sessionStorage.setItem(PROBLEM_KEY(code), message);
+  } catch {
+    // Without storage the page reloads without the reason, as before.
+  }
+}
+
+/** The kept reason, once: reading it takes it away. */
+export function takeJoinProblem(code: string): string | null {
+  try {
+    const message = sessionStorage.getItem(PROBLEM_KEY(code));
+    sessionStorage.removeItem(PROBLEM_KEY(code));
+    return message;
+  } catch {
+    return null;
+  }
+}
+
 export function joinAddress(code: string, m: string | null): string {
   return `/join/${encodeURIComponent(code)}${m ? `?m=${encodeURIComponent(m)}` : ""}`;
 }

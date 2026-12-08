@@ -525,6 +525,10 @@ describe("the log", () => {
     expect(redactAddress("/api/confirm/abcDEF123_-xyz")).toBe("/api/confirm/:code");
     expect(redactAddress("/reset/abcDEF123_-xyz?x=1")).toBe("/reset/:code?x=1");
     expect(redactAddress("/api/reset/abcDEF123_-xyz")).toBe("/api/reset/:code");
+    // A parameter's name percent-encoded is still the same parameter.
+    expect(redactAddress("/api/x?%69nvite=SECRET&a=1")).toBe("/api/x?%69nvite=:redacted&a=1");
+    expect(redactAddress("/auth?CODE=s3&%73tate=t")).toBe("/auth?CODE=:redacted&%73tate=:redacted");
+    expect(redactAddress("/a?invitex=1")).toBe("/a?invitex=1");
     expect(redactAddress("/api/join/abcDEF123_-xyz/passkey/options")).toBe(
       "/api/join/:code/passkey/options",
     );
