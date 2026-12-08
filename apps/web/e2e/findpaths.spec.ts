@@ -91,6 +91,29 @@ test("finds a route on foot and by cart that differ, guessing the terrain", asyn
   await expect(bar(page)).toHaveAttribute("data-guessed", "true");
   await expect(bar(page).getByText("Guessing terrain from the picture")).toBeVisible();
   await click(page, [160, 120]);
+  // DEBUG stage 48
+  await page.waitForTimeout(1500);
+  const pt = await onMap(page, [160, 120]);
+  console.log(
+    "DEBUG",
+    JSON.stringify(
+      await page.evaluate((pt) => {
+        const el = document.elementFromPoint(pt.x, pt.y);
+        const b = document.querySelector(".find-bar") as HTMLElement | null;
+        return {
+          pt,
+          url: location.href,
+          hit: el ? `${el.tagName}.${el.className}` : null,
+          toasts: [...document.querySelectorAll(".ui-toast, [role=status], [role=alert]")].map(
+            (t) => t.textContent,
+          ),
+          bar: b ? { ...b.dataset, r: b.getBoundingClientRect() } : null,
+          top: document.querySelector(".map-top")?.getBoundingClientRect(),
+          gl: (document.querySelector("canvas.map-canvas") as HTMLElement | null)?.dataset,
+        };
+      }, pt),
+    ),
+  );
   await expect(status(page)).toContainText("now click where the route ends");
   await click(page, [160, 300]);
   await ready(page);
