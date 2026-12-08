@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "./test.ts";
 import { newMapInForm, pickEntry, proj } from "./helpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 const IMAGE = "map one.png";
 
@@ -173,7 +174,7 @@ test("CUJ 16: a fort appears and goes, and a border changes shape, as the years 
   await expect(page.locator(".save-saved")).toBeVisible();
   zone = (await stored(page)).features.find((f) => f.kind === "zone")!;
   expect(zone.shapes![0]!.points![0]).toEqual(first);
-  await page.getByRole("button", { name: "Redo" }).click();
+  await pickTool(page, "Redo");
 
   // A fort, linked to the entry whose span is the war. It is gone at year 310, yet stays in
   // sight while it is the selected feature.

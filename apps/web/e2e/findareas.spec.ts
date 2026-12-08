@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "./test.ts";
 import type { Position } from "@frontier/geo";
 import { proj } from "./helpers.ts";
+import { pickTool, toolButton } from "./mapTools.ts";
 
 /**
  * Find areas (stage 19): zones made from the map's own picture. The pictures are made by
@@ -82,7 +83,7 @@ async function open(page: Page, id: string) {
 
 /** Chooses Find areas and waits until the picture has been looked at. */
 async function findAreas(page: Page, areas: number) {
-  await page.getByRole("button", { name: "Find areas" }).click();
+  await pickTool(page, "Find areas");
   const bar = page.getByRole("group", { name: "Find areas" });
   await expect(bar).toHaveAttribute("data-areas", String(areas));
   return bar;
@@ -136,10 +137,7 @@ test("chooses two areas, takes one back with Alt-click, and makes a zone of the 
   expect(Math.min(...ys)).toBeLessThan(65);
   // The zone is selected and its tab is open; the tool stays on, with nothing chosen.
   await expect(page.locator(".feature-editor")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Find areas" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(await toolButton(page, "Find areas")).toHaveAttribute("aria-pressed", "true");
   await expect(status(page)).toHaveText("5 areas found · click one to start");
   // Undo takes the zone back.
   await page.getByRole("button", { name: "Undo" }).click();

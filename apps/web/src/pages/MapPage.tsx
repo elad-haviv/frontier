@@ -8,6 +8,7 @@ import {
   panBy,
   type Position,
   type Space,
+  switchView,
   turnTo,
 } from "@frontier/geo";
 import {
@@ -29,6 +30,7 @@ import {
   type MapFile,
   type MapGroup,
   type MapImage,
+  type MapLabel,
   type MapLayer,
   type MapStyle,
   type MapTerrain,
@@ -84,11 +86,13 @@ import { type Hovered, MapHover } from "../components/map/MapHover.tsx";
 import { FocusBox, MapHints } from "../components/map/MapHints.tsx";
 import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
-import { MapZoom } from "../components/map/MapZoom.tsx";
+import { LabelFrame } from "../components/map/LabelFrame.tsx";
+import { LayerPicker, SnapControl } from "../components/map/MapOptions.tsx";
+import { CentrePanel, MapViewControls } from "../components/map/MapViewControls.tsx";
 import { StylesPanel } from "../components/map/StylesPanel.tsx";
 import { TimeBar } from "../components/MapTime.tsx";
 import { TurnPanel } from "../components/MapTurn.tsx";
-import { useRefresh } from "../components/Shell.tsx";
+import { foldSidebar, openKeySheet, useRefresh } from "../components/Shell.tsx";
 import { usePageTitle, usePanel, useRightBar, useSheetFloor } from "../components/shell/panels.tsx";
 import { Tip } from "../components/ui/Tip.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
@@ -171,6 +175,9 @@ const ReliefLayer = lazy(() => import("../components/map/ReliefLayer.tsx"));
 /** Suggest biomes works in Find paths' worker, and loads the same way. */
 const SuggestBiomes = lazy(() => import("../components/map/SuggestBiomes.tsx"));
 
+/** Kept on the device once the line about the tools is closed (stage 49). */
+const TOOLS_TOLD = "frontier.mapToolsTold";
+
 export function MapPage() {
   const dialogs = useDialogs();
   const { id = "" } = useParams();
@@ -194,6 +201,16 @@ export function MapPage() {
   /** The image whose frame is on the map, to place it (stage 48), and it while a drag is on. */
   const [framed, setFramed] = useState<string | null>(null);
   const [placingDraft, setPlacingDraft] = useState<MapImage | null>(null);
+  // The first time in editing, a line says where the tools are (stage 49).
+  const [toolsTold, setToolsTold] = useState(() => {
+    try {
+      return localStorage.getItem(TOOLS_TOLD) === "1";
+    } catch {
+      return true;
+    }
+  });
+  // A selected label as the drag of its frame has it (stage 49).
+  const [labelDraft, setLabelDraft] = useState<MapLabel | null>(null);
   // Layers and the selected feature are panels of the side bar, beside the map, not over it.
   const bar = useRightBar();
   // Projections: the panel of the turn's three angles, and marking a box to focus on.
@@ -337,10 +354,18 @@ export function MapPage() {
   // While a handle of an image's frame is dragged, the image is drawn as the drag has it.
   const drawnMap = useMemo(
     () =>
-      map && placingDraft
-        ? { ...map, images: map.images.map((i) => (i.id === placingDraft.id ? placingDraft : i)) }
+      map && (placingDraft || labelDraft)
+        ? {
+            ...map,
+            images: placingDraft
+              ? map.images.map((i) => (i.id === placingDraft.id ? placingDraft : i))
+              : map.images,
+            features: labelDraft
+              ? map.features.map((f) => (f.id === labelDraft.id ? labelDraft : f))
+              : map.features,
+          }
         : map,
-    [map, placingDraft],
+    [map, placingDraft, labelDraft],
   );
   const draw = useMapDraw(drawnMap, {
     ...shown,
@@ -476,9 +501,24 @@ export function MapPage() {
     setTool("select");
     setSketch([]);
     setSelected(feature);
+    // The map gets the room (stage 49): the side bar folds while editing, and the map is fitted
+    // to the room it then has, unless a feature is being gone to.
+    if (!phone) {
+      foldSidebar(true);
+      if (!feature) {
+        fitSoon.current = true;
+        // Where the side bar was folded already, nothing changes size: fit anyway.
+        window.setTimeout(() => {
+          if (!fitSoon.current) return;
+          fitSoon.current = false;
+          wholeRef.current();
+        }, 300);
+      }
+    }
   };
   const stopEditing = () => {
     void queue.sendNow(file.key);
+    if (!phone) foldSidebar(null);
     setEditing(false);
     setTool("select");
     setSketch([]);
@@ -522,6 +562,19 @@ export function MapPage() {
     setSelected(null);
   };
   const whole = () => map && setView(initialView(planarSpace(map.space), size.width, size.height));
+  // Fitted once the frame has its new size, after the side bar folds.
+  const fitSoon = useRef(false);
+  const wholeRef = useRef(whole);
+  wholeRef.current = whole;
+  useEffect(() => {
+    if (!fitSoon.current) return;
+    fitSoon.current = false;
+    whole();
+  }, [size.width, size.height]);
+  // Leaving the page while editing gives the side bar back.
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
+  useEffect(() => () => void (editingNow.current && foldSidebar(null)), []);
   // A feature picked ends placing an image; so does stopping editing (stage 48).
   useEffect(() => {
     if (selected) setFramed(null);
@@ -1487,12 +1540,6 @@ export function MapPage() {
         map={map}
         editing={editing}
         saving={file.saving}
-        view={view}
-        size={size}
-        onView={setView}
-        turning={turning}
-        onTurning={setTurning}
-        onStopFocus={() => setFocusing(false)}
         above={above}
         below={below}
         onLayer={goLayer}
@@ -1536,25 +1583,30 @@ export function MapPage() {
         onChange={change}
         onRemove={() => void file.removeMap()}
         onTerrain={canTerrain ? () => setTerrainOpen(true) : undefined}
+        onKeys={openKeySheet}
       />
 
       {editing && (
         <MapTools
           tool={tool}
+          phone={phone}
           schematic={schematic}
-          canPlace={found.ready}
-          findReason={hasPicture ? null : "Find areas needs a map image"}
+          placeReason={found.ready ? null : "Needs an AI model and key"}
+          findReason={hasPicture ? null : "Needs a map picture"}
           pathsReason={pathsReason}
           biomesReason={biomesReason}
+          waysOut={{
+            onAddPicture: () => bar.show("layers"),
+            ...(sphere && view && view.kind !== "plate"
+              ? { onFlat: () => setView(switchView(view, "plate", size.width, size.height)) }
+              : {}),
+          }}
           onTool={chooseTool}
-          snap={snap}
-          onSnap={setSnap}
-          snapTargets={snapTargets}
-          onSnapTargets={setSnapTargets}
           canUndo={canUndo}
           canRedo={canRedo}
           onUndo={undo}
           onRedo={redo}
+          onKeys={openKeySheet}
           picking={groups.picking}
           onPicking={(on) => {
             if (!on) return groups.clearPicks();
@@ -1653,6 +1705,27 @@ export function MapPage() {
             }}
           />
         )}
+        {editing &&
+          (tool === "select" || tool === "label") &&
+          view &&
+          feature?.kind === "label" &&
+          !selectedLocked &&
+          !hiddenNow.has(feature.layer) &&
+          groups.several.length <= 1 &&
+          !groups.picking && (
+            <LabelFrame
+              label={labelDraft?.id === feature.id ? labelDraft : feature}
+              view={view}
+              size={size}
+              phone={phone}
+              onPreview={setLabelDraft}
+              onCommit={(next) => file.setFeature(next)}
+              onDone={() => {
+                setSelected(null);
+                frame.current?.focus({ preventScroll: true });
+              }}
+            />
+          )}
         {relief && map.terrain && tool !== "paths" && (
           <Suspense fallback={null}>
             <ReliefLayer map={map} view={view} size={size} />
@@ -1779,7 +1852,21 @@ export function MapPage() {
             onClose={() => setTurning(false)}
           />
         )}
-        <MapZoom onZoom={zoom} onWhole={whole} />
+        {turning && (view?.kind === "globe" || view?.kind === "plate") && (
+          <CentrePanel view={view} onView={setView} onClose={() => setTurning(false)} />
+        )}
+        <MapViewControls
+          phone={phone}
+          sphere={sphere}
+          view={view}
+          size={size}
+          onView={setView}
+          turning={turning}
+          onTurning={setTurning}
+          onStopFocus={() => setFocusing(false)}
+          onZoom={zoom}
+          onWhole={whole}
+        />
         {biomeView.legend && (legendKeys.length > 0 || suggestLegend?.scale) && (
           <BiomeLegendCard
             keys={legendKeys}
@@ -1895,6 +1982,27 @@ export function MapPage() {
           </Suspense>
         )}
 
+        {editing && !toolsTold && tool === "select" && !selected && (
+          <p className="map-first-hint" role="status">
+            {phone
+              ? "Pick a tool below. More tools has Label, Measure and Find & suggest."
+              : "Pick a tool on the left, or press ? for the keys."}{" "}
+            <button
+              type="button"
+              className="plain"
+              onClick={() => {
+                setToolsTold(true);
+                try {
+                  localStorage.setItem(TOOLS_TOLD, "1");
+                } catch {
+                  // Shown again next time, then.
+                }
+              }}
+            >
+              Got it
+            </button>
+          </p>
+        )}
         {editing && (
           <MapHints
             tool={tool}
@@ -1911,6 +2019,32 @@ export function MapPage() {
               tool === "zone" ? (
                 <BiomePicker value={zoneBiome} onChange={setZoneBiome} custom={custom} compact />
               ) : null
+            }
+            snap={
+              tool === "path" || tool === "zone" || tool === "marker" ? (
+                <SnapControl
+                  snap={snap}
+                  onSnap={setSnap}
+                  targets={snapTargets}
+                  onTargets={setSnapTargets}
+                />
+              ) : null
+            }
+            layerPicker={
+              (tool === "zone" && biomeById(zoneBiome, custom)) ||
+              !(
+                tool === "path" ||
+                tool === "zone" ||
+                tool === "marker" ||
+                tool === "label"
+              ) ? null : (
+                <LayerPicker
+                  map={map}
+                  value={activeLayer}
+                  locked={locked}
+                  onChange={setActiveLayer}
+                />
+              )
             }
             onCurve={setCurveOn}
             onFinish={finish}

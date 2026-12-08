@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "./test.ts";
 import sharp from "sharp";
 import { newMapInForm, proj } from "./helpers.ts";
+import { chooseView, expectView } from "./mapTools.ts";
 
 const IMAGE = "99 Appendices/Images/map one.png";
 
@@ -226,7 +227,7 @@ test("CUJ 17: lays a globe flat in Robinson, turns it, tilts it and focuses on a
     }).toPass();
   };
 
-  await page.getByLabel("View").selectOption("robinson");
+  await chooseView(page, "robinson");
   await expect(page).toHaveURL(/v=x%2Crobinson|v=x,robinson/);
   await drawn();
 
@@ -265,7 +266,7 @@ test("CUJ 17: lays a globe flat in Robinson, turns it, tilts it and focuses on a
   // The address opens the same view.
   const address = page.url();
   await page.reload();
-  await expect(page.getByLabel("View")).toHaveValue("robinson");
+  await expectView(page, "robinson");
   await page.waitForTimeout(500);
   expect(viewOf(page.url())).toBe(viewOf(address));
   await expect
@@ -274,10 +275,10 @@ test("CUJ 17: lays a globe flat in Robinson, turns it, tilts it and focuses on a
 
   // Every projection draws the picture.
   for (const projection of ["mercator", "mollweide", "hemispheres", "winkel3"]) {
-    await page.getByLabel("View").selectOption(projection);
+    await chooseView(page, projection);
     await expect(page).toHaveURL(new RegExp(`v=x(%2C|,)${projection}`));
   }
-  await page.getByLabel("View").selectOption("globe");
+  await chooseView(page, "globe");
   await expect(page).toHaveURL(/v=g/);
   await drawn();
 

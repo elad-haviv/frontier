@@ -10,6 +10,7 @@ import {
   publish,
   review,
 } from "./helpers.ts";
+import { chooseView, pickTool } from "./mapTools.ts";
 
 const makeMap = newMapInForm;
 
@@ -154,7 +155,7 @@ test("draws a path and a zone, hides a layer, and undoes", async ({ page }, info
   await expect.poll(count).toBe(2);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(count).toBe(1);
-  await page.getByRole("button", { name: "Redo" }).click();
+  await pickTool(page, "Redo");
   await expect.poll(count).toBe(2);
 
   // Hiding the layer is kept in the address and changes nothing in the map.
@@ -170,7 +171,7 @@ test("draws a path and a zone, hides a layer, and undoes", async ({ page }, info
 test("CUJ 10: measures on a globe of unknown size, then with a radius", async ({ page }, info) => {
   await makeMap(page, `World ${info.project.name}`, "sphere");
   const c = await centre(page);
-  await page.getByRole("button", { name: "Measure" }).click();
+  await pickTool(page, "Measure");
   await page.mouse.click(c.x - 40, c.y);
   await page.mouse.click(c.x + 40, c.y);
   const hint = page.locator(".map-hint");
@@ -183,9 +184,9 @@ test("CUJ 10: measures on a globe of unknown size, then with a radius", async ({
   await expect(hint).toContainText("km");
 
   // The same world laid flat, and back.
-  await page.getByLabel("View").selectOption("plate");
+  await chooseView(page, "plate");
   await expect(page).toHaveURL(/v=p(,|%2C)/);
-  await page.getByLabel("View").selectOption("globe");
+  await chooseView(page, "globe");
   await expect(page).toHaveURL(/v=g(,|%2C)/);
   await expect(page.locator(".save-saved")).toBeVisible();
   await discardMap(page);
@@ -356,7 +357,7 @@ test("a zone around a pole is filled up to the pole in the flat view of a globe"
   page,
 }, info) => {
   await makeMap(page, `Polar ${info.project.name}`, "sphere");
-  await page.getByLabel("View").selectOption("plate");
+  await chooseView(page, "plate");
   await page.getByRole("button", { name: "Zoom out" }).click();
   await page.getByRole("button", { name: "Zoom out" }).click();
   // The address says where the view is; from it, where a position falls on the screen.

@@ -1,0 +1,67 @@
+/* The frame and bar of a selected label (stage 49), on top of the image frame's look. */
+.label-frame .image-frame-body {
+  stroke-dasharray: 5 3;
+}
+.label-frame-size {
+  cursor: nwse-resize;
+}
+.label-frame-bar {
+  gap: 0.4rem;
+}
+.label-frame-t {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.label-frame-words {
+  width: 10rem;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+}
+.label-frame-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--ink-soft);
+}
+.label-frame-bar input[type="number"] {
+  width: 3.4rem;
+}
+.label-frame-field input[type="range"] {
+  width: 4.5rem;
+  accent-color: var(--accent);
+}
+.label-frame-swatches {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+.label-frame-swatch {
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+}
+.label-frame-swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--paper-raised),
+    0 0 0 3.5px var(--accent);
+}
+.label-frame-colour {
+  width: 1.8rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: none;
+}
+.label-frame-bar.is-phone .label-frame-words {
+  flex: 1;
+  width: auto;
+}

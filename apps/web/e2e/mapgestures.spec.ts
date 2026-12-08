@@ -1,5 +1,6 @@
 import { type CDPSession, expect, type Page, test } from "./test.ts";
 import { proj } from "./helpers.ts";
+import { chooseView } from "./mapTools.ts";
 
 /**
  * The gestures on a map that the other map tests do not make: pinches, second fingers, the tap
@@ -173,7 +174,7 @@ test.describe("touch", () => {
   }, info) => {
     test.skip(info.project.name !== "phone", "Needs touch");
     const id = await openMap(page, `Boxed ${info.project.name}`);
-    await page.getByLabel("View").selectOption("robinson");
+    await chooseView(page, "robinson");
     await expect(page).toHaveURL(/v=x%2Crobinson|v=x,robinson/);
     await page.getByRole("button", { name: "Turn" }).click();
     await page.getByRole("button", { name: "Focus on a region" }).click();

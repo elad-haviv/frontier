@@ -244,7 +244,8 @@ test.describe("with a mouse", () => {
       await page.mouse.move(box.x + 10, box.y + box.height - 10);
       await expect(tip).toHaveCount(0);
     };
-    await named("View", "View");
+    await named("Projection", "A projection of the globe");
+    await named("Turn", "Turn");
     await named("Layers", /Layers\s*L/);
     await named("Zoom in", /Zoom in\s*=/);
     await named("Zoom out", /Zoom out\s*-/);
@@ -259,6 +260,8 @@ test.describe("with a mouse", () => {
     await named("Path", /Path\s*P/);
     await named("Zone", /Zone\s*Z/);
     await named("Measure", /Measure\s*R/);
+    await named("Find & suggest", "Find & suggest");
+    await named("Keyboard shortcuts", /Keyboard shortcuts\s*\?/);
     await named("Undo", /Undo\s*Ctrl\+Z/);
     await named("Redo", /Redo\s*Ctrl\+Shift\+Z/);
     await named("Done", /Done editing\s*Ctrl\+Enter/);

@@ -1989,7 +1989,9 @@ input.map-title {
 .map-actions button[aria-pressed="true"] {
   color: var(--accent);
 }
-.map-tools {
+/* The tools of a stack of maps and of a star map: one row over the map. A map's own tools are a
+   rail since stage 49 (components/map/MapTools.css). */
+.map-tools:not(.map-rail, .is-phone) {
   display: flex;
   gap: 0.25rem;
   padding: 0.35rem 0.5rem;
@@ -1997,7 +1999,7 @@ input.map-title {
   border-bottom: 1px solid var(--rule);
   background: var(--paper);
 }
-.map-tools button {
+.map-tools:not(.map-rail, .is-phone) button {
   flex: none;
   height: 2.3rem;
   padding: 0 0.7rem;
@@ -2007,15 +2009,54 @@ input.map-title {
   color: var(--ink-soft);
   font-size: 0.9rem;
 }
-.map-tools button[aria-pressed="true"] {
+.map-tools:not(.map-rail, .is-phone) button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
-.map-tools button[aria-disabled="true"] {
+.map-tools:not(.map-rail, .is-phone) button[aria-disabled="true"] {
   border-style: dashed;
   background: none;
   color: var(--ink-faint);
+}
+.map-tools:not(.map-rail, .is-phone) .ui-icon-button {
+  gap: 0.35rem;
+}
+@media (max-width: 47.99rem) {
+  .map-tools:not(.map-rail, .is-phone) {
+    order: 1;
+    flex-wrap: wrap;
+    row-gap: 0.3rem;
+    justify-content: space-between;
+    border-top: 1px solid var(--rule);
+    border-bottom: 0;
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+  }
+  .map-tools:not(.map-rail, .is-phone) .ui-icon-button {
+    flex: 1 0 auto;
+    min-width: 2.6rem;
+    padding: 0 0.4rem;
+  }
+  .map-tools:not(.map-rail, .is-phone) .ui-icon-button-label {
+    display: none;
+  }
+}
+@media (min-width: 48rem) {
+  .map-page > .map-tools:not(.map-rail, .is-phone) {
+    z-index: 4;
+    grid-row: 3;
+    grid-column: 1;
+    align-self: start;
+    justify-self: start;
+    max-width: calc(100% - 1.2rem);
+    margin: 0.6rem;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+  }
+  .map-page:has(> .map-tools:not(.map-rail, .is-phone)) .map-frame .map-hint:not(.map-said) {
+    top: 3.9rem;
+  }
 }
 .map-setup h3 {
   margin: 0.6rem 0 0.3rem;
@@ -4635,9 +4676,6 @@ input.map-title {
   min-width: 2.2rem;
   padding: 0;
 }
-.map-tools .ui-icon-button {
-  gap: 0.35rem;
-}
 
 /* On a phone or a small tablet, Done and "⋯" keep their place at the end of the map's bar, and
    only the controls between the title and Done scroll sideways, so the way out is always on
@@ -4652,28 +4690,6 @@ input.map-title {
     flex: 1 1 0;
     /* A soft edge says there is more to scroll to. */
     mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
-  }
-  .map-tools {
-    order: 1;
-    /* With Label, Place with AI and snapping the bar no longer fits one row of a phone: it takes
-       two, so Undo and Redo are always in reach rather than scrolled away (16d). */
-    flex-wrap: wrap;
-    row-gap: 0.3rem;
-    justify-content: space-between;
-    border-top: 1px solid var(--rule);
-    border-bottom: 0;
-    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
-  }
-  .map-tools .ui-icon-button {
-    flex: 1 0 auto;
-    min-width: 2.6rem;
-    padding: 0 0.4rem;
-  }
-  .map-tools .ui-icon-button-label {
-    display: none;
-  }
-  .map-tools .edit-toolbar-gap {
-    flex: 0 0 0.4rem;
   }
 }
 
@@ -4769,8 +4785,8 @@ button[data-offline] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-/* On a desktop the tools lie over the top of the map, so the map keeps its size when editing
-   starts (MP-7); the drawing hints sit below them. */
+/* On a desktop the tools lie in a rail over the map's left edge (stage 49), so the map keeps its
+   size when editing starts (MP-7). */
 @media (min-width: 48rem) {
   .map-page {
     display: grid;
@@ -4787,23 +4803,8 @@ button[data-offline] {
     grid-row: 3;
     grid-column: 1;
   }
-  .map-page > .map-tools {
-    z-index: 4;
-    grid-row: 3;
-    grid-column: 1;
-    align-self: start;
-    justify-self: start;
-    max-width: calc(100% - 1.2rem);
-    margin: 0.6rem;
-    border: 1px solid var(--rule);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-  }
   .map-page > .time-bar {
     grid-row: 4;
-  }
-  .map-page:has(> .map-tools) .map-frame .map-hint:not(.map-said) {
-    top: 3.9rem;
   }
 }
 

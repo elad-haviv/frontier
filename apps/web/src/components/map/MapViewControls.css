@@ -1,0 +1,107 @@
+/* Stage 49: the view in the map's bottom right corner: Globe | Flat | Projection, the compass and
+   zoom. */
+.map-view-controls {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.9rem;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.map-view-controls .map-zoom {
+  position: static;
+  flex-direction: row;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.map-view-controls .map-zoom .ui-icon-button,
+.map-compass {
+  width: 2.3rem;
+  height: 2.3rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+}
+.map-compass {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+.map-compass[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.map-compass-north {
+  fill: var(--accent);
+}
+.map-compass-south {
+  fill: var(--ink-faint);
+}
+.map-view-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.map-view-kind button,
+.map-view-kind select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 2.3rem;
+  padding: 0 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.9rem;
+}
+.map-view-kind select {
+  max-width: 9.5rem;
+  cursor: pointer;
+}
+.map-view-kind button[aria-pressed="true"],
+.map-view-kind select.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* On a phone the cluster goes to the top right, out of the way of the tools at the foot, and
+   stacks. */
+@media (max-width: 47.99rem) {
+  .map-view-controls {
+    top: 0.6rem;
+    bottom: auto;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .map-view-controls .map-zoom {
+    flex-direction: column;
+  }
+}
+
+/* Turning sits by the compass that opens it, clear of the tools and their options. */
+.map-frame > .turn-panel {
+  top: auto;
+  left: auto;
+  right: 0.6rem;
+  bottom: 4.2rem;
+}
+@media (max-width: 47.99rem) {
+  .map-frame > .turn-panel {
+    right: 0;
+    bottom: 0;
+  }
+}

@@ -22,9 +22,15 @@ export function MapHints({
   onClear,
   onSize,
   biome = null,
+  snap = null,
+  layerPicker = null,
 }: {
   /** The Zone tool's choice of biome for new zones. */
   biome?: ReactNode;
+  /** Snapping, on or off, and what it snaps to (stage 49: with the tools that place points). */
+  snap?: ReactNode;
+  /** The choice of the layer new features go into; without it, the layer is named. */
+  layerPicker?: ReactNode;
   tool: Tool;
   /** The points placed so far. */
   sketch: Position[];
@@ -41,13 +47,18 @@ export function MapHints({
   onSize: () => void;
 }) {
   const hover = canHover();
-  const into = layer ? <span className="map-hint-layer"> Drawing into {layer}.</span> : null;
+  const into =
+    layer && !layerPicker ? <span className="map-hint-layer"> Drawing into {layer}.</span> : null;
   if (tool === "path" || tool === "zone") {
     const ready = canFinish(tool, sketch);
     const finish = tool === "zone" ? "Finish zone" : "Finish path";
     return (
-      <p className="map-hint map-draw-hint">
-        <span>
+      <div
+        className="map-hint map-options map-draw-hint"
+        role="toolbar"
+        aria-label={tool === "zone" ? "Zone options" : "Path options"}
+      >
+        <span className="map-options-caption">
           {hover
             ? "Click to add points · Double-click or Enter to finish · Esc to cancel"
             : "Tap to add points. Tap the last point again to finish."}
@@ -74,6 +85,8 @@ export function MapHints({
             </Tip>
           ))}
         </span>{" "}
+        {snap}
+        {layerPicker}
         <Tip
           label={finish}
           keys={shortcutText("map.finish")}
@@ -88,23 +101,32 @@ export function MapHints({
             {finish}
           </button>
         </Tip>
-      </p>
+      </div>
     );
   }
   if (tool === "marker") {
     return (
-      <p className="map-hint">
-        {hover ? "Click where each marker goes · Esc to stop" : "Tap where the marker goes."}
-        {into}
-      </p>
+      <div className="map-hint map-options" role="toolbar" aria-label="Marker options">
+        <span className="map-options-caption">
+          {hover ? "Click where each marker goes · Esc to stop" : "Tap where the marker goes."}
+          {into}
+        </span>{" "}
+        {snap}
+        {layerPicker}
+      </div>
     );
   }
   if (tool === "label") {
     return (
-      <p className="map-hint">
-        {hover ? "Click where the words go · Esc to stop" : "Tap where the words go."}
-        {into}
-      </p>
+      <div className="map-hint map-options" role="toolbar" aria-label="Label options">
+        <span className="map-options-caption">
+          {hover
+            ? "Click where the words go, then type · Esc to stop"
+            : "Tap where the words go, then type."}
+          {into}
+        </span>{" "}
+        {layerPicker}
+      </div>
     );
   }
   if (tool === "place") {

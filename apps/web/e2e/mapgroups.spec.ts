@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "./test.ts";
 import { rightPanel, proj } from "./helpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * Feature groups (stage 19): three islands picked and grouped as one realm, named, selected as one
@@ -48,7 +49,10 @@ async function openMap(page: Page, title: string) {
   await expect(page).toHaveURL(/v=/);
   await page.waitForTimeout(300);
   // Snapping off: each island keeps the corners it is drawn with.
+  // Snapping is set with a tool that places points (stage 49).
+  await pickTool(page, "Zone");
   await page.getByRole("button", { name: "Snapping", exact: true }).click();
+  await pickTool(page, "Select");
   return id;
 }
 
@@ -177,7 +181,7 @@ test("on a phone, Select several picks with taps, Group groups them, and a secon
     await page.touchscreen.tap(p.x, p.y);
   };
 
-  await page.getByRole("button", { name: "Select several", exact: true }).click();
+  await pickTool(page, "Select several");
   for (const p of ISLANDS) await tap(p);
   const strip = page.locator(".pick-strip");
   await expect(strip).toContainText("3 picked");

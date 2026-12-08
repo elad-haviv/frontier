@@ -1,4 +1,3 @@
-import { PROJECTIONS, type ProjectionId, switchView, type ViewState } from "@frontier/geo";
 import type { MapFile } from "@frontier/schema";
 import {
   ChevronLeft,
@@ -7,10 +6,10 @@ import {
   Layers,
   Layers3,
   Link2,
-  Rotate3d,
   Telescope,
   Trash2,
   Mountain,
+  Keyboard,
 } from "lucide-react";
 import { shortcutText } from "../../keys.ts";
 import type { OtherMap } from "../../map/layersBeneath.ts";
@@ -34,12 +33,6 @@ export function MapBar({
   map,
   editing,
   saving,
-  view,
-  size,
-  onView,
-  turning,
-  onTurning,
-  onStopFocus,
   above,
   below,
   onLayer,
@@ -57,16 +50,11 @@ export function MapBar({
   onChange,
   onRemove,
   onTerrain,
+  onKeys,
 }: {
   map: MapFile;
   editing: boolean;
   saving: ReturnType<typeof useSaveState>;
-  view: ViewState | null;
-  size: { width: number; height: number };
-  onView: (view: ViewState) => void;
-  turning: boolean;
-  onTurning: (turning: boolean) => void;
-  onStopFocus: () => void;
   /** The map this one lies under, and those that lie under it. */
   above: OtherMap | undefined;
   below: OtherMap[];
@@ -88,6 +76,8 @@ export function MapBar({
   onRemove: () => void;
   /** Opens the Terrain dialog; left out where the map cannot have terrain (a globe, for now). */
   onTerrain?: (() => void) | undefined;
+  /** Opens the keyboard shortcuts. */
+  onKeys: () => void;
 }) {
   // Deleting the map goes straight to the server, so it waits for a connection.
   const offline = useNeedsConnection();
@@ -109,41 +99,6 @@ export function MapBar({
       )}
       {editing && <SaveStatus state={saving.state} />}
       <span className="map-actions">
-        {sphere && view && (
-          <Tip label="View: the globe, laid flat, or a projection">
-            <select
-              className="map-down"
-              aria-label="View"
-              value={view.kind === "projected" ? view.projection : view.kind}
-              onChange={(e) => {
-                const to = e.target.value as "globe" | "plate" | ProjectionId;
-                onView(switchView(view, to, size.width, size.height));
-                if (to === "globe" || to === "plate") {
-                  onTurning(false);
-                  onStopFocus();
-                }
-              }}
-            >
-              <option value="globe">Globe</option>
-              <option value="plate">Flat</option>
-              {PROJECTIONS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Tip>
-        )}
-        {view?.kind === "projected" && (
-          <IconButton
-            label="Turn"
-            icon={Rotate3d}
-            showLabel
-            className="quiet"
-            aria-pressed={turning}
-            onClick={() => onTurning(!turning)}
-          />
-        )}
         {above && (
           <Tip label={`Up to ${above.title}`}>
             <button type="button" className="quiet" onClick={() => onLayer(above.id)}>
@@ -240,11 +195,19 @@ export function MapBar({
           <MenuItem icon={Link2} onSelect={onCopyView}>
             Copy a link to this view
           </MenuItem>
-          {editing && onTerrain && (
-            <MenuItem icon={Mountain} onSelect={onTerrain}>
+          {editing && (onTerrain || sphere) && (
+            <MenuItem
+              icon={Mountain}
+              disabled={!onTerrain}
+              disabledReason="Flat maps only, for now"
+              onSelect={() => onTerrain?.()}
+            >
               Terrain…
             </MenuItem>
           )}
+          <MenuItem icon={Keyboard} keys="?" onSelect={onKeys}>
+            Keyboard shortcuts
+          </MenuItem>
           {canWrite && (
             <>
               <MenuSeparator />

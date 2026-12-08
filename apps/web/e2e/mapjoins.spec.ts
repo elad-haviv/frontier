@@ -14,6 +14,7 @@ import {
   ready,
   status,
 } from "./pathsHelpers.ts";
+import { pickTool } from "./mapTools.ts";
 
 /**
  * Joins (stage 20): a path that ends on another path stays attached to it. The other path gets a
@@ -109,10 +110,11 @@ test("a side road drawn by hand onto a road adds a corner to it, and not with Pa
   expect(same(main.points![1]!, side.points![1]!)).toBe(true);
   expect(main.points![1]![1]).toBeCloseTo(320, 1);
 
-  // The magnet's menu turns snapping to paths off: the next one is not joined.
+  // The magnet's menu turns snapping to paths off: the next one is not joined. It is with the
+  // tools that place points (stage 49).
+  await pickTool(page, "Path");
   await page.getByRole("button", { name: "Snap to" }).click();
   await page.getByRole("menuitem", { name: /Paths/ }).click();
-  await page.getByRole("button", { name: "Path", exact: true }).click();
   await click(page, [350, 250]);
   await click(page, [350, 321]);
   await page.keyboard.press("Enter");
@@ -123,6 +125,7 @@ test("a side road drawn by hand onto a road adds a corner to it, and not with Pa
   expect(loose.endOn).toBeUndefined();
   expect(main.points).toHaveLength(3);
   // Back on, for the tests after this one.
+  await pickTool(page, "Path");
   await page.getByRole("button", { name: "Snap to" }).click();
   await page.getByRole("menuitem", { name: /Paths/ }).click();
   await cleanUp(page, [id]);

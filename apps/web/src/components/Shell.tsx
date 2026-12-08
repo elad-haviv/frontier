@@ -92,6 +92,16 @@ export function scrollPageToTop(): void {
 const PHONE = "(max-width: 47.99rem)";
 
 /** Whether the shell is a phone's: a drawer and a bottom sheet in place of the side bars. */
+/** The event a page sends to fold the side bar for a while (true), or give it back (null). */
+export const FOLD_EVENT = "frontier:fold-sidebar";
+/** The event a page sends to open the keyboard shortcuts. */
+export const KEYS_EVENT = "frontier:keys";
+/** Folds the side bar for a while, or gives it back as the person keeps it. */
+export const foldSidebar = (fold: boolean | null) =>
+  window.dispatchEvent(new CustomEvent(FOLD_EVENT, { detail: fold }));
+/** Opens the keyboard shortcuts. */
+export const openKeySheet = () => window.dispatchEvent(new Event(KEYS_EVENT));
+
 export function usePhone(): boolean {
   return useSyncExternalStore(
     (changed) => {
@@ -260,6 +270,21 @@ export function Shell({ children }: { children: ReactNode }) {
   // Each kind of screen keeps its own side bars: the rail on a map, the panel last open, its width.
   useLayoutEffect(() => store.enter(kind, phone), [store, kind, phone]);
   useEffect(() => setRail(readPrefs(kind).rail), [kind]);
+  // A page can ask for the side bar folded for a while, as a map does while it is edited, and
+  // then for it back as the person keeps it; and can open the keys sheet (stage 49).
+  useEffect(() => {
+    const fold = (e: Event) => {
+      const want = (e as CustomEvent<boolean | null>).detail;
+      setRail(want === null ? readPrefs(kind).rail : want);
+    };
+    const keys = () => setSheet(true);
+    window.addEventListener(FOLD_EVENT, fold);
+    window.addEventListener(KEYS_EVENT, keys);
+    return () => {
+      window.removeEventListener(FOLD_EVENT, fold);
+      window.removeEventListener(KEYS_EVENT, keys);
+    };
+  }, [kind]);
 
   // What the save queue has to say about a file whose page is not open here, such as two texts
   // to compare, is said in a toast.

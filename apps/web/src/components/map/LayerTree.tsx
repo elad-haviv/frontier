@@ -37,6 +37,7 @@ import {
   Spline,
   Trash2,
   Ungroup,
+  Type,
 } from "lucide-react";
 import {
   type Dispatch,
@@ -71,8 +72,10 @@ import {
   removeLayer,
   type Row,
   setLayer,
+  moveFeatures,
 } from "../../map/layerRows.ts";
-import { setGroup } from "../../map/groups.ts";
+import { setGroup, takeOut } from "../../map/groups.ts";
+import { deleteFeature } from "../../map/tools.ts";
 import { newItemId } from "../../map/viewUrl.ts";
 import { imageUrl } from "../../api.ts";
 import { DialogFrame } from "../Dialogs.tsx";
@@ -83,7 +86,12 @@ import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import "./LayerTree.css";
 
 /** The icon of each kind of feature; a kind this page does not know has a plain one. */
-const KIND_ICONS: Record<string, LucideIcon> = { marker: MapPin, path: Spline, zone: Pentagon };
+const KIND_ICONS: Record<string, LucideIcon> = {
+  marker: MapPin,
+  path: Spline,
+  zone: Pentagon,
+  label: Type,
+};
 
 /** How far the pointer must move before a press on a row becomes a drag, in pixels. */
 const DRAG_START = 5;
@@ -416,6 +424,48 @@ export function LayerTree(props: LayerTreeProps) {
         disabled: map.images.length === 1,
         reason: "A map keeps at least one image",
         run: () => props.onRemoveImage?.(image.id),
+      },
+    ];
+  };
+
+  /** A label's menu (stage 49): labels are items of their layer, as images are. */
+  const labelActions = (f: MapFeature): Action[] => {
+    const own = map.features.filter((x) => x.layer === f.layer);
+    const at = own.findIndex((x) => x.id === f.id);
+    const prev = own[at - 1];
+    const next = own[at + 1];
+    return [
+      { label: "Edit words and look", icon: Pencil, run: () => props.onSelect(f.id) },
+      {
+        label: "Move up",
+        icon: ArrowUp,
+        apart: true,
+        disabled: !prev,
+        reason: "It is first in its layer",
+        run: () =>
+          prev && change(moveFeatures(map, [f.id], f.layer, { id: prev.id, after: false })),
+      },
+      {
+        label: "Move down",
+        icon: ArrowDown,
+        disabled: !next,
+        reason: "It is last in its layer",
+        run: () => next && change(moveFeatures(map, [f.id], f.layer, { id: next.id, after: true })),
+      },
+      ...map.layers
+        .filter((l) => l.id !== f.layer && !locked.has(l.id))
+        .map((l, i) => ({
+          label: `Move into ${l.name}`,
+          icon: CornerDownRight,
+          ...(i === 0 ? { apart: true } : {}),
+          run: () => change(moveFeatures(map, [f.id], l.id)),
+        })),
+      {
+        label: "Delete",
+        icon: Trash2,
+        danger: true,
+        apart: true,
+        run: () => change(takeOut(deleteFeature(map, f.id), [])),
       },
     ];
   };
@@ -846,7 +896,8 @@ export function LayerTree(props: LayerTreeProps) {
             const within =
               !off && (hiddenNow.has(f.layer) || (f.group != null && hidden.has(f.group)));
             const isPicked = picked.has(f.id) || f.id === selected;
-            return (
+            const labelMenu = editing && f.kind === "label" ? labelActions(f) : null;
+            const featureEl = (
               <div
                 key={row.key}
                 {...rowProps(row, at, name)}
@@ -870,7 +921,27 @@ export function LayerTree(props: LayerTreeProps) {
                   className={`plain lt-eye${off ? " is-on" : ""}`}
                   onClick={() => toggleHidden(f.id)}
                 />
+                {labelMenu && (
+                  <Menu label={`More for ${name}`} className="plain row-more lt-menu">
+                    {labelMenu.map((a) => (
+                      <MenuItemOf key={a.label} action={a} />
+                    ))}
+                  </Menu>
+                )}
               </div>
+            );
+            return labelMenu ? (
+              <ContextMenu
+                key={row.key}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+                items={labelMenu.map((a) => (
+                  <ContextItemOf key={a.label} action={a} />
+                ))}
+              >
+                {featureEl}
+              </ContextMenu>
+            ) : (
+              featureEl
             );
           }
           if (row.type === "group") {
