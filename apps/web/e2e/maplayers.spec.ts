@@ -121,7 +121,7 @@ test("adds a layer, puts it inside another by dragging, and adds a sublayer from
 }, info) => {
   const id = await openMap(page, `Layered ${info.project.name}`);
   const panel = await rightPanel(page, "Layers");
-  const first = (await stored(page)).layers[0]!;
+  const first = (await stored(page)).layers.find((l) => l.name !== "Base map")!;
 
   await panel.getByRole("button", { name: "Add a layer", exact: true }).click();
   const name = panel.getByRole("textbox", { name: "Layer name" });
@@ -130,7 +130,7 @@ test("adds a layer, puts it inside another by dragging, and adds a sublayer from
   await name.press("Enter");
   await expect
     .poll(async () => (await stored(page)).layers.map((l) => l.name))
-    .toEqual([first.name, "Roads"]);
+    .toEqual(["Base map", first.name, "Roads"]);
   // The new layer is the one drawn into: it is only highlighted, with no words for it.
   await expect(row(panel, "Roads")).toHaveAttribute("aria-current", "true");
   await expect(panel).not.toContainText("Drawing into");
@@ -187,10 +187,11 @@ test("adds a layer, puts it inside another by dragging, and adds a sublayer from
   await ask.getByRole("button", { name: "Delete the layer" }).click();
   await expect
     .poll(async () => (await stored(page)).layers.map((l) => l.name))
-    .toEqual(["Roads", "Ruts"]);
+    .toEqual(["Base map", "Roads", "Ruts"]);
   const after = await stored(page);
-  expect(after.features[0]!.layer).toBe(after.layers[1]!.id);
-  expect(after.layers[0]!.parent).toBeUndefined();
+  const named = (n: string) => after.layers.find((l) => l.name === n)!;
+  expect(after.features[0]!.layer).toBe(named("Ruts").id);
+  expect(named("Roads").parent).toBeUndefined();
   await cleanUp(page, id);
 });
 
@@ -199,7 +200,7 @@ test("a feature chosen in the list is selected and centred; a locked layer's can
 }, info) => {
   const id = await openMap(page, `Locked ${info.project.name}`);
   const panel = await rightPanel(page, "Layers");
-  const first = (await stored(page)).layers[0]!;
+  const first = (await stored(page)).layers.find((l) => l.name !== "Base map")!;
 
   // Choosing the feature in the list selects it on the map and centres the map on it.
   await row(panel, "Beacon").click();
@@ -219,13 +220,17 @@ test("a feature chosen in the list is selected and centred; a locked layer's can
   // Locked, the layer's marker is still drawn but a click passes through it.
   await row(again, first.name).hover();
   await again.getByRole("button", { name: `Lock ${first.name}` }).click();
-  await expect.poll(async () => (await stored(page)).layers[0]!.locked).toBe(true);
+  await expect
+    .poll(async () => (await stored(page)).layers.find((l) => l.id === first.id)?.locked)
+    .toBe(true);
   await page.mouse.click(centre.x, centre.y);
   await page.waitForTimeout(300);
   await expect(featureTab(page)).toHaveCount(0);
 
   await again.getByRole("button", { name: `Unlock ${first.name}` }).click();
-  await expect.poll(async () => (await stored(page)).layers[0]!.locked).toBeUndefined();
+  await expect
+    .poll(async () => (await stored(page)).layers.find((l) => l.id === first.id)?.locked)
+    .toBeUndefined();
   await page.mouse.click(centre.x, centre.y);
   await expect(featureTab(page)).toHaveCount(1);
   await cleanUp(page, id);
@@ -234,7 +239,7 @@ test("a feature chosen in the list is selected and centred; a locked layer's can
 test("hiding a layer hides its sublayers and their features", async ({ page }, info) => {
   const id = await openMap(page, `Hidden ${info.project.name}`, true);
   const panel = await rightPanel(page, "Layers");
-  const first = (await stored(page)).layers[0]!;
+  const first = (await stored(page)).layers.find((l) => l.name !== "Base map")!;
   await expect(row(panel, "Roads")).toHaveAttribute("aria-level", "2");
 
   await row(panel, "Beacon").click();

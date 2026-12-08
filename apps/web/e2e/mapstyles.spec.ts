@@ -15,7 +15,7 @@ type Position = [number, number];
 type Stored = {
   space: { width: number; height: number };
   layers: { id: string; color: string }[];
-  features: { id: string; style?: string }[];
+  features: { id: string; layer: string; style?: string }[];
 };
 type Style = {
   id: string;
@@ -167,6 +167,10 @@ async function chooseStyle(page: Page, name: string) {
   await expect(panel.getByRole("combobox", { name: "Path style" })).toContainText(name);
 }
 
+/** A layer's colour, by its id. */
+const layerColour = (map: { layers: { id: string; color: string }[] }, id: string) =>
+  map.layers.find((l) => l.id === id)!.color;
+
 /** Whether two colours are alike, within what smoothing the edges of a line leaves. */
 const alike = (a: string, b: string) =>
   [1, 3, 5].every(
@@ -262,7 +266,7 @@ test("CUJ 5: gives rivers and borders their own look on two maps, and a deleted 
   await expect(page.locator(".ui-toast")).toContainText("Deleted the style River");
   await expect(styles.getByText("River", { exact: true })).toHaveCount(0);
   const riverAt = await onMap(page, map, [0.5, 0.3]);
-  await showsColour(page, riverAt, map.layers[0]!.color);
+  await showsColour(page, riverAt, layerColour(map, map.features[0]!.layer));
   await page.locator(".ui-toast").getByRole("button", { name: "Undo" }).click();
   await expect(styles.getByText("River", { exact: true })).toBeVisible();
   await showsColour(page, riverAt, "#1d6b63");
@@ -279,7 +283,11 @@ test("CUJ 5: gives rivers and borders their own look on two maps, and a deleted 
   await saved(page);
   await open(page, two, "edit=1&f=river2");
   const other = await storedMap(page, two);
-  await showsColour(page, await onMap(page, other, [0.5, 0.3]), other.layers[0]!.color);
+  await showsColour(
+    page,
+    await onMap(page, other, [0.5, 0.3]),
+    layerColour(other, other.features[0]!.layer),
+  );
   expect(other.features.map((f) => f.style ?? null)).toEqual([riverId, riverId, borderId]);
   await expect((await tab(page, "Edit feature")).getByText("Style: deleted")).toBeVisible();
   const legend = (await tab(page, "Layers")).getByRole("region", { name: "Legend" });
