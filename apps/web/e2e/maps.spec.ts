@@ -241,9 +241,10 @@ test("adds a second image, places and turns it, hides it and takes it off", asyn
   const { space } = await stored(page);
   const whole = [0, 0, space.width, space.height];
   await expect.poll(async () => (await stored(page)).images[1]?.extent).toEqual(whole);
-  const firstLayer = (await stored(page)).layers[0]!;
-  expect(firstLayer.name).toBe("Base map");
-  expect((await stored(page)).images.map((i) => i.layer)).toEqual([firstLayer.id, firstLayer.id]);
+  // The map's own picture is in Base map; the new one goes into the layer drawn into.
+  const [baseLayer, drawnInto] = (await stored(page)).layers;
+  expect(baseLayer!.name).toBe("Base map");
+  expect((await stored(page)).images.map((i) => i.layer)).toEqual([baseLayer!.id, drawnInto!.id]);
   // The second picture is drawn over the first.
   await expect.poll(async () => (await patch()).equals(alone)).toBe(false);
 
@@ -282,13 +283,14 @@ test("adds a second image, places and turns it, hides it and takes it off", asyn
     await page.getByRole("button", { name: "Layers" }).click();
   }
 
-  // The order of the pictures in their layer: moved up, it is drawn first, under the other.
+  // Alone in its layer, it can't move up or down (order within a layer is unit-tested).
   await panel.getByRole("button", { name: "More for Sample world" }).click();
-  await page.getByRole("menuitem", { name: "Move up" }).click();
-  await expect.poll(async () => (await stored(page)).images[0]?.name).toBe("Sample world");
-  await panel.getByRole("button", { name: "More for Sample world" }).click();
-  await page.getByRole("menuitem", { name: "Move down" }).click();
-  await expect.poll(async () => (await stored(page)).images[1]?.name).toBe("Sample world");
+  await expect(page.getByRole("menuitem", { name: "Place on the map" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Move up" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.keyboard.press("Escape");
 
   // Hiding it is kept in the address and shows the first picture again.
   await panel.getByRole("button", { name: "Hide Sample world" }).click();
