@@ -66,6 +66,19 @@ describe("the cost of ground", () => {
     expect(dry.inv[6]).not.toBe(Infinity);
   });
 
+  it("takes the world's own speeds over Frontier's (stage 47)", () => {
+    const g = ground((x) => {
+      x.forest[1] = 1;
+      x.road[3] = 1;
+    });
+    const own = surfaceFor(g, "foot", "fast", { open: 6, road: 9 });
+    expect(1 / own.inv[0]!).toBeCloseTo(6);
+    expect(1 / own.inv[3]!).toBeCloseTo(9);
+    // What the world left alone stays Frontier's.
+    expect(1 / own.inv[1]!).toBeCloseTo(MODES.foot.forest);
+    expect(own.vmax).toBeGreaterThanOrEqual(9);
+  });
+
   it("follows Tobler's rule on foot: quickest a little downhill, slower up", () => {
     const { k, off } = MODES.foot;
     expect(slopeFactor(k, off, 0)).toBeCloseTo(1);

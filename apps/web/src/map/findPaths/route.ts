@@ -6,7 +6,7 @@
  * found is the true quickest on the grid.
  */
 import { bestSlopeFactor, type Ground, slopeFactor, type Surface } from "./cost.ts";
-import type { Grid } from "./grid.ts";
+import { cellAngle, colsBetween, type Grid, stepBetween, wrapCol } from "./grid.ts";
 import { Heap } from "./heap.ts";
 
 export interface Terrain {
@@ -125,9 +125,9 @@ function between(dx: number, dy: number): [number, number][] {
 const BETWEEN = MOVES.map(([dx, dy]) => between(dx, dy));
 const LENGTH = MOVES.map(([dx, dy]) => Math.hypot(dx, dy));
 
-/** How long a step between two cells is, in cells. */
-export function stepCells(w: number, u: number, v: number): number {
-  return Math.hypot((v % w) - (u % w), ((v / w) | 0) - ((u / w) | 0));
+/** How long a step between two cells is, in cells (narrower towards a globe's poles). */
+export function stepCells(g: Grid, u: number, v: number): number {
+  return stepBetween(g, u, v);
 }
 
 /**
@@ -136,14 +136,16 @@ export function stepCells(w: number, u: number, v: number): number {
  * ridge between its ends is not stepped over.
  */
 export function stepGrade(t: Terrain, u: number, v: number): number {
-  const { w } = t.grid;
+  const g = t.grid;
+  const { w } = g;
   const h = t.heights;
-  const length = stepCells(w, u, v);
+  const length = stepCells(g, u, v);
   const grade = (Math.abs(h[v]! - h[u]!) * t.rise) / length;
-  const via = between((v % w) - (u % w), ((v / w) | 0) - ((u / w) | 0));
+  const uy = (u / w) | 0;
+  const via = between(colsBetween(g, u, v), ((v / w) | 0) - uy);
   if (via.length === 0) return grade;
   let mid = 0;
-  for (const [mx, my] of via) mid += h[u + my * w + mx]! / 2;
+  for (const [mx, my] of via) mid += h[(uy + my) * w + wrapCol(g, (u % w) + mx)!]! / 2;
   const half = length / 2;
   return Math.max(
     grade,
@@ -161,7 +163,7 @@ export function stepHours(
   how: number = PLAIN,
   limits: Limits = NO_LIMIT,
 ): number {
-  const length = stepCells(t.grid.w, u, v);
+  const length = stepCells(t.grid, u, v);
   if (how === TUNNEL && limits.tunnel) return length * limits.tunnel.travelPerCell;
   const slope = ((t.heights[v]! - t.heights[u]!) * t.rise) / length;
   const base =
@@ -217,7 +219,20 @@ export function search(
     ty1 = Math.max(ty1, y);
   }
   const least = (t.kmPerCell / s.vmax) * bestSlopeFactor(s.k, s.off);
+  const globe = grid.globe;
+  // On a globe: the great circle to the nearest target, in rows (a little short of it, since a
+  // step's length is worked out on the flat). With many targets, only the rows between.
+  const few = globe && targets.length <= 16 ? targets : null;
   const left = (c: number) => {
+    if (globe) {
+      if (few) {
+        let a = Infinity;
+        for (const tc of few) a = Math.min(a, cellAngle(globe, w, c, tc));
+        return (0.995 * a * least) / globe.rowRad;
+      }
+      const y = (c / w) | 0;
+      return (y < ty0 ? ty0 - y : y > ty1 ? y - ty1 : 0) * least;
+    }
     const x = c % w;
     const y = (c / w) | 0;
     const dx = x < tx0 ? tx0 - x : x > tx1 ? x - tx1 : 0;
@@ -259,21 +274,24 @@ export function search(
     let tooSteep = false;
     for (let j = 0; j < MOVES.length; j++) {
       const [dx, dy] = MOVES[j]!;
-      const vx = ux + dx;
+      const vx = wrapCol(grid, ux + dx);
       const vy = uy + dy;
-      if (vx < 0 || vy < 0 || vx >= w || vy >= h) continue;
+      if (vx === null || vy < 0 || vy >= h) continue;
       const v = vy * w + vx;
+      if (v === u) continue;
       const iv = inv[v]!;
       if (iv === Infinity || closed[v] === stamp) continue;
       let im = 0;
       let blocked = false;
       for (const [mx, my] of BETWEEN[j]!) {
-        const m = (uy + my) * w + ux + mx;
+        const m = (uy + my) * w + wrapCol(grid, ux + mx)!;
         if (inv[m] === Infinity) blocked = true;
         im += inv[m]!;
       }
       if (blocked) continue;
-      const length = LENGTH[j]!;
+      const length = globe
+        ? Math.hypot(dx * 0.5 * (globe.across[uy]! + globe.across[vy]!), dy)
+        : LENGTH[j]!;
       const slope = ((heights[v]! - hu) * t.rise) / length;
       const grade = BETWEEN[j]!.length ? stepGrade(t, u, v) : Math.abs(slope);
       let kind = PLAIN;
@@ -300,18 +318,20 @@ export function search(
         const length = LENGTH[j]!;
         let top = hu;
         for (let k = 2; k * length <= tn.cells; k++) {
-          const vx = ux + dx * k;
+          const vx = wrapCol(grid, ux + dx * k);
           const vy = uy + dy * k;
-          if (vx < 0 || vy < 0 || vx >= w || vy >= h) break;
+          if (vx === null || vy < 0 || vy >= h) break;
           const v = vy * w + vx;
+          if (v === u) break;
           // Never under the sea.
           if (s.sea?.[v]) break;
           const hv = heights[v]!;
           // Through the high ground, not up into it: both mouths well below what is above.
           const through = top - Math.max(hu, hv) >= 0.4 * (top - Math.min(hu, hv));
           if (inv[v] !== Infinity && closed[v] !== stamp && top > Math.max(hu, hv) && through) {
-            const grade = (Math.abs(hv - hu) * t.rise) / (k * length);
-            if (grade <= limits.grade) relax(u, v, k * length * tn.hoursPerCell, TUNNEL, 0);
+            const far = globe ? stepBetween(grid, u, v) : k * length;
+            const grade = (Math.abs(hv - hu) * t.rise) / far;
+            if (grade <= limits.grade) relax(u, v, far * tn.hoursPerCell, TUNNEL, 0);
           }
           top = Math.max(top, hv);
         }

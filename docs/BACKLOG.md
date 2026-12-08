@@ -53,6 +53,14 @@ One place for what is being built, what is waiting, and ideas. The design in
 - [ ] Have the sync on the Hermes box changed for quarantine (the changes will be written in
       `docs/sync-changes.md`)
 
+## Done: stage 47, Find paths extras (2026-12-08)
+
+- [x] 47 Find paths: the note kept on a made path (readers see one line; Find again, Remove note),
+      a route along a painted road laid on its ink, River, Route and Trace on globes, and
+      Settings › Travel for this world's speeds, hours and name of a day.
+      ([design](designs/stage-47-find-paths-extras.md)) Left: a route does not cross a pole, and
+      globes have no height maps yet.
+
 ## Done: stages 44 to 46 (2026-12-07)
 
 - [x] 44 Maps, chronicles and trees shown in an entry: `![[Name]]` draws a card, `[[Name]]` links to

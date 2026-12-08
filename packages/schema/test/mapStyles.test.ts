@@ -55,6 +55,7 @@ describe("the map styles file", () => {
       "pins",
       "trees",
       "types",
+      "travel",
     ]);
     expect(LIBRARY_FILE_NAMES).toEqual([
       "folders",
@@ -63,6 +64,7 @@ describe("the map styles file", () => {
       "pins",
       "trees",
       "types",
+      "travel",
     ]);
     expect(libraryFileOf(MAP_STYLES_FILE)).toBe(MAP_STYLES);
     expect(libraryFileNamed("map-styles")).toBe(MAP_STYLES);

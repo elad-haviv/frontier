@@ -34,6 +34,7 @@ import {
   useWide,
 } from "./shared.tsx";
 import { Spending } from "./Spending.tsx";
+import { Travel } from "./Travel.tsx";
 import { Types } from "./Types.tsx";
 import "./settings.css";
 
@@ -190,6 +191,8 @@ function Open({ section }: { section: Section }) {
       return <Members />;
     case "types":
       return <Types />;
+    case "travel":
+      return <Travel />;
     case "you/keep-going":
       return <KeepGoing />;
     case "backups":

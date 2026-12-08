@@ -18,6 +18,124 @@ export interface Grid {
   neighbours(cell: number, out: Int32Array): number;
   /** How long the step between two neighbouring cells is, in cells. */
   stepLength(a: number, b: number): number;
+  /**
+   * On a globe's plate: whether the columns wrap (the plate goes all the way round), each row's
+   * east-west step as a share of a north-south one (the cosine of its latitude), and each row's
+   * latitude and a column's width in radians, for the great-circle estimate of a search.
+   */
+  globe?: Globe;
+}
+
+export interface Globe {
+  round: boolean;
+  across: Float32Array;
+  lat: Float32Array;
+  /** Radians of longitude a column, and of latitude a row. */
+  colRad: number;
+  rowRad: number;
+}
+
+/** The columns between two cells, taken the short way round on a plate that goes round. */
+export function colsBetween(g: Grid, a: number, b: number): number {
+  let dx = (b % g.w) - (a % g.w);
+  if (g.globe?.round) {
+    if (dx > g.w / 2) dx -= g.w;
+    else if (dx < -g.w / 2) dx += g.w;
+  }
+  return dx;
+}
+
+/**
+ * How long a step between two near cells is (a plain step, a knight's move or a tunnel's jump),
+ * in cells of north-south length. On a globe an east-west step shrinks towards the poles.
+ */
+export function stepBetween(g: Grid, a: number, b: number): number {
+  const dx = colsBetween(g, a, b);
+  const ya = (a / g.w) | 0;
+  const yb = (b / g.w) | 0;
+  if (!g.globe) return Math.hypot(dx, yb - ya);
+  const across = 0.5 * (g.globe.across[ya]! + g.globe.across[yb]!);
+  return Math.hypot(dx * across, yb - ya);
+}
+
+/** The column `x` held to the grid: wrapped on a plate that goes round, else null off its edge. */
+export function wrapCol(g: Grid, x: number): number | null {
+  if (x >= 0 && x < g.w) return x;
+  if (!g.globe?.round) return null;
+  return ((x % g.w) + g.w) % g.w;
+}
+
+/**
+ * A globe's grid over an equirectangular plate of `picW` × `picH` pixels covering `extent`
+ * (`[west, south, east, north]`): the flat grid's cells, with columns that wrap when the plate goes
+ * all the way round, and east-west steps scaled by the cosine of each row's latitude.
+ */
+export function sphereGrid(
+  base: Grid,
+  picW: number,
+  picH: number,
+  extent: readonly [number, number, number, number],
+): Grid {
+  const { w, h, cell } = base;
+  const [west, south, east, north] = extent;
+  const RAD = Math.PI / 180;
+  const latPerPx = (north - south) / picH;
+  const lonPerPx = (east - west) / picW;
+  const lat = new Float32Array(h);
+  const across = new Float32Array(h);
+  for (let y = 0; y < h; y++) {
+    const mid = Math.min(picH, (y + 0.5) * cell);
+    const phi = Math.max(-90, Math.min(90, north - mid * latPerPx)) * RAD;
+    lat[y] = phi;
+    // Never quite nothing at a pole, so a step there still takes a little time.
+    across[y] = Math.max(0.02, Math.cos(phi)) * (lonPerPx / latPerPx);
+  }
+  const round = east - west >= 359.999;
+  const globe: Globe = {
+    round,
+    across,
+    lat,
+    colRad: lonPerPx * cell * RAD,
+    rowRad: latPerPx * cell * RAD,
+  };
+  const g: Grid = {
+    w,
+    h,
+    cell,
+    globe,
+    neighbours(c, out) {
+      const x = c % w;
+      const y = (c / w) | 0;
+      const row = y * w;
+      let n = 0;
+      const l = x > 0 ? x - 1 : round ? w - 1 : -1;
+      const r = x < w - 1 ? x + 1 : round ? 0 : -1;
+      if (y > 0) {
+        if (l >= 0) out[n++] = row - w + l;
+        out[n++] = c - w;
+        if (r >= 0 && r !== l) out[n++] = row - w + r;
+      }
+      if (l >= 0) out[n++] = row + l;
+      if (r >= 0 && r !== l) out[n++] = row + r;
+      if (y < h - 1) {
+        if (l >= 0) out[n++] = row + w + l;
+        out[n++] = c + w;
+        if (r >= 0 && r !== l) out[n++] = row + w + r;
+      }
+      return n;
+    },
+    stepLength: (a, b) => stepBetween(g, a, b),
+  };
+  return g;
+}
+
+/** The angle between two cells' middles on a globe, in radians. */
+export function cellAngle(globe: Globe, w: number, a: number, b: number): number {
+  const p1 = globe.lat[(a / w) | 0]!;
+  const p2 = globe.lat[(b / w) | 0]!;
+  const dl = ((b % w) - (a % w)) * globe.colRad;
+  const s = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
 /** A flat map's grid: eight neighbours, a diagonal step √2 long, nothing past the edges. */
@@ -69,8 +187,44 @@ export function cellPx(g: Grid, c: number): Px {
   return [((c % g.w) + 0.5) * g.cell - 0.5, (((c / g.w) | 0) + 0.5) * g.cell - 0.5];
 }
 
-/** The cell a point of the working copy is in, held to the grid. */
-export function pxCell(g: Grid, [x, y]: Px): number {
+/**
+ * A run of cells as points of the working copy. On a plate that goes round, a run that crosses
+ * the edge carries on past it (x below 0 or past the width) rather than jumping across the picture;
+ * the longitudes are wrapped when the line is written.
+ */
+export function cellsPx(g: Grid, cells: readonly number[]): Px[] {
+  const out: Px[] = [];
+  const turn = g.w * g.cell;
+  let shift = 0;
+  let last = -1;
+  for (const c of cells) {
+    const p = cellPx(g, c);
+    if (g.globe?.round && last >= 0) {
+      const dx = (c % g.w) - (last % g.w);
+      if (dx > g.w / 2) shift -= turn;
+      else if (dx < -g.w / 2) shift += turn;
+    }
+    last = c;
+    out.push(shift ? [p[0] + shift, p[1]] : p);
+  }
+  return out;
+}
+
+/**
+ * A point moved by whole turns of a round plate to lie within half a turn of `near`, so a line
+ * through both has no jump across the picture. Unchanged on any other grid.
+ */
+export function besideOf(g: Grid, p: Px, near: Px): Px {
+  if (!g.globe?.round) return p;
+  const turn = g.w * g.cell;
+  const k = Math.round((near[0] - p[0]) / turn);
+  return k === 0 ? p : [p[0] + k * turn, p[1]];
+}
+
+/** The cell a point of the working copy is in, held to the grid (wrapped on a round plate). */
+export function pxCell(g: Grid, [x0, y]: Px): number {
+  const turn = g.w * g.cell;
+  const x = g.globe?.round ? ((((x0 + 0.5) % turn) + turn) % turn) - 0.5 : x0;
   const cx = Math.max(0, Math.min(g.w - 1, Math.floor((x + 0.5) / g.cell)));
   const cy = Math.max(0, Math.min(g.h - 1, Math.floor((y + 0.5) / g.cell)));
   return cy * g.w + cx;

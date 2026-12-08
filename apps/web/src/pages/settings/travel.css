@@ -1,0 +1,112 @@
+/* Settings › Travel (stage 47): the day, then the four ways' speeds as a table (cards on a phone). */
+.travel-lead {
+  max-width: 42rem;
+}
+.travel-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.25rem;
+  align-items: flex-start;
+  margin: 0.75rem 0;
+}
+.travel-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+label.travel-field > span {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.travel-page input {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  padding: 0.3rem 0.45rem;
+}
+.travel-page input.changed {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.travel-day {
+  width: 8rem;
+}
+.travel-speed {
+  width: 4.6rem;
+  text-align: right;
+}
+.travel-name {
+  width: 8.5rem;
+}
+.travel-example {
+  max-width: 42rem;
+}
+.travel-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  font-size: 0.9rem;
+}
+.travel-table th,
+.travel-table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+.travel-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.travel-table thead th {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+.travel-table tbody th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.travel-none {
+  color: var(--ink-faint);
+}
+.travel-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.travel-card {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.travel-card-head {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.travel-card-head small {
+  color: var(--ink-faint);
+}
+.travel-card-body {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0 0.8rem 0.8rem;
+}
+.travel-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}

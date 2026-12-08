@@ -1,9 +1,11 @@
 /**
  * How fast each way of travelling is over each kind of ground: the cost surface a route is
- * searched on. Speeds are in km an hour and built in (the owner's per-world speeds come later);
- * the tool's tooltip shows them.
+ * searched on. Speeds are in km an hour; Frontier's own are here, and a world can change them in
+ * Settings › Travel (`.frontier/travel.json`, stage 47). The tool's tooltip shows them.
  */
+import type { TravelFile } from "@frontier/schema";
 import { type BiomeCells, biomeFactor } from "./biomes.ts";
+import { FRONTIER_DAY, type TravelDay } from "./travel.ts";
 
 export type Mode = "foot" | "horse" | "cart" | "ship";
 /** Fastest; Flattest (climbing counts for more); Avoid water (no fords, no sea). */
@@ -123,8 +125,22 @@ export interface Surface {
 /** How much Flattest dislikes a slope. */
 export const FLAT_WEIGHT = 45;
 
-export function surfaceFor(ground: Ground, mode: Mode, variant: Variant): Surface {
-  const m = MODES[mode];
+/** The speeds a world may set for a way of travelling, over Frontier's own. */
+export type SpeedChanges = Partial<
+  Pick<ModeSpeeds, "open" | "forest" | "marsh" | "road" | "ford" | "sea">
+>;
+
+/** What the speeds a route is searched with are known by, for keeping surfaces apart. */
+export const speedsKey = (s: SpeedChanges | undefined): string =>
+  s ? JSON.stringify(Object.entries(s).sort()) : "";
+
+export function surfaceFor(
+  ground: Ground,
+  mode: Mode,
+  variant: Variant,
+  speeds?: SpeedChanges,
+): Surface {
+  const m = { ...MODES[mode], ...speeds };
   const dry = variant === "dry";
   const n = ground.sea.length;
   const inv = new Float32Array(n);
@@ -166,3 +182,49 @@ export function slopeFactor(k: number, off: number, slope: number): number {
 
 /** The least a slope can multiply a step's time by: at the slope the mode is quickest on. */
 export const bestSlopeFactor = (k: number, off: number): number => Math.exp(-k * Math.abs(off));
+
+/** A world's travelling: its four ways (Frontier's, with what the world changed) and its day. */
+export interface WorldTravel extends TravelDay {
+  modes: Record<Mode, ModeSpeeds>;
+  /** Each way's speeds that the world changed, as a route request carries them. */
+  changes: Record<Mode, SpeedChanges>;
+  /** Whether the world changed anything at all. */
+  own: boolean;
+}
+
+const SPEED_KEYS = ["open", "forest", "marsh", "road", "ford", "sea"] as const;
+
+/** Frontier's ways and day with the travel file's changes on top; with no file, Frontier's own. */
+export function worldTravel(file: TravelFile | null | undefined): WorldTravel {
+  const modes = { ...MODES };
+  const changes = { foot: {}, horse: {}, cart: {}, ship: {} } as Record<Mode, SpeedChanges>;
+  for (const w of file?.ways ?? []) {
+    const change: SpeedChanges = {};
+    for (const k of SPEED_KEYS) {
+      const v = w[k];
+      // A ship's speeds on land are on foot's; only its sea is its own.
+      if (typeof v === "number" && (w.id !== "ship" || k === "sea")) change[k] = v;
+    }
+    changes[w.id] = change;
+    modes[w.id] = {
+      ...MODES[w.id],
+      ...change,
+      ...(w.name ? { name: w.name } : {}),
+      ...(typeof w.steepest === "number" ? { steepest: w.steepest } : {}),
+    };
+  }
+  const own =
+    !!file &&
+    (file.ways.length > 0 ||
+      file.hoursADay !== undefined ||
+      file.day !== undefined ||
+      file.days !== undefined);
+  return {
+    modes,
+    changes,
+    own,
+    hoursADay: file?.hoursADay ?? FRONTIER_DAY.hoursADay,
+    day: file?.day ?? FRONTIER_DAY.day,
+    days: file?.days ?? (file?.day ? `${file.day}s` : FRONTIER_DAY.days),
+  };
+}

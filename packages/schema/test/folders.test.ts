@@ -226,6 +226,7 @@ describe("renames and the table of library files", () => {
       "pins",
       "trees",
       "types",
+      "travel",
     ]);
     expect(libraryFileOf(FOLDER_FILE)?.label).toBe("Folders");
     expect(libraryFileOf(".frontier/maps/abcdefgh.json")).toBeUndefined();

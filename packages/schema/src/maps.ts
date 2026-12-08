@@ -243,6 +243,35 @@ const featureBase = {
  */
 const curve = z.literal("smooth").optional();
 
+/**
+ * The note kept on a path Find paths made (stage 47): what it said, a line for readers, when, the
+ * shape it had then (so a change by hand since can be told), and what to search again with.
+ */
+export const PathFound = z
+  .object({
+    how: z.enum(["route", "river", "trace"]),
+    /** For editors: "Fastest way by cart, Harbor → Ostmere: about 16 days at 8 hours a day…". */
+    note: z.string().min(1).max(600),
+    /** For readers: "About 16 days by cart, Harbor to Ostmere." Left out: nothing is said. */
+    brief: z.string().min(1).max(200).optional(),
+    /** When it was made, as an ISO date and time. */
+    at: z.string().max(40),
+    /** A fingerprint of its points when it was made. */
+    shape: z.string().max(40),
+    /** Find again: the clicks and choices it was found with. */
+    again: z
+      .object({
+        stops: z.array(Pair).min(1).max(50),
+        mode: z.enum(["foot", "horse", "cart", "ship"]).optional(),
+        variant: z.enum(["fast", "flat", "dry"]).optional(),
+        from: z.enum(["source", "mouth"]).optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+export type PathFound = z.infer<typeof PathFound>;
+
 /** A stretch of a path between two of its corners: see `stretches` on a path. */
 export const PathStretch = z
   .object({
@@ -374,6 +403,8 @@ export const MapFeature = z.discriminatedUnion("kind", [
       steepShown: z.literal(false).optional(),
       /** Its name is not written along it on the map; left out: it is, where it fits. */
       nameOnMap: z.literal(false).optional(),
+      /** How Find paths found it (stage 47): the note it said when the path was made. */
+      found: PathFound.optional(),
     })
     .passthrough(),
   z
@@ -609,6 +640,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "biome",
     "pattern",
     "nameOnMap",
+    "found",
   ],
   groups: [
     "id",

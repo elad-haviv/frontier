@@ -389,6 +389,8 @@ export const ConflictReason = z.enum([
   "trees_changed_on_both",
   /** The types file changed here and in the library on the same types. */
   "types_changed_on_both",
+  /** The travel file changed here and in the library on the same ways of travelling. */
+  "travel_changed_on_both",
 ]);
 
 export const PlannedConflict = z.object({
