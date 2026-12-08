@@ -84,6 +84,9 @@ test("finds a route on foot and by cart that differ, guessing the terrain", asyn
   page,
 }, info) => {
   test.skip(info.project.name !== "desktop", "Clicks need a mouse");
+  // Room below the Find paths bar, which takes a row more where fonts are wider: the clicks are
+  // near the map's top.
+  await page.setViewportSize({ width: 1280, height: 900 });
   const id = await makeMap(page, "Two ways");
   await open(page, id);
   await findPaths(page, "Route");

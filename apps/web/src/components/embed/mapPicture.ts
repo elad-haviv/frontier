@@ -11,7 +11,7 @@ export function drawOverlayPicture(input: {
   view: ViewState;
   width: number;
   height: number;
-  images: { id: string; extent: MapFile["images"][number]["extent"]; url: string }[];
+  images: (MapFile["images"][number] & { url: string })[];
   names: Record<string, { path: string; title: string }>;
 }): Promise<Blob> {
   const { map, names } = input;

@@ -207,7 +207,7 @@ const stored = (page: Page) =>
     ).map;
   });
 
-test("adds a second image, places it by its extent, hides it and takes it off", async ({
+test("adds a second image, places and turns it, hides it and takes it off", async ({
   page,
 }, info) => {
   await makeMap(page, `Two pictures ${info.project.name}`, "flat");
@@ -227,23 +227,30 @@ test("adds a second image, places it by its extent, hides it and takes it off", 
 
   await page.getByRole("button", { name: "Layers" }).click();
   const panel = page.locator(".layer-panel");
-  await expect(panel.getByLabel("Image name")).toHaveCount(1);
+  // Images are rows of a layer (stage 48): the map's first is in "Base map".
+  const images = panel.locator(".lt-image");
+  await expect(images).toHaveCount(1);
   await chooseMapImage(
     page,
     panel.getByRole("button", { name: "Add an image…" }),
     "Sample world.png",
   );
-  await expect(panel.getByLabel("Image name")).toHaveCount(2);
-  await expect(panel.getByLabel("Image name").nth(1)).toHaveValue("Sample world");
-  await expect(panel.getByLabel("Show Sample world")).toBeChecked();
+  await expect(images).toHaveCount(2);
+  await expect(images.nth(1)).toContainText("Sample world");
+  await expect(panel.getByRole("button", { name: "Hide Sample world" })).toBeVisible();
   const { space } = await stored(page);
   const whole = [0, 0, space.width, space.height];
   await expect.poll(async () => (await stored(page)).images[1]?.extent).toEqual(whole);
+  // The map's own picture is in Base map; the new one goes into the layer drawn into.
+  const [baseLayer, drawnInto] = (await stored(page)).layers;
+  expect(baseLayer!.name).toBe("Base map");
+  expect((await stored(page)).images.map((i) => i.layer)).toEqual([baseLayer!.id, drawnInto!.id]);
   // The second picture is drawn over the first.
   await expect.poll(async () => (await patch()).equals(alone)).toBe(false);
 
-  // Its extent: the right half of the map. A number that makes no extent is refused and said.
-  await panel.getByRole("button", { name: "Place Sample world" }).click();
+  // Its exact place: the right half of the map. A number that makes no extent is refused and said.
+  await panel.getByRole("button", { name: "More for Sample world" }).click();
+  await page.getByRole("menuitem", { name: "Exact position…" }).click();
   const form = panel.getByRole("group", { name: "Where Sample world sits" });
   await form.getByLabel("Left").fill(String(space.width / 2));
   const half = [space.width / 2, 0, space.width, space.height];
@@ -252,36 +259,58 @@ test("adds a second image, places it by its extent, hides it and takes it off", 
   await expect(form.getByRole("alert")).toHaveText("Left must be less than right.");
   await expect(page.locator(".save-saved")).toBeVisible();
   expect((await stored(page)).images[1]?.extent).toEqual(half);
-  await form.getByRole("button", { name: "The whole map" }).click();
-  await expect(form.getByLabel("Right")).toHaveValue(String(space.width));
+  await form.getByLabel("Right").fill(String(space.width));
   await expect(form.getByRole("alert")).toHaveCount(0);
-  await expect.poll(async () => (await stored(page)).images[1]?.extent).toEqual(whole);
+  // Turned and made see-through by numbers.
+  await panel.getByLabel("Turned, in degrees").fill("30");
+  await expect.poll(async () => (await stored(page)).images[1]?.rotate).toBe(30);
 
-  // The order of the pictures: moved up, it is drawn first, under the other.
-  await panel.getByRole("button", { name: "Move Sample world up" }).click();
-  await expect.poll(async () => (await stored(page)).images[0]?.name).toBe("Sample world");
-  await panel.getByRole("button", { name: "Move Sample world down" }).click();
-  await expect.poll(async () => (await stored(page)).images[1]?.name).toBe("Sample world");
+  // Its frame on the map: picked from its row; [ turns it, Escape ends placing.
+  await images.nth(1).locator(".lt-name").click();
+  const frameOn = page.getByRole("group", { name: "Placing Sample world" });
+  await expect(frameOn).toBeVisible();
+  await page.keyboard.press("[");
+  await expect.poll(async () => (await stored(page)).images[1]?.rotate).toBe(29);
+  await page
+    .getByRole("toolbar", { name: /Sample world/ })
+    .getByRole("button", { name: "Straighten" })
+    .click();
+  await expect.poll(async () => (await stored(page)).images[1]?.rotate).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await expect(frameOn).toHaveCount(0);
+  // On a phone the sheet went to show the frame: it comes back.
+  if (!(await images.first().isVisible())) {
+    await page.getByRole("button", { name: "Layers" }).click();
+  }
+
+  // Alone in its layer, it can't move up or down (order within a layer is unit-tested).
+  await panel.getByRole("button", { name: "More for Sample world" }).click();
+  await expect(page.getByRole("menuitem", { name: "Place on the map" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Move up" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.keyboard.press("Escape");
 
   // Hiding it is kept in the address and shows the first picture again.
-  await panel.getByLabel("Show Sample world").uncheck();
+  await panel.getByRole("button", { name: "Hide Sample world" }).click();
   await expect(page).toHaveURL(/img=/);
-  await expect.poll(async () => (await patch()).equals(alone)).toBe(true);
+  await expect(panel.getByRole("button", { name: "Show Sample world" })).toBeVisible();
   await expect(page.locator(".save-saved")).toBeVisible();
   expect((await stored(page)).images[1]?.visible).toBe(true);
 
   // Taking it off the map, from the row's menu, asks first.
   await panel.getByRole("button", { name: "More for Sample world" }).click();
-  await page.getByRole("menuitem", { name: "Take Sample world off the map" }).click();
+  await page.getByRole("menuitem", { name: "Take it off the map" }).click();
   await answerDialog(page, "Take it off");
-  await expect(panel.getByLabel("Image name")).toHaveCount(1);
+  await expect(images).toHaveCount(1);
   await expect.poll(async () => (await stored(page)).images.length).toBe(1);
   // The last image cannot be taken off.
-  await panel
-    .getByRole("button", { name: /^More for / })
+  await images
     .first()
+    .getByRole("button", { name: /^More for / })
     .click();
-  await expect(page.getByRole("menuitem", { name: /^Take .* off the map/ })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Take it off the map" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await discardMap(page);
 });

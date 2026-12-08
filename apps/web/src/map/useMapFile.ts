@@ -2,7 +2,13 @@
  * A map's file on this device: loading it, the save queue, changes with undo and redo, and the
  * entries being linked to its features.
  */
-import { type MapFeature, type MapFile, type MapGroup, mergeMaps } from "@frontier/schema";
+import {
+  imagesInLayers,
+  type MapFeature,
+  type MapFile,
+  type MapGroup,
+  mergeMaps,
+} from "@frontier/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "../nav.tsx";
 import { ApiFailure, fromServer } from "../api.ts";
@@ -90,6 +96,8 @@ export function useMapFile(
         };
         // A change this device has not sent yet is newer than the server's copy.
         if (unsent) loaded = { ...loaded, map: unsent.value as MapFile };
+        // Every image in a layer (stage 48): older images go into a "Base map" layer.
+        loaded = { ...loaded, map: imagesInLayers(loaded.map) };
         setMap(loaded.map);
         setNames(loaded.entries);
         setChildren(loaded.children);
@@ -130,7 +138,7 @@ export function useMapFile(
         base: loaded.map,
       };
       setHistory({ past: [], future: [] });
-      setMap(loaded.map);
+      setMap(imagesInLayers(loaded.map));
       setNotice("Updated from the server.");
     })();
   });
@@ -181,7 +189,7 @@ export function useMapFile(
         } else if (e.type === "merged") {
           // Another device changed the map: its version was merged with this one, item by item.
           known.current = e.known;
-          setMap(e.value as MapFile);
+          setMap(imagesInLayers(e.value as MapFile));
           // What changed in both places is said once the save answers, with Compare (stage 15c).
           setNotice("Changes from another device were merged in.");
           void work.api.map(id).then(
@@ -321,11 +329,11 @@ export function useMapFile(
       setHistory({ past: [], future: [] });
       const unsent = await work.queue.get(key);
       if (!unsent || !mapRef.current) {
-        setMap(loaded.map);
+        setMap(imagesInLayers(loaded.map));
         return;
       }
       // A change still unsent is merged with what the server holds now, and goes from there.
-      const merged = mergeMaps(base, mapRef.current, loaded.map).map;
+      const merged = imagesInLayers(mergeMaps(base, mapRef.current, loaded.map).map);
       await work.queue.drop(key);
       setMap(merged);
       store(merged);

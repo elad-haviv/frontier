@@ -12,6 +12,7 @@ import {
   type MapFeature,
   type MapFile,
   type MapStyle,
+  featuresStart,
   orderLayer,
   usualStyleOf,
 } from "@frontier/schema";
@@ -101,8 +102,8 @@ export function withPattern(feature: MapFeature, on: boolean): MapFeature {
 }
 
 /**
- * The Biomes layer: the one named so, or a new one put first, so that it is drawn under the
- * rest. The same map comes back when there is one already.
+ * The Biomes layer: the one named so, or a new one put under every other layer of features (past
+ * Base map, stage 48), so that it is drawn under the rest. The same map comes back when there is one already.
  */
 export function biomesLayer(map: MapFile): { map: MapFile; layer: string; made: boolean } {
   const found = map.layers.find((l) => l.name === BIOMES_LAYER && l.parent == null);
@@ -113,7 +114,9 @@ export function biomesLayer(map: MapFile): { map: MapFile; layer: string; made: 
     visible: true,
     color: "#7a8a5a",
   });
-  return { map: { ...map, layers: [layer, ...map.layers] }, layer: layer.id, made: true };
+  const at = featuresStart(map);
+  const layers = [...map.layers.slice(0, at), layer, ...map.layers.slice(at)];
+  return { map: { ...map, layers }, layer: layer.id, made: true };
 }
 
 /**

@@ -1,0 +1,90 @@
+/* The frame around an image being placed (stage 48). */
+.image-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  touch-action: none;
+  overflow: visible;
+}
+.image-frame-body {
+  fill: transparent;
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.6;
+  pointer-events: all;
+  cursor: move;
+}
+.image-frame-stalk {
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.6;
+}
+.image-frame-knob,
+.image-frame-handle {
+  fill: var(--paper-raised);
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.8;
+  pointer-events: all;
+}
+.image-frame-knob {
+  cursor: grab;
+}
+.image-frame-handle {
+  cursor: ew-resize;
+}
+.image-frame-handle[data-handle="0,-1"],
+.image-frame-handle[data-handle="0,1"] {
+  cursor: ns-resize;
+}
+.image-frame-handle[data-handle="-1,-1"],
+.image-frame-handle[data-handle="1,1"] {
+  cursor: nwse-resize;
+}
+.image-frame-handle[data-handle="1,-1"],
+.image-frame-handle[data-handle="-1,1"] {
+  cursor: nesw-resize;
+}
+
+.image-frame-bar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.5rem;
+  transform: translate(-50%, -100%);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+.image-frame-bar.is-phone {
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  transform: none;
+}
+.image-frame-name {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.image-frame-bar.is-phone .image-frame-name {
+  flex: 1;
+  min-width: 0;
+}
+.image-frame-bar input[type="number"] {
+  width: 4rem;
+}
+.image-frame-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-soft);
+}
+.image-frame-opacity input {
+  width: 5.5rem;
+  accent-color: var(--accent);
+}

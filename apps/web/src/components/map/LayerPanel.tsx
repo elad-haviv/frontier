@@ -1,13 +1,12 @@
 import { extentProblem, type MapFeature, type MapFile, wholeExtent } from "@frontier/schema";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, LocateFixed, Trash2 } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 import { newItemId } from "../../map/viewUrl.ts";
 import { MapImagePicker } from "../images/MapImagePicker.tsx";
 import { useRefresh } from "../Shell.tsx";
 import { useDialogs } from "../Dialogs.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
-import { Menu, MenuItem } from "../ui/Menu.tsx";
 import { type GroupTreeProps, LayerTree } from "./LayerTree.tsx";
 
 const EXTENT_LABELS = {
@@ -88,6 +87,8 @@ export function LayerPanel({
   selected,
   onSelect,
   titleOf,
+  placing,
+  onPlace,
   ...groupProps
 }: {
   /** The feature selected on the map, shown picked in the layers. */
@@ -111,22 +112,28 @@ export function LayerPanel({
   onShownImages: Dispatch<SetStateAction<Set<string>>>;
   onActive: (id: string) => void;
   onChange: (next: MapFile) => void;
+  /** The image whose frame is on the map (stage 48), and showing one. */
+  placing: string | null;
+  onPlace: (id: string | null) => void;
 } & GroupTreeProps) {
-  const toggle = (set: Set<string>, item: string) => {
-    const next = new Set(set);
-    if (!next.delete(item)) next.add(item);
-    return next;
-  };
-  const onToggleImage = (image: string) => onShownImages((s) => toggle(s, image));
-  /** Adds the vault's image at this path to the map, and shows it. */
+  const dialogs = useDialogs();
+  const refresh = useRefresh();
+  const [picking, setPicking] = useState(false);
+  /** The image whose exact place is open under the layers. */
+  const [exact, setExact] = useState<string | null>(null);
+  /** Adds the vault's image at this path to the map, in the current layer, and shows it. */
   const onAddImage = (path: string) => {
+    const layer = map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id;
     const image = {
       id: newItemId(),
-      // Named after its file, without the folders and the ending.
-      name: path.replace(/^.*\//, "").replace(/\.[^.]+$/, ""),
+      name: path
+        .split("/")
+        .pop()!
+        .replace(/\.[^.]+$/, ""),
       path,
       extent: wholeExtent(map.space),
       visible: true,
+      layer,
     };
     onChange({ ...map, images: [...map.images, image] });
     onShownImages((shown) => new Set(shown).add(image.id));
@@ -135,13 +142,8 @@ export function LayerPanel({
     onChange({
       ...map,
       layers: map.layers.map((l) => ({ ...l, visible: !hidden.has(l.id) })),
-
       images: map.images.map((i) => ({ ...i, visible: shownImages.has(i.id) })),
     });
-  const dialogs = useDialogs();
-  const refresh = useRefresh();
-  const [placing, setPlacing] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
   const setImage = (id: string, change: Partial<MapFile["images"][number]>) =>
     onChange({ ...map, images: map.images.map((i) => (i.id === id ? { ...i, ...change } : i)) });
 
@@ -154,112 +156,17 @@ export function LayerPanel({
       action: "Take it off",
       danger: true,
     });
-    if (ok) onChange({ ...map, images: map.images.filter((i) => i.id !== id) });
+    if (!ok) return;
+    if (placing === id) onPlace(null);
+    if (exact === id) setExact(null);
+    onChange({ ...map, images: map.images.filter((i) => i.id !== id) });
   }
-
-  function moveImage(id: string, by: number) {
-    const at = map.images.findIndex((i) => i.id === id);
-    const to = at + by;
-    if (to < 0 || to >= map.images.length) return;
-    const images = [...map.images];
-    [images[at], images[to]] = [images[to]!, images[at]!];
-    onChange({ ...map, images });
-  }
+  const exactImage = editing ? map.images.find((i) => i.id === exact) : undefined;
   return (
     <aside className="layer-panel" aria-label="Images and layers">
+      {timeLine && <p className="time-line">{timeLine}</p>}
       {legend}
-      {timeLine && <p className="muted time-line">{timeLine}</p>}
-      {editing && setup}
-      {(editing || map.images.length > 1) && (
-        <>
-          <h3>Images</h3>
-          <ul>
-            {map.images.map((image, i) => (
-              <li key={image.id} className={editing ? "image-row" : ""}>
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label={`Show ${image.name}`}
-                    checked={shownImages.has(image.id)}
-                    onChange={() => onToggleImage(image.id)}
-                  />
-                  {!editing && image.name}
-                </label>
-                {editing && (
-                  <>
-                    <input
-                      type="text"
-                      aria-label="Image name"
-                      value={image.name}
-                      onChange={(e) => setImage(image.id, { name: e.target.value })}
-                    />
-                    <IconButton
-                      label={`Place ${image.name}`}
-                      icon={LocateFixed}
-                      size="sm"
-                      className="plain"
-                      aria-expanded={placing === image.id}
-                      onClick={() => setPlacing(placing === image.id ? null : image.id)}
-                    />
-                    <IconButton
-                      label={`Move ${image.name} up`}
-                      icon={ArrowUp}
-                      size="sm"
-                      className="plain"
-                      disabled={i === 0}
-                      disabledReason="It is drawn first, under the others"
-                      onClick={() => moveImage(image.id, -1)}
-                    />
-                    <IconButton
-                      label={`Move ${image.name} down`}
-                      icon={ArrowDown}
-                      size="sm"
-                      className="plain"
-                      disabled={i === map.images.length - 1}
-                      disabledReason="It is drawn last, over the others"
-                      onClick={() => moveImage(image.id, 1)}
-                    />
-                    <Menu label={`More for ${image.name}`} className="plain row-more">
-                      <MenuItem
-                        icon={Trash2}
-                        danger
-                        disabled={map.images.length === 1}
-                        disabledReason="A map keeps at least one image"
-                        onSelect={() => void removeImage(image.id)}
-                      >
-                        {`Take ${image.name} off the map`}
-                      </MenuItem>
-                    </Menu>
-                    {placing === image.id && (
-                      <ExtentForm
-                        map={map}
-                        image={image}
-                        onChange={(extent) => setImage(image.id, { extent })}
-                      />
-                    )}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-          {editing && (
-            <button type="button" className="quiet add-image" onClick={() => setPicking(true)}>
-              <Icon icon={ImagePlus} size="sm" /> Add an image…
-            </button>
-          )}
-          {picking && (
-            <MapImagePicker
-              onClose={() => setPicking(false)}
-              onPick={(path) => {
-                setPicking(false);
-                // An image added in the dialog is a new unpublished upload.
-                refresh();
-                onAddImage(path);
-              }}
-            />
-          )}
-        </>
-      )}
+      {setup}
       <LayerTree
         map={map}
         editing={editing}
@@ -271,8 +178,51 @@ export function LayerPanel({
         selected={selected}
         onSelect={onSelect}
         titleOf={titleOf}
+        shownImages={shownImages}
+        onShownImages={onShownImages}
+        placing={placing}
+        onPlace={onPlace}
+        onExact={setExact}
+        onRemoveImage={(id) => void removeImage(id)}
+        onFitImage={(id) => setImage(id, { extent: wholeExtent(map.space), rotate: undefined })}
         {...groupProps}
       />
+      {exactImage && (
+        <div className="exact-place">
+          <div className="lt-head">
+            <h3>Where {exactImage.name} lies</h3>
+            <IconButton
+              label="Close"
+              icon={X}
+              size="sm"
+              className="plain"
+              onClick={() => setExact(null)}
+            />
+          </div>
+          <ExtentForm
+            map={map}
+            image={exactImage}
+            onChange={(extent) => setImage(exactImage.id, { extent })}
+          />
+          <TurnFields image={exactImage} onChange={(change) => setImage(exactImage.id, change)} />
+        </div>
+      )}
+      {editing && (
+        <button type="button" className="quiet add-image" onClick={() => setPicking(true)}>
+          <Icon icon={ImagePlus} size="sm" /> Add an image…
+        </button>
+      )}
+      {picking && (
+        <MapImagePicker
+          onClose={() => setPicking(false)}
+          onPick={(path) => {
+            setPicking(false);
+            // An image added in the dialog is a new unpublished upload.
+            refresh();
+            onAddImage(path);
+          }}
+        />
+      )}
       {editing && (
         <p className="change-actions">
           <button type="button" className="quiet" onClick={onKeepAsOpening}>
@@ -281,5 +231,52 @@ export function LayerPanel({
         </p>
       )}
     </aside>
+  );
+}
+
+/** An image's turn and how solid it is, as numbers (stage 48). */
+export function TurnFields({
+  image,
+  onChange,
+}: {
+  image: MapFile["images"][number];
+  onChange: (change: { rotate?: number | undefined; opacity?: number | undefined }) => void;
+}) {
+  const turn = Math.round((image.rotate ?? 0) * 10) / 10;
+  const solid = Math.round((image.opacity ?? 1) * 100);
+  return (
+    <div className="turn-fields">
+      <label>
+        <span>Turned</span>
+        <input
+          type="number"
+          step="1"
+          min="-360"
+          max="360"
+          aria-label="Turned, in degrees"
+          value={turn}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (Number.isFinite(n) && Math.abs(n) <= 360) onChange({ rotate: n || undefined });
+          }}
+        />
+        <span aria-hidden="true">°</span>
+      </label>
+      <label>
+        <span>Opacity</span>
+        <input
+          type="range"
+          min="10"
+          max="100"
+          step="5"
+          aria-label="Opacity"
+          value={solid}
+          onChange={(e) => {
+            const n = Number(e.target.value) / 100;
+            onChange({ opacity: n >= 1 ? undefined : n });
+          }}
+        />
+      </label>
+    </div>
   );
 }

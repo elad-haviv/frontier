@@ -133,7 +133,7 @@ function MapEmbed({ thing, width }: { thing: Thing; width: number | null }) {
           height: high,
           images: map.images
             .filter((i) => i.visible)
-            .map((i) => ({ id: i.id, extent: i.extent, url: mapImageUrl(i.path, 2560) })),
+            .map((i) => ({ ...i, url: mapImageUrl(i.path, 2560) })),
           names: loaded.entries,
         });
         if (!live) return;

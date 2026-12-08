@@ -10,6 +10,7 @@ import type { PointerKind } from "./gesture.ts";
 import type { NameState } from "./featureNames.ts";
 import { type DrawnShape, drawOverlay, type NameReport, type OverlayInput } from "./overlay.ts";
 import { MapRenderer, MapsNeedWebGL } from "./renderer.ts";
+import { splitImages } from "./imageLayers.ts";
 import type { Tool } from "./tools.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
 
@@ -58,6 +59,8 @@ export function useMapDraw(
   /** The canvas above the features, for what follows the pointer: the hover halo. */
   const liveCanvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<MapRenderer | null>(null);
+  /** Draws the images that lie between zones, one at a time, to be copied in (stage 48). */
+  const between = useRef<MapRenderer | null>(null);
   /** Where each feature landed on the screen at the last draw. */
   const shapes = useRef<DrawnShape[]>([]);
   /** While a finger pans, the images are drawn at a lower resolution. */
@@ -103,10 +106,37 @@ export function useMapDraw(
     }
     const r = renderer.current;
     const wanted = window.innerWidth < 700 || r.maxTexture < 4096 ? 2560 : 4096;
-    const drawn = map.images.filter((i) => shownImages.has(i.id));
-    for (const image of drawn) r.load(image.id, mapImageUrl(image.path, wanted));
+    // Images under every zone shown go on their own canvas; those between zones are drawn into
+    // the features' canvas in turn, from a second, hidden one.
+    const { under, between: mid } = splitImages(map, shownImages, hidden);
+    for (const image of under) r.load(image.id, mapImageUrl(image.path, wanted));
+    if (mid.length > 0 && !between.current) {
+      try {
+        const canvas = document.createElement("canvas");
+        between.current = new MapRenderer(canvas, () => setRedraw((n) => n + 1), true);
+      } catch {
+        between.current = null;
+      }
+    }
+    const b = between.current;
+    if (b) for (const { image } of mid) b.load(image.id, mapImageUrl(image.path, wanted));
+    // How many images are drawn, for the browser tests, which cannot read the canvas.
+    glCanvas.current.dataset["between"] = String(mid.length);
     const handle = requestAnimationFrame(() => {
-      r.draw(planarSpace(map.space), view, drawn, size.width, size.height, coarse.current);
+      const space = planarSpace(map.space);
+      r.draw(space, view, under, size.width, size.height, coarse.current);
+      const images = b
+        ? mid.map(({ image, order }) => ({
+            order,
+            draw: (ctx: CanvasRenderingContext2D) => {
+              b.draw(space, view, [image], size.width, size.height, coarse.current);
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.globalAlpha = 1;
+              ctx.filter = "none";
+              ctx.drawImage(b.target, 0, 0, ctx.canvas.width, ctx.canvas.height);
+            },
+          }))
+        : [];
       const canvas = topCanvas.current!;
       const ratio = window.devicePixelRatio || 1;
       if (canvas.width !== Math.round(size.width * ratio))
@@ -135,6 +165,7 @@ export function useMapDraw(
         ...groups,
         biomes,
         pathNames: { on: namesOn, report: written.current },
+        images,
       });
       // The names written, for the browser tests, which cannot read the canvas.
       canvas.dataset["names"] = [

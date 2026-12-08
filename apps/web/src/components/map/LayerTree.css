@@ -42,7 +42,8 @@
 .lt-layer {
   font-weight: 600;
 }
-.lt-feature {
+.lt-feature,
+.lt-image {
   font-size: 0.9rem;
   color: var(--ink-soft);
 }
@@ -60,6 +61,20 @@
 .lt-row.is-off .lt-swatch {
   opacity: 0.45;
 }
+/* An image of a layer (stage 48): its picture, small, where a feature has its kind's icon. */
+.lt-thumb {
+  flex: none;
+  width: 1.6rem;
+  height: 1.15rem;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid var(--rule);
+  background: var(--paper-raised);
+}
+.lt-row.is-off .lt-thumb {
+  opacity: 0.45;
+}
+.lt-image.is-locked .lt-name,
 .lt-feature.is-locked .lt-name {
   font-style: italic;
 }
