@@ -72,7 +72,8 @@ test("CUJ 7: places a marker for an entry, opens the entry from the map and come
   // The map and the id written into the entry are published together.
   await review(page);
   await publish(page, `Add ${title}`);
-  expect(onMain("02 People/Mira.md")).toMatch(/^---\nid: [a-z0-9]{8}\n---\n/);
+  // YAML quotes an id that reads as a number, such as 464678e3.
+  expect(onMain("02 People/Mira.md")).toMatch(/^---\nid: ("?)[a-z0-9]{8}\1\n---\n/);
   await page.goto(entry("02 People/Mira.md"));
   await page.locator(".on-maps a", { hasText: title }).click();
   // Opened from the entry, the map is centred on the marker and shows its card.
