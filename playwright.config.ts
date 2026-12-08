@@ -26,6 +26,7 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     // Tracing is off to keep runs fast; turn it on with --trace on when a test needs debugging.
     trace: "off",
+    screenshot: "only-on-failure",
   },
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
