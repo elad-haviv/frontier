@@ -70,5 +70,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-failures-${{ matrix.shard }}
-          path: test-results/
+          path: |
+            test-results/
+            !test-results/.auth.json
           retention-days: 7
