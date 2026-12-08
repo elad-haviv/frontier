@@ -90,14 +90,15 @@ test("CUJ 5: on a phone, Done, Undo and the menu stay on screen, and Delete map 
   await expect(page.locator(".feature-editor")).toBeVisible();
   await page.locator(".feature-editor .card-close").click();
 
-  for (const name of ["Done", "Undo", "Redo", "More actions"]) {
+  // Redo, Label, Measure and Find & suggest wait in More tools (stage 49).
+  for (const name of ["Done", "Undo", "More tools", "More actions"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
-  // The tools are icons in a bar below the map, each named for screen readers.
+  // The tools are a row with names below the map.
   const tools = (await page.locator(".map-tools").boundingBox())!;
   const frame = (await page.locator(".map-frame").boundingBox())!;
   expect(tools.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
-  for (const name of ["Select", "Marker", "Path", "Zone", "Measure"]) {
+  for (const name of ["Select", "Marker", "Path", "Zone"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
   // Delete map is no longer in a row beside Undo; it waits in the menu.
