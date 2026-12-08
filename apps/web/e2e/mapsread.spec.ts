@@ -266,9 +266,13 @@ test.describe("with a mouse", () => {
     // The layer and image rows, whose delete is in each row's menu.
     await page.getByRole("button", { name: "Layers", exact: true }).click();
     const panel = page.locator(".layer-panel");
-    const place = panel.getByRole("button", { name: /^Place / });
-    const placeName = (await place.getAttribute("aria-label"))!;
-    await named(placeName, placeName);
+    // An image row's eye (stage 48).
+    const eye = panel
+      .locator(".lt-image")
+      .first()
+      .getByRole("button", { name: /^Hide / });
+    const eyeName = (await eye.getAttribute("aria-label"))!;
+    await named(eyeName, eyeName);
     const layer = (await panel.locator(".lt-layer .lt-name").first().textContent())!;
     await named(`Hide ${layer}`, `Hide ${layer}`);
     // The less used buttons of a row show while it is pointed at or has the focus.

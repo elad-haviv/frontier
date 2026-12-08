@@ -177,6 +177,8 @@ export function projectedMesh(
   height: number,
   extent: Extent,
   coarse = false,
+  /** A turned image (stage 48): a place on the map to the place in the image before turning. */
+  unturn?: (p: Position) => Position,
 ): ProjectedMesh {
   const frame = projectedFrame(state, width, height);
   const deg = 180 / Math.PI;
@@ -216,7 +218,8 @@ export function projectedMesh(
   const e = 1e-6;
   const corner = (lon: number, lat: number) => {
     const t: Position = [lon, Math.max(-limit, Math.min(limit, lat))];
-    return { screen: frame.toScreen(t), place: frame.unturn(t) };
+    const place = frame.unturn(t);
+    return { screen: frame.toScreen(t), place: unturn ? unturn(place) : place };
   };
 
   for (let lat = lat0; lat < lat1 - e; lat += cell) {

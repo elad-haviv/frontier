@@ -6,6 +6,7 @@ import {
   type MapFeature,
   type MapFile,
   type MapGroup,
+  type MapImage,
   type MapLayer,
   moveLayer,
   stepLayer,
@@ -20,6 +21,9 @@ import {
   EyeOff,
   GripVertical,
   Group as GroupIcon,
+  ImageOff,
+  Maximize,
+  Move,
   Lock,
   LockOpen,
   type LucideIcon,
@@ -54,6 +58,7 @@ import {
   dropFor,
   featureKey,
   groupKey,
+  imageKey,
   FEATURE_LIMIT,
   featuresByLayer,
   heirOf,
@@ -61,12 +66,14 @@ import {
   layerAndAbove,
   layerKey,
   layerRows,
+  moveImage,
   removeLayer,
   type Row,
   setLayer,
 } from "../../map/layerRows.ts";
 import { setGroup } from "../../map/groups.ts";
 import { newItemId } from "../../map/viewUrl.ts";
+import { imageUrl } from "../../api.ts";
 import { DialogFrame } from "../Dialogs.tsx";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "../ui/ContextMenu.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -104,6 +111,19 @@ export interface LayerTreeProps {
   onUngroup?: (group: string) => void;
   /** Deletes a group with its members. */
   onDeleteGroup?: (group: string) => void;
+  /** The images shown now (stage 48). */
+  shownImages?: Set<string>;
+  onShownImages?: Dispatch<SetStateAction<Set<string>>>;
+  /** The image being placed on the map: its frame is shown. */
+  placing?: string | null;
+  /** Shows an image's frame on the map, or none. */
+  onPlace?: (id: string | null) => void;
+  /** Opens the numbers of where an image lies. */
+  onExact?: (id: string) => void;
+  /** Takes an image off the map, after asking. */
+  onRemoveImage?: (id: string) => void;
+  /** Makes an image cover the whole map. */
+  onFitImage?: (id: string) => void;
 }
 
 /** What the Layers tab passes on to the tree for groups. */
@@ -340,6 +360,65 @@ export function LayerTree(props: LayerTreeProps) {
     focusRow(groupKey(id));
   }
 
+  function renameImage(id: string, name: string) {
+    setRenaming(null);
+    const n = name.trim();
+    if (n) change({ ...map, images: map.images.map((i) => (i.id === id ? { ...i, name: n } : i)) });
+    focusRow(imageKey(id));
+  }
+
+  /** An image's menu (stage 48). */
+  const imageActions = (image: MapImage): Action[] => {
+    const shown = props.shownImages?.has(image.id) ?? image.visible;
+    // Its neighbours among its layer's images, to move it past one with the keyboard.
+    const layer = image.layer ?? map.layers[0]!.id;
+    const own = map.images.filter((i) => i.layer === layer);
+    const at = own.findIndex((i) => i.id === image.id);
+    const prev = own[at - 1];
+    const next = own[at + 1];
+    return [
+      {
+        label: "Place on the map",
+        icon: Move,
+        run: () => {
+          if (!shown) props.onShownImages?.((s) => new Set(s).add(image.id));
+          props.onPlace?.(image.id);
+        },
+      },
+      { label: "Exact position…", icon: Settings2, run: () => props.onExact?.(image.id) },
+      { label: "Rename", icon: Pencil, keys: "F2", run: () => setRenaming(image.id) },
+      {
+        label: "Move up",
+        icon: ArrowUp,
+        apart: true,
+        disabled: !prev,
+        reason: "It is the first image of its layer",
+        run: () => prev && change(moveImage(map, image.id, layer, { id: prev.id, after: false })),
+      },
+      {
+        label: "Move down",
+        icon: ArrowDown,
+        disabled: !next,
+        reason: "It is the last image of its layer",
+        run: () => next && change(moveImage(map, image.id, layer, { id: next.id, after: true })),
+      },
+      {
+        label: "Fit to the whole map",
+        icon: Maximize,
+        run: () => props.onFitImage?.(image.id),
+      },
+      {
+        label: "Take it off the map",
+        icon: ImageOff,
+        danger: true,
+        apart: true,
+        disabled: map.images.length === 1,
+        reason: "A map keeps at least one image",
+        run: () => props.onRemoveImage?.(image.id),
+      },
+    ];
+  };
+
   const groupActions = (g: MapGroup): Action[] => {
     const name = groupName(g);
     const first = map.features.find((f) => f.group === g.id);
@@ -478,12 +557,17 @@ export function LayerTree(props: LayerTreeProps) {
         else if (row.type === "layer") toggleOpen(row.node.layer.id);
         else if (row.type === "feature")
           pickFeature(row.feature.id, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey });
+        else if (row.type === "image" && editing) props.onPlace?.(row.image.id);
         else if (row.type === "more") setShowAll((s) => new Set(s).add(row.layer));
         return;
       case "F2":
         if (row.type === "layer" && editing) {
           e.preventDefault();
           setRenaming(row.node.layer.id);
+        }
+        if (row.type === "image" && editing) {
+          e.preventDefault();
+          setRenaming(row.image.id);
         }
         return;
     }
@@ -533,6 +617,9 @@ export function LayerTree(props: LayerTreeProps) {
     } else if (row.type === "group") {
       what = { kind: "group", id: row.group.id };
       label = groupName(row.group);
+    } else if (row.type === "image") {
+      what = { kind: "image", id: row.image.id };
+      label = row.image.name;
     } else return;
     if (fromHandle) e.preventDefault();
     press.current?.off();
@@ -680,6 +767,75 @@ export function LayerTree(props: LayerTreeProps) {
                   Show {row.rest} more
                 </button>
               </div>
+            );
+          }
+          if (row.type === "image") {
+            const image = row.image;
+            const shown = props.shownImages?.has(image.id) ?? image.visible;
+            const within = shown && image.layer != null && hiddenNow.has(image.layer);
+            const isPlacing = editing && props.placing === image.id;
+            const actions = editing ? imageActions(image) : [];
+            const rowEl = (
+              <div
+                {...rowProps(row, at, image.name)}
+                aria-selected={isPlacing}
+                className={`lt-row lt-image${isPlacing ? " is-picked" : ""}${!shown || within ? " is-off" : ""}${image.layer != null && locked.has(image.layer) ? " is-locked" : ""}${dropClass(row)}`}
+                onClick={(e) => {
+                  if (dragged.current || outside(e)) return;
+                  if ((e.target as Element).closest("button, input")) return;
+                  if (editing) props.onPlace?.(image.id);
+                }}
+                onDoubleClick={(e) => {
+                  if (editing && !outside(e) && (e.target as Element).closest(".lt-name")) {
+                    setRenaming(image.id);
+                  }
+                }}
+              >
+                {grip(row)}
+                <img className="lt-thumb" src={imageUrl(image.path, 320)} alt="" loading="lazy" />
+                {renaming === image.id ? (
+                  <RenameBox
+                    name={image.name}
+                    label="Image name"
+                    onDone={(n) => renameImage(image.id, n)}
+                    onCancel={() => {
+                      setRenaming(null);
+                      focusRow(row.key);
+                    }}
+                  />
+                ) : (
+                  <span className="lt-name" title={image.name}>
+                    {image.name}
+                  </span>
+                )}
+                <IconButton
+                  label={shown ? `Hide ${image.name}` : `Show ${image.name}`}
+                  icon={!shown || within ? EyeOff : Eye}
+                  size="sm"
+                  className={`plain lt-eye${!shown ? " is-on" : ""}`}
+                  onClick={() => props.onShownImages?.((s) => toggle(s, image.id))}
+                />
+                {editing && (
+                  <Menu label={`More for ${image.name}`} className="plain row-more lt-menu">
+                    {actions.map((a) => (
+                      <MenuItemOf key={a.label} action={a} />
+                    ))}
+                  </Menu>
+                )}
+              </div>
+            );
+            return editing ? (
+              <ContextMenu
+                key={row.key}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+                items={actions.map((a) => (
+                  <ContextItemOf key={a.label} action={a} />
+                ))}
+              >
+                {rowEl}
+              </ContextMenu>
+            ) : (
+              <Fragment key={row.key}>{rowEl}</Fragment>
             );
           }
           if (row.type === "feature") {

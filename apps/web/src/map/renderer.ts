@@ -5,10 +5,13 @@
  */
 import {
   type Extent,
+  extentMiddle,
   globeMesh,
   makeView,
   projectedMesh,
   type Space,
+  turnAbout,
+  turnedGrid,
   type ViewState,
 } from "@frontier/geo";
 
@@ -29,19 +32,33 @@ in vec2 v_uv;
 uniform sampler2D u_image;
 // 1 when the image ends sideways, 0 when it goes all the way round and repeats.
 uniform float u_clip;
+// How solid the image is drawn (stage 48).
+uniform float u_alpha;
 out vec4 color;
 void main() {
   // In a projected view the grid covers more than the image: what lies outside it is not drawn.
   if (v_uv.y < 0.0 || v_uv.y > 1.0) discard;
   if (u_clip > 0.5 && (v_uv.x < 0.0 || v_uv.x > 1.0)) discard;
   color = texture(u_image, v_uv);
+  color.a *= u_alpha;
 }`;
 
 export class MapsNeedWebGL extends Error {}
 
+/** The cells of a turned image's grid on a sphere: about one per two degrees, 4 to 48 a side. */
+function gridSize([x0, y0, x1, y1]: Extent, coarse: boolean): [number, number] {
+  const side = (span: number) =>
+    Math.max(4, Math.min(48, Math.ceil(Math.abs(span) / (coarse ? 4 : 2))));
+  return [side(x1 - x0), side(y1 - y0)];
+}
+
 export interface DrawnImage {
   id: string;
   extent: Extent;
+  /** Degrees turned clockwise about its middle (stage 48). */
+  rotate?: number | undefined;
+  /** 0 to 1; left out: solid. */
+  opacity?: number | undefined;
 }
 
 export class MapRenderer {
@@ -54,13 +71,20 @@ export class MapRenderer {
   private readonly loading = new Set<string>();
   private readonly sizeAt: WebGLUniformLocation | null;
   private readonly clipAt: WebGLUniformLocation | null;
+  private readonly alphaAt: WebGLUniformLocation | null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     /** Called when an image has arrived and the map should be drawn again. */
     private readonly onReady: () => void,
+    /** Keeps what is drawn until the next draw, for a canvas that is copied from (stage 48). */
+    keep = false,
   ) {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
+    const gl = canvas.getContext("webgl2", {
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: keep,
+    });
     if (!gl) throw new MapsNeedWebGL("Maps need WebGL 2, which this browser does not offer.");
     this.gl = gl;
     const compile = (type: number, source: string) => {
@@ -82,6 +106,12 @@ export class MapRenderer {
     this.indices = gl.createBuffer();
     this.sizeAt = gl.getUniformLocation(program, "u_size");
     this.clipAt = gl.getUniformLocation(program, "u_clip");
+    this.alphaAt = gl.getUniformLocation(program, "u_alpha");
+  }
+
+  /** The canvas drawn on, to copy from. */
+  get target(): HTMLCanvasElement {
+    return this.canvas;
   }
 
   /** The largest picture this device can draw, in pixels a side. */
@@ -145,20 +175,29 @@ export class MapRenderer {
       const texture = this.textures.get(image.id);
       if (!texture) continue;
       gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1f(this.alphaAt, image.opacity ?? 1);
       // An image that goes all the way round repeats sideways in a projected view; elsewhere its
       // places stay within it.
-      const round = state.kind === "projected" && image.extent[2] - image.extent[0] >= 360;
+      const turned = image.rotate ? image.rotate : 0;
+      const round =
+        state.kind === "projected" && !turned && image.extent[2] - image.extent[0] >= 360;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, round ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       gl.uniform1f(this.clipAt, round ? 0 : 1);
 
       if (state.kind === "projected") {
-        const mesh = projectedMesh(state, width, height, image.extent, coarse);
+        const middle = extentMiddle(image.extent);
+        const unturn = turned
+          ? (p: [number, number]) => turnAbout("sphere", middle, p, -turned)
+          : undefined;
+        const mesh = projectedMesh(state, width, height, image.extent, coarse, unturn);
         if (mesh.positions.length > 0) this.plain(mesh.positions, mesh.uvs);
         continue;
       }
 
       if (state.kind === "globe") {
-        const mesh = globeMesh(state, width, height, image.extent, coarse);
+        const mesh = turned
+          ? turnedGrid("sphere", image, ...gridSize(image.extent, coarse))
+          : globeMesh(state, width, height, image.extent, coarse);
         if (mesh.triangles.length === 0) continue;
         const count = mesh.positions.length / 2;
         const screen = new Float32Array(mesh.positions.length);
@@ -182,6 +221,26 @@ export class MapRenderer {
           kept[n++] = c;
         }
         this.triangles(screen, mesh.uvs, kept.subarray(0, n));
+        continue;
+      }
+
+      if (turned) {
+        // Turned: a grid of the image's own, one cell on a flat map; on a globe laid flat its
+        // places bend, as they do on the globe.
+        const kind = space.kind;
+        const [columns, rows] = kind === "flat" ? [1, 1] : gridSize(image.extent, coarse);
+        const grid = turnedGrid(kind, image, columns, rows);
+        const count = grid.positions.length / 2;
+        const screen = new Float32Array(grid.positions.length);
+        for (let i = 0; i < count; i++) {
+          const p = view.projectClamped([grid.positions[i * 2]!, grid.positions[i * 2 + 1]!]);
+          screen[i * 2] = p.point[0];
+          screen[i * 2 + 1] = p.point[1];
+        }
+        for (const shift of view.repeats()) {
+          const moved = shift ? screen.map((v, i) => (i % 2 === 0 ? v + shift : v)) : screen;
+          this.triangles(moved, grid.uvs, grid.triangles);
+        }
         continue;
       }
 

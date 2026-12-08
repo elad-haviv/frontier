@@ -9,6 +9,7 @@ import {
   type MapFeature,
   type MapFile,
   type MapGroup,
+  type MapImage,
   type MapLayer,
   moveLayer,
   orderFeature,
@@ -24,11 +25,22 @@ export type Row =
   /** A group: a folder of features inside its layer, at the place of its first member. */
   | { type: "group"; key: string; group: MapGroup; depth: number; count: number; open: boolean }
   | { type: "feature"; key: string; feature: MapFeature; depth: number }
+  /** An image (stage 48): listed first in its layer, as it is drawn first in it. */
+  | { type: "image"; key: string; image: MapImage; depth: number }
   | { type: "more"; key: string; layer: string; depth: number; rest: number };
 
 export const layerKey = (id: string) => `l:${id}`;
 export const groupKey = (id: string) => `g:${id}`;
 export const featureKey = (id: string) => `f:${id}`;
+export const imageKey = (id: string) => `i:${id}`;
+
+/** Each layer's images, in the order of the map. */
+export function imagesByLayer(map: MapFile): Map<string, MapImage[]> {
+  const out = new Map<string, MapImage[]>();
+  for (const i of map.images)
+    if (i.layer != null) out.set(i.layer, [...(out.get(i.layer) ?? []), i]);
+  return out;
+}
 
 /** Each layer's features, in the order of the map. */
 export function featuresByLayer(map: MapFile): Map<string, MapFeature[]> {
@@ -46,18 +58,24 @@ export function layerRows(
   { collapsed, showAll }: { collapsed: ReadonlySet<string>; showAll: ReadonlySet<string> },
 ): Row[] {
   const byLayer = featuresByLayer(map);
+  const imagesOf = imagesByLayer(map);
   const rows: Row[] = [];
   let closedAt: number | null = null;
   for (const node of layerTree(map.layers)) {
     if (closedAt !== null && node.depth > closedAt) continue;
     closedAt = null;
     const own = byLayer.get(node.layer.id) ?? [];
+    const pictures = imagesOf.get(node.layer.id) ?? [];
     const open = !collapsed.has(node.layer.id);
     const key = layerKey(node.layer.id);
-    rows.push({ type: "layer", key, node, depth: node.depth, count: own.length, open });
+    const count = own.length + pictures.length;
+    rows.push({ type: "layer", key, node, depth: node.depth, count, open });
     if (!open) {
       closedAt = node.depth;
       continue;
+    }
+    for (const image of pictures) {
+      rows.push({ type: "image", key: imageKey(image.id), image, depth: node.depth + 1 });
     }
     const listed = showAll.has(node.layer.id) ? own : own.slice(0, FEATURE_LIMIT);
     const groups = new Map(
@@ -170,10 +188,15 @@ export function removeLayer(map: MapFile, id: string, to: string | null): MapFil
     to === null
       ? map.features.filter((f) => f.layer !== id)
       : map.features.map((f) => (f.layer === id ? orderFeature({ ...f, layer: to }) : f));
+  // Its images are kept, in the layer its features go to, or else the first one left.
+  const heir = to ?? layers[0]!.id;
+  const images = map.images.some((i) => i.layer === id)
+    ? map.images.map((i) => (i.layer === id ? { ...i, layer: heir } : i))
+    : map.images;
   // Its groups go with their members, or are deleted with them.
-  if (!map.groups?.some((g) => g.layer === id)) return { ...map, layers, features };
+  if (!map.groups?.some((g) => g.layer === id)) return { ...map, layers, features, images };
   const groups = map.groups.map((g) => (g.layer === id && to !== null ? { ...g, layer: to } : g));
-  return tidyGroups({ ...map, layers, features, groups });
+  return tidyGroups({ ...map, layers, features, images, groups });
 }
 
 /** The layer a deleted layer's features go to unless the author chooses another. */
@@ -220,11 +243,39 @@ export function moveFeatures(
   return features.every((f, i) => f === map.features[i]) ? map : { ...map, features };
 }
 
-/** What is dragged in the Layers tab: a layer with what is inside it, or features. */
+/**
+ * The map with an image moved into a layer (stage 48): before or after another image of it, or
+ * after its last image (on top of the others) when `beside` is not given.
+ */
+export function moveImage(
+  map: MapFile,
+  id: string,
+  layer: string,
+  beside?: { id: string; after: boolean },
+): MapFile {
+  const image = map.images.find((i) => i.id === id);
+  if (!image || !map.layers.some((l) => l.id === layer)) return map;
+  if (beside?.id === id) return map;
+  const moved: MapImage = { ...image, layer };
+  const rest = map.images.filter((i) => i.id !== id);
+  let at = rest.length;
+  const near = beside ? rest.findIndex((i) => i.id === beside.id) : -1;
+  if (near >= 0) at = beside!.after ? near + 1 : near;
+  else {
+    const last = rest.findLastIndex((i) => i.layer === layer);
+    if (last >= 0) at = last + 1;
+    else if (image.layer === layer) return map;
+  }
+  const images = [...rest.slice(0, at), moved, ...rest.slice(at)];
+  return images.every((i, n) => i === map.images[n]) ? map : { ...map, images };
+}
+
+/** What is dragged in the Layers tab: a layer with what is inside it, features, or an image. */
 export type Dragged =
   | { kind: "layer"; id: string }
   | { kind: "features"; ids: string[] }
-  | { kind: "group"; id: string };
+  | { kind: "group"; id: string }
+  | { kind: "image"; id: string };
 
 /** Where over a row the pointer is: its top, middle or bottom. */
 export type Zone = "before" | "into" | "after";
@@ -242,7 +293,15 @@ export type Drop =
       show: Zone;
     }
   /** A group with all its members, into another layer. */
-  | { kind: "group"; id: string; layer: string; show: Zone };
+  | { kind: "group"; id: string; layer: string; show: Zone }
+  /** An image into a layer, beside another image or after the layer's last. */
+  | {
+      kind: "image";
+      id: string;
+      layer: string;
+      beside?: { id: string; after: boolean };
+      show: Zone;
+    };
 
 /**
  * The drop that the dragged thing would make over this row. A layer dropped on the middle of a
@@ -260,7 +319,24 @@ export function dropFor(map: MapFile, dragged: Dragged, row: Row, y: number): Dr
         ? row.feature.layer
         : row.type === "group"
           ? row.group.layer
-          : row.layer;
+          : row.type === "image"
+            ? (row.image.layer ?? "")
+            : row.layer;
+  if (dragged.kind === "image") {
+    // Beside another image; onto anything else of a layer, after that layer's images.
+    if (row.type === "image") {
+      if (row.image.id === dragged.id) return null;
+      const after = y >= 0.5;
+      return {
+        kind: "image",
+        id: dragged.id,
+        layer: layerOfRow,
+        beside: { id: row.image.id, after },
+        show: after ? "after" : "before",
+      };
+    }
+    return { kind: "image", id: dragged.id, layer: layerOfRow, show: "into" };
+  }
   if (dragged.kind === "group") {
     // A group moves to another layer with its members; it never goes inside another group.
     const now = map.groups?.find((g) => g.id === dragged.id);
@@ -277,6 +353,10 @@ export function dropFor(map: MapFile, dragged: Dragged, row: Row, y: number): Dr
         group: row.group.id,
         show: "into",
       };
+    }
+    if (row.type === "image") {
+      // Onto an image: into its layer, out of any group.
+      return { kind: "features", ids: dragged.ids, layer: layerOfRow, group: null, show: "into" };
     }
     if (row.type === "feature") {
       if (dragged.ids.includes(row.feature.id)) return null;
@@ -325,6 +405,7 @@ export function applyDrop(map: MapFile, drop: Drop): MapFile {
     return layers === map.layers ? map : { ...map, layers };
   }
   if (drop.kind === "group") return moveGroupTo(map, drop.id, drop.layer);
+  if (drop.kind === "image") return moveImage(map, drop.id, drop.layer, drop.beside);
   const moved = moveFeatures(map, drop.ids, drop.layer, drop.beside);
   // Then their group: the one dropped into, or none; a group left with one member dissolves.
   const ids = new Set(drop.ids);

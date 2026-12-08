@@ -61,6 +61,15 @@ export const MapImage = z
     extent: Extent,
     /** Whether the map opens with this image shown. */
     visible: z.boolean(),
+    /**
+     * The layer it is drawn in (stage 48), at the start of that layer, with its zones; left out:
+     * under every layer, as before. The map page puts such images in a "Base map" layer.
+     */
+    layer: ItemId.nullish(),
+    /** Degrees it is turned, clockwise, about its middle; left out: not turned. */
+    rotate: z.number().min(-360).max(360).optional(),
+    /** How solid it is, 0 to 1; left out: 1. */
+    opacity: z.number().min(0).max(1).optional(),
   })
   .passthrough();
 export type MapImage = z.infer<typeof MapImage>;
@@ -609,7 +618,7 @@ const TOP = [
   "climate",
 ];
 const ITEM_KEYS: Record<string, string[]> = {
-  images: ["id", "name", "path", "extent", "visible"],
+  images: ["id", "name", "path", "extent", "visible", "layer", "rotate", "opacity"],
   // Fields added later go at the end, so that older files read and write the same.
   layers: ["id", "name", "visible", "color", "parent", "locked"],
   features: [
@@ -755,6 +764,23 @@ export function orderGroup<T extends MapGroup>(group: T): T {
   );
 }
 
+/**
+ * An image with its keys in the order the file is written in. "Under every layer", "not turned"
+ * and "solid" are written by leaving the key out, so a file from before stage 48 keeps its bytes.
+ */
+export function orderImage<T extends MapImage>(image: T): T {
+  const { layer, rotate, opacity, ...rest } = image;
+  return inOrder(
+    {
+      ...rest,
+      ...(layer != null ? { layer } : {}),
+      ...(rotate ? { rotate } : {}),
+      ...(opacity != null && opacity < 1 ? { opacity } : {}),
+    } as T,
+    ITEM_KEYS.images!,
+  );
+}
+
 const ordered = (map: MapFile): MapFile => {
   // "Lies under nothing", "no tags", "no groups", "no terrain", "no hints" and "no climate" are
   // written by leaving the key out.
@@ -763,6 +789,7 @@ const ordered = (map: MapFile): MapFile => {
     ...rest,
     ...(tags && tags.length > 0 ? { tags } : {}),
     ...(under != null ? { under } : {}),
+    images: map.images.map(orderImage),
     layers: map.layers.map(orderLayer),
     features: map.features.map(orderFeature),
     ...(groups && groups.length > 0 ? { groups: groups.map(orderGroup) } : {}),
@@ -1197,6 +1224,29 @@ export function stepLayer<T extends MapLayer>(layers: T[], id: string, by: 1 | -
 }
 
 // ---- Changes the map page makes -----------------------------------------------------------------
+
+/** The name of the layer a map's older images are put in (stage 48). */
+export const BASE_LAYER_NAME = "Base map";
+
+/**
+ * The map with every image in a layer (stage 48). Images in no layer, or in one that is gone, go
+ * into a new "Base map" layer, first at the top level, so they are still drawn under the rest.
+ * Returns the same map when nothing needs a layer.
+ */
+export function imagesInLayers(map: MapFile): MapFile {
+  const ids = new Set(map.layers.map((l) => l.id));
+  if (map.images.every((i) => i.layer != null && ids.has(i.layer))) return map;
+  let id = "basemap";
+  for (let n = 2; ids.has(id); n++) id = `basemap${n}`;
+  const base: MapLayer = { id, name: BASE_LAYER_NAME, visible: true, color: "#8a7a5a" };
+  return {
+    ...map,
+    layers: [base, ...map.layers],
+    images: map.images.map((i) =>
+      i.layer != null && ids.has(i.layer) ? i : orderImage({ ...i, layer: id }),
+    ),
+  };
+}
 
 /** The extent of an image that covers the whole of a map's space. */
 export function wholeExtent(space: MapSpace): MapImage["extent"] {

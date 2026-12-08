@@ -1,6 +1,7 @@
 import { findAgain } from "../map/findAgain.ts";
 import {
   centreOn,
+  extentMiddle,
   initialView,
   makeView,
   measure,
@@ -27,6 +28,7 @@ import {
   type MapFeature,
   type MapFile,
   type MapGroup,
+  type MapImage,
   type MapLayer,
   type MapStyle,
   type MapTerrain,
@@ -67,6 +69,8 @@ import { FeatureEntryDialog } from "../components/map/FeatureEntryDialog.tsx";
 import { FeaturePanel } from "../components/map/FeaturePanel.tsx";
 import { GhostPins, PlacePanel, usePlace } from "../components/map/PlacePanel.tsx";
 import { LayerPanel } from "../components/map/LayerPanel.tsx";
+import { ImageFrame } from "../components/map/ImageFrame.tsx";
+import { coversWhole, imageAt } from "../map/imageLayers.ts";
 import { Legend } from "../components/map/Legend.tsx";
 import { BiomeKeyList, BiomeLegendCard, BiomeViewOptions } from "../components/map/BiomeLegend.tsx";
 import { NamesSection } from "../components/map/NamesSection.tsx";
@@ -186,6 +190,9 @@ export function MapPage() {
   const [vertex, setVertex] = useState<number | null>(null);
   const [sketch, setSketch] = useState<Position[]>([]);
   const [activeLayer, setActiveLayer] = useState("");
+  /** The image whose frame is on the map, to place it (stage 48), and it while a drag is on. */
+  const [framed, setFramed] = useState<string | null>(null);
+  const [placingDraft, setPlacingDraft] = useState<MapImage | null>(null);
   // Layers and the selected feature are panels of the side bar, beside the map, not over it.
   const bar = useRightBar();
   // Projections: the panel of the turn's three angles, and marking a box to focus on.
@@ -326,7 +333,15 @@ export function MapPage() {
       },
     },
   );
-  const draw = useMapDraw(map, {
+  // While a handle of an image's frame is dragged, the image is drawn as the drag has it.
+  const drawnMap = useMemo(
+    () =>
+      map && placingDraft
+        ? { ...map, images: map.images.map((i) => (i.id === placingDraft.id ? placingDraft : i)) }
+        : map,
+    [map, placingDraft],
+  );
+  const draw = useMapDraw(drawnMap, {
     ...shown,
     view,
     size,
@@ -433,6 +448,15 @@ export function MapPage() {
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,
     find: tool === "paths" ? pathsRef : tool === "biomes" ? suggestRef : findRef,
+    tapImage: (position) => {
+      const now = file.mapRef.current;
+      const hit =
+        now && position
+          ? imageAt(now, planarSpace(now.space), shownImages, hiddenNow, locked, position)
+          : null;
+      setFramed(hit?.id ?? null);
+      return hit !== null;
+    },
   });
   const { box, setBox } = pointer;
   useWheelZoom(draw.topCanvas, viewRef, setView, [map === null, draw.glError]);
@@ -458,10 +482,12 @@ export function MapPage() {
     setTool("select");
     setSketch([]);
     setSelected(null);
+    setFramed(null);
     groups.clearPicks();
   };
   const chooseTool = (next: Tool) => {
     setTool(next);
+    if (next !== "select") setFramed(null);
     setSketch([]);
     // Find areas keeps the selection: the chosen areas can be added to the selected zone; Find
     // paths keeps it too, to add the proposed path to the selected one.
@@ -495,6 +521,41 @@ export function MapPage() {
     setSelected(null);
   };
   const whole = () => map && setView(initialView(planarSpace(map.space), size.width, size.height));
+  // A feature picked ends placing an image; so does stopping editing (stage 48).
+  useEffect(() => {
+    if (selected) setFramed(null);
+  }, [selected]);
+  useEffect(() => {
+    if (!editing) setFramed(null);
+  }, [editing]);
+  useEffect(() => setPlacingDraft(null), [framed]);
+  /** Shows an image's frame on the map; one that covers the whole map has none. */
+  const placeImage = (id: string | null) => {
+    const image = id ? map?.images.find((i) => i.id === id) : null;
+    if (id && map && image && coversWhole(planarSpace(map.space), image)) {
+      setFramed(null);
+      say("It covers the whole map. Use Exact position, or make it smaller there first.");
+      return;
+    }
+    if (id) {
+      setSelected(null);
+      groups.clearPicks();
+      setTool("select");
+      setShownImages((s) => (s.has(id) ? s : new Set(s).add(id)));
+      // On a phone the sheet goes, to show the frame; the image comes into view if it is off it.
+      if (phone) bar.hide();
+      if (image && view) {
+        const v = makeView(view, size.width, size.height);
+        const middle = extentMiddle(image.extent);
+        const at = v.project(middle);
+        const off = !at || at[0] < 0 || at[1] < 0 || at[0] > size.width || at[1] > size.height;
+        if (off || phone) setView(centreOn(view, middle));
+      }
+    }
+    setFramed(id);
+  };
+  const placingImage =
+    editing && framed && drawnMap ? drawnMap.images.find((i) => i.id === framed) : undefined;
   const drawing =
     sketch.length > 0 &&
     (tool === "path" || tool === "zone" || tool === "measure" || tool === "place");
@@ -1204,6 +1265,8 @@ export function MapPage() {
       onShownImages={setShownImages}
       onActive={setActiveLayer}
       onChange={change}
+      placing={editing ? framed : null}
+      onPlace={placeImage}
       selected={selected}
       onSelect={selectFromLayers}
       titleOf={titleOf}
@@ -1567,6 +1630,28 @@ export function MapPage() {
           />
         </MapContextMenu>
         <canvas ref={draw.liveCanvas} className="map-canvas map-live" aria-hidden="true" />
+        {placingImage && view && shownImages.has(placingImage.id) && (
+          <ImageFrame
+            space={planarSpace(map.space)}
+            image={placingImage}
+            view={view}
+            size={size}
+            phone={phone}
+            onPreview={setPlacingDraft}
+            onCommit={(next) => {
+              const now = file.mapRef.current;
+              if (!now) return;
+              change({
+                ...now,
+                images: now.images.map((i) => (i.id === next.id ? next : i)),
+              });
+            }}
+            onDone={() => {
+              setFramed(null);
+              frame.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {relief && map.terrain && tool !== "paths" && (
           <Suspense fallback={null}>
             <ReliefLayer map={map} view={view} size={size} />

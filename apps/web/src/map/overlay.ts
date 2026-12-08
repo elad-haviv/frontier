@@ -112,6 +112,11 @@ export interface OverlayInput {
     again?: { placed: readonly PlacedName[]; scale: number };
     report?: NameReport;
   };
+  /**
+   * Images drawn between the zones (stage 48), in order: each at the start of its layer, its
+   * `order` being the layer's place in the tree, and `draw` painting it on the canvas.
+   */
+  images?: readonly { order: number; draw: (ctx: CanvasRenderingContext2D) => void }[];
 }
 
 /** What the names of paths and zones did at a draw. */
@@ -475,9 +480,22 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     ctx.setLineDash([]);
   };
 
+  // Images between the zones: each before the first zone of a layer drawn after its own.
+  const images = input.images ?? [];
+  let nextImage = 0;
+  const imagesUpTo = (layerAt: number) => {
+    while (nextImage < images.length && images[nextImage]!.order <= layerAt) {
+      ctx.save();
+      images[nextImage]!.draw(ctx);
+      ctx.restore();
+      nextImage += 1;
+    }
+  };
+
   // Zones first, then paths, then markers, so the small things stay reachable.
   for (const f of features) {
     if (f.kind !== "zone") continue;
+    imagesUpTo(order.get(f.layer) ?? 0);
     const undated = look(f).dashed;
     const paint = paintOf(f, colours.get(f.layer), styles);
     const colour = paint.colour;
@@ -561,6 +579,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
       }
     }
   }
+  imagesUpTo(Infinity);
   for (const f of features) {
     if (f.kind !== "path") continue;
     const undated = look(f).dashed;

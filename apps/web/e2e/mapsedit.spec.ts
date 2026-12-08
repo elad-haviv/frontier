@@ -444,7 +444,7 @@ test.describe("with a mouse", () => {
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await stored(page)).images.length).toBe(2);
-    await expect(panel.getByLabel(`Show Coast ${tag}`)).toBeChecked();
+    await expect(panel.getByRole("button", { name: `Hide Coast ${tag}` })).toBeVisible();
     await expect(page.locator(".save-saved")).toBeVisible();
     await cleanUp(page, [id]);
   });

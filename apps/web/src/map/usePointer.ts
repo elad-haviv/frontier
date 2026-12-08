@@ -123,6 +123,11 @@ export function usePointer(p: {
   ) => void;
   /** The features lit with a hovered one: its group's, unless the selection is inside it. */
   haloIds: (feature: string) => ReadonlySet<string>;
+  /**
+   * A tap with the Select tool on no feature, while editing (stage 48): picks the image there to
+   * place it, saying whether there was one.
+   */
+  tapImage?: (position: Position | null) => boolean;
 }) {
   /** Alt held with the last pointer event: points go exactly where they are put. */
   const altHeld = useRef(false);
@@ -383,6 +388,9 @@ export function usePointer(p: {
     // A corner of the selected shape is picked here; what a tap selects, the page decides.
     if (step.selected === undefined) return p.apply(step);
     p.apply({ vertex: null });
+    if (editing && tool === "select" && step.selected === null && !addHeld.current) {
+      if (p.tapImage?.(position)) return p.pickTap(null, { add: false, kind, piece: null });
+    }
     // The piece of a feature under the tap, past any group's name written over it.
     const ids = new Set(now.features.map((f) => f.id));
     const piece = shapeAt(

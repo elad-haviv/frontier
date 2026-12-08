@@ -33,7 +33,7 @@ export async function savePicture(input: {
       scale: input.scale,
       images: map.images
         .filter((i) => input.shownImages.has(i.id))
-        .map((i) => ({ id: i.id, extent: i.extent, url: mapImageUrl(i.path, 4096) })),
+        .map((i) => ({ ...i, url: mapImageUrl(i.path, 4096) })),
       overlay: input.overlay,
       ...(input.legend ? { legend: input.legend } : {}),
     });

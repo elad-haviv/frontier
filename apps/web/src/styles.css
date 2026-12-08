@@ -2408,6 +2408,37 @@ input.map-title {
   grid-column: 1 / -1;
   margin: 0;
 }
+/* An image's exact place under the layers (stage 48). */
+.exact-place {
+  margin: 0.6rem 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+}
+.exact-place h3 {
+  margin: 0;
+}
+.turn-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.turn-fields label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.turn-fields input[type="number"] {
+  width: 4.2rem;
+}
+.turn-fields input[type="range"] {
+  width: 7rem;
+  accent-color: var(--accent);
+}
 .order-buttons {
   display: flex;
   flex-wrap: wrap;

@@ -3,6 +3,7 @@ import {
   cleanTags,
   extentProblem,
   hiddenWithin,
+  imagesInLayers,
   layerProblem,
   layersWithin,
   layerTree,
@@ -883,5 +884,35 @@ describe("a copy's ids (stage 39)", () => {
       passages: [{ map: "b2b2b2b2", feature: "x" }],
     });
     expect(out.features[1]!.child).toBe("cccccccc");
+  });
+});
+
+describe("images in layers (stage 48)", () => {
+  it("puts images in no layer into a Base map layer, first, and leaves others alone", () => {
+    const placed = imagesInLayers(base);
+    expect(placed.layers.map((l) => [l.id, l.name])).toEqual([
+      ["basemap", "Base map"],
+      ["l1", "Cities"],
+    ]);
+    expect(placed.images[0]!.layer).toBe("basemap");
+    expect(imagesInLayers(placed)).toBe(placed);
+    // The same on every device, so two devices that do it merge cleanly.
+    expect(imagesInLayers(base)).toEqual(placed);
+  });
+
+  it("writes a turn, an opacity and a layer only when they say something", () => {
+    const text = serialiseMap(base);
+    expect(text).not.toContain('"layer":"basemap"');
+    const turned = serialiseMap({
+      ...base,
+      images: [{ ...base.images[0]!, layer: "l1", rotate: 12, opacity: 0.5 }],
+    });
+    expect(turned).toContain('"visible":true,"layer":"l1","rotate":12,"opacity":0.5}');
+    const plain = serialiseMap({
+      ...base,
+      images: [{ ...base.images[0]!, rotate: 0, opacity: 1, layer: null }],
+    });
+    expect(plain).toBe(text);
+    expect(parseMap(turned)).toMatchObject({ ok: true });
   });
 });

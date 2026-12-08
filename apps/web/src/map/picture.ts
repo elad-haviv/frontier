@@ -7,6 +7,7 @@ import { type MapFile, planarSpace } from "@frontier/schema";
 import { drawLegendCard, type LegendRow } from "./biomeLegend.ts";
 import { drawOverlay, type OverlayInput } from "./overlay.ts";
 import { MapRenderer } from "./renderer.ts";
+import { splitImages } from "./imageLayers.ts";
 
 /** The view scaled up: the same place in the middle, everything `f` times larger. */
 export function scaleView(state: ViewState, f: number): ViewState {
@@ -24,7 +25,7 @@ export async function mapPicture(input: {
   width: number;
   height: number;
   scale: number;
-  images: { id: string; extent: MapFile["images"][number]["extent"]; url: string }[];
+  images: (MapFile["images"][number] & { url: string })[];
   overlay: Omit<
     OverlayInput,
     "map" | "view" | "selected" | "selectedVertex" | "sketch" | "editing"
@@ -60,9 +61,28 @@ export async function mapPicture(input: {
   out.width = top.width;
   out.height = top.height;
   const ctx = out.getContext("2d")!;
-  renderer.draw(planarSpace(input.map.space), state, input.images, w, h, false);
+  const space = planarSpace(input.map.space);
+  // Images under every zone first; those between zones are drawn with the features (stage 48).
+  const shownIds = new Set(input.images.map((i) => i.id));
+  const byId = new Map(input.images.map((i) => [i.id, i]));
+  const split = splitImages(
+    { ...input.map, images: input.map.images.filter((i) => byId.has(i.id)) },
+    shownIds,
+    input.overlay.hidden,
+  );
+  renderer.draw(space, state, split.under, w, h, false);
   // Copied at once, before the browser may clear a canvas it has not been asked to keep.
   ctx.drawImage(glCanvas, 0, 0, out.width, out.height);
+  const images = split.between.map(({ image, order }) => ({
+    order,
+    draw: (c: CanvasRenderingContext2D) => {
+      renderer.draw(space, state, [image], w, h, false);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 1;
+      c.filter = "none";
+      c.drawImage(glCanvas, 0, 0, c.canvas.width, c.canvas.height);
+    },
+  }));
   // The names of paths and zones are written where they were on the screen, `f` times larger.
   const again = input.overlay.pathNames?.again;
   drawOverlay(top.getContext("2d")!, {
@@ -74,6 +94,7 @@ export async function mapPicture(input: {
     selectedVertex: null,
     sketch: null,
     editing: false,
+    images,
   });
   if (input.legend?.length) drawLegendCard(top.getContext("2d")!, input.legend, h, ratio);
   ctx.drawImage(top, 0, 0);
