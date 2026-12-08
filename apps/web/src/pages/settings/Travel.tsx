@@ -69,10 +69,7 @@ export function withSpeed(
     if (empty) ways.splice(at, 1);
     else ways[at] = next;
   } else if (!empty) ways.push(next);
-  ways.sort(
-    (a, b) =>
-      WAYS.findIndex((w) => w.id === a.id) - WAYS.findIndex((w) => w.id === b.id),
-  );
+  ways.sort((a, b) => WAYS.findIndex((w) => w.id === a.id) - WAYS.findIndex((w) => w.id === b.id));
   return { ...file, ways };
 }
 
@@ -192,8 +189,8 @@ export function Travel() {
     <section className="settings-block travel-page" aria-labelledby={`${ids}-h`}>
       <h2 id={`${ids}-h`}>Travel</h2>
       <p className="travel-lead">
-        How fast people get about in this world. Find paths uses these for every route, and the
-        note kept on a path says which speeds it used.{" "}
+        How fast people get about in this world. Find paths uses these for every route, and the note
+        kept on a path says which speeds it used.{" "}
         {isOwner
           ? "A change here is kept with your unsaved changes. Leave a field empty for Frontier's own value."
           : "The project's owners change them."}
@@ -229,7 +226,9 @@ export function Travel() {
                 <th scope="row">{w.label}</th>
                 <td>{nameField(w.id, `${w.label}, called`)}</td>
                 {COLUMNS.map((c) => (
-                  <td key={c.key}>{speedField(w.id, c.key, `${w.label}, ${c.label.toLowerCase()}`)}</td>
+                  <td key={c.key}>
+                    {speedField(w.id, c.key, `${w.label}, ${c.label.toLowerCase()}`)}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -283,9 +282,7 @@ export function Travel() {
       {isOwner && travel.own && (
         <button
           type="button"
-          onClick={() =>
-            save((f) => ({ version: 1, ways: [], ...keepUnknown(f) }) as TravelFile)
-          }
+          onClick={() => save((f) => ({ version: 1, ways: [], ...keepUnknown(f) }) as TravelFile)}
         >
           Back to Frontier's speeds
         </button>
@@ -333,7 +330,9 @@ function SpeedInput(p: {
       value={text}
       placeholder={p.placeholder}
       disabled={p.disabled}
-      inputMode={p.className === "travel-name" || p.className === "travel-day" ? undefined : "decimal"}
+      inputMode={
+        p.className === "travel-name" || p.className === "travel-day" ? undefined : "decimal"
+      }
       {...(p.visibleLabel ? {} : { "aria-label": p.label })}
       aria-invalid={problem ? true : undefined}
       aria-describedby={problem ? `${id}-p` : undefined}

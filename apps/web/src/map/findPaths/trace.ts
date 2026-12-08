@@ -178,6 +178,67 @@ export class Tracer {
     return this.kept;
   }
 
+  /**
+   * A route's run along a painted road, laid on the road's ink (stage 47): each point moved, across
+   * the line, to the middle of the ink of the road's colour, at most `reach` pixels. Points that
+   * must stay (a stop) are given by `keep`. Null when no ink of a road is near enough to read.
+   */
+  onInk(line: readonly Px[], keep: (i: number) => boolean, reach = 8): Px[] | null {
+    if (line.length < 2) return null;
+    const { w, h, ink } = this.pic;
+    const mid = line[Math.floor(line.length / 2)]!;
+    const seed = this.inkNear(Math.round(mid[0]), Math.round(mid[1]), reach);
+    if (seed < 0) return null;
+    const { mask } = this.maskFor(seed);
+    // Samples every 2 px along the line, each with how far the ink's middle is across it: a
+    // dashed road has gaps, and a corner may sit in one, so a corner moves as the ink beside it.
+    const samples: { at: Px; shift: Px }[] = [];
+    for (let k = 0; k + 1 < line.length; k++) {
+      const a = line[k]!;
+      const b = line[k + 1]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const l = Math.hypot(dx, dy);
+      if (l === 0) continue;
+      const nx = -dy / l;
+      const ny = dx / l;
+      for (let d = 0; d <= l; d += 2) {
+        const at: Px = [a[0] + (dx * d) / l, a[1] + (dy * d) / l];
+        let sum = 0;
+        let count = 0;
+        for (let t = -reach; t <= reach; t += 0.5) {
+          const xx = Math.round(at[0] + nx * t);
+          const yy = Math.round(at[1] + ny * t);
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          if (mask[yy * w + xx] && ink[yy * w + xx]) {
+            sum += t;
+            count++;
+          }
+        }
+        if (count) samples.push({ at, shift: [(nx * sum) / count, (ny * sum) / count] });
+      }
+    }
+    let moved = 0;
+    const out = line.map((p, i): Px => {
+      if (keep(i)) return p;
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (const q of samples) {
+        if (Math.hypot(q.at[0] - p[0], q.at[1] - p[1]) > reach) continue;
+        sx += q.shift[0];
+        sy += q.shift[1];
+        n++;
+      }
+      if (!n) return p;
+      const m: Px = [sx / n, sy / n];
+      if (Math.hypot(m[0], m[1]) > reach || Math.hypot(m[0], m[1]) < 0.05) return p;
+      moved++;
+      return [p[0] + m[0], p[1] + m[1]];
+    });
+    return moved > 0 ? out : null;
+  }
+
   /** What a line of this colour is likely to be, judged against the picture's own colours. */
   private kindOf(colour: Colour): TraceKind {
     if (isRiverInk(colour, this.pic.ref)) return "river";

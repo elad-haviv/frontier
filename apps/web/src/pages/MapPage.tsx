@@ -1,3 +1,4 @@
+import { findAgain } from "../map/findAgain.ts";
 import {
   centreOn,
   initialView,
@@ -1350,6 +1351,10 @@ export function MapPage() {
         nameState={draw.selectedName}
         canWrite={canWrite}
         onEditStyles={() => bar.show("styles")}
+        onFindAgain={(f) => {
+          findAgain(f);
+          setTool("paths");
+        }}
         generate={
           found.ready
             ? {

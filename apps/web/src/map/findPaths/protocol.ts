@@ -207,6 +207,8 @@ export type RouteReply =
       same: boolean;
       stretches: RouteStretch[];
       along: RouteAlong[];
+      /** Its runs along a painted road were laid on the road's ink (stage 47). */
+      onInk: boolean;
       profile: Profile;
       /** The hours the journey would take without the biome zones; null without biomes or hours. */
       withoutBiomes: number | null;

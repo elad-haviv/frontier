@@ -22,8 +22,11 @@ import {
   type MapFile,
   type MapImage,
   type MapStyle,
+  type PathFound,
   speedWords,
 } from "@frontier/schema";
+import { onAgain, takeAgain } from "../../map/findAgain.ts";
+import { withFound } from "../../map/found.ts";
 import {
   Mountain,
   PenLine,
@@ -148,8 +151,12 @@ interface Proposal {
   fail?: boolean;
   /** No way by land: a ship's way is offered. */
   ship?: { hours: number | null };
-  /** Said once the path is made. */
+  /** Said once the path is made, and kept on it (stage 47). */
   note?: string;
+  /** The line kept for readers: "About 16 days by cart, Harbor to Ostmere." */
+  brief?: string;
+  /** What Find again searches with. */
+  again?: PathFound["again"];
   /** What a traced line's colour suggests it is. */
   traced?: "river" | "road" | "line";
   /** Each way's time for the switch, when a route is proposed. */
@@ -487,6 +494,36 @@ export default function FindPaths(p: {
     setPendNow(null);
     setSteps((n) => n + 1);
   };
+  // Find again: the clicks and choices a made path was found with, as if made just now.
+  useEffect(() => {
+    const take = () => {
+      const w = takeAgain();
+      const a = w?.again;
+      if (!w || !a) return;
+      setKindNow(w.how);
+      if (a.mode) setMode(a.mode);
+      if (a.variant) setVariant(a.variant);
+      if (w.how === "river") {
+        if (a.from) setFrom(a.from);
+        choose({ kind: "river", at: a.stops[0]!, from: a.from ?? "source", exact: true });
+      } else if (w.how === "trace") {
+        choose({ kind: "trace", seed: a.stops[0]!, end: a.stops[1] ?? null, branches: [] });
+      } else {
+        // A stop on a marker takes its name again, as a click there would.
+        const named = (at: Position): Stop => {
+          const m = p.mapRef.current?.features.find(
+            (f) => f.kind === "marker" && f.at[0] === at[0] && f.at[1] === at[1],
+          );
+          const name = m ? p.titleOf(m) : "";
+          return name ? { at, name } : { at };
+        };
+        choose({ kind: "route", stops: a.stops.map((at) => named(at as Position)) });
+      }
+      p.onSelect(null);
+    };
+    take();
+    return onAgain(take);
+  }, []);
   const setKind = (next: Kind) => {
     if (next === kind) return;
     setKindNow(next);
@@ -781,6 +818,7 @@ export default function FindPaths(p: {
           text: `River · ${length} · ${ends} · ${plural(points.length, "point")}${flat}`,
           short: `${length} · ${ends}`,
           note: `River of ${length}${r.fall !== null ? `, falling about ${Math.round(r.fall / 10) * 10} m` : ""}. ${terrainNote}`,
+          again: { stops: [pend.at], from: pend.from },
           ...(b ? { basin: { end: b.end, auto: b.auto, zone } } : {}),
         });
       }
@@ -819,8 +857,7 @@ export default function FindPaths(p: {
         const title = `${stopName(stops, 0)} → ${stopName(stops, stops.length - 1)}`;
         const main = await ask(mode, variant);
         if (!current()) return;
-        const timeOf = (r: RouteReply & { ok: true }) =>
-          r.hours === null ? "" : timeIn(r.hours);
+        const timeOf = (r: RouteReply & { ok: true }) => (r.hours === null ? "" : timeIn(r.hours));
         const by = travel.modes[mode].name;
         if (!main.ok && main.why === "steep") {
           // No way within the grade: where it is too steep, by the name of the place there.
@@ -919,7 +956,7 @@ export default function FindPaths(p: {
           const whole = measured(points);
           const uses = [...used].map(([name, km]) => `uses ${lengthNumber(km)} of ${name}`);
           const along = uses.length
-            ? ` · ${uses.join(" · ")} · ${lengthNumber(Math.max(0, whole - usedAll))} new`
+            ? ` · ${uses.join(" · ")} · ${lengthNumber(Math.max(0, whole - usedAll))} new${r.onInk ? " · laid on its ink" : ""}`
             : "";
           const leaves = [
             first
@@ -968,7 +1005,13 @@ export default function FindPaths(p: {
                   })),
                 }
               : {}),
-            note: `${WAY_LABELS[variant]} way ${by}: ${length}${time ? `, about ${time} at ${travel.hoursADay} hours a ${travel.day}` : ""}${bits.length ? ` (${bits.join(", ")})` : ""}. ${terrainNote}${noTime}`,
+            again: { stops: stops.map((x) => x.at), mode, variant },
+            ...(time
+              ? {
+                  brief: `About ${time} ${by}, ${stopName(stops, 0)} to ${stopName(stops, stops.length - 1)}.`,
+                }
+              : {}),
+            note: `${WAY_LABELS[variant]} way ${by}, ${title}: ${length}${time ? `, about ${time} at ${travel.hoursADay} hours a ${travel.day}` : ""}${bits.length ? ` (${bits.join(", ")})` : ""}. ${terrainNote}${noTime}`,
             profile: profileOf(r.profile),
             ...(ways ? { ways } : {}),
           };
@@ -1049,6 +1092,7 @@ export default function FindPaths(p: {
         text: `${what} · ${length} · ${plural(count, "point")}${added}${offered}${again}`,
         short: `${length}${ghosts.length ? ` · ${plural(ghosts.length, "branch", "branches")}` : ""}`,
         note: "Traced from the picture's own line.",
+        again: { stops: pend.end ? [pend.seed, pend.end] : [pend.seed] },
         traced: r.kind,
       });
     };
@@ -1427,6 +1471,21 @@ export default function FindPaths(p: {
     if (zone) {
       const z = makeZone(done.map, p.activeLayer, zoneStyle(zone.counts), zone.points);
       if (z) done.map = z.map;
+    }
+    // The note is kept on each path made (stage 47), measured as the path is now.
+    if (current.note) {
+      const found = {
+        how: pend?.kind ?? "route",
+        note: current.note,
+        ...(current.brief ? { brief: current.brief } : {}),
+        at: new Date().toISOString(),
+        ...(current.again ? { again: current.again } : {}),
+      } as const;
+      const ids = new Set(done.ids);
+      done.map = {
+        ...done.map,
+        features: done.map.features.map((f) => (ids.has(f.id) ? withFound(f, found) : f)),
+      };
     }
     p.change(done.map);
     if (done.ids.length > 1) p.onSelectSeveral(done.ids);

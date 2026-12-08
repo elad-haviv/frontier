@@ -826,6 +826,27 @@ export class Engine {
     if (cells.length < 2 || points.length < 2) return { ok: false, why: "water" };
     const climbed = this.withClimbs(points, stretches, along);
     points = climbed.points;
+    // Runs along a painted road lie on its ink, not a cell or two beside it (stage 47): centred
+    // on the working copy, then finished on the full-size picture where there is a larger one.
+    let onInk = false;
+    if (this.tracer) {
+      const isStop = (q: Px) =>
+        req.stops.some((s) => s[0] === q[0] && s[1] === q[1]) ||
+        q === points[0] ||
+        q === points[points.length - 1];
+      for (const a of climbed.along) {
+        if (a.road !== null || a.to - a.from < 1) continue;
+        const run = points.slice(a.from, a.to + 1);
+        let laid = this.tracer.onInk(run, (i) => isStop(run[i]!));
+        if (!laid) continue;
+        if (this.refine && laid.length > 2) {
+          const fine = this.refine(laid);
+          laid = laid.map((q, i) => (isStop(run[i]!) ? q : (fine[i] ?? q)));
+        }
+        for (let i = 0; i < laid.length; i++) points[a.from + i] = laid[i]!;
+        onInk = true;
+      }
+    }
     const found = { cells, hours };
     const key = JSON.stringify([req.mode, req.stops, req.startOn, req.endOn, limits]);
     if (req.variant === "fast") t.fastest.set(key, found as Found);
@@ -846,6 +867,7 @@ export class Engine {
       same: req.variant !== "fast" && !!fastest && sameWay(found, fastest),
       stretches: climbed.stretches,
       along: climbed.along,
+      onInk,
       profile: this.profile(points, climbed.stretches),
       ...biomes,
     };

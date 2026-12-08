@@ -72,7 +72,10 @@ export function FeatureEditor({
   top,
   biome,
   nameOnMap,
+  found,
 }: {
+  /** A path's note from Find paths (stage 47), under its length. */
+  found?: ReactNode;
   /** A zone's biome, under its style. */
   biome?: ReactNode;
   /** A path's or zone's "Write the name on the map", under its label. */
@@ -242,6 +245,7 @@ export function FeatureEditor({
           <span>Length</span> <span>{length}</span>
         </p>
       )}
+      {found}
       {feature.kind === "path" && feature.stretches?.some((x) => x.kind === "climb") && (
         <label className="field feature-steep">
           <input

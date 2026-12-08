@@ -1,0 +1,37 @@
+/* The note kept on a made path (stage 47), in its Edit feature tab and, one line, its card. */
+.found-note .found-box {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  padding: 0.6rem 0.7rem;
+}
+.found-note .found-box p {
+  margin: 0 0 0.4rem;
+  line-height: 1.4;
+}
+.found-note .found-meta {
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+.found-changed {
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--amber, #8a5a12);
+  border-radius: 4px;
+  font-size: 0.72rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--amber, #8a5a12);
+}
+.found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.found-brief {
+  margin: 0.4rem 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}

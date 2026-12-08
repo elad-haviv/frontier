@@ -4,6 +4,7 @@ import {
   type MapFile,
   type MapStyle,
   orderFeature,
+  type PathFound,
   reorderFeature,
 } from "@frontier/schema";
 import type { ReactNode } from "react";
@@ -23,6 +24,7 @@ import { BiomeFields } from "./BiomeFields.tsx";
 import { FeatureEditor } from "./FeatureEditor.tsx";
 import { FeatureGenerate } from "./FeatureGenerate.tsx";
 import { NameOnMap } from "./NameOnMap.tsx";
+import { FoundNote } from "./FoundNote.tsx";
 import type { NameState } from "../../map/featureNames.ts";
 
 /**
@@ -51,7 +53,10 @@ export function FeaturePanel({
   joinPaths = false,
   nameState = null,
   canWrite = true,
+  onFindAgain,
 }: {
+  /** Opens Find paths with what a made path was found with (stage 47). */
+  onFindAgain?: (found: PathFound) => void;
   /** What the feature's name did at the last draw (stage 42). */
   nameState?: NameState | null;
   /** Whether the reader can change the map: the card's name switch is theirs to turn. */
@@ -150,6 +155,7 @@ export function FeaturePanel({
         ? { biome: <BiomeFields feature={feature} onChange={setFeature} /> }
         : {})}
       nameOnMap={nameOnMap}
+      found={<FoundNote feature={feature} onChange={setFeature} onFindAgain={onFindAgain} />}
       sets={file.sets}
       otherMaps={file.otherMaps}
       vertex={vertex}

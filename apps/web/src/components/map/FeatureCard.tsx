@@ -1,3 +1,4 @@
+import { FoundBrief } from "./FoundNote.tsx";
 import { biomeById, type MapFeature } from "@frontier/schema";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "../../nav.tsx";
@@ -69,6 +70,7 @@ export function FeatureCard({
           <strong>{biome.name}</strong> <span className="muted">{biomeMeaning(biome)}</span>
         </p>
       )}
+      <FoundBrief feature={feature} />
       {nameOnMap}
       {text && <p className="card-text">{text}</p>}
       {feature.entry && !entry && <p className="muted">Its entry could not be found.</p>}
