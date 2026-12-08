@@ -50,7 +50,7 @@ import {
   traceAt,
 } from "../../map/findPaths/client.ts";
 import { biomeDelta } from "../../map/findPaths/biomes.ts";
-import { type Mode, MODES, type Variant } from "../../map/findPaths/cost.ts";
+import type { Mode, Variant } from "../../map/findPaths/cost.ts";
 import { useBiomes } from "../../map/useBiomes.ts";
 import { nearestOn } from "../../map/findPaths/lines.ts";
 import { snapRing } from "../../map/findAreas/snapRings.ts";
@@ -85,7 +85,8 @@ import type {
   TraceReply,
 } from "../../map/findPaths/protocol.ts";
 import { drawChevrons, drawTunnel } from "../../map/stretches.ts";
-import { HOURS_A_DAY, travelTime } from "../../map/findPaths/travel.ts";
+import { travelTime } from "../../map/findPaths/travel.ts";
+import { useTravel } from "../../map/useTravel.ts";
 import type { Point, PointerKind } from "../../map/gesture.ts";
 import { lengthText } from "../../map/lengthText.ts";
 import { selectColour } from "../../map/overlay.ts";
@@ -244,10 +245,11 @@ const remembered = {
   follow: true,
   detail: DEFAULT_DETAIL,
   styleFor: {} as Partial<Record<Kind, string>>,
-  /** The steepest grade each way of travelling may take; the owner can change it. */
-  steepest: Object.fromEntries(
-    (Object.keys(MODES) as Mode[]).map((m) => [m, MODES[m].steepest]),
-  ) as Record<Mode, number>,
+  /**
+   * The steepest grade each way of travelling may take, where the owner changed it in the tool;
+   * the rest is the world's (Settings › Travel) or Frontier's.
+   */
+  steepest: {} as Partial<Record<Mode, number>>,
   tunnel: false,
   tunnelKm: 5,
   steps: false,
@@ -317,6 +319,10 @@ export default function FindPaths(p: {
   const [detail, setDetail] = useState(remembered.detail);
   const [styleFor, setStyleFor] = useState(remembered.styleFor);
   const [steepest, setSteepest] = useState(remembered.steepest);
+  // The world's ways of travelling and its day (stage 47, Settings › Travel).
+  const { travel } = useTravel();
+  const steepOf = (m: Mode) => steepest[m] ?? travel.modes[m].steepest;
+  const timeIn = (hours: number) => travelTime(hours, travel);
   const [tunnel, setTunnel] = useState(remembered.tunnel);
   const [tunnelKm, setTunnelKm] = useState(remembered.tunnelKm);
   const [allowSteps, setAllowSteps] = useState(remembered.steps);
@@ -670,7 +676,8 @@ export default function FindPaths(p: {
     p.joinPaths,
     p.curve,
     dragging,
-    steepest[mode],
+    steepOf(mode),
+    travel.changes[mode],
     tunnel,
     tunnelKm,
     allowSteps,
@@ -802,7 +809,8 @@ export default function FindPaths(p: {
             mode: m,
             variant: v,
             eps,
-            steepest: steepest[m],
+            steepest: steepOf(m),
+            ...(Object.keys(travel.changes[m]).length > 0 ? { speeds: travel.changes[m] } : {}),
             steps: allowSteps && m === "foot",
             tunnelKm: tunnel ? tunnelKm : null,
             startOn: lineOf(first),
@@ -812,8 +820,8 @@ export default function FindPaths(p: {
         const main = await ask(mode, variant);
         if (!current()) return;
         const timeOf = (r: RouteReply & { ok: true }) =>
-          r.hours === null ? "" : travelTime(r.hours);
-        const by = MODES[mode].name;
+          r.hours === null ? "" : timeIn(r.hours);
+        const by = travel.modes[mode].name;
         if (!main.ok && main.why === "steep") {
           // No way within the grade: where it is too steep, by the name of the place there.
           if (variant !== "fast") {
@@ -894,7 +902,7 @@ export default function FindPaths(p: {
           if (r.stretches.some((x) => x.kind === "steps")) bits.push("steps");
           const length = lengthOf(points);
           const time = timeOf(r);
-          const about = time ? ` · about ${time} ${MODES[mode].name}` : ` · ${MODES[mode].name}`;
+          const about = time ? ` · about ${time} ${by}` : ` · ${by}`;
           const extra = bits.length ? ` · ${bits.join(", ")}` : "";
           const noTime =
             r.hours === null ? " Set the map's scale in km or miles to see travelling time." : "";
@@ -935,7 +943,7 @@ export default function FindPaths(p: {
           // What the biome zones did to it: "+6½ days from biomes", and the km in each.
           const fromBiomes =
             r.hours !== null && r.withoutBiomes !== null && r.byBiome.length > 0
-              ? ` · ${biomeDelta(r.hours - r.withoutBiomes)}`
+              ? ` · ${biomeDelta(r.hours - r.withoutBiomes, travel)}`
               : "";
           const modeKey = mode === "ship" ? "foot" : mode;
           return {
@@ -960,7 +968,7 @@ export default function FindPaths(p: {
                   })),
                 }
               : {}),
-            note: `${WAY_LABELS[variant]} way ${MODES[mode].name}: ${length}${time ? `, about ${time} at ${HOURS_A_DAY} hours a day` : ""}${bits.length ? ` (${bits.join(", ")})` : ""}. ${terrainNote}${noTime}`,
+            note: `${WAY_LABELS[variant]} way ${by}: ${length}${time ? `, about ${time} at ${travel.hoursADay} hours a ${travel.day}` : ""}${bits.length ? ` (${bits.join(", ")})` : ""}. ${terrainNote}${noTime}`,
             profile: profileOf(r.profile),
             ...(ways ? { ways } : {}),
           };
@@ -1774,8 +1782,9 @@ export default function FindPaths(p: {
         : null;
   const terrainName = terrain ? (terrain.image.split("/").pop() ?? "").replace(/\.[^.]+$/, "") : "";
   const speeds = (m: Mode) => {
-    const s = MODES[m];
-    return `Open land ${s.open} km/h · forest ${s.forest} · road ${s.road}${s.sea ? ` · sea ${s.sea}` : ""}`;
+    const s = travel.modes[m];
+    const own = travel.own ? "this world's speeds" : "Frontier's speeds";
+    return `${m === "ship" ? `Sea ${s.sea} km/h · on land as on foot` : `Open land ${s.open} km/h · forest ${s.forest} · road ${s.road}`} (${own}; change them in Settings › Travel)`;
   };
 
   const kindSwitch = (
@@ -2009,7 +2018,7 @@ export default function FindPaths(p: {
           {segmented(
             "Travelling",
             mode,
-            (Object.keys(MODES) as Mode[]).map((m) => ({
+            (Object.keys(travel.modes) as Mode[]).map((m) => ({
               value: m,
               label: MODE_LABELS[m],
               tip: speeds(m),
@@ -2033,7 +2042,7 @@ export default function FindPaths(p: {
                 ...(w === null
                   ? { note: "none", off: true }
                   : w && v !== variant
-                    ? { note: w.same ? "same" : w.hours !== null ? travelTime(w.hours) : "" }
+                    ? { note: w.same ? "same" : w.hours !== null ? timeIn(w.hours) : "" }
                     : {}),
               };
             }),
@@ -2044,10 +2053,10 @@ export default function FindPaths(p: {
             <label>
               Steepest
               <select
-                value={Math.round(steepest[mode] * 100)}
+                value={Math.round(steepOf(mode) * 100)}
                 onChange={(e) => setSteepest({ ...steepest, [mode]: Number(e.target.value) / 100 })}
               >
-                {[...new Set([...GRADES, Math.round(steepest[mode] * 100)])]
+                {[...new Set([...GRADES, Math.round(steepOf(mode) * 100)])]
                   .sort((a, b) => a - b)
                   .map((g) => (
                     <option key={g} value={g}>
@@ -2290,7 +2299,7 @@ export default function FindPaths(p: {
               <>
                 {" "}
                 <button type="button" className="plain paths-ship" onClick={() => setMode("ship")}>
-                  Go by ship{shown.ship.hours !== null ? ` (${travelTime(shown.ship.hours)})` : ""}
+                  Go by ship{shown.ship.hours !== null ? ` (${timeIn(shown.ship.hours)})` : ""}
                 </button>
               </>
             )}

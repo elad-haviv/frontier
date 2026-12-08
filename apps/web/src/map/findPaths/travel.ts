@@ -3,19 +3,29 @@
  * kilometres, since the built-in speeds are km an hour.
  */
 
-/** Hours travelled in a day. */
+/** Hours travelled in a day, when the world says nothing else. */
 export const HOURS_A_DAY = 8;
+
+/** A world's day as travelling counts it (stage 47, Settings › Travel). */
+export interface TravelDay {
+  hoursADay: number;
+  /** One and many: "day", "days". */
+  day: string;
+  days: string;
+}
+
+export const FRONTIER_DAY: TravelDay = { hoursADay: HOURS_A_DAY, day: "day", days: "days" };
 
 /**
  * A time as travellers say it: whole hours under a day, then days to the nearest half.
- * "3 h", "1 day", "1½ days", "27 days".
+ * "3 h", "1 day", "1½ days", "27 days"; in the world's own words when it has them.
  */
-export function travelTime(hours: number): string {
-  if (hours < HOURS_A_DAY - 0.5) return `${Math.max(1, Math.round(hours))} h`;
-  const days = Math.round((hours / HOURS_A_DAY) * 2) / 2;
+export function travelTime(hours: number, d: TravelDay = FRONTIER_DAY): string {
+  if (hours < d.hoursADay - 0.5) return `${Math.max(1, Math.round(hours))} h`;
+  const days = Math.round((hours / d.hoursADay) * 2) / 2;
   const whole = Math.floor(days);
   const half = days - whole > 0;
-  return `${whole || ""}${half ? "½" : ""} day${days > 1 ? "s" : ""}`;
+  return `${whole || ""}${half ? "½" : ""} ${days > 1 ? d.days : d.day}`;
 }
 
 const KM: Record<string, number> = {

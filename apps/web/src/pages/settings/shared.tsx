@@ -38,6 +38,7 @@ export const SECTIONS: Section[] = [
   { path: "members", title: "Members", group: "This project", offline: false },
   { path: "general", title: "General", group: "This project", offline: false },
   { path: "types", title: "Types and dates", group: "This project", offline: false },
+  { path: "travel", title: "Travel", group: "This project", offline: false },
   { path: "backups", title: "Backups and export", group: "This project", offline: false },
   { path: "profile", title: "Profile", group: "You", offline: false },
   { path: "account", title: "Signing in", group: "You", offline: false },

@@ -7,7 +7,7 @@ import type { CountsAs } from "@frontier/schema";
 import type { Px } from "../findAreas/contour.ts";
 import type { BiomeSpeeds } from "@frontier/schema";
 import type { TerrainBiome } from "./biomes.ts";
-import type { Mode, Variant } from "./cost.ts";
+import type { Mode, SpeedChanges, Variant } from "./cost.ts";
 import type { SuggestRequest } from "./suggest.ts";
 import type { TraceKind } from "./trace.ts";
 
@@ -141,6 +141,8 @@ export interface RouteRequest {
   stops: Px[];
   mode: Mode;
   variant: Variant;
+  /** The world's own speeds for the mode, over Frontier's (Settings › Travel); left out: none. */
+  speeds?: SpeedChanges;
   eps: number;
   /** The steepest grade the way may have, as a fraction. */
   steepest: number;

@@ -9,7 +9,15 @@ import type { Ink } from "../findAreas/ink.ts";
 import type { LabPicture } from "../findAreas/lab.ts";
 import { biomeCells, biomeEnd, biomeOf, biomePlace, kmByBiome, waterWeights } from "./biomes.ts";
 import { lookAtGround, type PictureGround } from "./classes.ts";
-import { type Ground, type Mode, type Surface, surfaceFor, type Variant } from "./cost.ts";
+import {
+  type Ground,
+  type Mode,
+  type SpeedChanges,
+  speedsKey,
+  type Surface,
+  surfaceFor,
+  type Variant,
+} from "./cost.ts";
 import {
   cellPx,
   drawLine,
@@ -647,12 +655,12 @@ export class Engine {
 
   // ---- Routes ------------------------------------------------------------------------------------
 
-  private surface(mode: Mode, variant: Variant): Surface {
+  private surface(mode: Mode, variant: Variant, speeds?: SpeedChanges): Surface {
     const t = this.inUse();
-    const key = `${mode}|${variant}`;
+    const key = `${mode}|${variant}|${speedsKey(speeds)}`;
     let s = t.surfaces.get(key);
     if (!s) {
-      s = surfaceFor(t.ground, mode, variant);
+      s = surfaceFor(t.ground, mode, variant, speeds);
       t.surfaces.set(key, s);
     }
     return s;
@@ -743,7 +751,7 @@ export class Engine {
       const cells = line ? this.cellsOf(line) : [];
       return cells.length ? cells : pxCell(grid, p);
     });
-    const surface = this.surface(req.mode, req.variant);
+    const surface = this.surface(req.mode, req.variant, req.speeds);
     const limits = this.limits(req);
     const legs = routeThrough(t.terrain, surface, places, limits);
     if (!legs) {
@@ -857,12 +865,12 @@ export class Engine {
     const t = this.inUse();
     const biomes = t.ground.biomes;
     if (!biomes || t.kmPerPx === null) return { withoutBiomes: null, byBiome: [] };
-    const key = `${req.mode}|${req.variant}|plain`;
+    const key = `${req.mode}|${req.variant}|${speedsKey(req.speeds)}|plain`;
     let plain = t.surfaces.get(key);
     if (!plain) {
       const ground = { ...t.ground };
       delete ground.biomes;
-      plain = surfaceFor(ground, req.mode, req.variant);
+      plain = surfaceFor(ground, req.mode, req.variant, req.speeds);
       t.surfaces.set(key, plain);
     }
     const legs = routeThrough(t.terrain, plain, places, limits);

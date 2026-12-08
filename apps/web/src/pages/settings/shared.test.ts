@@ -16,6 +16,7 @@ describe("the settings sections", () => {
       "Members",
       "General",
       "Types and dates",
+      "Travel",
       "Backups and export",
     ]);
     // Only the sections that read the device work with no connection.
@@ -55,7 +56,7 @@ describe("the settings sections", () => {
     expect(paths(true)).toContain("you/folder-run");
     expect(paths(false)).not.toContain("you/folder-run");
     // A reader keeps the project's read-only pages, Members first, and what is theirs.
-    expect(paths(false).slice(0, 4)).toEqual(["members", "general", "types", "backups"]);
+    expect(paths(false).slice(0, 5)).toEqual(["members", "general", "types", "travel", "backups"]);
     expect(paths(false)).toEqual(expect.arrayContaining(["profile", "account", "device/ai-keys"]));
   });
 

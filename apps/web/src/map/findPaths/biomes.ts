@@ -8,7 +8,7 @@ import type { BiomeSpeeds, RiverRule } from "@frontier/schema";
 import type { Px } from "../findAreas/contour.ts";
 import type { Mode } from "./cost.ts";
 import type { Grid } from "./grid.ts";
-import { travelTime } from "./travel.ts";
+import { type TravelDay, travelTime } from "./travel.ts";
 
 /** A biome zone as the engine is told of it: its ring in the picture's pixels, and what it does. */
 export interface TerrainBiome {
@@ -169,7 +169,7 @@ export function kmByBiome(
 }
 
 /** What biome zones did to a journey, as the Route bar says it: "+6½ days from biomes". */
-export function biomeDelta(hours: number): string {
+export function biomeDelta(hours: number, day?: TravelDay): string {
   if (Math.abs(hours) < 0.5) return "biomes change little";
-  return `${hours > 0 ? "+" : "−"}${travelTime(Math.abs(hours))} from biomes`;
+  return `${hours > 0 ? "+" : "−"}${travelTime(Math.abs(hours), day)} from biomes`;
 }
