@@ -40,7 +40,7 @@ import { mapImageUrl } from "../../api.ts";
 import { focusIsFree, shortcutText, useShortcut } from "../../keys.ts";
 import { openPicture } from "../../map/findAreas/client.ts";
 import { inRing, type Px } from "../../map/findAreas/contour.ts";
-import { type ImageFrame, toPosition, toPx } from "../../map/findAreas/frame.ts";
+import { type ImageFrame, toPosition, toPx, wrapRing } from "../../map/findAreas/frame.ts";
 import { DEFAULT_DETAIL, DETAIL_EPS } from "../../map/findAreas/simplify.ts";
 import {
   closePaths,
@@ -66,7 +66,7 @@ import {
 } from "../../map/joins.ts";
 import {
   addToPath,
-  kmPerUnit,
+  kmPerPicturePx,
   makePaths,
   makeZone,
   type NewPath,
@@ -386,7 +386,10 @@ export default function FindPaths(p: {
   >({ status: "looking" });
   const pictureUrl = picture ? mapImageUrl(picture.path, 4096) : null;
   const extent = picture ? picture.extent : terrain ? terrainExtent(map, terrain) : null;
-  const sessionKey = JSON.stringify([pictureUrl, terrain, extent]);
+  /** On a globe the picture is an equirectangular plate, which may go all the way round. */
+  const sphere = map.space.kind === "sphere";
+  const round = sphere && !!extent && extent[2] - extent[0] >= 359.999;
+  const sessionKey = JSON.stringify([pictureUrl, terrain, extent, sphere]);
   useEffect(() => {
     if (!extent) return;
     let stale = false;
@@ -403,8 +406,13 @@ export default function FindPaths(p: {
       : null;
     (async () => {
       // Find areas' worker looks at the picture once, for both tools.
-      if (pictureUrl) await openPicture({ type: "open", url: pictureUrl, round: false });
-      return openPaths({ url: pictureUrl, extent: extent as ImageFrame["extent"], heights });
+      if (pictureUrl) await openPicture({ type: "open", url: pictureUrl, round });
+      return openPaths({
+        url: pictureUrl,
+        extent: extent as ImageFrame["extent"],
+        heights,
+        sphere,
+      });
     })().then(
       (o) => !stale && setSession({ status: "ready", key: sessionKey, ...o }),
       () => !stale && setSession({ status: "failed" }),
@@ -420,13 +428,14 @@ export default function FindPaths(p: {
   const imageFrame: ImageFrame | null = useMemo(
     () =>
       ready && extent
-        ? { extent: extent as ImageFrame["extent"], sphere: false, w: ready.w, h: ready.h }
+        ? { extent: extent as ImageFrame["extent"], sphere, w: ready.w, h: ready.h }
         : null,
     // The session's key holds the extent.
     [ready],
   );
   const px = (at: Position): Px => toPx(imageFrame!, at);
-  const pos = (at: Px): Position => toPosition(imageFrame!, at);
+  /** A point of the picture as a position; on a globe, its longitude brought onto the globe. */
+  const pos = (at: Px): Position => wrapRing(imageFrame!, [toPosition(imageFrame!, at)])[0]!;
 
   // ---- The terrain in use ----------------------------------------------------------------------
 
@@ -446,11 +455,7 @@ export default function FindPaths(p: {
     () => (imageFrame ? terrainBiomes(space, imageFrame, drawn, custom) : []),
     [imageFrame, drawn, space, custom],
   );
-  const perUnit = kmPerUnit(map.space);
-  const kmPerPx =
-    perUnit !== null && imageFrame
-      ? (perUnit * (imageFrame.extent[2] - imageFrame.extent[0])) / imageFrame.w
-      : null;
+  const kmPerPx = imageFrame ? kmPerPicturePx(map.space, imageFrame) : null;
   const terrainKey = JSON.stringify([sessionKey, useHeights, follow, features, biomes, kmPerPx]);
   const [info, setInfo] = useState<({ key: string } & TerrainInfo) | null>(null);
   useEffect(() => {

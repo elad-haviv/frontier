@@ -20,12 +20,15 @@ import {
 } from "./cost.ts";
 import {
   cellPx,
+  besideOf,
+  cellsPx,
   drawLine,
   fillRing,
   flatGrid,
   type Grid,
   gridFor,
   pxCell,
+  sphereGrid,
   thicken,
 } from "./grid.ts";
 import { traceMask } from "../findAreas/contour.ts";
@@ -138,7 +141,9 @@ interface InUse {
 }
 
 export class Engine {
-  readonly grid: Grid;
+  /** The cells everything is worked out on: the flat grid, or a globe's plate (see `setGlobe`). */
+  grid: Grid;
+  private flat: Grid;
   /** The size of the working copy every point is given in. */
   readonly w: number;
   readonly h: number;
@@ -166,12 +171,12 @@ export class Engine {
     if (pic && ink) {
       const { looked, ground } = lookAtGround(pic, ink, most);
       this.ground = ground;
-      this.grid = ground.grid;
+      this.grid = this.flat = ground.grid;
       this.w = pic.w;
       this.h = pic.h;
       this.tracer = new Tracer({ ...pic, ink: looked.ink, ref: looked.ref });
     } else {
-      this.grid = most ? gridFor(size.w, size.h, most) : flatGrid(size.w, size.h, 1);
+      this.grid = this.flat = most ? gridFor(size.w, size.h, most) : flatGrid(size.w, size.h, 1);
       this.w = size.w;
       this.h = size.h;
     }
@@ -187,6 +192,20 @@ export class Engine {
   get pictureGround(): PictureGround | null {
     return this.ground;
   }
+
+  /**
+   * On a globe the picture is an equirectangular plate over `extent` (`[west, south, east, north]`):
+   * its columns wrap when it goes all the way round, and an east-west step is shorter towards the
+   * poles. Null for a flat map. The terrain is worked out again after a change.
+   */
+  setGlobe(extent: readonly [number, number, number, number] | null): void {
+    const key = extent ? extent.join(",") : null;
+    if (key === this.globeKey) return;
+    this.globeKey = key;
+    this.grid = extent ? sphereGrid(this.flat, this.w, this.h, extent) : this.flat;
+    this.t = null;
+  }
+  private globeKey: string | null = null;
 
   /** Gives the engine its height field: one height (0 to 1) a cell of `grid`. */
   setHeights(
@@ -413,7 +432,7 @@ export class Engine {
   }
 
   private line(cells: readonly number[]): Px[] {
-    return cells.map((c) => cellPx(this.grid, c));
+    return cellsPx(this.grid, cells);
   }
 
   // ---- Rivers ------------------------------------------------------------------------------------
@@ -793,14 +812,16 @@ export class Engine {
         const final = k === legs.length - 1 && j === pieces.length - 1;
         // Through each stop exactly; a road branched from, at the nearest place on it.
         if (j === 0) {
-          part[0] = k === 0 && req.startOn ? nearestOn(part[0]!, req.startOn).at : req.stops[k]!;
+          const at = k === 0 && req.startOn ? nearestOn(part[0]!, req.startOn).at : req.stops[k]!;
+          part[0] = besideOf(this.grid, at, part[1] ?? part[0]!);
         }
         if (j === pieces.length - 1) {
           const end = part.length - 1;
-          part[end] =
+          const at =
             k === legs.length - 1 && req.endOn
               ? nearestOn(part[end]!, req.endOn).at
               : req.stops[k + 1]!;
+          part[end] = besideOf(this.grid, at, part[end - 1] ?? part[end]!);
         }
         if (piece.kind === "tunnel") part = [part[0]!, part[part.length - 1]!];
         else if (piece.kind !== "steps" && part.length > 2) {
@@ -813,6 +834,12 @@ export class Engine {
             part = smoothBranch([...part].reverse(), req.endOn, lead).reverse();
         }
         const from = points.length ? points.length - 1 : 0;
+        if (points.length) {
+          // On a round plate, the piece carries on from where the last one ended.
+          const shifted = besideOf(this.grid, part[0]!, points[points.length - 1]!);
+          const dx = shifted[0] - part[0]![0];
+          if (dx) part = part.map(([x, y]): Px => [x + dx, y]);
+        }
         points = points.concat(points.length ? part.slice(1) : part);
         const to = points.length - 1;
         if (piece.kind === "tunnel" || piece.kind === "steps") {
@@ -837,6 +864,8 @@ export class Engine {
       for (const a of climbed.along) {
         if (a.road !== null || a.to - a.from < 1) continue;
         const run = points.slice(a.from, a.to + 1);
+        // A run carried past a round plate's edge is left as found: the ink is on the other side.
+        if (run.some((q) => q[0] < -0.5 || q[0] > this.w - 0.5)) continue;
         let laid = this.tracer.onInk(run, (i) => isStop(run[i]!));
         if (!laid) continue;
         if (this.refine && laid.length > 2) {
@@ -900,7 +929,7 @@ export class Engine {
       biomes,
       cells,
       // A step may be a knight's move, or a tunnel's jump through the high ground.
-      (a, b) => stepCells(this.grid.w, a, b) * t.terrain.kmPerCell,
+      (a, b) => stepCells(this.grid, a, b) * t.terrain.kmPerCell,
     );
     return {
       withoutBiomes: legs ? legs.reduce((h, l) => h + l.hours, 0) * drawnShare : null,

@@ -18,7 +18,7 @@ import {
   wholeExtent,
 } from "@frontier/schema";
 import type { ImageFrame } from "../findAreas/frame.ts";
-import { toPx } from "../findAreas/frame.ts";
+import { ringToPx } from "../findAreas/frame.ts";
 import { type Resolved, writeShape } from "../time.ts";
 import { newItemId } from "../viewUrl.ts";
 import type { TerrainBiome } from "./biomes.ts";
@@ -49,7 +49,7 @@ export function terrainFeatures(
       curve: f.curve === "smooth",
       closed: f.kind === "zone",
     });
-    out.push({ id: f.id, counts, line: line.map((p) => toPx(frame, p)) });
+    out.push({ id: f.id, counts, line: ringToPx(frame, line) });
   }
   return out;
 }
@@ -75,7 +75,7 @@ export function terrainBiomes(
       biome: biome.id,
       name: biome.name,
       label: f.label?.trim() || null,
-      ring: line.map((p) => toPx(frame, p)),
+      ring: ringToPx(frame, line),
       speed: biome.speed,
       rivers: biome.rivers,
     });
@@ -107,6 +107,24 @@ export function kmPerUnit(space: MapFile["space"]): number | null {
   if (space.kind !== "flat" || space.scale === null) return null;
   const km = unitKm(space.unit);
   return km === null ? null : space.scale * km;
+}
+
+/**
+ * Kilometres along one pixel of a picture the tool looks at, or null when the map has no scale.
+ * On a globe it is a pixel's height on the plate (a degree of latitude is the same length
+ * everywhere); its width shrinks towards the poles, which the globe's grid takes care of.
+ */
+export function kmPerPicturePx(
+  space: MapFile["space"],
+  frame: { extent: readonly [number, number, number, number]; w: number; h: number },
+): number | null {
+  if (space.kind === "sphere") {
+    const km = unitKm(space.unit);
+    if (space.radius === null || km === null) return null;
+    return (((space.radius * km * Math.PI) / 180) * (frame.extent[3] - frame.extent[1])) / frame.h;
+  }
+  const perUnit = kmPerUnit(space);
+  return perUnit === null ? null : (perUnit * (frame.extent[2] - frame.extent[0])) / frame.w;
 }
 
 /** Where a map's terrain lies: its own extent, or the whole map. */

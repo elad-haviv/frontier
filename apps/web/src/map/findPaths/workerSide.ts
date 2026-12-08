@@ -105,6 +105,7 @@ async function open(
   } else {
     throw new Error("Find paths needs a map image or a height map.");
   }
+  engine.setGlobe(req.sphere ? req.extent : null);
   engine.setHeights(
     source && heights ? resampleHeights(source, heights.extent, engine.grid, req.extent) : null,
     { seaLevel: heights?.seaLevel ?? null, top: heights?.metres ?? null },

@@ -1,6 +1,6 @@
 # Stage 47: Find paths extras: a kept note, the road's ink, globes and this world's speeds
 
-- **For:** Elad Haviv. **Status:** proposed, waiting for approval.
+- **For:** Elad Haviv. **Status:** approved 2026-12-08 with the recommended decisions; built.
 - **Board card:** F-28 "Find paths: notes on a made path, snap to a road's ink, globes, per-world
   speeds". The four things stage 20 left out ("Not built, from the proposal itself").
 - **Mockup:** stage-47-find-paths-extras.html (tabs at the top; try Today / Stage 47 on the road,
@@ -45,6 +45,10 @@ search heuristic is the great-circle distance, the two edges of a picture that g
 round are neighbours, and the rows at the poles meet. Lengths come from the sphere, as Measure's.
 A path crossing the 180th meridian is stored as globe paths are today. The terrain is the guess
 from the picture (globes have no height maps yet; that would be its own card), and the tool says so.
+
+*As built:* the rows at the poles do not meet: a route goes round near a pole, not over it, and
+a line drawn on the map that crosses the edge of a picture that goes round is only partly seen by
+the terrain there. Both are rare on a world map and are left for later.
 
 **4. Settings › Travel** (a new project section after Types and dates, stored in
 `.frontier/travel.json`, saved with the unsaved changes like types): hours travelled in a day, what

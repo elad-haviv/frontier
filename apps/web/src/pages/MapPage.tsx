@@ -513,15 +513,13 @@ export function MapPage() {
   const schematicMap = map?.space.kind === "flat" && map.space.schematic === true;
   /** Find areas looks at the map's picture: it needs one shown. */
   const hasPicture = !!map?.images.some((i) => shownImages.has(i.id));
-  /** Find paths reads a flat map's picture or its height map; a diagram has only Trace. */
+  /** Find paths reads the map's picture (a globe's plate too) or its height map. */
   const pathsReason =
-    map?.space.kind === "sphere"
-      ? "Find paths works on flat maps for now"
-      : hasPicture || map?.terrain
-        ? schematicMap && !hasPicture
-          ? "Find paths needs a map image"
-          : null
-        : "Find paths needs a map image or a height map";
+    hasPicture || map?.terrain
+      ? schematicMap && !hasPicture
+        ? "Find paths needs a map image"
+        : null
+      : "Find paths needs a map image or a height map";
   /** Terrain is for flat maps, for now. */
   const canTerrain = map?.space.kind === "flat" && !schematicMap;
   /** Suggest biomes reads the terrain in use: a height map, or the guess from the picture. */

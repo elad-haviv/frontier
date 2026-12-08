@@ -40,6 +40,8 @@ export interface OpenPaths {
   /** The picture's extent on the map (the heights' own, when there is no picture). */
   extent: [number, number, number, number];
   heights: HeightSource | null;
+  /** A globe: the picture is an equirectangular plate and `extent` is `[west, south, east, north]`. */
+  sphere?: boolean;
 }
 
 export interface OpenedPaths {

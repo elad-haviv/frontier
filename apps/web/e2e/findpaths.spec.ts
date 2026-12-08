@@ -18,6 +18,7 @@ import {
   status,
   stored,
   upload,
+  viewOf,
   WATER_STYLE,
 } from "./pathsHelpers.ts";
 import { proj } from "./helpers.ts";
@@ -212,23 +213,65 @@ test("takes a road the owner made, by what its style counts as", async ({ page }
   await cleanUp(page, [id]);
 });
 
-test("on a globe the tool is off, with the reason", async ({ page }, info) => {
-  test.skip(info.project.name !== "desktop", "The reason is in a tooltip");
+test("on a globe a route is found on the plate and made in longitude and latitude", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "Clicks need a mouse");
   await page.goto(proj("/maps"));
   const image = await upload(page, "find-areas-globe.png");
   const id = await page.evaluate(async (image) => {
     const made = await fetch(`${API}/maps`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "A globe without paths", kind: "sphere", image }),
+      body: JSON.stringify({ title: "A globe with paths", kind: "sphere", image }),
     });
     return ((await made.json()) as { id: string }).id;
   }, image);
   await open(page, id);
-  const tool = page.getByRole("button", { name: "Find paths" });
-  await expect(tool).toHaveAttribute("aria-disabled", "true");
-  await tool.hover();
-  await expect(page.getByText("Find paths works on flat maps for now")).toBeVisible();
+  await findPaths(page, "Route");
+  // On the ball facing 0°, 0°, a place is k·cos φ·sin λ right of the middle, k·sin φ above it.
+  const box = (await page.locator(".map-top").boundingBox())!;
+  const [, , , k] = viewOf(page).map(Number);
+  const at = (lon: number, lat: number) => {
+    const [l, f] = [(lon * Math.PI) / 180, (lat * Math.PI) / 180];
+    return [
+      box.x + box.width / 2 + k! * Math.cos(f) * Math.sin(l),
+      box.y + box.height / 2 - k! * Math.sin(f),
+    ] as const;
+  };
+  // Across the land from 20° W, 10° S to 20° E, 15° N, on foot (the bar covers the far north).
+  await page.mouse.click(...at(-20, -10));
+  await expect(status(page)).toContainText("now click where the route ends");
+  await page.waitForTimeout(400);
+  await page.mouse.click(...at(20, 15));
+  await ready(page);
+  await expect(status(page)).toContainText("on foot");
+  await bar(page).getByRole("button", { name: "Make path" }).click();
+  await expect.poll(async () => (await paths(page)).length).toBe(1);
+  const [route] = await paths(page);
+  const pts = route!.points!;
+  // Ends where it was clicked, and every point on the land, in degrees.
+  expect(Math.hypot(pts[0]![0] + 20, pts[0]![1] + 10)).toBeLessThan(2);
+  expect(Math.hypot(pts[pts.length - 1]![0] - 20, pts[pts.length - 1]![1] - 15)).toBeLessThan(2);
+  for (const [lon, lat] of pts) {
+    expect(Math.abs(lon!)).toBeLessThan(31);
+    expect(lat).toBeGreaterThan(-21);
+    expect(lat).toBeLessThan(51);
+  }
+  // Trace follows the ink on the plate too: from the border between the two lands, along 20° N.
+  await bar(page).getByRole("button", { name: "Trace", exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.mouse.click(...at(0, 20));
+  await ready(page);
+  await bar(page).getByRole("button", { name: "Make path" }).click();
+  await expect.poll(async () => (await paths(page)).length).toBe(2);
+  const border = (await paths(page)).find((f) => f.id !== route!.id)!;
+  const along = border.points!.filter(([, lat]) => Math.abs(lat! - 20) < 2).map((p) => p[0]!);
+  expect(Math.max(...along) - Math.min(...along)).toBeGreaterThan(30);
+  for (const [lon, lat] of border.points!) {
+    expect(Math.abs(lon!)).toBeLessThan(32);
+    expect(Math.abs(lat!)).toBeLessThan(52);
+  }
   await cleanUp(page, [id]);
 });
 
