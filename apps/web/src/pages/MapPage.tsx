@@ -33,6 +33,7 @@ import {
   type MapStyle,
   type MapTerrain,
   type MapTerrainHint,
+  featuresStart,
   lockedWithin,
   orderFeature,
   planarSpace,
@@ -258,7 +259,7 @@ export function MapPage() {
     setNotice,
     onOpen: () => setSelected(null),
     onLoaded: (loaded) => {
-      setActiveLayer(loaded.layers[0]!.id);
+      setActiveLayer(loaded.layers[featuresStart(loaded)]!.id);
       const opening = openingShown(loaded, params);
       setHidden(opening.hidden);
       setShownImages(opening.images);

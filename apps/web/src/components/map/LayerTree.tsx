@@ -2,6 +2,7 @@ import {
   hiddenWithin,
   layerTree,
   layersWithin,
+  featuresStart,
   lockedWithin,
   type MapFeature,
   type MapFile,
@@ -1033,9 +1034,11 @@ export function LayerTree(props: LayerTreeProps) {
               ) : (
                 <span className="lt-name" title={layer.name}>
                   {layer.name}
-                  {layer.name === "Biomes" && layer.parent == null && map.layers[0]?.id === id && (
-                    <em className="lt-note"> drawn under the rest</em>
-                  )}
+                  {layer.name === "Biomes" &&
+                    layer.parent == null &&
+                    map.layers[featuresStart(map)]?.id === id && (
+                      <em className="lt-note"> drawn under the rest</em>
+                    )}
                 </span>
               )}
               <span

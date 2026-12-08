@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cleanTags,
   extentProblem,
+  featuresStart,
   hiddenWithin,
   imagesInLayers,
   layerProblem,
@@ -914,5 +915,13 @@ describe("images in layers (stage 48)", () => {
     });
     expect(plain).toBe(text);
     expect(parseMap(turned)).toMatchObject({ ok: true });
+  });
+});
+
+describe("where the features start (stage 48)", () => {
+  it("is past the layers that hold only images", () => {
+    const map = imagesInLayers(base);
+    expect(featuresStart(map)).toBe(1);
+    expect(featuresStart(base)).toBe(0);
   });
 });

@@ -85,8 +85,9 @@ test("draws a desert by hand in the Biomes layer, and a cart's route through it 
   const [desert] = await zones(page);
   expect(desert).toMatchObject({ biome: "desert-sand", style: "biodsand" });
   const layers = await layersOf(page);
-  expect(layers[0]!.name).toBe("Biomes");
-  expect(desert!.layer).toBe(layers[0]!.id);
+  // Right over the map's picture, under every other layer.
+  expect(layers.map((l) => l.name).slice(0, 2)).toEqual(["Base map", "Biomes"]);
+  expect(desert!.layer).toBe(layers[1]!.id);
   // Its usual style was added to the library.
   const styles = await page.evaluate(
     async () => (await (await fetch(`${API}/library-files/map-styles`)).json()).file.styles,

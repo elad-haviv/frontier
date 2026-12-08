@@ -67,6 +67,8 @@ test("a made route keeps its note, in the world's words; Remove note and Find ag
     days: "marches",
     ways: [{ id: "cart", name: "by ox-cart" }],
   });
+  // Room below the Find paths bar, as in findpaths.spec.ts.
+  await page.setViewportSize({ width: 1280, height: 900 });
   const id = await makeMap(page, "Kept notes");
   await open(page, id);
   await findPaths(page, "Route");

@@ -1229,6 +1229,26 @@ export function stepLayer<T extends MapLayer>(layers: T[], id: string, by: 1 | -
 export const BASE_LAYER_NAME = "Base map";
 
 /**
+ * Where the lowest layer of features is (stage 48): past the layers at the start of the list that
+ * hold images and no features, such as Base map. A layer meant to lie under every feature (Biomes)
+ * goes here, and new features are drawn into the layer here at first.
+ */
+export function featuresStart(
+  map: Pick<MapFile, "layers" | "features"> & { images?: MapFile["images"] },
+): number {
+  const pictures = new Set((map.images ?? []).map((i) => i.layer));
+  const used = new Set((map.features ?? []).map((f) => f.layer));
+  let at = 0;
+  while (
+    at < map.layers.length - 1 &&
+    pictures.has(map.layers[at]!.id) &&
+    !used.has(map.layers[at]!.id)
+  )
+    at++;
+  return at;
+}
+
+/**
  * The map with every image in a layer (stage 48). Images in no layer, or in one that is gone, go
  * into a new "Base map" layer, first at the top level, so they are still drawn under the rest.
  * Returns the same map when nothing needs a layer.
