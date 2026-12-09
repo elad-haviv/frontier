@@ -56,7 +56,7 @@ import {
 } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Link, useNavigate } from "../nav.tsx";
-import { entryUrl, mapUrl } from "../api.ts";
+import { api, entryUrl, mapUrl } from "../api.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { OfflineCopy } from "../components/OfflineCopy.tsx";
 import { DiscoveryPins, OpenDiscovery } from "../components/map/DiscoveryPins.tsx";
@@ -75,6 +75,13 @@ import { FeaturePanel } from "../components/map/FeaturePanel.tsx";
 import { GhostPins, PlacePanel, usePlace } from "../components/map/PlacePanel.tsx";
 import { LayerPanel } from "../components/map/LayerPanel.tsx";
 import { ImageFrame } from "../components/map/ImageFrame.tsx";
+import { HeatBrush } from "../components/map/HeatBrush.tsx";
+import { saveGrid } from "../components/map/HeatFields.tsx";
+import { HeatLegend, HeatRead } from "../components/map/HeatLegend.tsx";
+import type { KeptField } from "../components/map/SuggestBiomes.tsx";
+import { niceRange } from "../map/heat.ts";
+import { newItemId } from "../map/viewUrl.ts";
+import { gridFile, gridName, keepGrid } from "../map/heatStore.ts";
 import { SvgImport, type SvgImporting } from "../components/map/SvgImport.tsx";
 import { fitBox, importShapes, layerNameOf, seenThrough } from "../map/svgImport.ts";
 import { readSvgShapes } from "../map/svgShapes.ts";
@@ -216,6 +223,10 @@ export function MapPage() {
   const [activeLayer, setActiveLayer] = useState("");
   /** The image whose frame is on the map, to place it (stage 48), and it while a drag is on. */
   const [framed, setFramed] = useState<string | null>(null);
+  /** The heat map being painted on (stage 57). */
+  const [heatPainting, setHeatPainting] = useState<string | null>(null);
+  /** Suggest biomes opens on this field when New heat map asks for temperature or rain. */
+  const [climateStart, setClimateStart] = useState<"temp" | "rain" | undefined>(undefined);
   /** Shapes from an SVG file being placed (stage 52), and the file picker that starts it. */
   const [svgImport, setSvgImport] = useState<SvgImporting | null>(null);
   const svgPicker = useRef<HTMLInputElement>(null);
@@ -578,10 +589,12 @@ export function MapPage() {
     setSketch([]);
     setSelected(null);
     setFramed(null);
+    setHeatPainting(null);
     groups.clearPicks();
   };
   const chooseTool = (next: Tool) => {
     setTool(next);
+    setHeatPainting(null);
     if (next !== "select") setFramed(null);
     setSketch([]);
     // Find areas keeps the selection: the chosen areas can be added to the selected zone; Find
@@ -666,6 +679,64 @@ export function MapPage() {
   };
   const placingImage =
     editing && framed && drawnMap ? drawnMap.images.find((i) => i.id === framed) : undefined;
+  /** The heat map being painted on, while it is shown (stage 57). */
+  const heatImage =
+    editing && heatPainting && map
+      ? map.images.find((i) => i.id === heatPainting && i.heat && shownImages.has(i.id))
+      : undefined;
+  /**
+   * Keeps Suggest biomes' temperature or rain as a heat map (stage 57): a new one, or the one
+   * made from it before, made again.
+   */
+  const keepClimateHeat = async (f: KeptField) => {
+    const now = file.mapRef.current;
+    if (!now) return;
+    const kind = f.view === "temp" ? "temperature" : "rain";
+    const range = niceRange(f.low, f.high);
+    const values = f.values.map((v) => Math.max(range[0], Math.min(range[1], v)));
+    const grid = { w: f.w, h: f.h, values, version: Date.now() };
+    const had = now.images.find((i) => i.heat?.source.kind === kind);
+    try {
+      let image: MapImage;
+      if (had) {
+        const { painted: _, ...heat } = had.heat!;
+        void _;
+        image = await saveGrid(now, { ...had, extent: f.extent }, grid, { ...heat, range });
+      } else {
+        const name = f.view === "temp" ? "Temperature" : "Rain";
+        const file2 = await gridFile(grid, range, gridName(now.title, name));
+        const { path } = await api.upload(file2);
+        const layer = now.layers.some((l) => l.id === activeLayer)
+          ? activeLayer
+          : now.layers[0]!.id;
+        image = {
+          id: newItemId(),
+          name,
+          path,
+          extent: f.extent,
+          visible: true,
+          layer,
+          opacity: 0.75,
+          heat: {
+            unit: f.view === "temp" ? "°C" : "cm a year",
+            range,
+            ramp: f.view === "temp" ? "coolwarm" : "rain",
+            source: { kind },
+          },
+        };
+        keepGrid(image, grid);
+      }
+      const at = file.mapRef.current ?? now;
+      change({
+        ...at,
+        images: had ? at.images.map((i) => (i.id === image.id ? image : i)) : [...at.images, image],
+      });
+      setShownImages((s) => new Set(s).add(image.id));
+      say(`Kept as the heat map ${image.name}.`);
+    } catch {
+      say("The heat map could not be saved. Check the connection and try again.");
+    }
+  };
   const drawing =
     sketch.length > 0 &&
     (tool === "path" ||
@@ -1380,6 +1451,7 @@ export function MapPage() {
       legend={
         <>
           <Legend styles={legend} />
+          <HeatLegend map={map} shownImages={shownImages} hidden={hiddenNow} />
           {anyBiomes && (
             <section className="map-legend" aria-label="Biomes">
               <h3>Biomes</h3>
@@ -1487,6 +1559,21 @@ export function MapPage() {
       placing={editing ? framed : null}
       onPlace={placeImage}
       onAddShapes={() => svgPicker.current?.click()}
+      names={file.names}
+      onPaintHeat={(id) => {
+        setFramed(null);
+        setSelected(null);
+        groups.clearPicks();
+        setTool("select");
+        setShownImages((s) => (s.has(id) ? s : new Set(s).add(id)));
+        if (phone) bar.hide();
+        setHeatPainting(id);
+      }}
+      onClimate={(v) => {
+        setClimateStart(v);
+        chooseTool("biomes");
+        if (phone) bar.hide();
+      }}
       selected={selected}
       onSelect={selectFromLayers}
       titleOf={titleOf}
@@ -1950,6 +2037,34 @@ export function MapPage() {
             }}
           />
         )}
+        {editing && heatImage && view && (
+          <HeatBrush
+            map={map}
+            image={heatImage}
+            view={view}
+            size={size}
+            phone={phone}
+            onSaved={(next) => {
+              const now = file.mapRef.current;
+              if (!now) return;
+              change({ ...now, images: now.images.map((i) => (i.id === next.id ? next : i)) });
+            }}
+            onDone={() => {
+              setHeatPainting(null);
+              frame.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+        {!heatImage && view && (!editing || tool === "select") && (
+          <HeatRead
+            map={map}
+            view={view}
+            size={size}
+            shownImages={shownImages}
+            hidden={hiddenNow}
+            frame={frame}
+          />
+        )}
         {placingImage && view && shownImages.has(placingImage.id) && (
           <ImageFrame
             space={planarSpace(map.space)}
@@ -2262,6 +2377,8 @@ export function MapPage() {
               onSteps={setFindSteps}
               onLegend={setSuggestLegend}
               onTerrain={() => setTerrainOpen(true)}
+              startView={climateStart}
+              onKeepHeat={(field) => void keepClimateHeat(field)}
               undoMap={file.undo}
               say={say}
             />

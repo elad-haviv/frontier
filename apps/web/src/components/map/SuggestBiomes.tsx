@@ -136,6 +136,18 @@ const ringArea = (r: readonly Px[]) => {
   return Math.abs(a) / 2;
 };
 
+/** The temperature or rain field to keep as a heat map (stage 57), where it lies on the map. */
+export interface KeptField {
+  view: "temp" | "rain";
+  w: number;
+  h: number;
+  values: Float32Array;
+  low: number;
+  high: number;
+  /** `[west, south, east, north]` on a globe, `[left, top, right, bottom]` on a flat map. */
+  extent: [number, number, number, number];
+}
+
 export default function SuggestBiomes(p: {
   map: MapFile;
   mapRef: RefObject<MapFile | null>;
@@ -153,6 +165,10 @@ export default function SuggestBiomes(p: {
   onSteps: (steps: { undo: boolean; redo: boolean }) => void;
   onLegend: (legend: SuggestLegend | null) => void;
   onTerrain: () => void;
+  /** Starts on the temperature or the rain (stage 57: from New heat map). */
+  startView?: "temp" | "rain" | undefined;
+  /** Keeps the temperature or the rain shown as a heat map (stage 57). */
+  onKeepHeat?: (field: KeptField) => void;
   /** The map's own undo: takes back an accepted suggestion. */
   undoMap: () => void;
   say: (words: string) => void;
@@ -179,7 +195,7 @@ export default function SuggestBiomes(p: {
     ...(map.climate ?? {}),
   }));
   const set = (change: Partial<MapClimate>) => setClimate((c) => ({ ...c, ...change }));
-  const [showView, setShowView] = useState<ClimateView>(remembered.view);
+  const [showView, setShowView] = useState<ClimateView>(p.startView ?? remembered.view);
   useEffect(() => void (remembered.view = showView), [showView]);
   const [open, setOpen] = useState(false);
   const [settled, setSettled] = useState(climate);
@@ -987,6 +1003,31 @@ export default function SuggestBiomes(p: {
       </Tip>
     </div>
   );
+  const field = current?.field ?? null;
+  const keepHeat =
+    p.onKeepHeat && showView !== "biomes" && field && imageFrame
+      ? () => {
+          const a = toPosition(imageFrame, [-0.5, -0.5]);
+          const b = toPosition(imageFrame, [
+            field.w * field.cellPx - 0.5,
+            field.h * field.cellPx - 0.5,
+          ]);
+          p.onKeepHeat!({
+            view: showView,
+            w: field.w,
+            h: field.h,
+            values: field.values,
+            low: field.low,
+            high: field.high,
+            extent: [
+              Math.min(a[0], b[0]),
+              Math.min(a[1], b[1]),
+              Math.max(a[0], b[0]),
+              Math.max(a[1], b[1]),
+            ],
+          });
+        }
+      : null;
   const viewSwitch = (
     <span className="find-mode paths-switch" role="group" aria-label="Show">
       {VIEWS.map((v) => (
@@ -1035,6 +1076,11 @@ export default function SuggestBiomes(p: {
           <span className="find-status" role="status">
             {status}
           </span>
+          {keepHeat && (
+            <button type="button" className="quiet" onClick={keepHeat}>
+              Keep as a heat map
+            </button>
+          )}
           {ready && !current && !failed && <span className="find-busy" aria-hidden="true" />}
           {phone && (
             <button

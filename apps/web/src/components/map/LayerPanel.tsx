@@ -1,6 +1,9 @@
 import { extentProblem, type MapFeature, type MapFile, wholeExtent } from "@frontier/schema";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
-import { FileUp, ImagePlus, Paintbrush, X } from "lucide-react";
+import { FileUp, Flame, ImagePlus, Paintbrush, X } from "lucide-react";
+import type { Names } from "../../map/useMapFile.ts";
+import { HeatFields } from "./HeatFields.tsx";
+import { HeatNew } from "./HeatNew.tsx";
 import { NEW_PAINT } from "../../map/paint.ts";
 import { LookFields, PaintFields } from "./PaintFields.tsx";
 import { newItemId } from "../../map/viewUrl.ts";
@@ -92,8 +95,17 @@ export function LayerPanel({
   placing,
   onPlace,
   onAddShapes,
+  names,
+  onPaintHeat,
+  onClimate,
   ...groupProps
 }: {
+  /** The entries the map's features stand for, by id: their titles and types (heat maps). */
+  names?: Names;
+  /** Starts painting a heat map's values on the map (stage 57). */
+  onPaintHeat?: (id: string) => void;
+  /** Opens Suggest biomes on its temperature or rain, to keep it as a heat map (stage 57). */
+  onClimate?: (view: "temp" | "rain") => void;
   /** The feature selected on the map, shown picked in the layers. */
   selected: string | null;
   /** Selects a feature from the layers, and centres the map on it. */
@@ -128,6 +140,8 @@ export function LayerPanel({
   const [exact, setExact] = useState<string | null>(null);
   /** The image or paint whose look is open under the layers (stage 56). */
   const [look, setLook] = useState<string | null>(null);
+  /** The New heat map sheet is open (stage 57). */
+  const [newHeat, setNewHeat] = useState(false);
   /** Adds paint over the whole map, in the current layer, and opens its look (stage 56). */
   const onAddPaint = () => {
     const layer = map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id;
@@ -179,10 +193,12 @@ export function LayerPanel({
     const image = map.images.find((i) => i.id === id);
     if (!image) return;
     const ok = await dialogs.confirm(
-      image.paint
+      image.paint || image.heat
         ? {
             title: `Delete "${image.name}"?`,
-            body: "The paint is taken off this map.",
+            body: image.heat
+              ? "The heat map is taken off this map. Its numbers stay in the library."
+              : "The paint is taken off this map.",
             action: "Delete",
             danger: true,
           }
@@ -256,7 +272,13 @@ export function LayerPanel({
       {lookImage && (
         <div className="exact-place look-place">
           <div className="lt-head">
-            <h3>{lookImage.paint ? `Paint: ${lookImage.name}` : `Look of ${lookImage.name}`}</h3>
+            <h3>
+              {lookImage.paint
+                ? `Paint: ${lookImage.name}`
+                : lookImage.heat
+                  ? `Heat map: ${lookImage.name}`
+                  : `Look of ${lookImage.name}`}
+            </h3>
             <IconButton
               label="Close"
               icon={X}
@@ -265,6 +287,18 @@ export function LayerPanel({
               onClick={() => setLook(null)}
             />
           </div>
+          {lookImage.heat && (
+            <HeatFields
+              map={map}
+              image={lookImage}
+              names={names ?? {}}
+              onChange={(next) =>
+                onChange({ ...map, images: map.images.map((i) => (i.id === next.id ? next : i)) })
+              }
+              onPaint={() => onPaintHeat?.(lookImage.id)}
+              {...(onClimate ? { onClimate } : {})}
+            />
+          )}
           {lookImage.paint && (
             <PaintFields
               paint={lookImage.paint}
@@ -289,6 +323,35 @@ export function LayerPanel({
         <button type="button" className="quiet add-image" onClick={onAddPaint}>
           <Icon icon={Paintbrush} size="sm" /> Add paint…
         </button>
+      )}
+      {editing && map.space.kind !== "stars" && map.space.kind !== "system" && (
+        <button type="button" className="quiet add-image" onClick={() => setNewHeat(true)}>
+          <Icon icon={Flame} size="sm" /> Add a heat map…
+        </button>
+      )}
+      {newHeat && (
+        <HeatNew
+          map={map}
+          names={names ?? {}}
+          layer={map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id}
+          onCancel={() => setNewHeat(false)}
+          onMade={(image) => {
+            setNewHeat(false);
+            refresh();
+            onChange({ ...map, images: [...map.images, image] });
+            onShownImages((shown) => new Set(shown).add(image.id));
+            setExact(null);
+            setLook(image.id);
+          }}
+          {...(onClimate
+            ? {
+                onClimate: (view: "temp" | "rain") => {
+                  setNewHeat(false);
+                  onClimate(view);
+                },
+              }
+            : {})}
+        />
       )}
       {editing && onAddShapes && (
         <button type="button" className="quiet add-image" onClick={onAddShapes}>

@@ -2,6 +2,7 @@ import type { RouteApp } from "../projects/facade.js";
 import { ImageFromUrlRequest, ImageQuery, roleAtLeast } from "@frontier/schema";
 import { isExcluded, isImage } from "@frontier/vault";
 import sharp from "sharp";
+import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
 import { ImageFetchError, nameFromUrl } from "../images/fromUrl.js";
@@ -9,6 +10,8 @@ import { cleanImageName, saveImage } from "../images/save.js";
 
 /** The one answer to every failed fetch: what went wrong is for the server log, not the page. */
 const FETCH_FAILED = "Frontier could not get an image from that address.";
+
+const ReplaceImageQuery = z.object({ path: z.string().min(1).max(400) });
 
 export function imageRoutes(app: RouteApp, s: Services): void {
   /**
@@ -93,6 +96,32 @@ export function imageRoutes(app: RouteApp, s: Services): void {
       throw new ApiError("invalid", "This file is not an image Frontier can read.");
     }
     const wanted = cleanImageName(file.filename);
+    if (!isImage(wanted)) {
+      throw new ApiError("invalid", "The file needs an image extension, such as .png or .jpg.");
+    }
+    return saveImage(s, wanted, content);
+  });
+
+  /**
+   * Saves a heat map's grid again (stage 57): while it is unpublished, its draft's bytes are
+   * replaced; once published, it is kept as a new upload beside it. Answers where it now is.
+   */
+  app.put("/api/images", async (request) => {
+    const { path } = ReplaceImageQuery.parse(request.query);
+    const file = await request.file();
+    if (!file) throw new ApiError("invalid", "No file was sent.");
+    const content = await file.toBuffer();
+    try {
+      await sharp(content).metadata();
+    } catch {
+      throw new ApiError("invalid", "This file is not an image Frontier can read.");
+    }
+    const draft = s.index.hasFile(path) ? undefined : s.drafts.byPath(path);
+    if (draft?.binary && draft.kind === "create") {
+      await s.drafts.replaceBinary(draft.id, content);
+      return { path, embed: `![[${path.split("/").pop()!}]]` };
+    }
+    const wanted = cleanImageName(path.split("/").pop() ?? file.filename);
     if (!isImage(wanted)) {
       throw new ApiError("invalid", "The file needs an image extension, such as .png or .jpg.");
     }

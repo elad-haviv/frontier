@@ -14,6 +14,7 @@ import {
   picturesOf,
 } from "@frontier/schema";
 import { paintSwatch } from "../../map/paintDraw.ts";
+import { rampCss } from "../../map/heat.ts";
 import {
   ArrowDown,
   ArrowUp,
@@ -415,7 +416,7 @@ export function LayerTree(props: LayerTreeProps) {
       },
       { label: "Exact position…", icon: Settings2, run: () => props.onExact?.(image.id) },
       {
-        label: image.paint ? "Paint…" : "Look…",
+        label: image.paint ? "Paint…" : image.heat ? "Heat map…" : "Look…",
         icon: Palette,
         run: () => props.onLook?.(image.id),
       },
@@ -445,7 +446,7 @@ export function LayerTree(props: LayerTreeProps) {
         icon: ImageOff,
         danger: true,
         apart: true,
-        disabled: !image.paint && picturesOf(map.images).length === 1,
+        disabled: !image.paint && !image.heat && picturesOf(map.images).length === 1,
         reason: "A map keeps at least one image",
         run: () => props.onRemoveImage?.(image.id),
       },
@@ -867,7 +868,13 @@ export function LayerTree(props: LayerTreeProps) {
                 }}
               >
                 {grip(row)}
-                {image.paint ? (
+                {image.heat ? (
+                  <span
+                    className="lt-thumb lt-paint"
+                    style={{ background: rampCss(image.heat) }}
+                    aria-hidden="true"
+                  />
+                ) : image.paint ? (
                   <span
                     className="lt-thumb lt-paint"
                     style={{ background: paintSwatch(image.paint) }}

@@ -9,6 +9,7 @@ import { drawOverlay, type OverlayInput } from "./overlay.ts";
 import { MapRenderer } from "./renderer.ts";
 import { splitImages } from "./imageLayers.ts";
 import { composited, drawComposited, paintCanvas, paintKey } from "./paintDraw.ts";
+import { heatCanvas, heatGridNow, heatKey } from "./heatStore.ts";
 
 /** The view scaled up: the same place in the middle, everything `f` times larger. */
 export function scaleView(state: ViewState, f: number): ViewState {
@@ -50,15 +51,19 @@ export async function mapPicture(input: {
   const all = new Promise<void>((resolve) => (ready = resolve));
   const space = planarSpace(input.map.space);
   // Paint (stage 56) is made here, with nothing to wait for.
-  const fetched = input.images.filter((i) => !i.paint);
+  const fetched = input.images.filter((i) => !i.paint && !i.heat);
   const renderer = new MapRenderer(glCanvas, () => {
     arrived += 1;
     if (arrived >= fetched.length) ready();
   });
   for (const image of input.images) {
-    if (image.paint)
+    if (image.paint) {
       renderer.loadCanvas(image.id, paintKey(image, space), paintCanvas(image, space));
-    else renderer.load(image.id, image.url);
+    } else if (image.heat) {
+      // A heat map (stage 57): its grid through its ramp.
+      const grid = await heatGridNow(image);
+      if (grid) renderer.loadCanvas(image.id, heatKey(image, grid), heatCanvas(image, grid));
+    } else renderer.load(image.id, image.url);
   }
   if (fetched.length === 0) ready();
   await Promise.race([all, new Promise((r) => setTimeout(r, 30_000))]);

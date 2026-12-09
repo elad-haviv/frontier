@@ -21,8 +21,8 @@ type Marker = Extract<MapFeature, { kind: "marker" }>;
 export function previewOf(map: MapFile): MapPreview | null {
   if (map.space.kind === "stars") return starsPreview(map);
   if (map.space.kind === "system") return systemPreview(map);
-  // Paint (stage 56) is no picture in the vault.
-  const pictures = map.images.filter((i) => !i.paint);
+  // Paint and heat maps (stages 56, 57) are no pictures in the vault.
+  const pictures = map.images.filter((i) => !i.paint && !i.heat);
   const image = pictures.find((i) => i.visible) ?? pictures[0];
   return image ? { kind: "image", path: image.path } : null;
 }

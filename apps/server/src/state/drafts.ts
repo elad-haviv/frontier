@@ -502,6 +502,26 @@ export class DraftStore {
   }
 
   /**
+   * Replaces the bytes of an unpublished file of one's own (stage 57: a heat map painted on), as a
+   * new revision of the same draft.
+   */
+  async replaceBinary(id: string, content: Buffer, now = new Date()): Promise<DraftRecord> {
+    const was = this.require(id);
+    if (!was.binary || was.kind !== "create")
+      throw new Error("Only a new file's bytes are replaced.");
+    const record: DraftRecord = {
+      ...was,
+      revision: was.revision + 1,
+      updatedAt: now.toISOString(),
+    };
+    await this.files.write(join(this.folder(was.id), "content"), content);
+    await this.files.writeJson(join(this.folder(was.id), "record.json"), record);
+    this.records.set(was.id, record);
+    this.bump();
+    return record;
+  }
+
+  /**
    * Makes a draft from content the author accepted rather than typed, such as a file from an
    * agent's branch. The base is given by the caller, so Publish merges from where that content
    * started. The path must have no draft yet.

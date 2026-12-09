@@ -70,3 +70,80 @@ export async function greyPng(grey: Uint16Array, w: number, h: number): Promise<
   }
   return out;
 }
+
+async function inflate(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data as BlobPart])
+    .stream()
+    .pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * Reads a grey PNG's greys at full depth (stage 57 heat maps): a canvas would give only 8 bits.
+ * Greyscale of 8 or 16 bits, not interlaced; anything else gives null, to be read another way.
+ */
+export async function readGreyPng(
+  bytes: Uint8Array,
+): Promise<{ w: number; h: number; grey: Uint16Array } | null> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 33 || view.getUint32(0) !== 0x89504e47) return null;
+  let at = 8;
+  let w = 0;
+  let h = 0;
+  let depth = 0;
+  const idat: Uint8Array[] = [];
+  while (at + 8 <= bytes.length) {
+    const length = view.getUint32(at);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    const data = bytes.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      w = view.getUint32(at + 8);
+      h = view.getUint32(at + 12);
+      depth = data[8]!;
+      // Grey only, not interlaced.
+      if (data[9] !== 0 || data[12] !== 0 || (depth !== 8 && depth !== 16)) return null;
+    } else if (type === "IDAT") idat.push(data);
+    else if (type === "IEND") break;
+    at += 12 + length;
+  }
+  if (w === 0 || h === 0 || idat.length === 0) return null;
+  const joined = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
+  let o = 0;
+  for (const d of idat) {
+    joined.set(d, o);
+    o += d.length;
+  }
+  const raw = await inflate(joined);
+  const bpp = depth / 8;
+  const stride = w * bpp;
+  if (raw.length < h * (stride + 1)) return null;
+  const line = new Uint8Array(stride);
+  const prev = new Uint8Array(stride);
+  const grey = new Uint16Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? line[i - bpp]! : 0;
+      const b = prev[i]!;
+      const c = i >= bpp ? prev[i - bpp]! : 0;
+      let v = src[i]!;
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      line[i] = v & 255;
+    }
+    for (let x = 0; x < w; x++) {
+      grey[y * w + x] = depth === 16 ? (line[x * 2]! << 8) | line[x * 2 + 1]! : line[x]! * 257;
+    }
+    prev.set(line);
+  }
+  return { w, h, grey };
+}
