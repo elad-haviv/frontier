@@ -157,9 +157,11 @@ export function useMapDraw(
         sketch:
           tool === "path" || tool === "zone" || tool === "measure"
             ? { kind: tool, points: sketch, curve }
-            : tool === "place"
-              ? { kind: "zone", points: sketch }
-              : null,
+            : tool === "split"
+              ? { kind: "measure", points: sketch }
+              : tool === "place"
+                ? { kind: "zone", points: sketch }
+                : null,
         editing,
         pluses: editing && tool === "select" ? pressKind : null,
         ...groups,

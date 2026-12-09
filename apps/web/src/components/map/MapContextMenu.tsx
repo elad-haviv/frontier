@@ -19,6 +19,8 @@ import {
   X,
   Copy,
   SquareDashedMousePointer,
+  Combine,
+  Scissors,
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { shortcutText } from "../../keys.ts";
@@ -78,6 +80,13 @@ export interface MapMenu {
   selectLike: (feature: MapFeature, how: LikeHow) => void;
   duplicate: (feature: MapFeature) => void;
   selectAll: () => void;
+  /** The zone tools on what is picked (stage 55), each with why it cannot be used; null: none. */
+  zoneOps:
+    | { op: "merge" | "cut" | "overlap"; label: string; keys: string; reason: string | null }[]
+    | null;
+  runZoneOp: (op: "merge" | "cut" | "overlap") => void;
+  /** Starts Split with a line on a zone. */
+  split: (feature: MapFeature) => void;
 }
 
 /** The words of each way of "Select all like this". */
@@ -196,6 +205,30 @@ function Items({ menu }: { menu: MapMenu }) {
               );
             })}
           </ContextMenuSub>
+        )}
+        {menu.zoneOps && (
+          <ContextMenuSub label="Zone shapes" icon={Combine}>
+            {menu.zoneOps.map((z) => (
+              <ContextMenuItem
+                key={z.op}
+                keys={z.keys}
+                disabled={z.reason !== null}
+                disabledReason={z.reason ?? undefined}
+                onSelect={() => menu.runZoneOp(z.op)}
+              >
+                {z.label}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSub>
+        )}
+        {feature.kind === "zone" && (
+          <ContextMenuItem
+            icon={Scissors}
+            keys={shortcutText("map.split")}
+            onSelect={() => menu.split(feature)}
+          >
+            Split with a line
+          </ContextMenuItem>
         )}
         <ContextMenuSub label="Select all like this" icon={SquareDashedMousePointer}>
           {menu.likeWays.map((how) => (

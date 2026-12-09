@@ -40,13 +40,18 @@ import { drawLive, type LiveInput } from "./live.ts";
 import { boxRing, pickInside } from "./marquee.ts";
 import type { PickHow } from "./pickMany.ts";
 import { screenLines } from "./overlay.ts";
+import { isCurved as isCurvedOf } from "./handles.ts";
+
+type Point2 = [number, number];
 import { type MapTime, type Resolved, writeShape } from "./time.ts";
 import {
   addSketchPoint,
   dragShape,
   insertPoint,
+  moveRings,
   moveZone,
   placeLabel,
+  withRings,
   placeMarker,
   type Step,
   tapSelect,
@@ -145,6 +150,8 @@ export function usePointer(p: {
    * whether they replace what is picked, add to it (Shift) or are taken from it (Ctrl/⌘-Shift).
    */
   pickArea?: (found: string[], how: PickHow, shape: MarqueeShape) => void;
+  /** Split with a line: the line drawn is finished, and cuts the zone (stage 55). */
+  finishSplit?: () => void;
 }) {
   /** Alt held with the last pointer event: points go exactly where they are put. */
   const altHeld = useRef(false);
@@ -153,7 +160,7 @@ export function usePointer(p: {
   /** Where each piece of a dragged group was when the drag began. */
   const groupStart = useRef<{
     group: string;
-    pieces: { resolved: Resolved; points: Position[] }[];
+    pieces: { resolved: Resolved; points: Position[]; rings?: Position[][] | undefined }[];
     at: Position | null;
     /** Names of picked groups placed by hand, which move with them (stage 54). */
     names: { group: string; at: Position }[];
@@ -162,6 +169,8 @@ export function usePointer(p: {
   const shiftHeld = useRef(false);
   /** Ctrl or ⌘ held with the last pointer event: with Shift, a box takes away (stage 54). */
   const modHeld = useRef(false);
+  /** What a zone tool would make (stage 55), on the live canvas. */
+  const preview = useRef<NonNullable<LiveInput["preview"]> | null>(null);
   /** The box or loop being drawn to pick by, on the live canvas. */
   const marquee = useRef<NonNullable<LiveInput["marquee"]> | null>(null);
   /** Where the point being placed or dragged snaps to now, marked on the live canvas. */
@@ -170,13 +179,22 @@ export function usePointer(p: {
   /** Space is held: a drag pans, even over the selected zone. */
   const spaceHeld = useRef(false);
   /** The shape on screen of what is dragged, as it was when the drag began. */
-  const dragStart = useRef<{ feature: string; points: Position[] } | null>(null);
+  const dragStart = useRef<{
+    feature: string;
+    points: Position[];
+    /** A zone's other rings (stage 55), which move with it. */
+    rings?: Position[][] | undefined;
+  } | null>(null);
   /** The halo's target, and where the mouse is while drawing: the live canvas shows both. */
   const halo = useRef<Target | null>(null);
   const bandAt = useRef<Point | null>(null);
   const drawing = () =>
     editing &&
-    (tool === "path" || tool === "zone" || tool === "measure" || tool === "place") &&
+    (tool === "path" ||
+      tool === "zone" ||
+      tool === "measure" ||
+      tool === "place" ||
+      tool === "split") &&
     p.sketch.length > 0;
   const [box, setBox] = useState<Rect | null>(null);
   const machine = useRef<GestureState>(IDLE);
@@ -208,7 +226,7 @@ export function usePointer(p: {
     const position = at && view ? (snapFor(at, null)?.at ?? view.unproject(at.x, at.y)) : null;
     if (!position || !view || !s || !drawing()) return null;
     const points = [...p.sketch, position];
-    const curve = tool !== "measure" && tool !== "place" && p.curve;
+    const curve = tool !== "measure" && tool !== "place" && tool !== "split" && p.curve;
     if (tool !== "zone" && tool !== "place") {
       return {
         line: screenLines(view, outline(s, points, { curve, closed: false }).line),
@@ -229,7 +247,8 @@ export function usePointer(p: {
    */
   function snapFor(at: Point, skip: string | null): Snapped | null {
     const view = viewNow();
-    if (!view || !p.snap || altHeld.current || !editing || tool === "measure") return null;
+    if (!view || !p.snap || altHeld.current || !editing || tool === "measure" || tool === "split")
+      return null;
     // A path joined to the one being changed shares the dragged corner: snapping to it would
     // hold the corner where it was.
     const now = p.mapRef.current;
@@ -257,6 +276,47 @@ export function usePointer(p: {
   const lit = useRef<readonly string[]>([]);
   function lightUp(ids: readonly string[]) {
     lit.current = ids;
+    paintLive();
+  }
+
+  /**
+   * Shows what a zone tool would make (stage 55): the features with their new shapes, and the
+   * ids of those that would go, greyed. Null takes the preview away.
+   */
+  function showPreview(next: { features: MapFeature[]; gone: string[] } | null) {
+    const view = viewNow();
+    const s = space();
+    if (!next || !view || !s) {
+      preview.current = null;
+      paintLive();
+      return;
+    }
+    const rings: Point2[][] = [];
+    const lines: Point2[][] = [];
+    for (const f of next.features) {
+      if (f.kind === "zone") {
+        for (const ring of [f.points, ...(f.rings ?? [])]) {
+          rings.push(
+            ...screenLines(
+              view,
+              outline(s, ring as Position[], { curve: isCurvedOf(f), closed: true }).line,
+            ),
+          );
+        }
+      } else if (f.kind === "path") {
+        lines.push(
+          ...screenLines(view, outline(s, f.points, { curve: isCurvedOf(f), closed: false }).line),
+        );
+      }
+    }
+    const gone = new Set(next.gone);
+    preview.current = {
+      rings,
+      lines,
+      gone: p.shapes.current
+        .filter((sh) => gone.has(sh.id) && sh.kind !== "marker")
+        .map((sh) => (sh as { points: Point2[] }).points),
+    };
     paintLive();
   }
 
@@ -295,6 +355,7 @@ export function usePointer(p: {
       band: bandFor(bandAt.current),
       snap: snapMark.current,
       marquee: marquee.current,
+      preview: preview.current,
     });
   }
   function litShapes() {
@@ -388,6 +449,13 @@ export function usePointer(p: {
       if (!position) return;
       const place = tool === "marker" ? placeMarker : placeLabel;
       p.apply(place(now, p.activeLayer, position));
+      return;
+    }
+    if (editing && tool === "split") {
+      // Split with a line (stage 55): each tap adds a point; a tap on the last point cuts.
+      const step = addSketchPoint(p.map ?? now, v, "measure", p.sketch, p.activeLayer, [x, y]);
+      if (step) p.apply(step);
+      else if (p.sketch.length >= 2) p.finishSplit?.();
       return;
     }
     if (editing && (tool === "path" || tool === "zone" || tool === "measure" || tool === "place")) {
@@ -556,7 +624,12 @@ export function usePointer(p: {
         if (target.kind === "insert" || target.kind === "zone") {
           // Both start from the shape as it was at the press, so neither drifts.
           if (dragStart.current?.feature !== target.feature && isLined(drawn.feature)) {
-            dragStart.current = { feature: target.feature, points: drawn.feature.points };
+            const own = now.features.find((f) => f.id === target.feature);
+            dragStart.current = {
+              feature: target.feature,
+              points: drawn.feature.points,
+              rings: own?.kind === "zone" ? own.rings : undefined,
+            };
           }
           const start = dragStart.current;
           if (!start) return;
@@ -571,7 +644,9 @@ export function usePointer(p: {
             p.apply({ vertex: done.vertex });
           } else {
             const from = view.unproject(effect.from.x, effect.from.y);
-            const next = from ? moveZone(now, before, start.points, from, position) : null;
+            const next = from
+              ? moveZone(now, before, start.points, from, position, start.rings)
+              : null;
             if (next) p.setFeature(next, false);
           }
           return;
@@ -608,6 +683,8 @@ export function usePointer(p: {
           )
           .map((r) => ({
             resolved: r,
+            rings: now.features.find((f) => f.id === r.feature.id && f.kind === "zone")?.rings as
+              Position[][] | undefined,
             points: isLined(r.feature)
               ? r.feature.points
               : r.feature.kind === "route"
@@ -622,12 +699,13 @@ export function usePointer(p: {
     }
     const start = groupStart.current;
     const moved = new Map<string, MapFeature>();
-    for (const { resolved, points } of start.pieces) {
+    for (const { resolved, points, rings } of start.pieces) {
       const feature = now.features.find((f) => f.id === resolved.feature.id);
       if (!feature) continue;
       const to2 = moveBy(s, points, from, to);
       const shape = isLined(resolved.feature) ? { points: to2 } : { at: to2[0]! };
-      moved.set(feature.id, writeShape(feature, resolved.shape, shape));
+      const next = writeShape(feature, resolved.shape, shape);
+      moved.set(feature.id, rings ? withRings(next, moveRings(s, rings, from, to)) : next);
     }
     // Names placed by hand move with their groups.
     const names = new Map(start.names.map((n) => [n.group, moveBy(s, [n.at], from, to)[0]!]));
@@ -776,6 +854,7 @@ export function usePointer(p: {
     endHover,
     lightUp,
     nudge,
+    showPreview,
     /** What lies under a point of the canvas, as a press there would find it. */
     pickAt: (at: Point) => context().pick(at, "mouse"),
     handlers: {

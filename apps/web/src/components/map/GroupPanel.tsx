@@ -547,6 +547,7 @@ export function SeveralPanel({
   onGroup,
   onDelete,
   onClear,
+  zoneTools,
 }: {
   items: string[];
   map: MapFile;
@@ -576,6 +577,8 @@ export function SeveralPanel({
   onGroup: () => void;
   onDelete: () => void;
   onClear: () => void;
+  /** The zone tools (stage 55), when a zone is among the picked. */
+  zoneTools?: ReactNode;
 }) {
   const layerName = (id: string) => {
     const layer =
@@ -675,6 +678,7 @@ export function SeveralPanel({
           />
         </label>
       )}
+      {zoneTools}
       <details className="several-list">
         <summary>{items.length} picked</summary>
         <ul className="group-members">

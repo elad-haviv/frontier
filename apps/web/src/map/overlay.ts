@@ -6,6 +6,7 @@ import {
   drawingProjection,
   hasInside,
   outline,
+  pointInPolygon,
   type Point,
   type Position,
   type Shape,
@@ -42,7 +43,7 @@ import {
   placeNames,
 } from "./featureNames.ts";
 import { ringArea } from "./biomes.ts";
-import { outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
+import { otherRings, outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
 import { patternFor } from "./patterns.ts";
 import {
   drawChevrons,
@@ -232,17 +233,20 @@ export function lines(
 function fillOnGlobe(
   ctx: CanvasRenderingContext2D,
   view: View,
-  ring: Position[],
+  rings: Position[][],
   fill: () => void = () => ctx.fill(),
 ): void {
-  if (view.state.kind !== "globe" || !hasInside(ring)) return;
+  const filled = rings.filter(hasInside);
+  if (view.state.kind !== "globe" || filled.length === 0) return;
   const projection = geoOrthographic()
     .rotate([-view.state.lon, -view.state.lat])
     .scale(view.state.k)
     .translate([view.width / 2, view.height / 2])
     .clipAngle(90);
   ctx.beginPath();
-  geoPath(projection, ctx)(zonePolygon(ring));
+  // Each ring is its own polygon in one path: filled by the even-odd rule, a hole stays empty.
+  const path = geoPath(projection, ctx);
+  for (const ring of filled) path(zonePolygon(ring));
   fill();
 }
 
@@ -250,13 +254,24 @@ function fillOnGlobe(
  * On the ball, a press is inside a zone when it is inside what is filled: the press taken back to
  * the globe, tested against the same polygon the fill uses.
  */
-function insideOnGlobe(view: View, ring: Position[]): (p: Point) => boolean {
-  const polygon = hasInside(ring) ? zonePolygon(ring) : null;
+function insideOnGlobe(view: View, rings: Position[][]): (p: Point) => boolean {
+  const polygons = rings.filter(hasInside).map(zonePolygon);
   return ([x, y]) => {
-    const at = polygon ? view.unproject(x, y) : null;
-    return at !== null && geoContains(polygon!, at);
+    const at = polygons.length > 0 ? view.unproject(x, y) : null;
+    if (at === null) return false;
+    // Inside an odd number of its rings: not in a hole.
+    return polygons.filter((p) => geoContains(p, at)).length % 2 === 1;
   };
 }
+
+/** Whether a point of the screen is inside an odd number of rings: in the zone, not a hole. */
+function evenOdd(pieces: Point[][]): (p: Point) => boolean {
+  return (p) => pieces.filter((r) => r.length >= 3 && pointInPolygon(p, r)).length % 2 === 1;
+}
+
+/** The rings worth drawing: on a globe, those with an inside; on a flat map, any. */
+const hasInsideOr = (view: View) => (ring: Position[]) =>
+  view.state.kind === "flat" || hasInside(ring);
 
 /** A "+" handle: a paper disc with a plus in ink. */
 function plus(ctx: CanvasRenderingContext2D, [x, y]: Point): void {
@@ -516,75 +531,95 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
         ? patternFor(ctx, biome.pattern, colour, ratio, patternOrigin)
         : null;
     const soft = biome !== null && input.biomes?.soft === true;
+    // A zone of several rings (stage 55) is filled by the even-odd rule: a hole is left empty.
     const fillAll = () => {
       if (soft) ctx.filter = "blur(5px)";
-      ctx.fill();
+      ctx.fill("evenodd");
       if (soft) ctx.filter = "none";
       if (!pattern) return;
       const was = ctx.fillStyle;
       ctx.fillStyle = pattern;
-      ctx.fill();
+      ctx.fill("evenodd");
       ctx.fillStyle = was;
     };
-    // The closed outline: what is drawn, filled and tapped.
+    // The closed outlines: what is drawn, filled and tapped. The first is the zone's own.
     const ring = outlineOf(planarSpace(map.space), f).line;
-    const drawn = screenLines(view, ring);
-    if (view.state.kind === "globe") fillOnGlobe(ctx, view, ring, fillAll);
+    const allRings = [ring, ...otherRings(planarSpace(map.space), f)].filter(hasInsideOr(view));
+    const several = allRings.length > 1;
+    /** The shapes the zone is tapped by: each piece, inside by the even-odd rule of all of them. */
+    const tapBy = (pieces: Point[][]) => {
+      const inside = several ? evenOdd(pieces) : undefined;
+      for (const piece of pieces) {
+        shapes.push({
+          id: f.id,
+          kind: "zone",
+          points: piece,
+          width: paint.width,
+          ...(inside ? { inside } : {}),
+        });
+      }
+    };
+    if (view.state.kind === "globe") fillOnGlobe(ctx, view, allRings, fillAll);
     if (view.rings && hasInside(ring)) {
       // In a projection the zone is filled as the pieces it is cut into, and tapped by them too.
       ctx.beginPath();
-      for (const piece of view.rings(ring)) {
+      const pieces = allRings.flatMap((r) => view.rings!(r));
+      for (const piece of pieces) {
         trace(ctx, piece);
         ctx.closePath();
-        shapes.push({ id: f.id, kind: "zone", points: piece, width: paint.width });
       }
+      tapBy(pieces);
       fillAll();
     }
     if (view.state.kind === "plate") {
       // On a globe laid flat the inside is not simply the closed outline: a zone may be cut by
       // the edge of the picture, or reach up to a pole across the whole width.
-      const rings = zoneOnPlate(ring, view.state.lon).map((piece) =>
-        piece.map((p) => view.projectClamped(p).point),
+      const lon = view.state.lon;
+      const rings = allRings.flatMap((r) =>
+        zoneOnPlate(r, lon).map((piece) => piece.map((p) => view.projectClamped(p).point)),
       );
       for (const shift of view.repeats()) {
         ctx.beginPath();
-        for (const ring of rings) {
-          const moved = ring.map(([x, y]): Point => [x + shift, y]);
-          trace(ctx, moved);
+        const moved = rings.map((r) => r.map(([x, y]): Point => [x + shift, y]));
+        for (const r of moved) {
+          trace(ctx, r);
           ctx.closePath();
-          shapes.push({ id: f.id, kind: "zone", points: moved, width: paint.width });
         }
+        tapBy(moved);
         fillAll();
       }
     }
-    const inside = view.state.kind === "globe" ? insideOnGlobe(view, ring) : undefined;
-    for (const line of drawn) {
-      // On a flat map the inside is measured flat: a position is not a longitude and latitude
-      // there, and a large zone of a picture's pixels is no shape on a globe.
-      if (view.state.kind === "flat" && ring.length >= 4 && ringArea(ring) > 1e-9) {
+    const inside = view.state.kind === "globe" ? insideOnGlobe(view, allRings) : undefined;
+    // On a flat map the inside is measured flat: a position is not a longitude and latitude
+    // there, and a large zone of a picture's pixels is no shape on a globe.
+    const drawnRings = allRings.map((r) => screenLines(view, r));
+    if (view.state.kind === "flat" && ring.length >= 4 && ringArea(ring) > 1e-9) {
+      ctx.beginPath();
+      for (const lines of drawnRings) for (const line of lines) trace(ctx, line);
+      fillAll();
+    }
+    const flatPieces: Point[][] = [];
+    for (const drawn of drawnRings) {
+      for (const line of drawn) {
         ctx.beginPath();
         trace(ctx, line);
-        fillAll();
+        if (picked) {
+          // The selection: an accent outline under the zone's own edge.
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = selectionOf("zone", paint.width);
+          ctx.stroke();
+        }
+        stroke(ctx, colour, paint);
+        if (undated) perforate(ctx, paint.width);
+        flatPieces.push(line);
       }
-      ctx.beginPath();
-      trace(ctx, line);
-      if (picked) {
-        // The selection: an accent outline under the zone's own edge.
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = selectionOf("zone", paint.width);
-        ctx.stroke();
-      }
-      stroke(ctx, colour, paint);
-      if (undated) perforate(ctx, paint.width);
-      if (view.state.kind !== "plate" && view.state.kind !== "projected") {
-        shapes.push({
-          id: f.id,
-          kind: "zone",
-          points: line,
-          width: paint.width,
-          ...(inside ? { inside } : {}),
-        });
-      }
+    }
+    if (view.state.kind !== "plate" && view.state.kind !== "projected") {
+      if (inside) {
+        for (const line of flatPieces) {
+          shapes.push({ id: f.id, kind: "zone", points: line, width: paint.width, inside });
+        }
+      } else tapBy(flatPieces);
     }
   }
   imagesUpTo(Infinity);

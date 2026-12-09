@@ -154,6 +154,8 @@ import {
   takeOut,
   withFeature,
 } from "../map/groups.ts";
+import { useZoneShapes, ZONE_OP_KEYS, ZONE_OPS } from "../map/useZoneShapes.ts";
+import { ZONE_OP_WORDS } from "../map/zoneShapes.ts";
 import {
   kindCounts,
   kindWords,
@@ -459,6 +461,8 @@ export function MapPage() {
     if (step.sketch) setSketch(step.sketch);
     if (step.tool) setTool(step.tool);
   };
+  /** Split with a line, finished by a tap on the line's last point (stage 55). */
+  const finishSplitRef = useRef<() => void>(() => undefined);
   const pointer = usePointer({
     ...file,
     ...draw,
@@ -500,6 +504,7 @@ export function MapPage() {
     // On a phone, Box and Lasso draw only while Select several is on.
     pickMode: phone && !groups.picking ? "click" : groups.pickMode,
     pickArea: groups.pickArea,
+    finishSplit: () => finishSplitRef.current(),
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,
     find: tool === "paths" ? pathsRef : tool === "biomes" ? suggestRef : findRef,
@@ -514,6 +519,25 @@ export function MapPage() {
     },
   });
   const { box, setBox } = pointer;
+  const zoneShapes = useZoneShapes({
+    map,
+    mapRef: file.mapRef,
+    change,
+    picked: groups.several.length > 0 ? groups.several : selected ? [selected] : [],
+    titleOf: draw.titleOf,
+    say,
+    toast,
+    undo: file.undo,
+    pick: groups.pickItems,
+    preview: pointer.showPreview,
+  });
+  /** Cuts the selected zone along the line drawn, and goes back to Select. */
+  const finishSplit = () => {
+    if (selected && sketch.length >= 2) zoneShapes.split(selected, sketch as [number, number][]);
+    setSketch([]);
+    setTool("select");
+  };
+  finishSplitRef.current = finishSplit;
   useWheelZoom(draw.topCanvas, viewRef, setView, [map === null, draw.glError]);
 
   /** Copies a link, and says so. */
@@ -561,7 +585,9 @@ export function MapPage() {
     setSketch([]);
     // Find areas keeps the selection: the chosen areas can be added to the selected zone; Find
     // paths keeps it too, to add the proposed path to the selected one.
-    if (next !== "select" && next !== "find" && next !== "paths") setSelected(null);
+    if (next !== "select" && next !== "find" && next !== "paths" && next !== "split") {
+      setSelected(null);
+    }
     if (next !== "select") groups.clearPicks();
     // Proposals not placed are only previews: they go with the tool.
     if (next !== "place") {
@@ -641,9 +667,14 @@ export function MapPage() {
     editing && framed && drawnMap ? drawnMap.images.find((i) => i.id === framed) : undefined;
   const drawing =
     sketch.length > 0 &&
-    (tool === "path" || tool === "zone" || tool === "measure" || tool === "place");
+    (tool === "path" ||
+      tool === "zone" ||
+      tool === "measure" ||
+      tool === "place" ||
+      tool === "split");
   /** Finishes the path or zone being drawn, when it has the points it needs. */
   const finish = () => {
+    if (tool === "split") return finishSplit();
     if (!map || !canFinish(tool, sketch)) return false;
     apply(finishSketch(map, tool, sketch, activeLayer, curve, joinPaths));
   };
@@ -874,6 +905,12 @@ export function MapPage() {
     ungroup: () => groups.ungroup(),
     enter: () => (tool === "select" ? groups.enter() : false),
     selectAll: () => (tool === "select" ? groups.selectAll() : false),
+    zoneOp: (op) => (tool === "select" && zoneShapes.offered ? zoneShapes.run(op) : false),
+    split: () => {
+      const z = file.mapRef.current?.features.find((f) => f.id === selected);
+      if (tool !== "select" || z?.kind !== "zone" || selectedLocked) return false;
+      chooseTool("split");
+    },
     invert: () => (tool === "select" ? groups.invert() : false),
     duplicate: () => (tool === "select" && groups.duplicate() ? undefined : false),
     nudge: (dx, dy) => (groups.several.length > 1 ? pointer.nudge(dx, dy) : false),
@@ -1288,6 +1325,20 @@ export function MapPage() {
           chooseTool("select");
           groups.selectAll();
         },
+        zoneOps: zoneShapes.offered
+          ? ZONE_OPS.map((op) => ({
+              op,
+              label: ZONE_OP_WORDS[op],
+              keys: shortcutText(ZONE_OP_KEYS[op]),
+              reason: zoneShapes.reason(op),
+            }))
+          : null,
+        runZoneOp: (op) => zoneShapes.run(op),
+        split: (f) => {
+          setSelected(f.id);
+          groups.clearPicks();
+          chooseTool("split");
+        },
       }
     : null;
 
@@ -1574,6 +1625,39 @@ export function MapPage() {
           });
         }}
         onDuplicate={() => groups.duplicate()}
+        zoneTools={
+          zoneShapes.offered ? (
+            <fieldset className="zone-tools">
+              <legend>Zone shapes</legend>
+              {ZONE_OPS.map((op) => {
+                const why = zoneShapes.reason(op);
+                const show = () => !why && zoneShapes.previewOp(op);
+                const hide = () => zoneShapes.previewOp(null);
+                return (
+                  <Tip
+                    key={op}
+                    label={ZONE_OP_WORDS[op]}
+                    keys={shortcutText(ZONE_OP_KEYS[op])}
+                    {...(why ? { note: why } : {})}
+                  >
+                    <button
+                      type="button"
+                      className="quiet"
+                      aria-disabled={why ? true : undefined}
+                      onPointerEnter={show}
+                      onPointerLeave={hide}
+                      onFocus={show}
+                      onBlur={hide}
+                      onClick={() => !why && zoneShapes.run(op)}
+                    >
+                      {ZONE_OP_WORDS[op]}
+                    </button>
+                  </Tip>
+                );
+              })}
+            </fieldset>
+          ) : null
+        }
         onGroup={() => groups.group()}
         onDelete={() => groups.deletePicked()}
         onClear={groups.clearPicks}

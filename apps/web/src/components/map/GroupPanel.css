@@ -142,3 +142,25 @@
     bottom: auto;
   }
 }
+
+/* Zone shapes (stage 55): the tools for the picked zones, in the panel for many. */
+.zone-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0.2rem;
+  padding: 0.5rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.zone-tools legend {
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft, var(--ink));
+}
+.zone-tools [aria-disabled="true"] {
+  opacity: 0.55;
+}

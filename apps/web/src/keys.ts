@@ -790,6 +790,35 @@ keys.register(
     label: "Duplicate what is picked",
     when: "editing",
   },
+  // Stage 55: zone shapes, on the picked zones.
+  {
+    id: "map.merge",
+    keys: ["Shift-Mod-m"],
+    scope: "map",
+    label: "Merge the picked zones into the first",
+    when: "editing",
+  },
+  {
+    id: "map.cutAway",
+    keys: ["Shift-Mod-x"],
+    scope: "map",
+    label: "Cut the other picked zones away from the first",
+    when: "editing",
+  },
+  {
+    id: "map.overlap",
+    keys: ["Shift-Mod-o"],
+    scope: "map",
+    label: "Keep only where the picked zones overlap",
+    when: "editing",
+  },
+  {
+    id: "map.split",
+    keys: ["k"],
+    scope: "map",
+    label: "Split the selected zone with a line",
+    when: "editing",
+  },
   {
     id: "map.nudge",
     keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],

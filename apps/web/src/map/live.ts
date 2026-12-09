@@ -21,8 +21,50 @@ export interface LiveInput {
   band?: { line: Point[][]; closing: Point[][] } | null;
   /** Where the point being placed snaps to: a corner (a diamond) or an edge (a ring). */
   snap?: { screen: Point; kind: "corner" | "edge" } | null;
+  /**
+   * What a zone tool would make (stage 55), shown while the pointer is over its button: the new
+   * outlines (each a ring, or a path's line), and what would go away, greyed.
+   */
+  preview?: { rings: Point[][]; lines: Point[][]; gone: Point[][] } | null;
   /** The box or loop being drawn to pick by (stage 54): a box's two corners, or a loop's points. */
   marquee?: { shape: "box" | "lasso"; points: Point[] } | null;
+}
+
+/** A zone tool's result: what goes greyed, the new shape dashed in the selection's colour. */
+function drawPreview(ctx: CanvasRenderingContext2D, p: NonNullable<LiveInput["preview"]>): void {
+  const colour = selectColour();
+  ctx.save();
+  if (p.gone.length > 0) {
+    ctx.beginPath();
+    for (const ring of p.gone) {
+      trace(ctx, ring);
+      ctx.closePath();
+    }
+    ctx.fillStyle = "rgba(120, 120, 120, 0.45)";
+    ctx.fill("evenodd");
+  }
+  if (p.rings.length > 0) {
+    ctx.beginPath();
+    for (const ring of p.rings) {
+      trace(ctx, ring);
+      ctx.closePath();
+    }
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = colour;
+    ctx.fill("evenodd");
+    ctx.globalAlpha = 1;
+  }
+  ctx.setLineDash([7, 4]);
+  for (const line of [...p.rings.map((r) => [...r, r[0]!]), ...p.lines]) {
+    trace(ctx, line);
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** The box or loop that picks: a dashed edge in the selection's colour, faintly filled. */
@@ -120,6 +162,7 @@ export function drawLive(ctx: CanvasRenderingContext2D, input: LiveInput): void 
   }
   if (input.snap) drawSnap(ctx, input.snap);
   if (input.marquee) drawMarquee(ctx, input.marquee);
+  if (input.preview) drawPreview(ctx, input.preview);
   if (input.shapes.length === 0 && !input.corner) return;
   const colour = selectColour();
   ctx.globalAlpha = 0.5;
