@@ -8,7 +8,7 @@ import {
   VaultPath,
   versionMark,
 } from "@frontier/schema";
-import { readFrontmatter, stem } from "@frontier/vault";
+import { readFrontmatter, stem, typeFromFolder } from "@frontier/vault";
 import { z } from "zod";
 import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
@@ -101,13 +101,18 @@ export function mapRoutes(app: RouteApp, s: Services): void {
     const { id } = IdParam.parse(request.params);
     const loaded = await s.maps.open(id);
     if (!loaded) throw new ApiError("not_found", "There is no such map.");
-    const entries: Record<string, { path: string; title: string }> = {};
+    const entries: Record<string, { path: string; title: string; type?: string }> = {};
     const children: Record<string, string> = {};
     // Groups name their entries and maps of their place as features do.
     for (const f of [...loaded.map.features, ...(loaded.map.groups ?? [])]) {
       if (f.entry && !(f.entry in entries)) {
         const path = await s.maps.entryPath(f.entry);
-        if (path) entries[f.entry] = { path, title: stem(path) };
+        if (path) {
+          // Its type, for "Select all like this › Same type" (stage 54).
+          const type =
+            s.index.note(path)?.fields.type ?? typeFromFolder(s.index.schema, path) ?? null;
+          entries[f.entry] = { path, title: stem(path), ...(type ? { type } : {}) };
+        }
       }
       if (f.child && !(f.child in children)) {
         const child = await s.maps.get(f.child);

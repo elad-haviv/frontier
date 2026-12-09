@@ -471,6 +471,89 @@ describe("box", () => {
   });
 });
 
+describe("marquee (stage 54)", () => {
+  const boxing = (target: Target | null = null): GestureContext => ({
+    ...context(target),
+    marquee: "box",
+  });
+
+  it.each(KINDS)("a %s drag on nothing draws a box and picks inside it", (kind) => {
+    const { state, effects } = run(
+      [down(1, 10, 10, kind), move(1, 40, 30, kind), move(1, 60, 50, kind), up(1, 60, 50, kind)],
+      boxing(),
+    );
+    expect(state).toBe(IDLE);
+    expect(effects).toEqual([
+      {
+        type: "marquee",
+        shape: "box",
+        points: [
+          { x: 10, y: 10 },
+          { x: 40, y: 30 },
+        ],
+      },
+      {
+        type: "marquee",
+        shape: "box",
+        points: [
+          { x: 10, y: 10 },
+          { x: 60, y: 50 },
+        ],
+      },
+      { type: "marquee", shape: "box", points: null },
+      {
+        type: "marqueeDone",
+        shape: "box",
+        points: [
+          { x: 10, y: 10 },
+          { x: 60, y: 50 },
+        ],
+      },
+    ]);
+  });
+
+  it("a lasso keeps every point the pointer passed, thinned", () => {
+    const { effects } = run(
+      [down(1, 0, 0), move(1, 20, 0), move(1, 21, 0), move(1, 20, 20), up(1, 0, 20)],
+      {
+        ...context(),
+        marquee: "lasso",
+      },
+    );
+    expect(effects.at(-1)).toEqual({
+      type: "marqueeDone",
+      shape: "lasso",
+      points: [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+        { x: 20, y: 20 },
+        { x: 0, y: 20 },
+      ],
+    });
+  });
+
+  it("a drag on something draggable still moves it, and a tap still taps", () => {
+    expect(types(run([down(1, 0, 0), move(1, 30, 0)], boxing(markerBody)).effects)).toEqual([
+      "beginStep",
+      "dragTo",
+    ]);
+    expect(types(run([down(1, 0, 0), up(1, 0, 0)], boxing()).effects)).toEqual(["tap"]);
+  });
+
+  it("a second finger lets the box go and pinches; a cancel picks nothing", () => {
+    const pinched = run([down(1, 0, 0), move(1, 30, 0), down(2, 60, 60)], boxing());
+    expect(pinched.state.name).toBe("pinch");
+    expect(pinched.effects.at(-1)).toEqual({ type: "marquee", shape: "box", points: null });
+    const cancelled = run([down(1, 0, 0), move(1, 30, 0), cancel(1, 30, 0)], boxing());
+    expect(cancelled.state).toBe(IDLE);
+    expect(types(cancelled.effects)).not.toContain("marqueeDone");
+  });
+
+  it("without it, a drag on nothing pans as before", () => {
+    expect(types(run([down(1, 0, 0), move(1, 30, 0)]).effects)).toEqual(["pan"]);
+  });
+});
+
 describe("hover", () => {
   it("a mouse moving with nothing pressed hovers what is under it, with its cursor", () => {
     const { state, effects } = step(IDLE, move(1, 40, 50, "mouse"), context(feature));

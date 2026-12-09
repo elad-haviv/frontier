@@ -6,8 +6,9 @@
  * | State          | Left on                                                                  |
  * | -------------- | ------------------------------------------------------------------------ |
  * | `idle`         | a press: `press`, or `box` while focusing                                 |
- * | `press`        | a move past the threshold: `drag` on a draggable target, else `pan`;     |
- * |                | release: a tap; a second finger: `pinch`                                 |
+ * | `press`        | a move past the threshold: `drag` on a draggable target, else `marquee`  |
+ * |                | when picking by area, else `pan`; release: a tap; a second finger: `pinch` |
+ * | `marquee`      | release: picks what is inside; a second finger: `pinch` (stage 54)       |
  * | `pan`, `drag`  | release: `idle`; a second finger: `pinch`                                |
  * | `pinch`        | one finger lifted: `pan` with the other, never a tap                     |
  * | `box`          | release: `focus` if big enough; a second finger: `boxCancelled`          |
@@ -88,7 +89,15 @@ export interface GestureContext {
   pick: (at: Point, kind: PointerKind) => Target | null;
   /** Two fingers twisting turn the view (a projection, stage 51): a pinch also says by how much. */
   canTwist?: boolean;
+  /**
+   * A drag that moves nothing picks by area (stage 54): it draws a box or a free-hand loop
+   * rather than panning. Null or left out: it pans.
+   */
+  marquee?: MarqueeShape | null;
 }
+
+/** The shapes a drag picks by: a box, or a free-hand loop. */
+export type MarqueeShape = "box" | "lasso";
 
 /** The cursors the map shows, by what is under the pointer and what a press would do. */
 export type Cursor = "pointer" | "grab" | "grabbing" | "crosshair" | "move" | "copy";
@@ -107,6 +116,10 @@ export type Effect =
   | { type: "box"; rect: Rect | null }
   /** Fits the view to a box, given as its left, top, right and bottom. */
   | { type: "focus"; rect: Rect }
+  /** The box or loop being drawn to pick by, or null when there is none (stage 54). */
+  | { type: "marquee"; shape: MarqueeShape; points: Point[] | null }
+  /** The box or loop let go: what is inside it is picked. A box is its two corners. */
+  | { type: "marqueeDone"; shape: MarqueeShape; points: Point[] }
   /** What a mouse is over, or null for nothing; `at` is where it is. */
   | { type: "hover"; target: Target | null; at: Point }
   | { type: "cursor"; name: Cursor };
@@ -125,6 +138,8 @@ export type GestureState =
   | ({ name: "drag"; target: DragTarget; from: Point } & Finger)
   | { name: "pinch"; fingers: [Finger, Finger]; distance: number }
   | { name: "box"; id: number; from: Point; to: Point }
+  /** Drawing a box (its corners) or a loop (its points) to pick by. */
+  | ({ name: "marquee"; shape: MarqueeShape; points: Point[] } & Finger)
   | { name: "boxCancelled"; ids: number[] };
 
 export const IDLE: GestureState = { name: "idle" };
@@ -152,11 +167,13 @@ export function kindOf(pointerType: string): PointerKind {
 /** The cursor over a target: what a press there would do. */
 export function cursorFor(
   target: Target | null,
-  ctx: Pick<GestureContext, "focusing" | "placing">,
+  ctx: Pick<GestureContext, "focusing" | "placing" | "marquee">,
 ): Cursor {
   if (ctx.focusing || ctx.placing) return "crosshair";
   if (target?.kind === "insert") return "copy";
   if (draggable(target)) return "move";
+  // A drag here would draw a box or a loop to pick by.
+  if (ctx.marquee) return "crosshair";
   return target ? "pointer" : "grab";
 }
 
@@ -238,6 +255,20 @@ export function step(state: GestureState, e: GestureEvent, ctx: GestureContext):
               : [{ type: "beginStep" }, { type: "dragTo", target: state.target, at: e.at, from }],
         };
       }
+      if (ctx.marquee) {
+        const points = [state.at, e.at];
+        return {
+          state: {
+            name: "marquee",
+            shape: ctx.marquee,
+            points,
+            id: e.id,
+            kind: state.kind,
+            at: e.at,
+          },
+          effects: [{ type: "marquee", shape: ctx.marquee, points }],
+        };
+      }
       const pan: Effect = { type: "pan", dx: e.at.x - state.at.x, dy: e.at.y - state.at.y };
       return {
         state: { name: "pan", id: e.id, kind: state.kind, at: e.at },
@@ -256,6 +287,38 @@ export function step(state: GestureState, e: GestureEvent, ctx: GestureContext):
           ? { type: "dragTo", target: state.target, at: e.at, from: state.from }
           : { type: "pan", dx: e.at.x - state.at.x, dy: e.at.y - state.at.y };
       return { state: { ...state, at: e.at }, effects: [effect] };
+    }
+
+    case "marquee": {
+      // A second finger lets the box go, and the two pinch.
+      if (e.type === "down") {
+        const done: Effect = { type: "marquee", shape: state.shape, points: null };
+        return { ...pinch(state, finger), effects: [done] };
+      }
+      if (e.id !== state.id) return stay(state);
+      if (e.type === "cancel") {
+        return { state: IDLE, effects: [{ type: "marquee", shape: state.shape, points: null }] };
+      }
+      const points =
+        state.shape === "box"
+          ? [state.points[0]!, e.at]
+          : distance(state.points[state.points.length - 1]!, e.at) < 3
+            ? state.points
+            : [...state.points, e.at];
+      if (e.type === "up") {
+        return {
+          state: IDLE,
+          effects: [
+            { type: "marquee", shape: state.shape, points: null },
+            { type: "marqueeDone", shape: state.shape, points },
+            ...(state.kind === "mouse" ? hoverAt(e.at, ctx) : []),
+          ],
+        };
+      }
+      return {
+        state: { ...state, points, at: e.at },
+        effects: [{ type: "marquee", shape: state.shape, points }],
+      };
     }
 
     case "pinch": {

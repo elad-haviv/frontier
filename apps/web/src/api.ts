@@ -1443,7 +1443,8 @@ export interface LoadedMap {
   state: "published" | "unpublished" | "new";
   /** The blob of the map's file in the library, or "" when it is not there yet. */
   blob: string;
-  entries: Record<string, { path: string; title: string }>;
+  /** Each entry's path and title, and its type when it has one (stage 54). */
+  entries: Record<string, { path: string; title: string; type?: string }>;
   children: Record<string, string>;
   /** Where this map lies on other maps (stage 41); absent from an older server. */
   placedOn?: PlacedOn[];

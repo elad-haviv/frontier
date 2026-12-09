@@ -21,6 +21,21 @@ import {
   ungroup as ungroupMap,
 } from "./groups.ts";
 import type { OverlayInput } from "./overlay.ts";
+import {
+  allItems,
+  combinePick,
+  duplicateItems,
+  invertPick,
+  itemsOf,
+  type LikeHow,
+  likeThis,
+  type ManyChange,
+  type PickHow,
+  type PickKind,
+  pickableFeatures,
+  setOnAll,
+  withKind,
+} from "./pickMany.ts";
 import type { Names } from "./useMapFile.ts";
 import { newItemId } from "./viewUrl.ts";
 
@@ -48,6 +63,10 @@ export function useGroupSelection(o: {
   const [picks, setPicks] = useState<string[]>([]);
   /** "Select several" is on (the phone's button): each tap picks. */
   const [picking, setPicking] = useState(false);
+  /** How the Select tool picks (stage 54): by a click, or by a box or a loop drawn. */
+  const [pickMode, setPickMode] = useState<"click" | "box" | "lasso">("click");
+  /** What the last box or loop said: what it left out, or that it caught nothing. */
+  const [areaNote, setAreaNote] = useState<string | null>(null);
   /** The group just made: its tab opens with the name ready to type. */
   const [justMade, setJustMade] = useState<string | null>(null);
 
@@ -90,23 +109,147 @@ export function useGroupSelection(o: {
     };
   }, [map, selected, several.join(), o.hiddenNow, o.names, o.styles, editing, o.opacityOf]);
 
-  /** The selected group as the pointer may drag it: not while viewing, nor when locked. */
+  /**
+   * The selected group as the pointer may drag it: not while viewing, nor when locked. With
+   * several picked, all of them (stage 54), but what is locked.
+   */
+  const pickedNow = several.length > 1 && map && editing ? several : null;
+  const movable = useMemo(
+    () => (pickedNow && map ? pickableFeatures(map, new Set(), o.lockedLayers) : null),
+    [pickedNow ? map : null, o.lockedLayers],
+  );
   const dragGroup =
-    map &&
-    editing &&
-    selectedGroup &&
-    !selectedGroup.locked &&
-    !o.lockedLayers.has(selectedGroup.layer)
+    pickedNow && movable
       ? {
-          id: selectedGroup.id,
-          members: new Set(membersOf(map, selectedGroup.id).map((f) => f.id)),
+          id: "@picked",
+          members: new Set(
+            pickedNow.flatMap((id) => featureIds(map!, id)).filter((id) => movable.has(id)),
+          ),
+          picked: new Set(pickedNow),
         }
-      : null;
+      : map &&
+          editing &&
+          selectedGroup &&
+          !selectedGroup.locked &&
+          !o.lockedLayers.has(selectedGroup.layer)
+        ? {
+            id: selectedGroup.id,
+            members: new Set(membersOf(map, selectedGroup.id).map((f) => f.id)),
+          }
+        : null;
 
   const clearPicks = () => {
     setPicks([]);
     setPicking(false);
+    setAreaNote(null);
   };
+
+  /** What can be picked now: neither hidden nor locked. */
+  const pickableNow = (now: MapFile) => pickableFeatures(now, o.hiddenNow, o.lockedLayers);
+
+  /** Picks these items: one is selected, two or more are picked. */
+  function pickItems(items: string[]) {
+    if (items.length === 1 && !picking) {
+      setPicks([]);
+      setSelected(items[0]!);
+    } else {
+      setPicks(items);
+      setSelected(null);
+    }
+  }
+  /** What is picked now, as a list: the several, or the one selected. */
+  const pickedList = () => (several.length > 0 ? several : selected ? [selected] : []);
+
+  /** A box or a loop let go: the features found pick their items (stage 54). */
+  function pickArea(found: string[], how: PickHow, shape: "box" | "lasso") {
+    const now = o.mapRef.current;
+    if (!now) return;
+    const can = pickableNow(now);
+    const items = itemsOf(now, found, can, true);
+    const left = found.filter((id) => !can.has(id)).length;
+    if (items.length === 0) {
+      setAreaNote(
+        left > 0
+          ? `${left} locked left out`
+          : `Nothing inside the ${shape === "box" ? "box" : "loop"}`,
+      );
+      if (how === "replace") {
+        setPicks([]);
+        setSelected(null);
+      }
+      return;
+    }
+    setAreaNote(left > 0 ? `${left} locked left out` : null);
+    pickItems(combinePick(pickedList(), items, how));
+  }
+
+  /** Picks everything that can be picked (Ctrl/⌘-A). */
+  function selectAll() {
+    const now = o.mapRef.current;
+    if (!now || !editing) return false;
+    setAreaNote(null);
+    pickItems(allItems(now, pickableNow(now)));
+  }
+
+  /** Picks what is not picked, and lets go of what is (Ctrl/⌘-Shift-I). */
+  function invert() {
+    const now = o.mapRef.current;
+    if (!now || !editing) return false;
+    setAreaNote(null);
+    pickItems(invertPick(now, pickedList(), pickableNow(now)));
+  }
+
+  /** Picks every item like a feature: its kind, layer, style or type. */
+  function selectLike(feature: string, how: LikeHow) {
+    const now = o.mapRef.current;
+    if (!now) return;
+    setAreaNote(null);
+    pickItems(likeThis(now, feature, how, pickableNow(now), (e) => o.names[e]?.type));
+  }
+
+  /** Picks everything in a layer (its ⋯ menu in the Layers tab). */
+  function selectLayer(layer: string) {
+    const now = o.mapRef.current;
+    if (!now) return;
+    const can = pickableNow(now);
+    setAreaNote(null);
+    pickItems(
+      itemsOf(
+        now,
+        now.features.filter((f) => f.layer === layer).map((f) => f.id),
+        can,
+      ),
+    );
+  }
+
+  /** Keeps only one kind of what is picked, or leaves it out (the panel's chips). */
+  function onlyKind(kind: PickKind, keep: boolean) {
+    const now = o.mapRef.current;
+    if (!now) return;
+    pickItems(withKind(now, several, kind, keep));
+  }
+
+  /** Sets something on everything picked: one step. */
+  function setAll(change: ManyChange) {
+    const now = o.mapRef.current;
+    if (!now || several.length === 0) return;
+    o.change(setOnAll(now, several, change));
+  }
+
+  /** Copies what is picked, and picks the copies (Ctrl/⌘-D). */
+  function duplicate(items: string[] = pickedList()) {
+    const now = o.mapRef.current;
+    if (!now || items.length === 0 || !editing) return false;
+    const done = duplicateItems(now, items, newItemId);
+    o.change(done.map);
+    setAreaNote(null);
+    pickItems(done.items);
+    o.toast({
+      message: `Duplicated ${items.length === 1 ? "1 item" : `${items.length} items`}.`,
+      action: { label: "Undo", run: o.undo },
+    });
+    return done.items;
+  }
 
   /** What a tap on the map selects: see `pickOf`; with Shift, Ctrl or ⌘, or picking, it adds. */
   function pickTap(
@@ -246,6 +389,20 @@ export function useGroupSelection(o: {
   return {
     several,
     setPicks,
+    pickMode,
+    setPickMode,
+    areaNote,
+    pickArea,
+    selectAll,
+    invert,
+    selectLike,
+    selectLayer,
+    onlyKind,
+    setAll,
+    duplicate,
+    /** The item a feature stands for: itself, or its group unless the selection is inside it. */
+    groupOfItem: (feature: string) =>
+      (o.mapRef.current && pickOf(o.mapRef.current, feature, selected)) ?? feature,
     picking,
     setPicking,
     clearPicks,

@@ -25,7 +25,8 @@ import type { OtherMap } from "./layersBeneath.ts";
 import type { TimeState } from "./useMapTime.ts";
 import { useProjectWork } from "../projectWork.ts";
 
-export type Names = Record<string, { path: string; title: string }>;
+/** The entries features stand for: path, title and (stage 54) type, when it has one. */
+export type Names = Record<string, { path: string; title: string; type?: string }>;
 export type MarkerSets = { name: string; icons: { name: string; path: string }[] }[];
 
 export function useMapFile(

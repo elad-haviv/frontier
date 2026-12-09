@@ -98,3 +98,47 @@
 .pick-strip [aria-disabled="true"] {
   opacity: 0.55;
 }
+
+/* Several picked (stage 54): chips by kind, the shared controls, the list folded. */
+.pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 1.6rem 0.5rem 0;
+}
+.pick-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--raised, var(--paper));
+  padding: 0 0.1rem 0 0.55rem;
+  font-size: 0.85rem;
+}
+.pick-chip:hover {
+  border-color: var(--accent);
+}
+.pick-chip > button.plain {
+  padding: 0.2rem 0;
+}
+.several-panel .many-field {
+  margin: 0.35rem 0;
+}
+.several-list summary {
+  cursor: pointer;
+  margin: 0.4rem 0 0.2rem;
+  font-weight: 600;
+}
+@media (max-width: 47.99rem) {
+  .pick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}
+/* On a phone the pick strip holds the foot of the map: the Select options stay at its top. */
+@media (max-width: 47.99rem) {
+  .map-hint.map-options.pick-options {
+    top: 0.6rem;
+    bottom: auto;
+  }
+}
