@@ -24,6 +24,7 @@ import {
   type MapStyle,
   type PathFound,
   speedWords,
+  picturesOf,
 } from "@frontier/schema";
 import { onAgain, takeAgain } from "../../map/findAgain.ts";
 import { withFound } from "../../map/found.ts";
@@ -307,7 +308,10 @@ export default function FindPaths(p: {
   const schematic = map.space.kind === "flat" && map.space.schematic === true;
   // The picture looked at: the topmost one shown.
   const picture: MapImage | null = useMemo(
-    () => [...map.images].reverse().find((i) => p.shownImages.has(i.id)) ?? null,
+    () =>
+      picturesOf(map.images)
+        .reverse()
+        .find((i) => p.shownImages.has(i.id)) ?? null,
     [map.images, p.shownImages],
   );
   const terrain = map.terrain ?? null;

@@ -39,6 +39,11 @@ export function splitImages(
   hidden: ReadonlySet<string>,
 ): { under: MapImage[]; between: { image: MapImage; order: number }[] } {
   const drawn = drawnImages(map, shown, hidden);
+  // An image that blends or is masked (stage 56) is drawn through the features' canvas, and so
+  // is every image, so that it blends with those under it.
+  if (drawn.some(({ image }) => image.blend !== undefined || image.mask !== undefined)) {
+    return { under: [], between: drawn };
+  }
   const order = layerOrder(map);
   let lowest = Infinity;
   for (const f of map.features) {

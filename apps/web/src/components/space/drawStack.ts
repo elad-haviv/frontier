@@ -128,7 +128,7 @@ export function drawStack(ctx: CanvasRenderingContext2D, d: StackDraw): StackDra
     path();
     ctx.fill();
     for (const im of file.images) {
-      if (!im.visible) continue;
+      if (!im.visible || im.paint) continue;
       const img = picture(im.path, d.again);
       if (img) texturedPlate(ctx, img, im.extent, (s) => P(s, i));
     }

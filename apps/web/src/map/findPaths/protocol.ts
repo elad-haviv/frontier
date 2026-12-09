@@ -266,6 +266,8 @@ export type PathsRequest =
       invert: boolean;
       smoothing: number;
       seaLevel: number | null;
+      /** Land as white and sea as clear instead (stage 56 masks). */
+      land?: boolean;
     }
   | ({ type: "paths.open" } & OpenPaths)
   | ({ type: "paths.terrain" } & TerrainRequest)

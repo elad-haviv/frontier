@@ -11,7 +11,9 @@ import {
   type MapLayer,
   moveLayer,
   stepLayer,
+  picturesOf,
 } from "@frontier/schema";
+import { paintSwatch } from "../../map/paintDraw.ts";
 import {
   ArrowDown,
   ArrowUp,
@@ -33,6 +35,7 @@ import {
   Pentagon,
   Plus,
   SquareDashedMousePointer,
+  Palette,
   Settings2,
   Shapes,
   Spline,
@@ -130,6 +133,8 @@ export interface LayerTreeProps {
   onPlace?: (id: string | null) => void;
   /** Opens the numbers of where an image lies. */
   onExact?: (id: string) => void;
+  /** Opens an image's or paint's look: paint, opacity, blend and mask (stage 56). */
+  onLook?: (id: string) => void;
   /** Takes an image off the map, after asking. */
   onRemoveImage?: (id: string) => void;
   /** Makes an image cover the whole map. */
@@ -409,6 +414,11 @@ export function LayerTree(props: LayerTreeProps) {
         },
       },
       { label: "Exact position…", icon: Settings2, run: () => props.onExact?.(image.id) },
+      {
+        label: image.paint ? "Paint…" : "Look…",
+        icon: Palette,
+        run: () => props.onLook?.(image.id),
+      },
       { label: "Rename", icon: Pencil, keys: "F2", run: () => setRenaming(image.id) },
       {
         label: "Move up",
@@ -435,7 +445,7 @@ export function LayerTree(props: LayerTreeProps) {
         icon: ImageOff,
         danger: true,
         apart: true,
-        disabled: map.images.length === 1,
+        disabled: !image.paint && picturesOf(map.images).length === 1,
         reason: "A map keeps at least one image",
         run: () => props.onRemoveImage?.(image.id),
       },
@@ -857,7 +867,15 @@ export function LayerTree(props: LayerTreeProps) {
                 }}
               >
                 {grip(row)}
-                <img className="lt-thumb" src={imageUrl(image.path, 320)} alt="" loading="lazy" />
+                {image.paint ? (
+                  <span
+                    className="lt-thumb lt-paint"
+                    style={{ background: paintSwatch(image.paint) }}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <img className="lt-thumb" src={imageUrl(image.path, 320)} alt="" loading="lazy" />
+                )}
                 {renaming === image.id ? (
                   <RenameBox
                     name={image.name}

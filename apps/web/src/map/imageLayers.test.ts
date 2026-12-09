@@ -59,6 +59,19 @@ describe("images in layers (stage 48)", () => {
     expect(splitImages(map, all, new Set(["mid"])).between).toEqual([]);
   });
 
+  it("draws every image between zones once one blends or is masked (stage 56)", () => {
+    const blended = mapOf(
+      [
+        image("whole", "base", [0, 0, 100, 100]),
+        image("wash", "base", [0, 0, 100, 100], { blend: "multiply" }),
+      ],
+      [zone("z", "mid")],
+    );
+    const { under, between } = splitImages(blended, new Set(["whole", "wash"]), new Set());
+    expect(under).toEqual([]);
+    expect(between.map((b) => b.image.id)).toEqual(["whole", "wash"]);
+  });
+
   it("lists an image first in its layer, and counts it", () => {
     const rows = layerRows(map, none);
     expect(rows.map((r) => r.key)).toEqual([

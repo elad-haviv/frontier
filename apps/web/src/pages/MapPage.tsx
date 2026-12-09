@@ -42,6 +42,7 @@ import {
   planarSpace,
   reorderFeature,
   withTerrainHints,
+  picturesOf,
 } from "@frontier/schema";
 import {
   lazy,
@@ -764,7 +765,9 @@ export function MapPage() {
   );
   /** The picture the height map is built over: the newest shown. */
   const hintsPicture = map
-    ? ([...map.images].reverse().find((i) => shownImages.has(i.id)) ?? null)
+    ? (picturesOf(map.images)
+        .reverse()
+        .find((i) => shownImages.has(i.id)) ?? null)
     : null;
   const [rebuilding, setRebuilding] = useState(false);
   /** Build again where it is: the same hints, settings and seed, one change with Undo. */
@@ -2034,7 +2037,11 @@ export function MapPage() {
           <Suspense fallback={null}>
             <TerrainDialog
               map={map}
-              picture={[...map.images].reverse().find((i) => shownImages.has(i.id)) ?? null}
+              picture={
+                picturesOf(map.images)
+                  .reverse()
+                  .find((i) => shownImages.has(i.id)) ?? null
+              }
               drawn={shown.resolved.map((r) => r.feature)}
               styles={styles}
               onDone={setMapTerrain}
