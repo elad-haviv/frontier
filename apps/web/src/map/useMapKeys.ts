@@ -67,6 +67,12 @@ export interface MapKeys {
   ungroup?: () => boolean | void;
   /** Goes inside the selected group, to its first member; false when no group is selected. */
   enter?: () => boolean | void;
+  /** Turn is on (stage 51): Esc ends it. */
+  turning?: boolean;
+  stopTurning?: () => void;
+  /** Focus mode (stage 50): its key turns it on or off, and Esc leaves it when nothing else is left. */
+  focusMode?: boolean;
+  toggleFocusMode?: () => boolean | void;
 }
 
 const ARROWS: Record<string, [number, number]> = {
@@ -79,11 +85,16 @@ const ARROWS: Record<string, [number, number]> = {
 /**
  * Esc, one step at a time: the focus box, then the drawing in progress (the tool stays), then a
  * tool other than Select, then the picked point, then several picked, then from inside a group
- * back out to it, then the selection. False when none applies.
+ * back out to it, then the selection, then focus mode. Turn, when on, ends right after the focus
+ * box. False when none applies.
  */
 export function cancelStep(k: MapKeys): boolean {
   if (k.focusing) {
     k.stopFocus();
+    return true;
+  }
+  if (k.turning && k.stopTurning) {
+    k.stopTurning();
     return true;
   }
   if (k.editing && k.drawing) {
@@ -108,6 +119,10 @@ export function cancelStep(k: MapKeys): boolean {
   }
   if (k.selected !== null) {
     k.clearSelection();
+    return true;
+  }
+  if (k.focusMode && k.toggleFocusMode) {
+    k.toggleFocusMode();
     return true;
   }
   return false;
@@ -168,4 +183,5 @@ export function useMapKeys(k: MapKeys) {
   useShortcut("map.panFar", pan(PAN_FAR));
   useShortcut("map.layers", () => k.toggleLayers());
   useShortcut("map.time", () => k.toggleTime());
+  useShortcut("map.focusMode", () => (k.toggleFocusMode ? k.toggleFocusMode() : false));
 }

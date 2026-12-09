@@ -1,0 +1,36 @@
+/* Shapes from an SVG file, while they are placed (stage 52). */
+.svg-import-shapes {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.svg-import-shapes .is-zone {
+  fill: rgb(154 59 28 / 12%);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.svg-import-shapes .is-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 4;
+}
+.svg-import-found {
+  color: var(--ink-soft);
+}
+.svg-import-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--ink-soft);
+}
+.svg-import-field select {
+  max-width: 12rem;
+}
+.image-frame-bar.is-phone .svg-import-found {
+  display: none;
+}
+.image-frame-bar.is-phone .svg-import-field select {
+  max-width: 8rem;
+}

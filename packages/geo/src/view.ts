@@ -345,6 +345,32 @@ export function turnTo(state: ViewState, rotate: [number, number, number]): View
   return state.kind === "projected" ? { ...state, rotate } : state;
 }
 
+const wrapAngle = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
+
+/**
+ * Turns the globe beneath a projection by a drag of `dx`, `dy` screen pixels (stage 51): across
+ * turns it about the poles and up and down tilts it, so the drawing follows the pointer near the
+ * middle; `aboutMiddle` (Shift) turns it about the middle of the screen instead, by the drag across.
+ * Other views are returned as they are.
+ */
+export function turnBy(state: ViewState, dx: number, dy: number, aboutMiddle = false): ViewState {
+  if (state.kind !== "projected") return state;
+  const [l, f, g] = state.rotate;
+  if (aboutMiddle) return { ...state, rotate: [l, f, wrapAngle(g + dx * 0.4)] };
+  const deg = 180 / Math.PI / state.k;
+  return {
+    ...state,
+    rotate: [wrapAngle(l + dx * deg), Math.max(-90, Math.min(90, f - dy * deg)), g],
+  };
+}
+
+/** Turns a projected view about the middle of the screen by `degrees`, clockwise (stage 51). */
+export function spinBy(state: ViewState, degrees: number): ViewState {
+  if (state.kind !== "projected") return state;
+  const [l, f, g] = state.rotate;
+  return { ...state, rotate: [l, f, wrapAngle(g - degrees)] };
+}
+
 /**
  * Focuses a projected view on a box drawn on the screen: the globe is turned so the box's middle
  * is in the middle of the screen, upright, and zoomed until the box fills nine tenths of it.

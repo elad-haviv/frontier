@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialView, keepOnMap, panBy, type ViewState } from "../src/view.js";
+import { initialView, keepOnMap, panBy, spinBy, turnBy, type ViewState } from "../src/view.js";
 import type { Space } from "../src/space.js";
 
 const space: Space = { kind: "flat", width: 1000, height: 500, scale: null, unit: "km" };
@@ -34,5 +34,34 @@ describe("keeping a flat map on the screen (F-46)", () => {
   it("does nothing to a globe", () => {
     const g: ViewState = { kind: "globe", lon: 10, lat: 20, k: 100 };
     expect(keepOnMap(g, { kind: "sphere", radius: null, unit: "km" }, 800, 600)).toBe(g);
+  });
+});
+
+describe("turning a projection by dragging (stage 51)", () => {
+  const p: ViewState = {
+    kind: "projected",
+    projection: "equirectangular",
+    rotate: [170, 80, 0],
+    k: 100,
+    x: 0,
+    y: 0,
+  };
+
+  it("turns about the poles across, wrapping, and tilts up and down, within the poles", () => {
+    const v = turnBy(p, 100 * (Math.PI / 9), -1000);
+    expect(v.kind === "projected" && v.rotate[0]).toBeCloseTo(-170);
+    expect(v.kind === "projected" && v.rotate[1]).toBe(90);
+  });
+
+  it("turns about the middle with Shift, and spins by a twist", () => {
+    const v = turnBy(p, 100, 0, true);
+    expect(v.kind === "projected" && v.rotate[2]).toBeCloseTo(40);
+    expect(spinBy(v, 40)).toMatchObject({ rotate: [170, 80, 0] });
+  });
+
+  it("leaves other views alone", () => {
+    const flat: ViewState = { kind: "flat", x: 1, y: 2, k: 3 };
+    expect(turnBy(flat, 10, 10)).toBe(flat);
+    expect(spinBy(flat, 10)).toBe(flat);
   });
 });

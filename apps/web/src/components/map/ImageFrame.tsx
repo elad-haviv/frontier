@@ -17,7 +17,7 @@ import {
   type ViewState,
 } from "@frontier/geo";
 import type { MapImage } from "@frontier/schema";
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
+import { type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 import "./ImageFrame.css";
 
 type Handle = "move" | "turn" | [number, number];
@@ -117,6 +117,8 @@ export function ImageFrame({
   onPreview,
   onCommit,
   onDone,
+  onCancel,
+  bar,
 }: {
   space: Space;
   /** The image as it is drawn now: with a drag under way, as the drag has it. */
@@ -129,6 +131,10 @@ export function ImageFrame({
   /** Keeps a change of the image, as one step to undo. */
   onCommit: (image: MapImage) => void;
   onDone: () => void;
+  /** Escape, when it should not mean Done (shapes from an SVG file, stage 52). */
+  onCancel?: () => void;
+  /** The bar's own contents, in place of the image's angle, opacity and Done. */
+  bar?: ReactNode;
 }) {
   const v = makeView(view, size.width, size.height);
   const svg = useRef<SVGSVGElement>(null);
@@ -287,7 +293,8 @@ export function ImageFrame({
         case "Escape":
           e.preventDefault();
           e.stopPropagation();
-          onDone();
+          if (e.key === "Escape" && onCancel) onCancel();
+          else onDone();
           return;
         default:
           return;
@@ -369,56 +376,60 @@ export function ImageFrame({
         className={phone ? "image-frame-bar is-phone" : "image-frame-bar"}
         style={phone ? undefined : { left: barLeft, top: barTop }}
         role="toolbar"
-        aria-label={`${image.name}: turn and opacity`}
+        aria-label={bar ? image.name : `${image.name}: turn and opacity`}
       >
-        <b className="image-frame-name" title={image.name}>
-          {image.name}
-        </b>
-        <label>
-          <input
-            type="number"
-            step="1"
-            min="-360"
-            max="360"
-            aria-label="Turned, in degrees"
-            value={angle}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isFinite(n) && Math.abs(n) <= 360) {
-                onCommit({ ...image, rotate: n || undefined });
-              }
-            }}
-          />
-          °
-        </label>
-        <button
-          type="button"
-          className="quiet"
-          disabled={!image.rotate}
-          onClick={() => onCommit({ ...image, rotate: undefined })}
-        >
-          Straighten
-        </button>
-        {!phone && (
-          <label className="image-frame-opacity">
-            Opacity
-            <input
-              type="range"
-              min="10"
-              max="100"
-              step="5"
-              aria-label="Opacity"
-              value={solid}
-              onChange={(e) => {
-                const n = Number(e.target.value) / 100;
-                onCommit({ ...image, opacity: n >= 1 ? undefined : n });
-              }}
-            />
-          </label>
+        {bar ?? (
+          <>
+            <b className="image-frame-name" title={image.name}>
+              {image.name}
+            </b>
+            <label>
+              <input
+                type="number"
+                step="1"
+                min="-360"
+                max="360"
+                aria-label="Turned, in degrees"
+                value={angle}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && Math.abs(n) <= 360) {
+                    onCommit({ ...image, rotate: n || undefined });
+                  }
+                }}
+              />
+              °
+            </label>
+            <button
+              type="button"
+              className="quiet"
+              disabled={!image.rotate}
+              onClick={() => onCommit({ ...image, rotate: undefined })}
+            >
+              Straighten
+            </button>
+            {!phone && (
+              <label className="image-frame-opacity">
+                Opacity
+                <input
+                  type="range"
+                  min="10"
+                  max="100"
+                  step="5"
+                  aria-label="Opacity"
+                  value={solid}
+                  onChange={(e) => {
+                    const n = Number(e.target.value) / 100;
+                    onCommit({ ...image, opacity: n >= 1 ? undefined : n });
+                  }}
+                />
+              </label>
+            )}
+            <button type="button" className="primary" onClick={onDone}>
+              Done
+            </button>
+          </>
         )}
-        <button type="button" className="primary" onClick={onDone}>
-          Done
-        </button>
       </div>
     </>
   );

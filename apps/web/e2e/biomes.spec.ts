@@ -142,6 +142,7 @@ test("gives a zone a biome in its Edit tab, with the owner's own biome", async (
   await page.getByRole("button", { name: "Layers", exact: true }).click();
   await page.getByRole("tab", { name: "Styles" }).click();
   const section = page.getByRole("tabpanel").getByRole("region", { name: "Biomes" });
+  await section.getByRole("button", { name: "Biomes", exact: true }).click();
   await section.getByRole("button", { name: "Add the usual biomes" }).click();
   await section.getByRole("button", { name: "New biome" }).click();
   const form = page.locator("form.biome-form");

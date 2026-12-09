@@ -243,6 +243,7 @@ test("CUJ 17: lays a globe flat in Robinson, turns it, tilts it and focuses on a
 
   // A tilt of 20 degrees, typed.
   await page.getByRole("button", { name: "Turn" }).click();
+  await page.getByRole("button", { name: "The exact numbers" }).click();
   const tilt = page.getByLabel("Tilt, in degrees");
   await tilt.fill("20");
   await tilt.press("Enter");

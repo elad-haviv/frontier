@@ -86,6 +86,8 @@ export interface GestureContext {
   placing?: boolean;
   /** What lies under a point of the screen. */
   pick: (at: Point, kind: PointerKind) => Target | null;
+  /** Two fingers twisting turn the view (a projection, stage 51): a pinch also says by how much. */
+  canTwist?: boolean;
 }
 
 /** The cursors the map shows, by what is under the pointer and what a press would do. */
@@ -94,6 +96,8 @@ export type Cursor = "pointer" | "grab" | "grabbing" | "crosshair" | "move" | "c
 export type Effect =
   | { type: "pan"; dx: number; dy: number }
   | { type: "zoom"; cx: number; cy: number; factor: number }
+  /** Two fingers turned by this many degrees, clockwise on the screen. */
+  | { type: "twist"; degrees: number }
   | { type: "tap"; at: Point; kind: PointerKind }
   /** Remembers the map once, before a drag first moves it, so the drag is one step to undo. */
   | { type: "beginStep" }
@@ -273,6 +277,13 @@ export function step(state: GestureState, e: GestureEvent, ctx: GestureContext):
       const effects: Effect[] = dx !== 0 || dy !== 0 ? [{ type: "pan", dx, dy }] : [];
       if (now > 0 && state.distance > 0) {
         effects.push({ type: "zoom", cx, cy, factor: now / state.distance });
+      }
+      if (ctx.canTwist) {
+        const angle = (p: Point, q: Point) => Math.atan2(q.y - p.y, q.x - p.x);
+        let turn = ((angle(a.at, b.at) - angle(was0.at, was1.at)) * 180) / Math.PI;
+        if (turn > 180) turn -= 360;
+        if (turn < -180) turn += 360;
+        if (turn !== 0) effects.push({ type: "twist", degrees: turn });
       }
       return {
         state: { name: "pinch", fingers, distance: now > 0 ? now : state.distance },

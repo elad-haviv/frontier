@@ -1,6 +1,6 @@
 import { extentProblem, type MapFeature, type MapFile, wholeExtent } from "@frontier/schema";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { FileUp, ImagePlus, X } from "lucide-react";
 import { newItemId } from "../../map/viewUrl.ts";
 import { MapImagePicker } from "../images/MapImagePicker.tsx";
 import { useRefresh } from "../Shell.tsx";
@@ -89,6 +89,7 @@ export function LayerPanel({
   titleOf,
   placing,
   onPlace,
+  onAddShapes,
   ...groupProps
 }: {
   /** The feature selected on the map, shown picked in the layers. */
@@ -115,6 +116,8 @@ export function LayerPanel({
   /** The image whose frame is on the map (stage 48), and showing one. */
   placing: string | null;
   onPlace: (id: string | null) => void;
+  /** Opens an SVG file of shapes to place (stage 52); left out where a map cannot have them. */
+  onAddShapes?: () => void;
 } & GroupTreeProps) {
   const dialogs = useDialogs();
   const refresh = useRefresh();
@@ -210,6 +213,11 @@ export function LayerPanel({
       {editing && (
         <button type="button" className="quiet add-image" onClick={() => setPicking(true)}>
           <Icon icon={ImagePlus} size="sm" /> Add an image…
+        </button>
+      )}
+      {editing && onAddShapes && (
+        <button type="button" className="quiet add-image" onClick={onAddShapes}>
+          <Icon icon={FileUp} size="sm" /> Add shapes from an SVG file…
         </button>
       )}
       {picking && (

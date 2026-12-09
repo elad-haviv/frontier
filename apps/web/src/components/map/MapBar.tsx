@@ -2,6 +2,9 @@ import type { MapFile } from "@frontier/schema";
 import {
   ChevronLeft,
   Clock,
+  Expand,
+  FileUp,
+  Shrink,
   ImageDown,
   Layers,
   Layers3,
@@ -51,6 +54,9 @@ export function MapBar({
   onRemove,
   onTerrain,
   onKeys,
+  focusMode,
+  onFocusMode,
+  onAddShapes,
 }: {
   map: MapFile;
   editing: boolean;
@@ -78,6 +84,11 @@ export function MapBar({
   onTerrain?: (() => void) | undefined;
   /** Opens the keyboard shortcuts. */
   onKeys: () => void;
+  /** Focus mode (stage 50): on, off, or null where there is none (a phone). */
+  focusMode?: boolean | null;
+  onFocusMode?: () => void;
+  /** Opens an SVG file of shapes to place on the map (stage 52). */
+  onAddShapes?: () => void;
 }) {
   // Deleting the map goes straight to the server, so it waits for a connection.
   const offline = useNeedsConnection();
@@ -85,9 +96,11 @@ export function MapBar({
   const canWrite = useCanWrite();
   const sphere = map.space.kind === "sphere";
   return (
-    <div className="map-bar">
-      <IconLink to="/maps" className="map-back" label="All maps" icon={ChevronLeft} />
-      {editing ? (
+    <div className={`map-bar${focusMode ? " is-focus" : ""}`}>
+      {!focusMode && (
+        <IconLink to="/maps" className="map-back" label="All maps" icon={ChevronLeft} />
+      )}
+      {editing && !focusMode ? (
         <input
           className="map-title"
           aria-label="Title of the map"
@@ -150,6 +163,16 @@ export function MapBar({
             onClick={onExplore}
           />
         )}
+        {focusMode === false && onFocusMode && (
+          <IconButton
+            label="Focus"
+            icon={Expand}
+            shortcut="map.focusMode"
+            showLabel
+            className="quiet"
+            onClick={onFocusMode}
+          />
+        )}
         {hasTime && (
           <IconButton
             label="Time"
@@ -205,6 +228,11 @@ export function MapBar({
               Terrain…
             </MenuItem>
           )}
+          {editing && onAddShapes && (
+            <MenuItem icon={FileUp} onSelect={onAddShapes}>
+              Shapes from an SVG file…
+            </MenuItem>
+          )}
           <MenuItem icon={Keyboard} keys="?" onSelect={onKeys}>
             Keyboard shortcuts
           </MenuItem>
@@ -223,6 +251,15 @@ export function MapBar({
             </>
           )}
         </Menu>
+        {focusMode && onFocusMode && (
+          <IconButton
+            label="Leave focus"
+            icon={Shrink}
+            shortcut="map.focusMode"
+            className="quiet"
+            onClick={onFocusMode}
+          />
+        )}
       </span>
     </div>
   );

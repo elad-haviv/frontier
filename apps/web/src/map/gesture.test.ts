@@ -341,6 +341,13 @@ describe("pinch", () => {
     ]);
   });
 
+  it("says how far two fingers twisted, where the view can turn (stage 51)", () => {
+    const { effects } = run([move(2, 0, 100)], { ...context(), canTwist: true }, pinching());
+    expect(effects.find((e) => e.type === "twist")).toEqual({ type: "twist", degrees: 90 });
+    const plain = run([move(2, 0, 100)], context(), pinching());
+    expect(types(plain.effects)).not.toContain("twist");
+  });
+
   it("does not zoom while the fingers meet", () => {
     const met = run([move(2, 0, 0)], context(), pinching());
     expect(types(met.effects)).toEqual(["pan"]);

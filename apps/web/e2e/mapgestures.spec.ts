@@ -177,6 +177,7 @@ test.describe("touch", () => {
     await chooseView(page, "robinson");
     await expect(page).toHaveURL(/v=x%2Crobinson|v=x,robinson/);
     await page.getByRole("button", { name: "Turn" }).click();
+    await page.getByRole("button", { name: "The exact numbers" }).click();
     await page.getByRole("button", { name: "Focus on a region" }).click();
     await page.locator(".turn-panel").getByRole("button", { name: "Close" }).click();
     const hint = page.locator(".map-hint", { hasText: "Drag a box around the place" });

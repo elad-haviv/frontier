@@ -748,6 +748,12 @@ keys.register(
   { id: "map.layers", keys: ["l"], scope: "map", label: "Show or hide the Layers tab" },
   { id: "map.time", keys: ["t"], scope: "map", label: "Turn time on or off" },
   {
+    id: "map.focusMode",
+    keys: ["\\"],
+    scope: "map",
+    label: "Focus: hide the side bars and the top bar, or bring them back",
+  },
+  {
     id: "map.finish",
     keys: ["Enter"],
     scope: "map",
