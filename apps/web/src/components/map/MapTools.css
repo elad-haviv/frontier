@@ -7,7 +7,9 @@
   align-items: center;
   gap: 0.2rem;
   width: 2.9rem;
-  padding: 0.35rem 0.25rem;
+  /* The buttons must fit inside the border and padding, or the rail grows a sideways scrollbar
+     (F-44). */
+  padding: 0.35rem 0.2rem;
   border: 1px solid var(--rule);
   border-radius: 10px;
   background: var(--paper);
@@ -102,7 +104,11 @@
     justify-self: start;
     max-height: calc(100% - 1.2rem);
     margin: 0.6rem;
+    /* On a short window the rail scrolls up and down, by wheel or finger, with no bar to take
+       room from the buttons; it never scrolls sideways (F-44). */
+    overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-width: none;
   }
   /* Cards over the map start right of the rail. */
   .map-page:has(> .map-rail) .map-frame > .layer-panel:not(.turn-panel),

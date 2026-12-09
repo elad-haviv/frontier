@@ -2,9 +2,16 @@
  * The map's view: where it looks, the size of its frame, zooming with the wheel, and the address,
  * which keeps the view and what is shown so that a link opens the map as it was.
  */
-import { centreOn, initialView, type Position, type ViewState, zoomAt } from "@frontier/geo";
+import {
+  centreOn,
+  initialView,
+  keepOnMap,
+  type Position,
+  type ViewState,
+  zoomAt,
+} from "@frontier/geo";
 import { type MapFeature, type MapFile, planarSpace } from "@frontier/schema";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "../nav.tsx";
 import { mapUrl } from "../api.ts";
 import type { TimeState } from "./useMapTime.ts";
@@ -69,8 +76,18 @@ export function useMapView(
 ) {
   const navigate = useNavigate();
   const { timeOn, year, chronicleId, defaultChronicle } = time;
-  const [view, setView] = useState<ViewState | null>(null);
+  const [view, setShown] = useState<ViewState | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const spaceRef = useRef(map?.space);
+  spaceRef.current = map?.space;
+  /** Every view goes through here: a flat map is kept on the screen (F-46). */
+  const setView = useCallback((next: ViewState | null) => {
+    const space = spaceRef.current;
+    const { width, height } = sizeRef.current;
+    setShown(next && space?.kind === "flat" ? keepOnMap(next, space, width, height) : next);
+  }, []);
   const frame = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ViewState | null>(null);
   viewRef.current = view;

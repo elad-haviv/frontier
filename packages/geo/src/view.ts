@@ -180,6 +180,34 @@ export function initialView(space: Space, width: number, height: number): ViewSt
   return { kind: "globe", lon: 0, lat: 0, k: (Math.min(width, height) / 2) * 0.9 };
 }
 
+/** How much of the screen, at most, may lie past each edge of a flat map (F-46). */
+const SLACK = 0.25;
+
+/**
+ * Keeps a flat map on the screen: panning and zooming may bring an edge of the map in by at most a
+ * quarter of the screen, so there is room to draw by the edge and to move it out from under the
+ * cards, but the map is never lost. A map smaller than that stays wholly on the screen. Other
+ * views are returned as they are: a globe has no edge to lose.
+ */
+export function keepOnMap(
+  state: ViewState,
+  space: Space,
+  width: number,
+  height: number,
+): ViewState {
+  if (state.kind !== "flat" || space.kind !== "flat" || width <= 0 || height <= 0) return state;
+  const along = (at: number, size: number, screen: number) => {
+    const half = screen / 2 / state.k;
+    const slack = (screen * SLACK) / state.k;
+    const lo = Math.min(half - slack, size - half);
+    const hi = Math.max(size - half + slack, half);
+    return Math.max(lo, Math.min(hi, at));
+  };
+  const x = along(state.x, space.width, width);
+  const y = along(state.y, space.height, height);
+  return x === state.x && y === state.y ? state : { ...state, x, y };
+}
+
 const MIN_GLOBE = 40;
 
 /** Moves the view by a drag of `dx`, `dy` screen pixels. */
