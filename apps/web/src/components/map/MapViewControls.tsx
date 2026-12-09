@@ -1,6 +1,6 @@
 import { PROJECTIONS, type ProjectionId, switchView, type ViewState } from "@frontier/geo";
-import { Globe, Map as MapIcon, Maximize2, Minus, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Globe, Map as MapIcon, Maximize2, Minus, Plus, Settings2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Tip } from "../ui/Tip.tsx";
 import "./MapViewControls.css";
@@ -18,6 +18,8 @@ export function MapViewControls({
   onView,
   turning,
   onTurning,
+  onExact,
+  onSpin,
   onStopFocus,
   onZoom,
   onWhole,
@@ -31,6 +33,10 @@ export function MapViewControls({
   onView: (view: ViewState) => void;
   turning: boolean;
   onTurning: (turning: boolean) => void;
+  /** Opens the exact numbers of the turn: a double-click on the compass (stage 51). */
+  onExact: () => void;
+  /** Turns the view about the middle by this many degrees, clockwise: a drag round the compass. */
+  onSpin: (degrees: number) => void;
   onStopFocus: () => void;
   onZoom: (factor: number) => void;
   onWhole: () => void;
@@ -97,22 +103,18 @@ export function MapViewControls({
       )}
       <div className="map-zoom" role="group" aria-label="Zoom">
         {sphere && view && (
-          <Tip label="Turn" note="North is where the red point is">
-            <button
-              type="button"
-              className="map-compass"
-              aria-label="Turn"
-              aria-pressed={turning}
-              onClick={() => onTurning(!turning)}
-            >
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-                <g style={{ transform: `rotate(${needle}deg)`, transformOrigin: "12px 12px" }}>
-                  <path d="M12 3 15 12H9z" className="map-compass-north" />
-                  <path d="M12 21 9 12h6z" className="map-compass-south" />
-                </g>
-              </svg>
-            </button>
-          </Tip>
+          <Compass
+            needle={needle}
+            projected={view.kind === "projected"}
+            turning={turning}
+            onClick={() => {
+              if (view.kind === "projected") onTurning(!turning);
+              // A globe and a flat map always have north up: a click faces the equator.
+              else if (view.kind !== "flat" && view.lat !== 0) onView({ ...view, lat: 0 });
+            }}
+            onExact={onExact}
+            onSpin={onSpin}
+          />
         )}
         <IconButton
           label="Zoom out"
@@ -128,6 +130,128 @@ export function MapViewControls({
           onClick={onWhole}
         />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The compass (stage 51): its needle points north. On a projection, a drag round it turns the
+ * drawing about the middle, a click turns Turn on or off, and a double-click opens the exact
+ * numbers; on a globe a click faces north and a double-click opens the numbers.
+ */
+function Compass(p: {
+  needle: number;
+  projected: boolean;
+  turning: boolean;
+  onClick: () => void;
+  onExact: () => void;
+  onSpin: (degrees: number) => void;
+}) {
+  const drag = useRef<{ x: number; y: number; angle: number; moved: boolean } | null>(null);
+  /** A drag round the compass is not also a click. */
+  const dragged = useRef(false);
+  const angleAt = (e: React.PointerEvent) => {
+    const d = drag.current!;
+    return (Math.atan2(e.clientY - d.y, e.clientX - d.x) * 180) / Math.PI;
+  };
+  return (
+    <Tip
+      label={p.projected ? "Turn" : "Face north"}
+      note={
+        p.projected
+          ? "Drag round to turn about the middle · double-click for the numbers"
+          : "Double-click for the numbers"
+      }
+    >
+      <button
+        type="button"
+        className="map-compass"
+        aria-label="Turn"
+        aria-pressed={p.projected ? p.turning : undefined}
+        onPointerDown={(e) => {
+          dragged.current = false;
+          if (!p.projected || e.button !== 0) return;
+          const box = e.currentTarget.getBoundingClientRect();
+          drag.current = {
+            x: box.left + box.width / 2,
+            y: box.top + box.height / 2,
+            angle: 0,
+            moved: false,
+          };
+          drag.current.angle = angleAt(e);
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const now = angleAt(e);
+          let turn = now - d.angle;
+          if (turn > 180) turn -= 360;
+          if (turn < -180) turn += 360;
+          if (!d.moved && Math.abs(turn) < 3) return;
+          d.moved = true;
+          dragged.current = true;
+          d.angle = now;
+          p.onSpin(turn);
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+        onClick={() => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          p.onClick();
+        }}
+        onDoubleClick={p.onExact}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <g style={{ transform: `rotate(${p.needle}deg)`, transformOrigin: "12px 12px" }}>
+            <path d="M12 3 15 12H9z" className="map-compass-north" />
+            <path d="M12 21 9 12h6z" className="map-compass-south" />
+          </g>
+        </svg>
+      </button>
+    </Tip>
+  );
+}
+
+/**
+ * While Turn is on (stage 51): says that a drag turns the globe beneath the projection, with the
+ * exact numbers, Upright and Done.
+ */
+export function TurnBar(p: {
+  phone: boolean;
+  exact: boolean;
+  onExact: () => void;
+  onUpright: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="turn-bar" role="group" aria-label="Turning">
+      <span className="turn-bar-say">
+        {p.phone ? (
+          "Drag to turn · twist to spin"
+        ) : (
+          <>
+            Drag to turn the globe · <kbd>Shift</kbd> about the middle
+          </>
+        )}
+      </span>
+      <IconButton
+        label="The exact numbers"
+        icon={Settings2}
+        aria-pressed={p.exact}
+        onClick={p.onExact}
+      />
+      <Tip label="North straight up, the equator level">
+        <button type="button" className="quiet" onClick={p.onUpright}>
+          Upright
+        </button>
+      </Tip>
+      <button type="button" onClick={p.onDone}>
+        Done
+      </button>
     </div>
   );
 }

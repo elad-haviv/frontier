@@ -14,6 +14,8 @@ import {
   type Shape,
   shapeAt,
   type Space,
+  spinBy,
+  turnBy,
   type ViewState,
   zoomAt,
 } from "@frontier/geo";
@@ -128,6 +130,8 @@ export function usePointer(p: {
    * place it, saying whether there was one.
    */
   tapImage?: (position: Position | null) => boolean;
+  /** Turn is on (stage 51): a drag on the map turns the globe beneath a projection. */
+  turning?: boolean;
 }) {
   /** Alt held with the last pointer event: points go exactly where they are put. */
   const altHeld = useRef(false);
@@ -230,6 +234,13 @@ export function usePointer(p: {
     );
   }
 
+  /** Features lit from outside the map, such as the Styles pane's row under the cursor. */
+  const lit = useRef<readonly string[]>([]);
+  function lightUp(ids: readonly string[]) {
+    lit.current = ids;
+    paintLive();
+  }
+
   /** Draws the hover halo of a target, or clears it. */
   function drawHalo(target: Target | null) {
     halo.current = target;
@@ -260,11 +271,16 @@ export function usePointer(p: {
       shapes:
         target && target.kind !== "corner" && target.kind !== "insert"
           ? p.shapes.current.filter((s) => p.haloIds(target.feature).has(s.id))
-          : [],
+          : litShapes(),
       corner,
       band: bandFor(bandAt.current),
       snap: snapMark.current,
     });
+  }
+  function litShapes() {
+    if (lit.current.length === 0) return [];
+    const ids = new Set(lit.current.flatMap((id) => [...p.haloIds(id)]));
+    return p.shapes.current.filter((s) => ids.has(s.id));
   }
   // A point added, or taken back, moves the band with it.
   useEffect(() => paintLive(), [p.sketch, p.curve]);
@@ -437,7 +453,17 @@ export function usePointer(p: {
         if (!state) return;
         // A touch pan draws the picture coarsely until the finger is lifted.
         p.coarse.current = e.kind === "touch";
-        moveView(panBy(state, effect.dx, effect.dy));
+        // With Turn on, or Alt held, a drag turns the globe beneath a projection (stage 51).
+        moveView(
+          state.kind === "projected" && (p.turning || altHeld.current)
+            ? turnBy(state, effect.dx, effect.dy, shiftHeld.current)
+            : panBy(state, effect.dx, effect.dy),
+        );
+        return;
+      case "twist":
+        if (!state) return;
+        p.coarse.current = e.kind === "touch";
+        moveView(spinBy(state, effect.degrees));
         return;
       case "zoom":
         if (!state) return;
@@ -569,6 +595,7 @@ export function usePointer(p: {
 
   const context = (): GestureContext => ({
     focusing,
+    canTwist: p.viewRef.current?.kind === "projected",
     spaceHeld: spaceHeld.current,
     placing: editing ? tool !== "select" : p.exploring,
     pick: (at, kind) => {
@@ -665,6 +692,7 @@ export function usePointer(p: {
     setBox,
     hovered,
     endHover,
+    lightUp,
     /** What lies under a point of the canvas, as a press there would find it. */
     pickAt: (at: Point) => context().pick(at, "mouse"),
     handlers: {

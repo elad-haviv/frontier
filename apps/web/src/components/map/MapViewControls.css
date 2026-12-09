@@ -113,3 +113,56 @@
     bottom: 0;
   }
 }
+
+/* Stage 51: a drag round the compass turns a projection about its middle. */
+.map-compass {
+  touch-action: none;
+}
+
+/* While Turn is on: what a drag does, the exact numbers, Upright and Done, at the map's top. */
+.turn-bar {
+  position: absolute;
+  z-index: 4;
+  top: 0.6rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: calc(100% - 1.2rem);
+  padding: 0.3rem 0.35rem 0.3rem 0.8rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.turn-bar-say {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-bar .ui-icon-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.map-page.is-focus .turn-bar {
+  top: 3.9rem;
+}
+@media (max-width: 47.99rem) {
+  .turn-bar {
+    right: 0.5rem;
+    left: 0.5rem;
+    transform: none;
+    font-size: 0.85rem;
+  }
+  .turn-bar-say {
+    flex: 1;
+  }
+}
+
+/* The exact numbers: each angle's name above its slider and box. */
+.turn-panel .turn-angle {
+  display: grid;
+}

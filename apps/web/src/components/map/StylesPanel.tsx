@@ -1,11 +1,23 @@
-import { type MapStyle, PLAIN_LOOK, STARTER_STYLES } from "@frontier/schema";
-import { Pencil, Plus, TextCursorInput, Trash2 } from "lucide-react";
+import { type MapFeature, type MapStyle, PLAIN_LOOK, STARTER_STYLES } from "@frontier/schema";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Copy,
+  Pencil,
+  Plus,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { freshName, stylesFor } from "../../map/mapStyles.ts";
 import { useMapStyles } from "../../map/useMapStyles.ts";
 import { newItemId } from "../../map/viewUrl.ts";
 import { useDialogs } from "../Dialogs.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { IconButton } from "../ui/IconButton.tsx";
+import { Tip } from "../ui/Tip.tsx";
 import { Menu, MenuItem } from "../ui/Menu.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { BiomesSection } from "./BiomesSection.tsx";
@@ -27,19 +39,30 @@ function newStyle(styles: MapStyle[], kind: MapStyle["for"]): MapStyle {
   };
 }
 
+/** "2 paths" or "1 zone": how many of this map's features use a style. */
+const usedBy = (n: number, kind: MapStyle["for"]) => `${n} ${kind}${n === 1 ? "" : "s"}`;
+
 /**
- * The Styles tab, while editing a map: the library's path styles, then its zone styles, each with
- * a sample, its name and a "⋯" to edit, rename or delete it. Every change goes into the save queue
- * at once, so every open map shows it. There is no undo of its own: a change is taken back by
- * changing it again, a delete by the toast's Undo.
+ * The Styles tab, while editing a map (stage 53, docs/designs/stage-50-53-map-editor.md): the
+ * library's path styles, then its zone styles, each a short row with a sample, its name and how
+ * many of this map's features use it. A click on a row opens the style on its own page in the tab;
+ * "⋯" keeps Edit, Rename, Duplicate and Delete. Pointing at a row lights up what uses the style on
+ * the map. Every change goes into the save queue at once, so every open map shows it. There is no
+ * undo of its own: a change is taken back by changing it again, a delete by the toast's Undo.
  */
 export function StylesPanel({
   open: openGiven,
   onOpen,
+  features = [],
+  onPoint,
 }: {
-  /** The style whose form is open, as the page keeps it. */
+  /** The style whose page is open, as the page keeps it. */
   open?: string | null;
   onOpen?: (id: string | null) => void;
+  /** This map's features, to count what uses each style. */
+  features?: readonly MapFeature[];
+  /** The style pointed at in the list, to light up on the map; null when none. */
+  onPoint?: (id: string | null) => void;
 }) {
   const { styles, ready, error, change } = useMapStyles();
   const toast = useToast();
@@ -49,8 +72,15 @@ export function StylesPanel({
   const setOpen = (id: string | null) => {
     setOpenHere(id);
     onOpen?.(id);
+    onPoint?.(null);
   };
   const [problem, setProblem] = useState<string | null>(null);
+  const [biomesOpen, setBiomesOpen] = useState(false);
+  const uses = new Map<string, number>();
+  for (const f of features) {
+    const id = (f as { style?: string }).style;
+    if (id) uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
 
   const replace = (next: MapStyle) =>
     void change((f) => ({ ...f, styles: f.styles.map((s) => (s.id === next.id ? next : s)) }));
@@ -59,6 +89,17 @@ export function StylesPanel({
     const made = newStyle(styles, kind);
     void change((f) => ({ ...f, styles: [...f.styles, made] }));
     setOpen(made.id);
+  };
+
+  const duplicate = (style: MapStyle) => {
+    const copy: MapStyle = { ...style, id: newItemId(), name: copyName(styles, style) };
+    void change((f) => {
+      const at = f.styles.findIndex((s) => s.id === style.id);
+      const list = [...f.styles];
+      list.splice(at + 1, 0, copy);
+      return { ...f, styles: list };
+    });
+    setOpen(copy.id);
   };
 
   const remove = (style: MapStyle) => {
@@ -102,57 +143,113 @@ export function StylesPanel({
     );
   }
 
+  const more = (style: MapStyle) => (
+    <Menu label={`More for ${style.name}`} className="plain row-more">
+      <MenuItem icon={Pencil} onSelect={() => setOpen(style.id)}>
+        Edit
+      </MenuItem>
+      <MenuItem icon={TextCursorInput} onSelect={() => void rename(style)}>
+        Rename
+      </MenuItem>
+      <MenuItem icon={Copy} onSelect={() => duplicate(style)}>
+        Duplicate
+      </MenuItem>
+      <MenuItem icon={Trash2} danger onSelect={() => remove(style)}>
+        Delete
+      </MenuItem>
+    </Menu>
+  );
+
+  // One style on its own page: ‹ back, a large sample, what uses it, and its form.
+  const editing = styles.find((s) => s.id === open);
+  if (editing) {
+    const n = uses.get(editing.id) ?? 0;
+    return (
+      <aside className="styles-panel is-page" aria-label="Path and zone styles">
+        <div className="style-page-head">
+          <IconButton
+            label="Back to the styles"
+            icon={ChevronLeft}
+            className="plain"
+            onClick={() => setOpen(null)}
+          />
+          <span className="muted">Styles ›</span>
+          <b className="style-page-name">{editing.name}</b>
+          {more(editing)}
+        </div>
+        {problem && (
+          <p className="error" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="style-page-sample">
+          <StyleSample style={editing} width={292} height={64} />
+        </div>
+        <p className="muted style-page-uses">
+          {n === 0
+            ? "Nothing on this map uses it"
+            : `Used by ${usedBy(n, editing.for)} on this map`}{" "}
+          · kept for the whole library
+        </p>
+        <StyleForm
+          style={editing}
+          styles={styles}
+          onChange={replace}
+          onDone={() => setOpen(null)}
+        />
+      </aside>
+    );
+  }
+
   const list = (kind: MapStyle["for"]) => {
     const own = stylesFor(styles, kind);
+    const label = kind === "path" ? "Path styles" : "Zone styles";
     return (
-      <section aria-label={kind === "path" ? "Path styles" : "Zone styles"}>
-        <h3>{kind === "path" ? "Path styles" : "Zone styles"}</h3>
-        {own.length === 0 && <p className="muted">None yet.</p>}
-        <ul>
-          {own.map((style) => (
-            <li key={style.id} className={open === style.id ? "is-open" : ""}>
-              <span className="style-row">
-                <StyleSample style={style} />
-                <span className="style-name">{style.name}</span>
-                {style.color === null && <em className="muted">in its layer's colour</em>}
-                <Menu label={`More for ${style.name}`} className="plain row-more">
-                  <MenuItem
-                    icon={Pencil}
-                    onSelect={() => setOpen(open === style.id ? null : style.id)}
+      <section aria-label={label}>
+        <div className="styles-head">
+          <h3>
+            {kind === "path" ? "Paths" : "Zones"} <span className="styles-count">{own.length}</span>
+          </h3>
+          <IconButton
+            label={kind === "path" ? "Add a path style" : "Add a zone style"}
+            icon={Plus}
+            size="sm"
+            className="plain"
+            onClick={() => add(kind)}
+          />
+        </div>
+        {own.length === 0 && <p className="muted">No {kind} styles yet.</p>}
+        <ul onMouseLeave={() => onPoint?.(null)}>
+          {own.map((style) => {
+            const n = uses.get(style.id) ?? 0;
+            return (
+              <li key={style.id} onMouseEnter={() => onPoint?.(n ? style.id : null)}>
+                <span className="style-row">
+                  <button
+                    type="button"
+                    className="style-open"
+                    aria-label={`Edit ${style.name}`}
+                    onClick={() => setOpen(style.id)}
+                    onFocus={() => onPoint?.(n ? style.id : null)}
+                    onBlur={() => onPoint?.(null)}
                   >
-                    Edit
-                  </MenuItem>
-                  <MenuItem icon={TextCursorInput} onSelect={() => void rename(style)}>
-                    Rename
-                  </MenuItem>
-                  <MenuItem icon={Trash2} danger onSelect={() => remove(style)}>
-                    Delete
-                  </MenuItem>
-                </Menu>
-              </span>
-              {open === style.id && (
-                <StyleForm
-                  style={style}
-                  styles={styles}
-                  onChange={replace}
-                  onDone={() => setOpen(null)}
-                />
-              )}
-            </li>
-          ))}
+                    <StyleSample style={style} />
+                    <span className="style-name">{style.name}</span>
+                    {n > 0 && <span className="style-uses">{usedBy(n, kind)}</span>}
+                  </button>
+                  {more(style)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
-        <button type="button" className="quiet" onClick={() => add(kind)}>
-          <Icon icon={Plus} size="sm" /> {kind === "path" ? "Add a path style" : "Add a zone style"}
-        </button>
       </section>
     );
   };
 
   return (
     <aside className="styles-panel" aria-label="Path and zone styles">
-      <p className="muted styles-intro">
-        Styles are kept for the whole library: a change shows on every map.
-      </p>
+      <p className="muted styles-intro">For the whole library: a change shows on every map.</p>
       {error && <p className="error">{error}</p>}
       {problem && (
         <p className="error" role="alert">
@@ -161,15 +258,6 @@ export function StylesPanel({
       )}
       {list("path")}
       {list("zone")}
-      <BiomesSection
-        styles={styles}
-        onAddStyles={(add) =>
-          void change((f) => ({
-            ...f,
-            styles: [...f.styles, ...add.filter((s) => !f.styles.some((x) => x.id === s.id))],
-          }))
-        }
-      />
       {styles.length === 0 && (
         <p className="change-actions">
           <button
@@ -181,6 +269,44 @@ export function StylesPanel({
           </button>
         </p>
       )}
+      <section className="styles-biomes" aria-label="Biomes">
+        <div className="styles-head">
+          <button
+            type="button"
+            className="styles-fold"
+            aria-expanded={biomesOpen}
+            onClick={() => setBiomesOpen(!biomesOpen)}
+          >
+            <Icon icon={biomesOpen ? ChevronDown : ChevronRight} size="sm" />
+            <h3>Biomes</h3>
+          </button>
+          <Tip label="A zone's biome gives it meaning (route speeds, rivers, Explore's words) and draws its pattern over the zone's own colour.">
+            <span className="styles-about" tabIndex={0} aria-label="About biomes">
+              <Icon icon={CircleHelp} size="sm" />
+            </span>
+          </Tip>
+        </div>
+        {biomesOpen && (
+          <BiomesSection
+            styles={styles}
+            onAddStyles={(add) =>
+              void change((f) => ({
+                ...f,
+                styles: [...f.styles, ...add.filter((s) => !f.styles.some((x) => x.id === s.id))],
+              }))
+            }
+          />
+        )}
+      </section>
     </aside>
   );
+}
+
+/** "River copy", then "River copy 2", …: a name no style of its kind has. */
+function copyName(styles: readonly MapStyle[], style: MapStyle): string {
+  const taken = new Set(stylesFor(styles, style.for).map((s) => s.name.toLocaleLowerCase()));
+  let n = 1;
+  const name = () => (n === 1 ? `${style.name} copy` : `${style.name} copy ${n}`);
+  while (taken.has(name().toLocaleLowerCase())) n++;
+  return name();
 }

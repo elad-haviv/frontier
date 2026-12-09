@@ -8,6 +8,7 @@ import {
   panBy,
   type Position,
   type Space,
+  spinBy,
   switchView,
   turnTo,
 } from "@frontier/geo";
@@ -73,6 +74,9 @@ import { FeaturePanel } from "../components/map/FeaturePanel.tsx";
 import { GhostPins, PlacePanel, usePlace } from "../components/map/PlacePanel.tsx";
 import { LayerPanel } from "../components/map/LayerPanel.tsx";
 import { ImageFrame } from "../components/map/ImageFrame.tsx";
+import { SvgImport, type SvgImporting } from "../components/map/SvgImport.tsx";
+import { fitBox, importShapes, layerNameOf, seenThrough } from "../map/svgImport.ts";
+import { readSvgShapes } from "../map/svgShapes.ts";
 import { coversWhole, imageAt } from "../map/imageLayers.ts";
 import { Legend } from "../components/map/Legend.tsx";
 import { BiomeKeyList, BiomeLegendCard, BiomeViewOptions } from "../components/map/BiomeLegend.tsx";
@@ -88,11 +92,12 @@ import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
 import { LabelFrame } from "../components/map/LabelFrame.tsx";
 import { LayerPicker, SnapControl } from "../components/map/MapOptions.tsx";
-import { CentrePanel, MapViewControls } from "../components/map/MapViewControls.tsx";
+import { CentrePanel, MapViewControls, TurnBar } from "../components/map/MapViewControls.tsx";
 import { StylesPanel } from "../components/map/StylesPanel.tsx";
 import { TimeBar } from "../components/MapTime.tsx";
 import { TurnPanel } from "../components/MapTurn.tsx";
 import { foldSidebar, openKeySheet, useRefresh } from "../components/Shell.tsx";
+import { useFocusMode } from "../map/focusMode.ts";
 import { usePageTitle, usePanel, useRightBar, useSheetFloor } from "../components/shell/panels.tsx";
 import { Tip } from "../components/ui/Tip.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
@@ -200,6 +205,9 @@ export function MapPage() {
   const [activeLayer, setActiveLayer] = useState("");
   /** The image whose frame is on the map, to place it (stage 48), and it while a drag is on. */
   const [framed, setFramed] = useState<string | null>(null);
+  /** Shapes from an SVG file being placed (stage 52), and the file picker that starts it. */
+  const [svgImport, setSvgImport] = useState<SvgImporting | null>(null);
+  const svgPicker = useRef<HTMLInputElement>(null);
   const [placingDraft, setPlacingDraft] = useState<MapImage | null>(null);
   // The first time in editing, a line says where the tools are (stage 49).
   const [toolsTold, setToolsTold] = useState(() => {
@@ -214,7 +222,9 @@ export function MapPage() {
   // Layers and the selected feature are panels of the side bar, beside the map, not over it.
   const bar = useRightBar();
   // Projections: the panel of the turn's three angles, and marking a box to focus on.
-  const [turning, setTurning] = useState(false);
+  const [turningWanted, setTurning] = useState(false);
+  /** The turn's exact numbers are open (stage 51): a double-click on the compass, or the cog. */
+  const [turnExact, setTurnExact] = useState(false);
   const [focusing, setFocusing] = useState(false);
   /** A word over the map that goes by itself, such as why a key did nothing. */
   const [said, setSaid] = useState<string | null>(null);
@@ -261,6 +271,7 @@ export function MapPage() {
   const [biomeView, setBiomeView] = useBiomeView();
   const [zoneBiome, setZoneBiome] = useZoneBiome();
   const phone = usePhone();
+  const focusMode = useFocusMode(phone);
   // The terrain in use drawn as relief: a view, remembered on this device.
   const [relief, setRelief] = useReliefSetting();
   // The names of paths and zones written on the map: a view, remembered on this device.
@@ -350,7 +361,13 @@ export function MapPage() {
         return drawn.kind === "route" ? [0, 0] : !isLined(drawn) ? drawn.at : drawn.points[0]!;
       },
     },
-  );
+  ); /** Turn is on (stage 51): only a projection turns beneath a drag. */
+  const turning = turningWanted && view?.kind === "projected";
+  const stopTurning = () => {
+    setTurning(false);
+    setTurnExact(false);
+  };
+
   // While a handle of an image's frame is dragged, the image is drawn as the drag has it.
   const drawnMap = useMemo(
     () =>
@@ -438,6 +455,7 @@ export function MapPage() {
     ...file,
     ...draw,
     ...shown,
+    turning,
     viewRef,
     setView,
     size,
@@ -844,7 +862,57 @@ export function MapPage() {
     group: () => groups.group(),
     ungroup: () => groups.ungroup(),
     enter: () => (tool === "select" ? groups.enter() : false),
+    turning: turning || turnExact,
+    stopTurning,
+    focusMode: focusMode.on,
+    toggleFocusMode: focusMode.toggle,
   });
+
+  /** Reads an SVG file and puts its shapes in a box over the map, to be placed (stage 52). */
+  async function startSvgImport(picked: File) {
+    const now = file.mapRef.current;
+    if (!now || now.space.kind === "stars" || now.space.kind === "system") return;
+    try {
+      const read = readSvgShapes(await picked.text());
+      if (read.shapes.length === 0) {
+        setNotice("This file has no shapes Frontier can use: pictures and text are left out.");
+        return;
+      }
+      setFramed(null);
+      setSelected(null);
+      chooseTool("select");
+      setSvgImport({
+        fileName: picked.name,
+        read,
+        box: fitBox(
+          planarSpace(now.space),
+          read.aspect,
+          (viewRef.current &&
+            seenThrough(
+              makeView(viewRef.current, size.width, size.height),
+              size.width,
+              size.height,
+            )) ??
+            undefined,
+        ),
+        layer: "new",
+        layerName: layerNameOf(picked.name),
+        zoneStyle: null,
+        pathStyle: null,
+      });
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "That file could not be read.");
+    }
+  }
+  function finishSvgImport() {
+    const now = file.mapRef.current;
+    if (!now || !svgImport) return;
+    const made = importShapes(now, svgImport.read.shapes, svgImport.box, svgImport);
+    change(made.map);
+    setActiveLayer(made.layer);
+    setSvgImport(null);
+    frame.current?.focus({ preventScroll: true });
+  }
 
   // ---- The page --------------------------------------------------------------------------------
 
@@ -869,7 +937,25 @@ export function MapPage() {
   // The Styles tab is there while editing; the styles are the library's, not this map's.
   usePanel(
     map && editing
-      ? { id: "styles", title: "Styles", icon: Palette, render: () => <StylesPanel /> }
+      ? {
+          id: "styles",
+          title: "Styles",
+          icon: Palette,
+          render: () => (
+            <StylesPanel
+              features={map.features}
+              onPoint={(style) =>
+                pointer.lightUp(
+                  style
+                    ? map.features
+                        .filter((f) => (f as { style?: string }).style === style)
+                        .map((f) => f.id)
+                    : [],
+                )
+              }
+            />
+          ),
+        }
       : null,
   );
   // The Marker and Label tools stay on: what was just placed opens its tab, to be named at once.
@@ -1321,6 +1407,7 @@ export function MapPage() {
       onChange={change}
       placing={editing ? framed : null}
       onPlace={placeImage}
+      onAddShapes={() => svgPicker.current?.click()}
       selected={selected}
       onSelect={selectFromLayers}
       titleOf={titleOf}
@@ -1535,8 +1622,10 @@ export function MapPage() {
   }
 
   return (
-    <div className="map-page">
+    <div className={`map-page${focusMode.on ? " is-focus" : ""}`}>
       <MapBar
+        focusMode={phone ? null : focusMode.on}
+        onFocusMode={focusMode.toggle}
         map={map}
         editing={editing}
         saving={file.saving}
@@ -1583,6 +1672,7 @@ export function MapPage() {
         onChange={change}
         onRemove={() => void file.removeMap()}
         onTerrain={canTerrain ? () => setTerrainOpen(true) : undefined}
+        onAddShapes={() => svgPicker.current?.click()}
         onKeys={openKeySheet}
       />
 
@@ -1629,7 +1719,34 @@ export function MapPage() {
       )}
 
       {/* The frame takes the focus when the map is pressed, so the map's keys act on it. */}
-      <div className="map-frame" ref={frame} tabIndex={0} role="region" aria-label="The map">
+      <div
+        className="map-frame"
+        ref={frame}
+        tabIndex={0}
+        role="region"
+        aria-label="The map"
+        onDragOver={(e) => {
+          if (editing && e.dataTransfer.types.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const svg = [...e.dataTransfer.files].find((f) => /\.svg$/i.test(f.name));
+          if (!editing || !svg) return;
+          e.preventDefault();
+          void startSvgImport(svg);
+        }}
+      >
+        <input
+          ref={svgPicker}
+          type="file"
+          accept=".svg,image/svg+xml"
+          hidden
+          aria-label="An SVG file of shapes"
+          onChange={(e) => {
+            const picked = e.target.files?.[0];
+            e.target.value = "";
+            if (picked) void startSvgImport(picked);
+          }}
+        />
         <canvas ref={draw.glCanvas} className="map-canvas" />
         <MapContextMenu
           menu={menu}
@@ -1683,6 +1800,21 @@ export function MapPage() {
           />
         </MapContextMenu>
         <canvas ref={draw.liveCanvas} className="map-canvas map-live" aria-hidden="true" />
+        {svgImport && editing && view && (
+          <SvgImport
+            map={map}
+            importing={svgImport}
+            view={view}
+            size={size}
+            phone={phone}
+            onChange={setSvgImport}
+            onImport={finishSvgImport}
+            onCancel={() => {
+              setSvgImport(null);
+              frame.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {placingImage && view && shownImages.has(placingImage.id) && (
           <ImageFrame
             space={planarSpace(map.space)}
@@ -1844,16 +1976,25 @@ export function MapPage() {
         )}
         <FocusBox box={box} focusing={focusing} onCancel={() => setFocusing(false)} />
         {turning && view?.kind === "projected" && (
+          <TurnBar
+            phone={phone}
+            exact={turnExact}
+            onExact={() => setTurnExact(!turnExact)}
+            onUpright={() => setView(turnTo(view, [view.rotate[0], 0, 0]))}
+            onDone={stopTurning}
+          />
+        )}
+        {turnExact && view?.kind === "projected" && (
           <TurnPanel
             rotate={view.rotate}
             onTurn={(rotate) => setView(turnTo(view, rotate))}
             focusing={focusing}
             onFocus={() => setFocusing(!focusing)}
-            onClose={() => setTurning(false)}
+            onClose={() => setTurnExact(false)}
           />
         )}
-        {turning && (view?.kind === "globe" || view?.kind === "plate") && (
-          <CentrePanel view={view} onView={setView} onClose={() => setTurning(false)} />
+        {turnExact && (view?.kind === "globe" || view?.kind === "plate") && (
+          <CentrePanel view={view} onView={setView} onClose={() => setTurnExact(false)} />
         )}
         <MapViewControls
           phone={phone}
@@ -1862,7 +2003,12 @@ export function MapPage() {
           size={size}
           onView={setView}
           turning={turning}
-          onTurning={setTurning}
+          onTurning={(on) => (on ? setTurning(true) : stopTurning())}
+          onExact={() => {
+            if (view?.kind === "projected") setTurning(true);
+            setTurnExact(true);
+          }}
+          onSpin={(degrees) => view && setView(spinBy(view, degrees))}
           onStopFocus={() => setFocusing(false)}
           onZoom={zoom}
           onWhole={whole}

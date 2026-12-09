@@ -245,7 +245,7 @@ test.describe("with a mouse", () => {
       await expect(tip).toHaveCount(0);
     };
     await named("Projection", "A projection of the globe");
-    await named("Turn", "Turn");
+    await named("Turn", "Face north");
     await named("Layers", /Layers\s*L/);
     await named("Zoom in", /Zoom in\s*=/);
     await named("Zoom out", /Zoom out\s*-/);

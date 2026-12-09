@@ -99,6 +99,11 @@ export const KEYS_EVENT = "frontier:keys";
 /** Folds the side bar for a while, or gives it back as the person keeps it. */
 export const foldSidebar = (fold: boolean | null) =>
   window.dispatchEvent(new CustomEvent(FOLD_EVENT, { detail: fold }));
+/** The event a page sends to hide the side bars and the library for a while (stage 50). */
+export const FOCUS_EVENT = "frontier:focus";
+/** Hides the side bar, its rail and the library pane while a map is in focus, or gives them back. */
+export const focusPage = (on: boolean) =>
+  window.dispatchEvent(new CustomEvent(FOCUS_EVENT, { detail: on }));
 /** Opens the keyboard shortcuts. */
 export const openKeySheet = () => window.dispatchEvent(new Event(KEYS_EVENT));
 
@@ -191,6 +196,8 @@ export function Shell({ children }: { children: ReactNode }) {
   /** When the browser's own Back or swipe last closed the panel, so we do not close it twice. */
   const lastPop = useRef(0);
   const [rail, setRail] = useState(() => readPrefs(kind).rail);
+  /** A page in focus (stage 50): no side bar, rail or library pane, until it says otherwise. */
+  const [focused, setFocused] = useState(false);
   const [version, setVersion] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -278,9 +285,12 @@ export function Shell({ children }: { children: ReactNode }) {
       setRail(want === null ? readPrefs(kind).rail : want);
     };
     const keys = () => setSheet(true);
+    const focus = (e: Event) => setFocused((e as CustomEvent<boolean>).detail);
+    window.addEventListener(FOCUS_EVENT, focus);
     window.addEventListener(FOLD_EVENT, fold);
     window.addEventListener(KEYS_EVENT, keys);
     return () => {
+      window.removeEventListener(FOCUS_EVENT, focus);
       window.removeEventListener(FOLD_EVENT, fold);
       window.removeEventListener(KEYS_EVENT, keys);
     };
@@ -499,8 +509,9 @@ export function Shell({ children }: { children: ReactNode }) {
     onLogout: logout,
   };
   const rightOpen = !phone && store.open !== null;
-  const leftOpen = !phone && !rail;
-  const libraryShown = !phone && libraryOpen;
+  const hidden = !phone && focused;
+  const leftOpen = !phone && !rail && !hidden;
+  const libraryShown = !phone && libraryOpen && !hidden;
   const width = readPrefs(kind).width;
 
   return (
@@ -524,7 +535,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   />
                 </div>
               ) : null}
-              {!phone && rail ? (
+              {!phone && rail && !hidden ? (
                 <aside className="side is-rail" aria-label="Side bar">
                   <Rail
                     onExpand={() => fold(false)}

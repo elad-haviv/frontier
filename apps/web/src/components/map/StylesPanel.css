@@ -180,3 +180,117 @@
     min-height: 2.5rem;
   }
 }
+/* Stage 53: a list with counts, and one style on its own page. */
+.styles-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.2rem;
+}
+.styles-head h3 {
+  margin: 0;
+}
+.styles-count {
+  margin-left: 0.25rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.style-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.2rem;
+  padding: 0.15rem 0.3rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.style-open:hover,
+.style-open:focus-visible {
+  background: var(--paper-raised);
+}
+.style-uses {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+@media (hover: hover) {
+  .styles-panel .style-row .row-more {
+    opacity: 0;
+  }
+  .styles-panel .style-row:hover .row-more,
+  .styles-panel .style-row:focus-within .row-more,
+  .styles-panel .style-row .row-more[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+.style-page-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.6rem;
+}
+.style-page-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.style-page-sample .style-sample {
+  width: 100%;
+  height: auto;
+}
+.style-page-uses {
+  margin: 0.4rem 0 0.6rem;
+  font-size: 0.8rem;
+}
+.styles-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.styles-about {
+  display: inline-flex;
+  color: var(--ink-faint);
+  cursor: help;
+}
+.styles-panel.is-page .style-form {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.style-form fieldset {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.style-form legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 0.5rem 0 0;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.style-form legend + * {
+  clear: both;
+}

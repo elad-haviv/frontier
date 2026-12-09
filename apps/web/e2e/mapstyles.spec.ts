@@ -153,8 +153,7 @@ async function tab(page: Page, name: string) {
 
 /** Opens a style's form from its row's "⋯". */
 async function editStyle(panel: Locator, name: string) {
-  await panel.getByRole("button", { name: `More for ${name}` }).click();
-  await panel.page().getByRole("menuitem", { name: "Edit" }).click();
+  await panel.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
   return panel.getByRole("group", { name: `The look of ${name}` });
 }
 
@@ -203,20 +202,20 @@ test("CUJ 5: gives rivers and borders their own look on two maps, and a deleted 
   await river.getByRole("radio", { name: "Teal" }).click();
   await river.getByRole("slider").first().fill("4");
   await expect(river).toContainText("4 px");
-  await river.getByRole("button", { name: "Close the form" }).click();
+  await styles.getByRole("button", { name: "Back to the styles" }).click();
   const border = await editStyle(styles, "Border");
   await border.getByRole("radio", { name: "Dashed" }).click();
   await expect(border.getByRole("radio", { name: "The layer's colour" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await border.getByRole("button", { name: "Close the form" }).click();
+  await styles.getByRole("button", { name: "Back to the styles" }).click();
   // A second Border for paths is refused.
   const road = await editStyle(styles, "Road");
   await road.getByLabel("Name").fill("Border");
   await expect(road.getByRole("alert")).toHaveText("There is already a path style named Border.");
   await road.getByLabel("Name").fill("Road");
-  await road.getByRole("button", { name: "Close the form" }).click();
+  await styles.getByRole("button", { name: "Back to the styles" }).click();
   await expect
     .poll(async () => (await storedStyles(page)).find((s) => s.name === "River"))
     .toMatchObject({ color: "#1d6b63", width: 4, dash: "solid" });
