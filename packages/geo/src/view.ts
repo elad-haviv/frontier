@@ -181,13 +181,13 @@ export function initialView(space: Space, width: number, height: number): ViewSt
 }
 
 /** How much of the screen, at most, may lie past each edge of a flat map (F-46). */
-const SLACK = 0.25;
+const SLACK = 0.5;
 
 /**
- * Keeps a flat map on the screen: panning and zooming may bring an edge of the map in by at most a
- * quarter of the screen, so there is room to draw by the edge and to move it out from under the
- * cards, but the map is never lost. A map smaller than that stays wholly on the screen. Other
- * views are returned as they are: a globe has no edge to lose.
+ * Keeps a flat map on the screen: the middle of the screen always stays on the map, so an edge can
+ * come in at most halfway, and any place on the map can still be centred (and moved out from under
+ * the cards). A map smaller than half the screen stays wholly on it. Other views are returned as
+ * they are: a globe has no edge to lose.
  */
 export function keepOnMap(
   state: ViewState,
