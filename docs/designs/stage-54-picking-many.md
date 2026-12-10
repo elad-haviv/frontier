@@ -106,6 +106,10 @@ letter of their own: Shift-drag is the box everywhere.
 - **The Select options bar** (Pick by Click · Box · Lasso, Select all) shows once the first
   "Pick a tool" hint is closed, so the two never sit on top of each other. On a phone it shows
   at the top of the map while Select several is on (the pick strip has the foot).
+- **Follow-up (2026-12-10, Elad):** the rail's Select button, held down (or right-clicked, or
+  ArrowDown), lists Pick by Click · Box · Lasso and Select all; a plain click still picks the
+  tool. The options bar stays. The drawing bar (Path, Zone) is one small row on a desktop: how to
+  draw moves to screen-reader text and the finish button's tooltip.
 - **Duplicate** puts the copies exactly over the originals and picks them, ready to drag.
 - **Keys:** Ctrl/⌘-A, Ctrl/⌘-Shift-I, Ctrl/⌘-D, arrows to nudge. Right-click on an empty place
   also has Select all; a Layers row's ⋯ has "Select everything in this layer".

@@ -1954,6 +1954,9 @@ export function MapPage() {
           onRedo={redo}
           onKeys={openKeySheet}
           picking={groups.picking}
+          pickMode={groups.pickMode}
+          onPickMode={groups.setPickMode}
+          onSelectAll={() => groups.selectAll()}
           onPicking={(on) => {
             if (!on) return groups.clearPicks();
             chooseTool("select");

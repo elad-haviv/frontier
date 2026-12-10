@@ -90,7 +90,13 @@ export function MapHints({
         <Tip
           label={finish}
           keys={shortcutText("map.finish")}
-          {...(ready ? {} : { note: `A ${tool} needs at least ${FEWEST_POINTS[tool]} points` })}
+          note={
+            ready
+              ? hover
+                ? "Or double-click the last point · Esc to cancel"
+                : "Or tap the last point again"
+              : `A ${tool} needs at least ${FEWEST_POINTS[tool]} points`
+          }
         >
           <button
             type="button"

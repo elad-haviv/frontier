@@ -266,3 +266,46 @@
     border-radius: 14px;
   }
 }
+
+/* A desktop's drawing bar is one small row; how to draw is said to screen readers and in the
+   finish button's tooltip, so it does not take a second line over the map. */
+@media (min-width: 48rem) {
+  .map-options.map-draw-hint {
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    padding: 0.25rem 0.4rem;
+    border-radius: 10px;
+    font-size: 0.8rem;
+  }
+  .map-draw-hint .map-options-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .map-draw-hint .map-curve button,
+  .map-draw-hint .primary {
+    min-height: 1.6rem;
+    padding: 0 0.5rem;
+  }
+  .map-draw-hint .map-snap .ui-icon-button {
+    height: 1.6rem;
+    padding: 0 0.4rem;
+  }
+  .map-draw-hint .map-snap .ui-icon-button-label,
+  .map-draw-hint .map-options-layer > span {
+    display: none;
+  }
+  .map-draw-hint .map-options-layer select {
+    height: 1.6rem;
+    max-width: 8rem;
+  }
+  .map-draw-hint .biome-trigger.is-compact {
+    min-width: 8rem;
+    min-height: 1.6rem;
+    padding: 0 0.4rem;
+    font-size: 0.8rem;
+  }
+}
