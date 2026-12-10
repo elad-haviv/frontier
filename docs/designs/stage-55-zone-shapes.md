@@ -93,6 +93,11 @@ Ctrl/⌘-Shift-M merges, Ctrl/⌘-Shift-X cuts away and Ctrl/⌘-Shift-O keeps t
   **Split** button cuts. The line must cross the zone; its ends are carried on to cut it through.
   The larger piece keeps the zone, the other is a copy named "… 2" (unnamed when the zone has no
   name).
+- **Follow-up (2026-12-10, Elad):** the Zone shapes buttons carry icons (lucide SquaresUnite,
+  SquaresSubtract, SquaresIntersect; the same in the right-click menu), and the row has a
+  **Split** button. **Split with a line** (scissors, K) is now on the rail (in More tools on a phone)
+  and works with nothing selected: the line cuts every zone it crosses that is drawn now and not
+  in a locked layer. With zones picked or one selected, it cuts only those (`splitZones`).
 - **SVG import** (stage 52) now keeps a shape's holes as the zone's rings.
 - **Not built:** Find areas still fills holes; Find paths, biomes and stacked maps read a zone's
   own outline only.

@@ -447,6 +447,39 @@ export function splitZone(
 }
 
 /**
+ * Split with a line across several zones: each zone the line crosses is cut in two, as
+ * `splitZone` does. Zones it does not cross are left alone. A string says why none was cut: the
+ * one zone's own reason when there was one, else that the line must cross a zone.
+ */
+export function splitZones(
+  map: MapFile,
+  zones: Zone[],
+  line: Position[],
+  opts: {
+    newId: () => string;
+    nameOf: (f: MapFeature) => string;
+    labelOf?: (f: MapFeature) => string;
+  },
+): { map: MapFile; cut: string[]; made: string[] } | string {
+  let now = map;
+  const cut: string[] = [];
+  const made: string[] = [];
+  let reason: string | null = null;
+  for (const zone of zones) {
+    const done = splitZone(now, zone, line, opts);
+    if (typeof done === "string") {
+      reason ??= done;
+      continue;
+    }
+    now = done.map;
+    cut.push(zone.id);
+    made.push(done.made);
+  }
+  if (cut.length === 0) return zones.length === 1 && reason ? reason : "Draw a line across a zone";
+  return { map: now, cut, made };
+}
+
+/**
  * The two sides of a line across a shape: polygons from the line out to a box around everything,
  * one going round the box each way.
  */

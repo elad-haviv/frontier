@@ -34,6 +34,7 @@ import {
   ContextMenuSub,
 } from "../ui/ContextMenu.tsx";
 import { useCanWrite } from "../projectContext.ts";
+import { ZONE_OP_ICONS } from "./ZoneOpIcon.tsx";
 
 /** What the map's right-click menu acts on, and the actions it offers. */
 export interface MapMenu {
@@ -211,6 +212,7 @@ function Items({ menu }: { menu: MapMenu }) {
             {menu.zoneOps.map((z) => (
               <ContextMenuItem
                 key={z.op}
+                icon={ZONE_OP_ICONS[z.op]}
                 keys={z.keys}
                 disabled={z.reason !== null}
                 disabledReason={z.reason ?? undefined}

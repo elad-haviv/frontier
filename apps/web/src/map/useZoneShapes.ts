@@ -10,7 +10,7 @@ import { newItemId } from "./viewUrl.ts";
 import {
   applyZoneOp,
   pickedShapes,
-  splitZone,
+  splitZones,
   zoneOp,
   zoneOpReason,
   type ZoneOp,
@@ -117,22 +117,29 @@ export function useZoneShapes(o: {
     }
   }
 
-  /** Split with a line: cuts the zone along the line drawn. */
-  function split(
-    zone: string,
-    line: MapFeature["kind"] extends never ? never : [number, number][],
-  ) {
+  /** Split with a line: cuts each of these zones that the line crosses, and picks the pieces. */
+  function split(zones: string[], line: [number, number][]) {
     const now = o.mapRef.current;
-    const z = now?.features.find((f) => f.id === zone);
-    if (!now || z?.kind !== "zone") return false;
-    const done = splitZone(now, z, line, { newId: newItemId, nameOf, labelOf });
+    if (!now) return false;
+    const want = new Set(zones);
+    const targets = now.features.filter(
+      (f): f is Extract<MapFeature, { kind: "zone" }> => f.kind === "zone" && want.has(f.id),
+    );
+    const done = splitZones(now, targets, line, { newId: newItemId, nameOf, labelOf });
     if (typeof done === "string") {
       o.say(done);
       return false;
     }
     o.change(done.map);
-    o.pick([zone, done.made]);
-    o.toast({ message: `Split ${nameOf(z)} in two.`, action: { label: "Undo", run: o.undo } });
+    o.pick([...done.cut, ...done.made]);
+    const first = targets.find((z) => z.id === done.cut[0])!;
+    o.toast({
+      message:
+        done.cut.length === 1
+          ? `Split ${nameOf(first)} in two.`
+          : `Split ${done.cut.length} zones in two.`,
+      action: { label: "Undo", run: o.undo },
+    });
     return true;
   }
 

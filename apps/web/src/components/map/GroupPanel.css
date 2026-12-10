@@ -164,3 +164,8 @@
 .zone-tools [aria-disabled="true"] {
   opacity: 0.55;
 }
+.zone-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}

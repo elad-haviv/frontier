@@ -90,7 +90,13 @@ export function MapHints({
         <Tip
           label={finish}
           keys={shortcutText("map.finish")}
-          {...(ready ? {} : { note: `A ${tool} needs at least ${FEWEST_POINTS[tool]} points` })}
+          note={
+            ready
+              ? hover
+                ? "Or double-click the last point · Esc to cancel"
+                : "Or tap the last point again"
+              : `A ${tool} needs at least ${FEWEST_POINTS[tool]} points`
+          }
         >
           <button
             type="button"
@@ -110,11 +116,11 @@ export function MapHints({
       <div className="map-hint map-options" role="toolbar" aria-label="Split options">
         <span className="map-options-caption">
           {hover
-            ? "Draw a line across the zone · Double-click or Enter to cut · Esc to stop"
-            : "Tap points across the zone, then Split."}
+            ? "Draw a line through the zones · Double-click or Enter to cut · Esc to stop"
+            : "Tap points across the zones, then Split."}
         </span>{" "}
         <Tip
-          label="Split the zone"
+          label="Split the zones"
           keys={shortcutText("map.finish")}
           {...(ready ? {} : { note: "Draw a line of two or more points first" })}
         >

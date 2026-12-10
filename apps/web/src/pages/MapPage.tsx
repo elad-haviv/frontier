@@ -19,6 +19,7 @@ import {
   Mountain,
   Layers as LayersIcon,
   Palette,
+  Scissors,
   Sparkles,
   Telescope,
 } from "lucide-react";
@@ -164,6 +165,7 @@ import {
 } from "../map/groups.ts";
 import { useZoneShapes, ZONE_OP_KEYS, ZONE_OPS } from "../map/useZoneShapes.ts";
 import { ZONE_OP_WORDS } from "../map/zoneShapes.ts";
+import { ZoneOpIcon } from "../components/map/ZoneOpIcon.tsx";
 import {
   kindCounts,
   kindWords,
@@ -543,9 +545,21 @@ export function MapPage() {
     pick: groups.pickItems,
     preview: pointer.showPreview,
   });
-  /** Cuts the selected zone along the line drawn, and goes back to Select. */
+  /**
+   * The zones a line may cut: the picked ones, or the selected one, else every zone drawn now in
+   * a layer that is not locked.
+   */
+  const splitTargets = (): string[] => {
+    if (groups.several.length > 0) return groups.several;
+    if (selected) return [selected];
+    const drawn = new Set(draw.shapes.current.map((s) => s.id));
+    return (file.mapRef.current?.features ?? [])
+      .filter((f) => f.kind === "zone" && drawn.has(f.id) && !locked.has(f.layer))
+      .map((f) => f.id);
+  };
+  /** Cuts the zones along the line drawn, and goes back to Select. */
   const finishSplit = () => {
-    if (selected && sketch.length >= 2) zoneShapes.split(selected, sketch as [number, number][]);
+    if (sketch.length >= 2) zoneShapes.split(splitTargets(), sketch as [number, number][]);
     setSketch([]);
     setTool("select");
   };
@@ -602,7 +616,7 @@ export function MapPage() {
     if (next !== "select" && next !== "find" && next !== "paths" && next !== "split") {
       setSelected(null);
     }
-    if (next !== "select") groups.clearPicks();
+    if (next !== "select" && next !== "split") groups.clearPicks();
     // Proposals not placed are only previews: they go with the tool.
     if (next !== "place") {
       place.setGhosts([]);
@@ -767,6 +781,13 @@ export function MapPage() {
         ? "Find paths needs a map image"
         : null
       : "Find paths needs a map image or a height map";
+  /** Split with a line cuts zones on flat maps and globes. */
+  const splitReason =
+    map?.space.kind !== "flat" && map?.space.kind !== "sphere"
+      ? "Split works on flat maps and globes"
+      : map.features.some((f) => f.kind === "zone")
+        ? null
+        : "Draw a zone first";
   /** Terrain is for flat maps, for now. */
   const canTerrain = map?.space.kind === "flat" && !schematicMap;
   /** Suggest biomes reads the terrain in use: a height map, or the guess from the picture. */
@@ -943,6 +964,7 @@ export function MapPage() {
       "path",
       "zone",
       "label",
+      ...(splitReason === null ? ["split" as const] : []),
       ...(schematicMap ? [] : ["measure" as const]),
       ...(found.ready ? ["place" as const] : []),
       ...(hasPicture ? ["find" as const] : []),
@@ -981,8 +1003,12 @@ export function MapPage() {
     selectAll: () => (tool === "select" ? groups.selectAll() : false),
     zoneOp: (op) => (tool === "select" && zoneShapes.offered ? zoneShapes.run(op) : false),
     split: () => {
+      if (splitReason !== null) return false;
+      // With a feature selected, it must be a zone that can change.
       const z = file.mapRef.current?.features.find((f) => f.id === selected);
-      if (tool !== "select" || z?.kind !== "zone" || selectedLocked) return false;
+      if (selected && (z?.kind !== "zone" || selectedLocked) && groups.several.length === 0) {
+        return false;
+      }
       chooseTool("split");
     },
     invert: () => (tool === "select" ? groups.invert() : false),
@@ -1740,11 +1766,18 @@ export function MapPage() {
                       onBlur={hide}
                       onClick={() => !why && zoneShapes.run(op)}
                     >
+                      <ZoneOpIcon op={op} />
                       {ZONE_OP_WORDS[op]}
                     </button>
                   </Tip>
                 );
               })}
+              <Tip label="Split with a line" keys={shortcutText("map.split")}>
+                <button type="button" className="quiet" onClick={() => chooseTool("split")}>
+                  <Scissors size={16} aria-hidden="true" />
+                  Split
+                </button>
+              </Tip>
             </fieldset>
           ) : null
         }
@@ -1906,6 +1939,7 @@ export function MapPage() {
           placeReason={found.ready ? null : "Needs an AI model and key"}
           findReason={hasPicture ? null : "Needs a map picture"}
           pathsReason={pathsReason}
+          splitReason={splitReason}
           biomesReason={biomesReason}
           waysOut={{
             onAddPicture: () => bar.show("layers"),
@@ -1920,6 +1954,9 @@ export function MapPage() {
           onRedo={redo}
           onKeys={openKeySheet}
           picking={groups.picking}
+          pickMode={groups.pickMode}
+          onPickMode={groups.setPickMode}
+          onSelectAll={() => groups.selectAll()}
           onPicking={(on) => {
             if (!on) return groups.clearPicks();
             chooseTool("select");

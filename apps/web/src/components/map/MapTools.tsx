@@ -12,7 +12,11 @@ import {
   Pentagon,
   Redo2,
   Route,
+  Lasso,
   Ruler,
+  SquareDashed,
+  SquareDashedMousePointer,
+  Scissors,
   Settings,
   Sparkles,
   Spline,
@@ -20,7 +24,7 @@ import {
   Undo2,
   WandSparkles,
 } from "lucide-react";
-import { forwardRef, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
 import { shortcutText } from "../../keys.ts";
 import type { Tool } from "../../map/tools.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -46,6 +50,13 @@ const DRAW: ToolInfo[] = [
   { tool: "zone", label: "Zone", icon: Pentagon, shortcut: "map.zone" },
   { tool: "label", label: "Label", icon: Type, shortcut: "map.label" },
 ];
+/** Split with a line (stage 55): a line drawn across zones cuts them in two. */
+const SPLIT: ToolInfo = {
+  tool: "split",
+  label: "Split with a line",
+  icon: Scissors,
+  shortcut: "map.split",
+};
 const MEASURE: ToolInfo = {
   tool: "measure",
   label: "Measure",
@@ -108,6 +119,7 @@ export function MapTools({
   findReason,
   pathsReason,
   biomesReason = null,
+  splitReason = null,
   waysOut = {},
   onTool,
   canUndo,
@@ -117,6 +129,9 @@ export function MapTools({
   onKeys,
   picking = false,
   onPicking,
+  pickMode = "click",
+  onPickMode,
+  onSelectAll,
 }: {
   tool: Tool;
   phone: boolean;
@@ -129,6 +144,8 @@ export function MapTools({
   pathsReason: string | null;
   /** Why Suggest biomes cannot be used, or null when it can. */
   biomesReason?: string | null;
+  /** Why Split with a line cannot be used, or null when it can. */
+  splitReason?: string | null;
   waysOut?: ToolWaysOut;
   onTool: (tool: Tool) => void;
   canUndo: boolean;
@@ -140,6 +157,10 @@ export function MapTools({
   /** "Select several": each tap on the map picks, to group or delete them (on a phone). */
   picking?: boolean;
   onPicking?: (on: boolean) => void;
+  /** How Select picks (stage 54): held down, the Select button lists the ways. */
+  pickMode?: PickMode;
+  onPickMode?: (mode: PickMode) => void;
+  onSelectAll?: () => void;
 }) {
   const reasons: Partial<Record<Tool, string | null>> = {
     find: findReason,
@@ -147,7 +168,7 @@ export function MapTools({
     place: placeReason,
     biomes: biomesReason,
   };
-  const toolButton = (t: ToolInfo, showLabel: boolean) => (
+  const toolButton = (t: ToolInfo, showLabel: boolean, why: string | null = null) => (
     <IconButton
       key={t.tool}
       label={t.label}
@@ -156,6 +177,7 @@ export function MapTools({
       showLabel={showLabel}
       tipSide={phone ? "top" : "right"}
       aria-pressed={tool === t.tool}
+      {...(why ? { disabled: true, disabledReason: why } : {})}
       onClick={() => onTool(t.tool)}
     />
   );
@@ -199,8 +221,11 @@ export function MapTools({
   const findActive = FIND.find((t) => t.tool === tool);
 
   if (phone) {
-    const moreActive = tool === "label" || tool === "measure" ? tool : (findActive?.tool ?? null);
-    const moreInfo = [...DRAW, MEASURE, ...FIND].find((t) => t.tool === moreActive);
+    const moreActive =
+      tool === "label" || tool === "measure" || tool === "split"
+        ? tool
+        : (findActive?.tool ?? null);
+    const moreInfo = [...DRAW, SPLIT, MEASURE, ...FIND].find((t) => t.tool === moreActive);
     return (
       <div className="map-tools is-phone" role="toolbar" aria-label="Map tools">
         {DRAW.filter((t) => t.tool !== "label").map((t) => toolButton(t, true))}
@@ -218,6 +243,7 @@ export function MapTools({
           }
         >
           {toolItem(DRAW[4]!, tool, onTool)}
+          {toolItem(SPLIT, tool, onTool, splitReason)}
           {!schematic && toolItem(MEASURE, tool, onTool)}
           <MenuItem icon={Redo2} disabled={!canRedo} onSelect={onRedo}>
             Redo
@@ -251,7 +277,25 @@ export function MapTools({
       aria-label="Map tools"
       aria-orientation="vertical"
     >
-      {DRAW.map((t) => toolButton(t, false))}
+      {DRAW.map((t) =>
+        t.tool === "select" && onPickMode ? (
+          <SelectButton
+            key="select"
+            info={t}
+            pressed={tool === "select"}
+            mode={pickMode}
+            onSelect={() => onTool("select")}
+            onMode={(m) => {
+              onTool("select");
+              onPickMode(m);
+            }}
+            onSelectAll={onSelectAll}
+          />
+        ) : (
+          toolButton(t, false)
+        ),
+      )}
+      {toolButton(SPLIT, false, splitReason)}
       {!schematic && (
         <>
           <span className="map-rail-rule" aria-hidden="true" />
@@ -324,11 +368,17 @@ function reasonText(why: string, name: string): string {
 export const isFindTool = (tool: Tool) => FIND_TOOLS.has(tool);
 
 /** One tool as an item of a list, marked when it is the one in use. */
-function toolItem(t: ToolInfo, tool: Tool, onTool: (tool: Tool) => void) {
+function toolItem(
+  t: ToolInfo,
+  tool: Tool,
+  onTool: (tool: Tool) => void,
+  why: string | null = null,
+) {
   return (
     <MenuItem
       key={t.tool}
       icon={t.icon}
+      disabled={why !== null}
       checked={tool === t.tool}
       keys={shortcutText(t.shortcut)}
       onSelect={() => onTool(t.tool)}
@@ -369,6 +419,123 @@ function ToolList({
   );
 }
 
+export type PickMode = "click" | "box" | "lasso";
+
+const PICK_MODES: [PickMode, string, string, LucideIcon][] = [
+  ["click", "Click", "Click picks one; Shift-drag draws a box", MousePointer2],
+  ["box", "Box", "Drag a box: what is inside is picked", SquareDashed],
+  ["lasso", "Lasso", "Drag a loop: what is inside is picked", Lasso],
+];
+
+/** How long the Select button is held down before its list of ways to pick opens. */
+const HOLD_MS = 350;
+
+/**
+ * The rail's Select button: a click picks the tool; held down (or right-clicked, or ArrowDown)
+ * it lists the ways Select picks, Click, Box and Lasso, as drawing programs do.
+ */
+function SelectButton({
+  info,
+  pressed,
+  mode,
+  onSelect,
+  onMode,
+  onSelectAll,
+}: {
+  info: ToolInfo;
+  pressed: boolean;
+  mode: PickMode;
+  onSelect: () => void;
+  onMode: (mode: PickMode) => void;
+  onSelectAll?: (() => void) | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<number | null>(null);
+  const held = useRef(false);
+  const stop = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return (
+    <Dropdown.Root open={open} onOpenChange={setOpen}>
+      <Dropdown.Trigger asChild>
+        <RailButton
+          label={info.label}
+          keys={shortcutText(info.shortcut)}
+          note="Hold for Box or Lasso"
+          aria-label={info.label}
+          icon={info.icon}
+          pressed={pressed}
+          more
+          // The list opens on a hold, not a press: a press picks the tool, as before.
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (e.button !== 0) return;
+            held.current = false;
+            stop();
+            timer.current = window.setTimeout(() => {
+              held.current = true;
+              setOpen(true);
+            }, HOLD_MS);
+          }}
+          onPointerUp={stop}
+          onPointerLeave={stop}
+          onClick={() => {
+            if (!held.current) onSelect();
+            held.current = false;
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onSelect();
+            }
+          }}
+        />
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          className="ui-menu map-tool-list"
+          side="right"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          aria-label="Pick by"
+        >
+          <MenuHeading>Pick by</MenuHeading>
+          {PICK_MODES.map(([m, label, about, icon]) => (
+            <MenuItem
+              key={m}
+              icon={icon}
+              checked={m === mode}
+              textValue={label}
+              onSelect={() => onMode(m)}
+            >
+              <span className="map-find-name">{label}</span>
+              <span className="map-find-about">{about}</span>
+            </MenuItem>
+          ))}
+          {onSelectAll && (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                icon={SquareDashedMousePointer}
+                keys={shortcutText("map.selectAll")}
+                onSelect={onSelectAll}
+              >
+                Select all
+              </MenuItem>
+            </>
+          )}
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}
+
 /** A rail button that opens a list: its icon, a small corner mark, and its name in a tooltip. */
 const RailButton = forwardRef<
   HTMLButtonElement,
@@ -378,11 +545,21 @@ const RailButton = forwardRef<
     pressed: boolean;
     showLabel?: boolean;
     more?: boolean;
+    keys?: string;
+    note?: string;
     "aria-label": string;
-  }
->(function RailButton({ label, icon, pressed, showLabel = false, more = false, ...rest }, ref) {
+  } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label">
+>(function RailButton(
+  { label, icon, pressed, showLabel = false, more = false, keys, note, ...rest },
+  ref,
+) {
   return (
-    <Tip label={label} side={showLabel ? "top" : "right"}>
+    <Tip
+      label={label}
+      side={showLabel ? "top" : "right"}
+      {...(keys ? { keys } : {})}
+      {...(note ? { note } : {})}
+    >
       <button
         {...rest}
         ref={ref}

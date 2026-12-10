@@ -5,6 +5,7 @@ import {
   clipLine,
   pickedShapes,
   splitZone,
+  splitZones,
   zoneOp,
   zoneOpReason,
   type ZoneResult,
@@ -289,5 +290,54 @@ describe("split with a line", () => {
         { newId, nameOf },
       ),
     ).toMatch(/cross/);
+  });
+
+  it("cuts every zone the line crosses, and leaves the others", () => {
+    const left = zone("left", square(0, 0, 20));
+    const right = zone("right", square(30, 0, 20));
+    const far = zone("far", square(0, 100, 20));
+    const m = mapOf([left, right, far]);
+    let n = 0;
+    const done = splitZones(
+      m,
+      [left, right, far] as never,
+      [
+        [-5, 10],
+        [55, 10],
+      ],
+      { newId: () => `piece${++n}`, nameOf },
+    );
+    if (typeof done === "string") throw new Error(done);
+    expect(done.cut).toEqual(["left", "right"]);
+    expect(done.made).toEqual(["piece1", "piece2"]);
+    expect(done.map.features.map((f) => f.id)).toEqual([
+      "left",
+      "piece1",
+      "right",
+      "piece2",
+      "far",
+    ]);
+    expect(
+      splitZones(
+        m,
+        [far] as never,
+        [
+          [0, 0],
+          [5, 5],
+        ],
+        { newId, nameOf },
+      ),
+    ).toMatch(/cross/);
+    expect(
+      splitZones(
+        m,
+        [left, far] as never,
+        [
+          [50, 50],
+          [60, 60],
+        ],
+        { newId, nameOf },
+      ),
+    ).toBe("Draw a line across a zone");
   });
 });

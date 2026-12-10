@@ -95,6 +95,25 @@ test("boxes, selects all, inverts, moves, nudges, duplicates and picks all like 
   const options = page.getByRole("toolbar", { name: "Select options" });
   await expect(options).toBeVisible();
 
+  // Held down, the rail's Select button lists the ways to pick; Lasso chosen there shows in the
+  // options bar. A plain click on it still just picks the tool.
+  const selectButton = page
+    .getByRole("toolbar", { name: "Map tools" })
+    .getByRole("button", { name: "Select", exact: true });
+  const box = (await selectButton.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByRole("menu", { name: "Select" })).toBeVisible();
+  await page.mouse.up();
+  await page.getByRole("menuitem", { name: /^Lasso/ }).click();
+  await expect(options.getByRole("button", { name: "Lasso" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await options.getByRole("button", { name: "Click" }).click();
+  await selectButton.click();
+  await expect(page.getByRole("menu", { name: "Select" })).toBeHidden();
+
   // Shift-drag on empty map boxes the two on the left; the panel counts them by kind.
   await page.keyboard.down("Shift");
   await drag(page, { x: -150, y: -90 }, { x: -40, y: -30 });
