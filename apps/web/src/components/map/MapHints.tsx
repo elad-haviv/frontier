@@ -110,11 +110,11 @@ export function MapHints({
       <div className="map-hint map-options" role="toolbar" aria-label="Split options">
         <span className="map-options-caption">
           {hover
-            ? "Draw a line across the zone · Double-click or Enter to cut · Esc to stop"
-            : "Tap points across the zone, then Split."}
+            ? "Draw a line through the zones · Double-click or Enter to cut · Esc to stop"
+            : "Tap points across the zones, then Split."}
         </span>{" "}
         <Tip
-          label="Split the zone"
+          label="Split the zones"
           keys={shortcutText("map.finish")}
           {...(ready ? {} : { note: "Draw a line of two or more points first" })}
         >

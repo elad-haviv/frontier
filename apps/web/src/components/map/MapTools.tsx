@@ -13,6 +13,7 @@ import {
   Redo2,
   Route,
   Ruler,
+  Scissors,
   Settings,
   Sparkles,
   Spline,
@@ -46,6 +47,13 @@ const DRAW: ToolInfo[] = [
   { tool: "zone", label: "Zone", icon: Pentagon, shortcut: "map.zone" },
   { tool: "label", label: "Label", icon: Type, shortcut: "map.label" },
 ];
+/** Split with a line (stage 55): a line drawn across zones cuts them in two. */
+const SPLIT: ToolInfo = {
+  tool: "split",
+  label: "Split zones",
+  icon: Scissors,
+  shortcut: "map.split",
+};
 const MEASURE: ToolInfo = {
   tool: "measure",
   label: "Measure",
@@ -108,6 +116,7 @@ export function MapTools({
   findReason,
   pathsReason,
   biomesReason = null,
+  splitReason = null,
   waysOut = {},
   onTool,
   canUndo,
@@ -129,6 +138,8 @@ export function MapTools({
   pathsReason: string | null;
   /** Why Suggest biomes cannot be used, or null when it can. */
   biomesReason?: string | null;
+  /** Why Split zones cannot be used, or null when it can. */
+  splitReason?: string | null;
   waysOut?: ToolWaysOut;
   onTool: (tool: Tool) => void;
   canUndo: boolean;
@@ -147,7 +158,7 @@ export function MapTools({
     place: placeReason,
     biomes: biomesReason,
   };
-  const toolButton = (t: ToolInfo, showLabel: boolean) => (
+  const toolButton = (t: ToolInfo, showLabel: boolean, why: string | null = null) => (
     <IconButton
       key={t.tool}
       label={t.label}
@@ -156,6 +167,7 @@ export function MapTools({
       showLabel={showLabel}
       tipSide={phone ? "top" : "right"}
       aria-pressed={tool === t.tool}
+      {...(why ? { disabled: true, disabledReason: why } : {})}
       onClick={() => onTool(t.tool)}
     />
   );
@@ -199,8 +211,11 @@ export function MapTools({
   const findActive = FIND.find((t) => t.tool === tool);
 
   if (phone) {
-    const moreActive = tool === "label" || tool === "measure" ? tool : (findActive?.tool ?? null);
-    const moreInfo = [...DRAW, MEASURE, ...FIND].find((t) => t.tool === moreActive);
+    const moreActive =
+      tool === "label" || tool === "measure" || tool === "split"
+        ? tool
+        : (findActive?.tool ?? null);
+    const moreInfo = [...DRAW, SPLIT, MEASURE, ...FIND].find((t) => t.tool === moreActive);
     return (
       <div className="map-tools is-phone" role="toolbar" aria-label="Map tools">
         {DRAW.filter((t) => t.tool !== "label").map((t) => toolButton(t, true))}
@@ -218,6 +233,7 @@ export function MapTools({
           }
         >
           {toolItem(DRAW[4]!, tool, onTool)}
+          {toolItem(SPLIT, tool, onTool, splitReason)}
           {!schematic && toolItem(MEASURE, tool, onTool)}
           <MenuItem icon={Redo2} disabled={!canRedo} onSelect={onRedo}>
             Redo
@@ -252,6 +268,7 @@ export function MapTools({
       aria-orientation="vertical"
     >
       {DRAW.map((t) => toolButton(t, false))}
+      {toolButton(SPLIT, false, splitReason)}
       {!schematic && (
         <>
           <span className="map-rail-rule" aria-hidden="true" />
@@ -324,11 +341,17 @@ function reasonText(why: string, name: string): string {
 export const isFindTool = (tool: Tool) => FIND_TOOLS.has(tool);
 
 /** One tool as an item of a list, marked when it is the one in use. */
-function toolItem(t: ToolInfo, tool: Tool, onTool: (tool: Tool) => void) {
+function toolItem(
+  t: ToolInfo,
+  tool: Tool,
+  onTool: (tool: Tool) => void,
+  why: string | null = null,
+) {
   return (
     <MenuItem
       key={t.tool}
       icon={t.icon}
+      disabled={why !== null}
       checked={tool === t.tool}
       keys={shortcutText(t.shortcut)}
       onSelect={() => onTool(t.tool)}

@@ -816,7 +816,7 @@ keys.register(
     id: "map.split",
     keys: ["k"],
     scope: "map",
-    label: "Split the selected zone with a line",
+    label: "Split zones with a line",
     when: "editing",
   },
   {
