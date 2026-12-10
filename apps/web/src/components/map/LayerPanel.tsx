@@ -1,16 +1,34 @@
-import { extentProblem, type MapFeature, type MapFile, wholeExtent } from "@frontier/schema";
+import {
+  extentProblem,
+  type MapFeature,
+  type MapFile,
+  type MapPaint,
+  wholeExtent,
+} from "@frontier/schema";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
-import { FileUp, Flame, ImagePlus, Paintbrush, X } from "lucide-react";
+import {
+  Blend,
+  CircleDot,
+  FileUp,
+  Flame,
+  ImagePlus,
+  PaintBucket,
+  Paintbrush,
+  Waves,
+  X,
+} from "lucide-react";
 import type { Names } from "../../map/useMapFile.ts";
 import { HeatFields } from "./HeatFields.tsx";
 import { HeatNew } from "./HeatNew.tsx";
-import { NEW_PAINT } from "../../map/paint.ts";
+import { NEW_PAINT, noiseDefaults, PATTERN_FAMILIES } from "../../map/paint.ts";
 import { LookFields, PaintFields } from "./PaintFields.tsx";
 import { newItemId } from "../../map/viewUrl.ts";
 import { MapImagePicker } from "../images/MapImagePicker.tsx";
 import { useRefresh } from "../Shell.tsx";
 import { useDialogs } from "../Dialogs.tsx";
+import { HoldMenu } from "../ui/HoldMenu.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
+import { MenuHeading, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import { type GroupTreeProps, LayerTree } from "./LayerTree.tsx";
 
 const EXTENT_LABELS = {
@@ -141,12 +159,15 @@ export function LayerPanel({
   const [look, setLook] = useState<string | null>(null);
   /** The New heat map sheet is open (stage 57). */
   const [newHeat, setNewHeat] = useState(false);
-  /** Adds paint over the whole map, in the current layer, and opens its look (stage 56). */
-  const onAddPaint = () => {
+  /**
+   * Adds paint over the whole map, in the current layer, and opens its look (stage 56): a warm
+   * wash, or the kind chosen from the Paint button's list.
+   */
+  const onAddPaint = (kind: MapPaint = NEW_PAINT, base = "Paint") => {
     const layer = map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id;
     const names = new Set(map.images.map((i) => i.name));
-    let name = "Paint";
-    for (let n = 2; names.has(name); n++) name = `Paint ${n}`;
+    let name = base;
+    for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
     const paint = {
       id: newItemId(),
       name,
@@ -154,7 +175,7 @@ export function LayerPanel({
       extent: wholeExtent(map.space),
       visible: true,
       layer,
-      paint: NEW_PAINT,
+      paint: kind,
       blend: "multiply" as const,
     };
     onChange({ ...map, images: [...map.images, paint] });
@@ -364,13 +385,20 @@ export function LayerPanel({
             tipSide="top"
             onClick={() => setPicking(true)}
           />
-          <IconButton
-            label="Add paint…"
-            icon={Paintbrush}
-            size="sm"
-            tipSide="top"
-            onClick={onAddPaint}
-          />
+          <HoldMenu
+            side="top"
+            align="center"
+            onPress={() => onAddPaint()}
+            items={<PaintKinds onPick={onAddPaint} />}
+          >
+            <IconButton
+              label="Add paint…"
+              icon={Paintbrush}
+              size="sm"
+              tipSide="top"
+              note="Hold for a gradient or noise"
+            />
+          </HoldMenu>
           {map.space.kind !== "stars" && map.space.kind !== "system" && (
             <IconButton
               label="Add a heat map…"
@@ -439,5 +467,48 @@ export function TurnFields({
         />
       </label>
     </div>
+  );
+}
+
+/** The kinds of paint, in the Paint button's list: a colour, two gradients, and each noise. */
+function PaintKinds({ onPick }: { onPick: (paint: MapPaint, name: string) => void }) {
+  const from = NEW_PAINT.kind === "colour" ? NEW_PAINT.colour : "#c9a26b";
+  const stops = [
+    { at: 0, colour: from },
+    { at: 1, colour: "#ffffff" },
+  ];
+  const seed = () => Math.floor(Math.random() * 1_000_000);
+  return (
+    <>
+      <MenuHeading>Add paint</MenuHeading>
+      <MenuItem icon={PaintBucket} onSelect={() => onPick(NEW_PAINT, "Colour")}>
+        Solid colour
+      </MenuItem>
+      <MenuItem
+        icon={Blend}
+        onSelect={() => onPick({ kind: "gradient", shape: "linear", angle: 0, stops }, "Gradient")}
+      >
+        Linear gradient
+      </MenuItem>
+      <MenuItem
+        icon={CircleDot}
+        onSelect={() => onPick({ kind: "gradient", shape: "radial", stops }, "Gradient")}
+      >
+        Radial gradient
+      </MenuItem>
+      <MenuSeparator />
+      <MenuHeading>Noise</MenuHeading>
+      {PATTERN_FAMILIES.flatMap(({ patterns }) => patterns).map(([pattern, words]) => (
+        <MenuItem
+          key={pattern}
+          icon={Waves}
+          onSelect={() =>
+            onPick({ ...noiseDefaults(pattern, seed()), colours: ["#ffffff", from] }, words)
+          }
+        >
+          {words}
+        </MenuItem>
+      ))}
+    </>
   );
 }

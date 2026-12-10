@@ -24,10 +24,11 @@ import {
   Undo2,
   WandSparkles,
 } from "lucide-react";
-import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import { shortcutText } from "../../keys.ts";
 import type { Tool } from "../../map/tools.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { HoldMenu } from "../ui/HoldMenu.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { MenuHeading, MenuItem, MenuLink, MenuSeparator } from "../ui/Menu.tsx";
 import { Tip } from "../ui/Tip.tsx";
@@ -427,9 +428,6 @@ const PICK_MODES: [PickMode, string, string, LucideIcon][] = [
   ["lasso", "Lasso", "Drag a loop: what is inside is picked", Lasso],
 ];
 
-/** How long the Select button is held down before its list of ways to pick opens. */
-const HOLD_MS = 350;
-
 /**
  * The rail's Select button: a click picks the tool; held down (or right-clicked, or ArrowDown)
  * it lists the ways Select picks, Click, Box and Lasso, as drawing programs do.
@@ -449,62 +447,11 @@ function SelectButton({
   onMode: (mode: PickMode) => void;
   onSelectAll?: (() => void) | undefined;
 }) {
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number | null>(null);
-  const held = useRef(false);
-  const stop = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
   return (
-    <Dropdown.Root open={open} onOpenChange={setOpen}>
-      <Dropdown.Trigger asChild>
-        <RailButton
-          label={info.label}
-          keys={shortcutText(info.shortcut)}
-          note="Hold for Box or Lasso"
-          aria-label={info.label}
-          icon={info.icon}
-          pressed={pressed}
-          more
-          // The list opens on a hold, not a press: a press picks the tool, as before.
-          onPointerDown={(e) => {
-            e.preventDefault();
-            if (e.button !== 0) return;
-            held.current = false;
-            stop();
-            timer.current = window.setTimeout(() => {
-              held.current = true;
-              setOpen(true);
-            }, HOLD_MS);
-          }}
-          onPointerUp={stop}
-          onPointerLeave={stop}
-          onClick={() => {
-            if (!held.current) onSelect();
-            held.current = false;
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onSelect();
-            }
-          }}
-        />
-      </Dropdown.Trigger>
-      <Dropdown.Portal>
-        <Dropdown.Content
-          className="ui-menu map-tool-list"
-          side="right"
-          align="start"
-          sideOffset={8}
-          collisionPadding={8}
-          aria-label="Pick by"
-        >
+    <HoldMenu
+      onPress={onSelect}
+      items={
+        <>
           <MenuHeading>Pick by</MenuHeading>
           {PICK_MODES.map(([m, label, about, icon]) => (
             <MenuItem
@@ -530,9 +477,19 @@ function SelectButton({
               </MenuItem>
             </>
           )}
-        </Dropdown.Content>
-      </Dropdown.Portal>
-    </Dropdown.Root>
+        </>
+      }
+    >
+      <IconButton
+        label={info.label}
+        icon={info.icon}
+        shortcut={info.shortcut}
+        note="Hold for Box or Lasso"
+        tipSide="right"
+        className="has-more"
+        aria-pressed={pressed}
+      />
+    </HoldMenu>
   );
 }
 
