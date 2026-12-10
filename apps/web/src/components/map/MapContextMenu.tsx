@@ -17,10 +17,13 @@ import {
   Telescope,
   Trash2,
   X,
+  Copy,
+  SquareDashedMousePointer,
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { shortcutText } from "../../keys.ts";
 import type { MenuTarget } from "../../map/gesture.ts";
+import type { LikeHow } from "../../map/pickMany.ts";
 import { styleOf, stylesFor } from "../../map/mapStyles.ts";
 import {
   ContextMenu,
@@ -70,7 +73,20 @@ export interface MapMenu {
   startZone: () => void;
   /** Starts a new path on this one, where it was right-clicked: a branch, joined at its start. */
   branch: (feature: MapFeature) => void;
+  /** The ways "Select all like this" offers for the feature (stage 54). */
+  likeWays: LikeHow[];
+  selectLike: (feature: MapFeature, how: LikeHow) => void;
+  duplicate: (feature: MapFeature) => void;
+  selectAll: () => void;
 }
+
+/** The words of each way of "Select all like this". */
+const LIKE_WORDS: Record<LikeHow, string> = {
+  kind: "Same kind",
+  layer: "Same layer",
+  style: "Same style",
+  type: "Same type",
+};
 
 /** The items for what was right-clicked: a feature, a corner of the selected one, or nothing. */
 function Items({ menu }: { menu: MapMenu }) {
@@ -181,6 +197,20 @@ function Items({ menu }: { menu: MapMenu }) {
             })}
           </ContextMenuSub>
         )}
+        <ContextMenuSub label="Select all like this" icon={SquareDashedMousePointer}>
+          {menu.likeWays.map((how) => (
+            <ContextMenuItem key={how} onSelect={() => menu.selectLike(feature, how)}>
+              {LIKE_WORDS[how]}
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSub>
+        <ContextMenuItem
+          icon={Copy}
+          keys={shortcutText("map.duplicate")}
+          onSelect={() => menu.duplicate(feature)}
+        >
+          Duplicate
+        </ContextMenuItem>
         <ContextMenuSub label="Move to layer" icon={Layers}>
           {menu.map.layers.map((layer) => (
             <ContextMenuItem
@@ -232,6 +262,14 @@ function Items({ menu }: { menu: MapMenu }) {
         </ContextMenuItem>
         <ContextMenuItem icon={Pentagon} onSelect={menu.startZone}>
           Start a zone here
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          icon={SquareDashedMousePointer}
+          keys={shortcutText("map.selectAll")}
+          onSelect={menu.selectAll}
+        >
+          Select all
         </ContextMenuItem>
       </>
     );

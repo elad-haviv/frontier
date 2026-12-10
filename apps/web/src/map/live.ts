@@ -21,6 +21,41 @@ export interface LiveInput {
   band?: { line: Point[][]; closing: Point[][] } | null;
   /** Where the point being placed snaps to: a corner (a diamond) or an edge (a ring). */
   snap?: { screen: Point; kind: "corner" | "edge" } | null;
+  /** The box or loop being drawn to pick by (stage 54): a box's two corners, or a loop's points. */
+  marquee?: { shape: "box" | "lasso"; points: Point[] } | null;
+}
+
+/** The box or loop that picks: a dashed edge in the selection's colour, faintly filled. */
+function drawMarquee(ctx: CanvasRenderingContext2D, m: NonNullable<LiveInput["marquee"]>): void {
+  const ring =
+    m.shape === "box" && m.points.length === 2
+      ? (() => {
+          const [[x0, y0], [x1, y1]] = m.points as [Point, Point];
+          return [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
+          ] as Point[];
+        })()
+      : m.points;
+  if (ring.length < 2) return;
+  trace(ctx, ring);
+  ctx.closePath();
+  const colour = selectColour();
+  ctx.save();
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = colour;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = PAPER;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** The mark of a snap, in the selection's colour so it reads over any picture. */
@@ -84,6 +119,7 @@ export function drawLive(ctx: CanvasRenderingContext2D, input: LiveInput): void 
     drawBand(ctx, input.band.line, 0.85);
   }
   if (input.snap) drawSnap(ctx, input.snap);
+  if (input.marquee) drawMarquee(ctx, input.marquee);
   if (input.shapes.length === 0 && !input.corner) return;
   const colour = selectColour();
   ctx.globalAlpha = 0.5;

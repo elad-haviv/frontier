@@ -768,6 +768,36 @@ keys.register(
     when: "editing",
   },
   { id: "map.ungroup", keys: ["Shift-Mod-g"], scope: "map", label: "Ungroup", when: "editing" },
+  // Stage 54: picking many.
+  {
+    id: "map.selectAll",
+    keys: ["Mod-a"],
+    scope: "map",
+    label: "Pick everything in the shown, unlocked layers",
+    when: "editing",
+  },
+  {
+    id: "map.invert",
+    keys: ["Shift-Mod-i"],
+    scope: "map",
+    label: "Invert the pick",
+    when: "editing",
+  },
+  {
+    id: "map.duplicate",
+    keys: ["Mod-d"],
+    scope: "map",
+    label: "Duplicate what is picked",
+    when: "editing",
+  },
+  {
+    id: "map.nudge",
+    keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+    scope: "map",
+    label: "Nudge what is picked a pixel (with Shift, ten)",
+    when: "editing",
+    handledBy: "the map, while several are picked",
+  },
   {
     id: "map.enter",
     keys: ["Enter"],

@@ -67,6 +67,17 @@ export interface MapKeys {
   ungroup?: () => boolean | void;
   /** Goes inside the selected group, to its first member; false when no group is selected. */
   enter?: () => boolean | void;
+  /** Picks everything that can be picked (stage 54); false when it cannot. */
+  selectAll?: () => boolean | void;
+  /** Inverts the pick (stage 54). */
+  invert?: () => boolean | void;
+  /** Duplicates what is picked (stage 54). */
+  duplicate?: () => boolean | void;
+  /**
+   * Moves what is picked by pixels on the screen (stage 54): the arrows do this rather than pan
+   * while several are picked. False when nothing can move.
+   */
+  nudge?: (dx: number, dy: number) => boolean | void;
   /** Turn is on (stage 51): Esc ends it. */
   turning?: boolean;
   stopTurning?: () => void;
@@ -169,6 +180,11 @@ export function useMapKeys(k: MapKeys) {
   useShortcut("map.group", () => (editing && free() && k.group ? k.group() : false));
   useShortcut("map.ungroup", () => (editing && free() && k.ungroup ? k.ungroup() : false));
   useShortcut("map.enter", () => (editing && free() && !k.drawing && k.enter ? k.enter() : false));
+  useShortcut("map.selectAll", () => (editing && free() && k.selectAll ? k.selectAll() : false));
+  useShortcut("map.invert", () => (editing && free() && k.invert ? k.invert() : false));
+  useShortcut("map.duplicate", () =>
+    editing && free() && !k.drawing && k.duplicate ? k.duplicate() : false,
+  );
   useShortcut("map.curve", () => (editing ? k.toggleCurve() : false));
   useShortcut("map.cancel", () => cancelStep(k));
   useShortcut("map.zoomIn", () => k.zoom(1.6));
@@ -177,6 +193,13 @@ export function useMapKeys(k: MapKeys) {
   const pan = (by: number) => () => {
     const way = ARROWS[lastKey.current];
     if (!way || !free()) return false;
+    // While several are picked, the arrows nudge them instead (stage 54).
+    if (
+      editing &&
+      k.nudge &&
+      k.nudge(-way[0] * (by === PAN_STEP ? 1 : 10), -way[1] * (by === PAN_STEP ? 1 : 10)) !== false
+    )
+      return;
     k.pan(way[0] * by, way[1] * by);
   };
   useShortcut("map.pan", pan(PAN_STEP));

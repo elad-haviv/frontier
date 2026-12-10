@@ -32,6 +32,7 @@ import {
   Pencil,
   Pentagon,
   Plus,
+  SquareDashedMousePointer,
   Settings2,
   Shapes,
   Spline,
@@ -133,12 +134,14 @@ export interface LayerTreeProps {
   onRemoveImage?: (id: string) => void;
   /** Makes an image cover the whole map. */
   onFitImage?: (id: string) => void;
+  /** Picks everything in a layer on the map (stage 54). */
+  onSelectLayer?: (layer: string) => void;
 }
 
 /** What the Layers tab passes on to the tree for groups. */
 export type GroupTreeProps = Pick<
   LayerTreeProps,
-  "groupTitle" | "onPickSeveral" | "onGroup" | "onUngroup" | "onDeleteGroup"
+  "groupTitle" | "onPickSeveral" | "onGroup" | "onUngroup" | "onDeleteGroup" | "onSelectLayer"
 >;
 
 /** One action of a layer's menus, shown both in its right-click menu and its "⋯" menu. */
@@ -270,6 +273,17 @@ export function LayerTree(props: LayerTreeProps) {
     const lockedHere = layer.locked === true;
     const last = map.layers.length === 1;
     return [
+      ...(props.onSelectLayer
+        ? [
+            {
+              label: "Select everything in this layer",
+              icon: SquareDashedMousePointer,
+              run: () => props.onSelectLayer!(layer.id),
+              disabled: lockedHere,
+              reason: "It is locked",
+            },
+          ]
+        : []),
       { label: "Add a sublayer", icon: Plus, run: () => newLayer(layer.id) },
       { label: "Rename", icon: Pencil, keys: "F2", run: () => setRenaming(layer.id) },
       {

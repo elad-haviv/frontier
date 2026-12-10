@@ -24,6 +24,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   type Effect,
   type GestureContext,
+  type MarqueeShape,
   type GestureEvent,
   type GestureState,
   IDLE,
@@ -36,6 +37,8 @@ import {
   type Target,
 } from "./gesture.ts";
 import { drawLive, type LiveInput } from "./live.ts";
+import { boxRing, pickInside } from "./marquee.ts";
+import type { PickHow } from "./pickMany.ts";
 import { screenLines } from "./overlay.ts";
 import { type MapTime, type Resolved, writeShape } from "./time.ts";
 import {
@@ -113,8 +116,11 @@ export function usePointer(p: {
   find?: RefObject<FindPointer | null>;
   /** Changes the whole map: a group moved by a drag, as one step with `beginStep`. */
   change: (next: MapFile, remember?: boolean) => void;
-  /** The selected group, when one is selected and can be changed on the map. */
-  group: { id: string; members: ReadonlySet<string> } | null;
+  /**
+   * The selected group, when one is selected and can be changed on the map; or everything picked
+   * (stage 54), whose groups are `picked`: a drag on any of it moves it all.
+   */
+  group: { id: string; members: ReadonlySet<string>; picked?: ReadonlySet<string> } | null;
   /**
    * What a tap on a feature (or a group's name), or on nothing, selects: the page decides, by the
    * groups and by whether Shift or Ctrl/⌘ was held to pick several.
@@ -132,6 +138,13 @@ export function usePointer(p: {
   tapImage?: (position: Position | null) => boolean;
   /** Turn is on (stage 51): a drag on the map turns the globe beneath a projection. */
   turning?: boolean;
+  /** How the Select tool picks (stage 54): a click, or a drag drawing a box or a loop. */
+  pickMode?: "click" | MarqueeShape;
+  /**
+   * A box or loop let go (stage 54): the features inside it (or with Alt, touching it), and
+   * whether they replace what is picked, add to it (Shift) or are taken from it (Ctrl/⌘-Shift).
+   */
+  pickArea?: (found: string[], how: PickHow, shape: MarqueeShape) => void;
 }) {
   /** Alt held with the last pointer event: points go exactly where they are put. */
   const altHeld = useRef(false);
@@ -142,9 +155,15 @@ export function usePointer(p: {
     group: string;
     pieces: { resolved: Resolved; points: Position[] }[];
     at: Position | null;
+    /** Names of picked groups placed by hand, which move with them (stage 54). */
+    names: { group: string; at: Position }[];
   } | null>(null);
   /** Shift held with the last pointer event: Find areas adds whatever its mode. */
   const shiftHeld = useRef(false);
+  /** Ctrl or ⌘ held with the last pointer event: with Shift, a box takes away (stage 54). */
+  const modHeld = useRef(false);
+  /** The box or loop being drawn to pick by, on the live canvas. */
+  const marquee = useRef<NonNullable<LiveInput["marquee"]> | null>(null);
   /** Where the point being placed or dragged snaps to now, marked on the live canvas. */
   const snapMark = useRef<Snapped | null>(null);
   const { size, editing, tool, selected, focusing } = p;
@@ -275,6 +294,7 @@ export function usePointer(p: {
       corner,
       band: bandFor(bandAt.current),
       snap: snapMark.current,
+      marquee: marquee.current,
     });
   }
   function litShapes() {
@@ -444,6 +464,29 @@ export function usePointer(p: {
       case "box":
         setBox(effect.rect);
         return;
+      case "marquee":
+        marquee.current = effect.points
+          ? { shape: effect.shape, points: effect.points.map((q) => [q.x, q.y]) }
+          : null;
+        paintLive();
+        return;
+      case "marqueeDone": {
+        const ring =
+          effect.shape === "box"
+            ? boxRing(effect.points[0]!, effect.points[effect.points.length - 1]!)
+            : effect.points.map((q): [number, number] => [q.x, q.y]);
+        const now = p.mapRef.current;
+        const ids = new Set(now?.features.map((f) => f.id));
+        const found = pickInside(
+          p.shapes.current.filter((s) => ids.has(s.id)),
+          ring,
+          altHeld.current,
+        );
+        const how: PickHow =
+          shiftHeld.current && modHeld.current ? "remove" : shiftHeld.current ? "add" : "replace";
+        p.pickArea?.(found, how, effect.shape);
+        return;
+      }
       case "focus":
         if (!state) return;
         p.setView(focusOn(state, size.width, size.height, effect.rect));
@@ -558,8 +601,11 @@ export function usePointer(p: {
     if (groupStart.current?.group !== id) {
       groupStart.current = {
         group: id,
+        // The selected group's members, or everything picked (stage 54).
         pieces: p.resolvedRef.current
-          .filter((r) => r.feature.group === id)
+          .filter((r) =>
+            p.group?.id === id ? p.group.members.has(r.feature.id) : r.feature.group === id,
+          )
           .map((r) => ({
             resolved: r,
             points: isLined(r.feature)
@@ -569,6 +615,9 @@ export function usePointer(p: {
                 : [r.feature.at],
           })),
         at: now.groups?.find((g) => g.id === id)?.at ?? null,
+        names: (now.groups ?? [])
+          .filter((g) => g.id !== id && g.at && p.group?.id === id && p.group.picked?.has(g.id))
+          .map((g) => ({ group: g.id, at: g.at! })),
       };
     }
     const start = groupStart.current;
@@ -580,21 +629,53 @@ export function usePointer(p: {
       const shape = isLined(resolved.feature) ? { points: to2 } : { at: to2[0]! };
       moved.set(feature.id, writeShape(feature, resolved.shape, shape));
     }
-    const at = start.at ? moveBy(s, [start.at], from, to)[0]! : null;
+    // Names placed by hand move with their groups.
+    const names = new Map(start.names.map((n) => [n.group, moveBy(s, [n.at], from, to)[0]!]));
+    if (start.at) names.set(id, moveBy(s, [start.at], from, to)[0]!);
     p.change(
       {
         ...now,
         features: now.features.map((f) => moved.get(f.id) ?? f),
-        ...(at && now.groups
-          ? { groups: now.groups.map((g) => (g.id === id ? { ...g, at } : g)) }
+        ...(names.size > 0 && now.groups
+          ? {
+              groups: now.groups.map((g) => (names.has(g.id) ? { ...g, at: names.get(g.id)! } : g)),
+            }
           : {}),
       },
       false,
     );
   }
 
+  /**
+   * Moves what is picked by some pixels on the screen (the arrow keys, stage 54): one step to
+   * undo. False when nothing picked can move.
+   */
+  function nudge(dx: number, dy: number): boolean {
+    const view = viewNow();
+    const now = p.mapRef.current;
+    const g = p.group;
+    if (!view || !now || !g) return false;
+    const from = view.unproject(size.width / 2, size.height / 2);
+    const to = view.unproject(size.width / 2 + dx, size.height / 2 + dy);
+    if (!from || !to) return false;
+    groupStart.current = null;
+    p.beginStep();
+    moveGroup(now, g.id, from, to);
+    groupStart.current = null;
+    return true;
+  }
+
   const context = (): GestureContext => ({
     focusing,
+    // Picking by area: in Box or Lasso, any drag on nothing; in Click, a drag with Shift.
+    marquee:
+      editing && tool === "select" && !focusing
+        ? p.pickMode && p.pickMode !== "click"
+          ? p.pickMode
+          : shiftHeld.current
+            ? "box"
+            : null
+        : null,
     canTwist: p.viewRef.current?.kind === "projected",
     spaceHeld: spaceHeld.current,
     placing: editing ? tool !== "select" : p.exploring,
@@ -635,6 +716,7 @@ export function usePointer(p: {
     altHeld.current = e.altKey;
     if (type === "down") addHeld.current = e.shiftKey || e.ctrlKey || e.metaKey;
     shiftHeld.current = e.shiftKey;
+    modHeld.current = e.ctrlKey || e.metaKey;
     const event: GestureEvent = {
       type,
       id: e.pointerId,
@@ -693,6 +775,7 @@ export function usePointer(p: {
     hovered,
     endHover,
     lightUp,
+    nudge,
     /** What lies under a point of the canvas, as a press there would find it. */
     pickAt: (at: Point) => context().pick(at, "mouse"),
     handlers: {

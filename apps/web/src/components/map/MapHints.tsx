@@ -199,3 +199,66 @@ export function FocusBox({
     </>
   );
 }
+
+/**
+ * The Select tool's options (stage 54): pick by a click (a tap), a box or a free-hand loop, and
+ * Select all. In Click, Shift-drag still draws a box.
+ */
+export function PickOptions({
+  mode,
+  onMode,
+  onSelectAll,
+  touch,
+}: {
+  mode: "click" | "box" | "lasso";
+  onMode: (mode: "click" | "box" | "lasso") => void;
+  onSelectAll: () => void;
+  /** On a touch screen: "Tap" rather than "Click", and one finger draws while two pan. */
+  touch: boolean;
+}) {
+  const modes = [
+    [
+      "click",
+      touch ? "Tap" : "Click",
+      touch ? "Tap each one to pick it" : "Click to pick; Shift-drag draws a box",
+    ],
+    [
+      "box",
+      "Box",
+      touch
+        ? "One finger draws a box; two fingers move the map"
+        : "Drag a box: what is inside is picked. Alt: what it touches",
+    ],
+    [
+      "lasso",
+      "Lasso",
+      touch
+        ? "One finger draws a loop; two fingers move the map"
+        : "Drag a loop: what is inside is picked",
+    ],
+  ] as const;
+  return (
+    <div className="map-hint map-options pick-options" role="toolbar" aria-label="Select options">
+      <span className="map-options-caption">Pick by</span>{" "}
+      <span className="map-curve" role="group" aria-label="Pick by">
+        {modes.map(([m, label, tip]) => (
+          <Tip key={m} label={tip}>
+            <button
+              type="button"
+              className={mode === m ? "is-on" : ""}
+              aria-pressed={mode === m}
+              onClick={() => onMode(m)}
+            >
+              {label}
+            </button>
+          </Tip>
+        ))}
+      </span>{" "}
+      <Tip label="Select all" keys={shortcutText("map.selectAll")}>
+        <button type="button" className="quiet" onClick={onSelectAll}>
+          Select all
+        </button>
+      </Tip>
+    </div>
+  );
+}

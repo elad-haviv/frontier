@@ -483,13 +483,67 @@ export function MemberFields({
 }
 
 /** Several picked, in the side bar: the list, Group or Add to, and Delete. */
+/** What the panel for many offers that all the picked share (stage 54); null where none has it. */
+export interface ManyShared {
+  layer: string | "mixed" | null;
+  pathStyle: string | "mixed" | null;
+  zoneStyle: string | "mixed" | null;
+  nameOnMap: boolean | "mixed" | null;
+  color: string | "mixed" | null;
+  size: number | "mixed" | null;
+}
+
+/** A select that says "Mixed" while the picked differ, and sets them all once a value is chosen. */
+function ManySelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string | "mixed";
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="field many-field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {value === "mixed" && (
+          <option value="mixed" disabled>
+            Mixed
+          </option>
+        )}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Several picked while editing (stage 54): how many of each kind (a chip keeps only that kind,
+ * its ✕ leaves it out), what all of them share (Mixed where they differ), and what can be done
+ * to all of them at once.
+ */
 export function SeveralPanel({
   items,
   map,
   label,
+  counts,
+  kindWords,
+  shared,
+  styles,
   groupReason,
   addTo,
   moveNote,
+  onOnly,
+  onSet,
+  onHide,
+  onDuplicate,
   onGroup,
   onDelete,
   onClear,
@@ -497,11 +551,28 @@ export function SeveralPanel({
   items: string[];
   map: MapFile;
   label: (id: string) => string;
+  /** How many of each kind are picked. */
+  counts: [string, number][];
+  kindWords: (kind: string, count: number) => string;
+  shared: ManyShared;
+  styles: readonly MapStyle[];
   groupReason: string | null;
   /** The name of the group among them, which the rest would join. */
   addTo: string | null;
   /** Which of them grouping moves into another layer, in words, or null. */
   moveNote: string | null;
+  /** Keeps only one kind, or leaves it out. */
+  onOnly: (kind: string, keep: boolean) => void;
+  onSet: (change: {
+    layer?: string;
+    pathStyle?: string | null;
+    zoneStyle?: string | null;
+    nameOnMap?: boolean;
+    color?: string;
+    size?: number;
+  }) => void;
+  onHide: () => void;
+  onDuplicate: () => void;
   onGroup: () => void;
   onDelete: () => void;
   onClear: () => void;
@@ -511,19 +582,110 @@ export function SeveralPanel({
       map.groups?.find((g) => g.id === id)?.layer ?? map.features.find((f) => f.id === id)?.layer;
     return map.layers.find((l) => l.id === layer)?.name ?? "";
   };
+  const styleList = (kind: "path" | "zone") => [
+    { value: "", label: "None" },
+    ...styles.filter((st) => st.for === kind).map((st) => ({ value: st.id, label: st.name })),
+  ];
   return (
     <aside className="feature-card several-panel" aria-label="Several picked">
       <button type="button" className="plain card-close" aria-label="Close" onClick={onClear}>
         ✕
       </button>
-      <ul className="group-members">
-        {items.map((id) => (
-          <li key={id}>
-            <span>{label(id)}</span>
-            <em className="muted">{layerName(id)}</em>
-          </li>
-        ))}
-      </ul>
+      {counts.length > 0 && (
+        <p className="pick-chips" role="group" aria-label="Picked by kind">
+          {counts.map(([kind, n]) => (
+            <span key={kind} className="pick-chip">
+              <button
+                type="button"
+                className="plain"
+                title={`Keep only the ${kindWords(kind, 2).replace(/^2 /, "")}`}
+                onClick={() => onOnly(kind, true)}
+              >
+                {kindWords(kind, n)}
+              </button>
+              <IconButton
+                label={`Leave out the ${kindWords(kind, 2).replace(/^2 /, "")}`}
+                icon={X}
+                size="sm"
+                className="plain"
+                onClick={() => onOnly(kind, false)}
+              />
+            </span>
+          ))}
+        </p>
+      )}
+      {shared.layer !== null && (
+        <ManySelect
+          label="Layer"
+          value={shared.layer}
+          options={map.layers.map((l) => ({ value: l.id, label: l.name }))}
+          onChange={(layer) => onSet({ layer })}
+        />
+      )}
+      {shared.pathStyle !== null && (
+        <ManySelect
+          label="Path style"
+          value={shared.pathStyle}
+          options={styleList("path")}
+          onChange={(v) => onSet({ pathStyle: v || null })}
+        />
+      )}
+      {shared.zoneStyle !== null && (
+        <ManySelect
+          label="Zone style"
+          value={shared.zoneStyle}
+          options={styleList("zone")}
+          onChange={(v) => onSet({ zoneStyle: v || null })}
+        />
+      )}
+      {shared.nameOnMap !== null && (
+        <ManySelect
+          label="Names on the map"
+          value={shared.nameOnMap === "mixed" ? "mixed" : shared.nameOnMap ? "shown" : "hidden"}
+          options={[
+            { value: "shown", label: "Shown" },
+            { value: "hidden", label: "Hidden" },
+          ]}
+          onChange={(v) => onSet({ nameOnMap: v === "shown" })}
+        />
+      )}
+      {shared.color !== null && (
+        <label className="field many-field">
+          <span>Label colour {shared.color === "mixed" && <em className="muted">Mixed</em>}</span>
+          <input
+            type="color"
+            value={shared.color === "mixed" ? "#2a2420" : shared.color}
+            onChange={(e) => onSet({ color: e.target.value })}
+          />
+        </label>
+      )}
+      {shared.size !== null && (
+        <label className="field many-field">
+          <span>Label size</span>
+          <input
+            type="number"
+            min={6}
+            max={160}
+            placeholder={shared.size === "mixed" ? "Mixed" : undefined}
+            value={shared.size === "mixed" ? "" : shared.size}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (e.target.value && n >= 6 && n <= 160) onSet({ size: n });
+            }}
+          />
+        </label>
+      )}
+      <details className="several-list">
+        <summary>{items.length} picked</summary>
+        <ul className="group-members">
+          {items.map((id) => (
+            <li key={id}>
+              <span>{label(id)}</span>
+              <em className="muted">{layerName(id)}</em>
+            </li>
+          ))}
+        </ul>
+      </details>
       {moveNote && <p className="muted group-note">{moveNote}</p>}
       <p className="change-actions">
         <Tip
@@ -540,6 +702,14 @@ export function SeveralPanel({
             {addTo ? `Add to ${addTo}` : "Group"}
           </button>
         </Tip>
+        <Tip label="Duplicate" keys={shortcutText("map.duplicate")}>
+          <button type="button" className="quiet" onClick={onDuplicate}>
+            Duplicate
+          </button>
+        </Tip>
+        <button type="button" className="quiet" onClick={onHide}>
+          Hide
+        </button>
         <button type="button" className="plain danger" onClick={onDelete}>
           Delete {items.length}
         </button>
@@ -553,19 +723,33 @@ export function PickStrip({
   count,
   canGroup,
   addTo,
+  note,
   onCancel,
   onGroup,
 }: {
   count: number;
   canGroup: boolean;
   addTo: string | null;
+  /** What the last box or loop said (stage 54): "3 locked left out", "Nothing inside the box". */
+  note?: string | null;
   onCancel: () => void;
   onGroup: () => void;
 }): ReactNode {
+  if (count === 0 && note) {
+    return (
+      <div className="pick-strip" role="status">
+        <span>{note}</span>
+        <button type="button" className="quiet" onClick={onCancel}>
+          OK
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="pick-strip" role="status">
       <span>
         <strong>{count}</strong> picked{count < 2 ? " · tap more" : ""}
+        {note && <span className="muted"> · {note}</span>}
       </span>
       <button type="button" className="quiet" onClick={onCancel}>
         Cancel

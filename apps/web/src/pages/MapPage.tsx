@@ -87,7 +87,7 @@ import type { SuggestHandle, SuggestLegend } from "../components/map/SuggestBiom
 import { MapBar } from "../components/map/MapBar.tsx";
 import { MapContextMenu, type MapMenu } from "../components/map/MapContextMenu.tsx";
 import { type Hovered, MapHover } from "../components/map/MapHover.tsx";
-import { FocusBox, MapHints } from "../components/map/MapHints.tsx";
+import { FocusBox, MapHints, PickOptions } from "../components/map/MapHints.tsx";
 import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
 import { LabelFrame } from "../components/map/LabelFrame.tsx";
@@ -154,6 +154,14 @@ import {
   takeOut,
   withFeature,
 } from "../map/groups.ts";
+import {
+  kindCounts,
+  kindWords,
+  likeWays,
+  manyShared,
+  type PickKind,
+  pickedFeatures,
+} from "../map/pickMany.ts";
 import { useGroupSelection } from "../map/useGroupSelection.ts";
 import { presenceOf } from "../map/time.ts";
 import { hintsChanged, hintsInUse, restamped } from "../map/terrainHints/hash.ts";
@@ -489,6 +497,9 @@ export function MapPage() {
     snap,
     snapTargets,
     group: groups.dragGroup,
+    // On a phone, Box and Lasso draw only while Select several is on.
+    pickMode: phone && !groups.picking ? "click" : groups.pickMode,
+    pickArea: groups.pickArea,
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,
     find: tool === "paths" ? pathsRef : tool === "biomes" ? suggestRef : findRef,
@@ -862,6 +873,10 @@ export function MapPage() {
     group: () => groups.group(),
     ungroup: () => groups.ungroup(),
     enter: () => (tool === "select" ? groups.enter() : false),
+    selectAll: () => (tool === "select" ? groups.selectAll() : false),
+    invert: () => (tool === "select" ? groups.invert() : false),
+    duplicate: () => (tool === "select" && groups.duplicate() ? undefined : false),
+    nudge: (dx, dy) => (groups.several.length > 1 ? pointer.nudge(dx, dy) : false),
     turning: turning || turnExact,
     stopTurning,
     focusMode: focusMode.on,
@@ -1263,6 +1278,16 @@ export function MapPage() {
           chooseTool("zone");
           if (menuAt.at) setSketch([menuAt.at]);
         },
+        likeWays: menuFeature ? likeWays(map, menuFeature.id, (e) => file.names[e]?.type) : [],
+        selectLike: (f, how) => {
+          chooseTool("select");
+          groups.selectLike(f.id, how);
+        },
+        duplicate: (f) => groups.duplicate([groups.groupOfItem(f.id)]),
+        selectAll: () => {
+          chooseTool("select");
+          groups.selectAll();
+        },
       }
     : null;
 
@@ -1419,6 +1444,10 @@ export function MapPage() {
       onGroup={(ids) => groups.group(ids)}
       onUngroup={(gid) => groups.ungroup(gid)}
       onDeleteGroup={(gid) => groups.deletePicked([gid])}
+      onSelectLayer={(layer) => {
+        chooseTool("select");
+        groups.selectLayer(layer);
+      }}
     />
   );
   const memberTop =
@@ -1523,9 +1552,28 @@ export function MapPage() {
           const f = map.features.find((x) => x.id === pid);
           return f ? titleOf(f) || f.kind : pid;
         }}
+        counts={kindCounts(map, groups.several)}
+        kindWords={(k, n) => kindWords(k as PickKind, n)}
+        shared={manyShared(pickedFeatures(map, groups.several))}
+        styles={styles}
         groupReason={groups.reason}
         addTo={groups.addTo}
         moveNote={groups.moveNote}
+        onOnly={(k, keep) => groups.onlyKind(k as PickKind, keep)}
+        onSet={groups.setAll}
+        onHide={() => {
+          const items = groups.several;
+          setHidden((was) => new Set([...was, ...items]));
+          groups.clearPicks();
+          toast({
+            message: `Hid ${items.length}. They come back from the Layers tab.`,
+            action: {
+              label: "Show",
+              run: () => setHidden((was) => new Set([...was].filter((x) => !items.includes(x)))),
+            },
+          });
+        }}
+        onDuplicate={() => groups.duplicate()}
         onGroup={() => groups.group()}
         onDelete={() => groups.deletePicked()}
         onClear={groups.clearPicks}
@@ -2020,11 +2068,12 @@ export function MapPage() {
             scale={editing && tool === "biomes" ? (suggestLegend?.scale ?? null) : null}
           />
         )}
-        {editing && (groups.picking || groups.several.length > 1) && (
+        {editing && (groups.picking || groups.several.length > 1 || groups.areaNote) && (
           <PickStrip
             count={groups.several.length}
             canGroup={groups.reason === null}
             addTo={groups.addTo}
+            note={groups.areaNote}
             onCancel={groups.clearPicks}
             onGroup={() => groups.group()}
           />
@@ -2148,6 +2197,14 @@ export function MapPage() {
               Got it
             </button>
           </p>
+        )}
+        {editing && tool === "select" && !focusing && (phone ? groups.picking : toolsTold) && (
+          <PickOptions
+            mode={groups.pickMode}
+            onMode={groups.setPickMode}
+            onSelectAll={() => groups.selectAll()}
+            touch={phone}
+          />
         )}
         {editing && (
           <MapHints
