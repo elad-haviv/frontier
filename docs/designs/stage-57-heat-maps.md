@@ -129,3 +129,16 @@ markers in this stage; a heat map made from the height map is a copy).
   server `images.test.ts` (replacing an unpublished grid in place, a published one as a new
   upload), e2e `mapheat.spec.ts` (make, paint with Set, read back, change the range) and a step in
   `biomes.spec.ts` (Keep as a heat map).
+
+### Follow-up (2026-12-10, Elad): painting the height map
+
+- Terrain and "This map" moved from the Layers tab to a **Map** tab of their own.
+- The terrain can be added from an image (the Terrain dialog, as before) or **painted**: "Paint a
+  height map" makes a heat map item "Height map" (ramp Height, -2000 to 3000 m, the sea at 0 m,
+  blank so all sea) and points the terrain at its picture; "Paint the heights" on a terrain from
+  an image first copies it into such an item (no longer inverted, a guess or built from hints) and
+  the terrain reads the copy. The heat map brushes then paint the heights (`map/heightPaint.ts`).
+- The heat map item whose picture is the terrain's is the height map's: a new picture or range
+  saved for it is carried to the terrain (`linkTerrain`). Hiding the item hides only its colours.
+- Not built: relief and Find paths read the height picture when the map opens, so they show the
+  painted heights after the map is opened again.

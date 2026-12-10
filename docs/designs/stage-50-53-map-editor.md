@@ -106,6 +106,11 @@ Elad approved all four designs with every recommended decision on 2026-12-09.
 
 ## As built: where it differs from the proposal
 
+- **Stage 50, the right pane (changed 2026-12-10, Elad).** In focus mode the Layers / Styles
+  pane floats over the map's right side, under the floating bar, instead of docking and
+  narrowing the map. It keeps the width set for it, and the view corner (zoom, compass) moves
+  left of it.
+
 - **Stage 52, holes.** Zones have no holes in Frontier, so a shape's holes are left out and the
   import bar counts them ("left out: 1 hole"). The outer ring is kept.
 - **Stage 52, where to start.** The Layers pane has "Add shapes from an SVG file…" beside "Add an

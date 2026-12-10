@@ -46,6 +46,7 @@ test("CUJ 18: steps down to a layer under a globe at the same place, and back up
   // The layer is set to lie under the surface.
   await page.goto(proj(`/map/${layer}?edit=1`));
   await page.getByRole("button", { name: "Layers" }).click();
+  await page.getByRole("tab", { name: "Map", exact: true }).click();
   await page.getByRole("combobox", { name: "This map lies under" }).click();
   await page.getByPlaceholder("Find a map").fill(`Surface ${info.project.name}`);
   await page.getByRole("option", { name: `Surface ${info.project.name}`, exact: true }).click();

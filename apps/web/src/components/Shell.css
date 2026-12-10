@@ -123,3 +123,19 @@
     animation: none;
   }
 }
+
+/* Focus mode (stage 50): the panels float over the page's right side, under the map's floating
+   bar, instead of taking room from the map. */
+.shell-right.is-floating {
+  position: absolute;
+  top: 3.8rem;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  z-index: 6;
+  height: auto;
+  min-width: 240px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}

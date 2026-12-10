@@ -125,3 +125,49 @@ test("makes a heat map, paints it, and reads it back", async ({ page }, info) =>
 
   await cleanUp(page, id);
 });
+
+test("paints a height map: made blank in the Map tab, the terrain reads it", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "Painting with a mouse; the phone has the same bar");
+  await page.goto(proj("/maps"));
+  const id = await makeMap(page, `Heights ${Date.now().toString(36)}`);
+  await page.goto(proj(`/map/${id}?edit=1`));
+  await expect(page.locator(".map-top")).toBeVisible();
+  await expect(page).toHaveURL(/v=/);
+
+  // The map's settings and its terrain have a tab of their own.
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.getByRole("tab", { name: "Map", exact: true }).click();
+  await page.getByRole("button", { name: "Paint a height map" }).click();
+  const bar = page.getByRole("toolbar", { name: "Painting Height map" });
+  await expect(bar).toBeVisible();
+  const terrainOf = async () =>
+    (await page.evaluate(async () => {
+      const id = location.pathname.split("/").pop();
+      return (
+        (await (await fetch(`${API}/maps/${id}`)).json()) as {
+          map: { terrain?: { image: string; range?: [number, number]; seaLevel?: number } };
+        }
+      ).map.terrain;
+    })) ?? null;
+  await expect.poll(async () => (await terrainOf())?.range).toEqual([-2000, 3000]);
+  const height = (await heatOf(page))!;
+  expect((await terrainOf())!.image).toBe(height.path);
+  expect((await terrainOf())!.seaLevel).toBe(0.4);
+
+  // Raise some land; the terrain keeps reading the painted picture.
+  await bar.getByLabel("Strength").fill("1");
+  const a = await on(page, { x: -30, y: 0 });
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 6; k++) await page.mouse.move(a.x + 10 * k, a.y);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await heatOf(page))?.heat?.painted, { timeout: 10_000 })
+    .toBe(true);
+  expect((await terrainOf())!.image).toBe((await heatOf(page))!.path);
+  await bar.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "Paint the heights" })).toBeVisible();
+  await cleanUp(page, id);
+});

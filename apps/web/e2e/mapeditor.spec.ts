@@ -59,6 +59,16 @@ test("focus mode hides the side bars and the top bar, and Esc or \\ brings them 
   await page.getByRole("button", { name: "Focus", exact: true }).click();
   await expect(side).toBeHidden();
   await expect(page.getByRole("button", { name: "Leave focus" })).toBeVisible();
+  // The panels float over the map in focus: the map keeps its width.
+  const before = (await page.locator(".map-top").boundingBox())!.width;
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  const panels = page.getByRole("complementary", { name: "Side panels" });
+  await expect(panels).toBeVisible();
+  await page.waitForTimeout(200);
+  expect((await page.locator(".map-top").boundingBox())!.width).toBe(before);
+  await page.screenshot({ path: test.info().outputPath("focus-panels.png") });
+  await page.getByRole("button", { name: "Hide the panels" }).click();
+  await expect(panels).toBeHidden();
   // Esc leaves it, as the last thing it steps back from.
   await page.keyboard.press("Escape");
   await expect(side).toBeVisible();

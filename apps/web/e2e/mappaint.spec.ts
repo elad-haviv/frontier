@@ -144,5 +144,28 @@ test("adds paint, makes it noise, blends it, and masks it to a zone", async ({ p
   await expect.poll(async () => (await paintOf(page)) ?? null).toBeNull();
   await expect.poll(async () => (await patchAt(page, outside)).equals(plainOutside)).toBe(true);
 
+  // Held down, the Paint button lists the kinds: a radial gradient, and Perlin noise.
+  const hold = async () => {
+    const box = (await panel.getByRole("button", { name: "Add paint…" }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect(page.getByRole("menuitem", { name: "Radial gradient" })).toBeVisible();
+    await page.mouse.up();
+  };
+  await hold();
+  await page.getByRole("menuitem", { name: "Radial gradient" }).click();
+  await expect
+    .poll(async () => (await paintOf(page))?.paint)
+    .toMatchObject({
+      kind: "gradient",
+      shape: "radial",
+    });
+  expect((await paintOf(page))!.name).toBe("Gradient");
+  await hold();
+  await page.getByRole("menuitem", { name: "Perlin" }).click();
+  await expect
+    .poll(async () => (await stored(page)).images.find((i) => i.name === "Perlin")?.paint?.pattern)
+    .toBe("perlin");
+
   await cleanUp(page, id);
 });

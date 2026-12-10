@@ -166,3 +166,9 @@
 .turn-panel .turn-angle {
   display: grid;
 }
+
+/* Focus mode: the view corner moves clear of the floating panels. */
+.shell-page[style*="--floating-right"] .map-view-controls,
+.shell-page[style*="--floating-right"] .map-frame > .turn-panel {
+  right: calc(min(var(--floating-right), 60%) + 1.2rem);
+}

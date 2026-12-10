@@ -1,5 +1,6 @@
 import {
   createContext,
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useContext,
@@ -508,8 +509,10 @@ export function Shell({ children }: { children: ReactNode }) {
     },
     onLogout: logout,
   };
-  const rightOpen = !phone && store.open !== null;
   const hidden = !phone && focused;
+  // In focus mode the panels float over the page instead of taking room from it.
+  const rightOpen = !phone && !hidden && store.open !== null;
+  const rightFloats = !phone && hidden && store.open !== null;
   const leftOpen = !phone && !rail && !hidden;
   const libraryShown = !phone && libraryOpen && !hidden;
   const width = readPrefs(kind).width;
@@ -589,7 +592,12 @@ export function Shell({ children }: { children: ReactNode }) {
                     />
                   </>
                 )}
-                <Panel id="main" minSize="30%" className="shell-main" elementRef={setMainEl}>
+                <Panel
+                  id="main"
+                  minSize="30%"
+                  className={`shell-main${rightFloats ? " has-floating-right" : ""}`}
+                  elementRef={setMainEl}
+                >
                   {libraryShown && (
                     <>
                       {floating && (
@@ -612,12 +620,25 @@ export function Shell({ children }: { children: ReactNode }) {
                       />
                     </>
                   )}
-                  <div className="shell-page">
+                  <div
+                    className="shell-page"
+                    {...(rightFloats
+                      ? { style: { "--floating-right": `${width}px` } as CSSProperties }
+                      : {})}
+                  >
                     <UpdateBar />
                     <ConfirmBanner />
                     <DeviceNotices />
                     <main className="content">{children}</main>
                   </div>
+                  {rightFloats && (
+                    <div
+                      className="shell-right is-floating"
+                      style={{ width: `min(${width}px, 60%)` }}
+                    >
+                      <RightBar />
+                    </div>
+                  )}
                 </Panel>
                 {rightOpen && (
                   <>

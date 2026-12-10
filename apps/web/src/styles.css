@@ -5248,3 +5248,50 @@ button[data-offline] {
 .custom-prop-value > input[type="checkbox"] {
   accent-color: var(--accent);
 }
+
+/* What can be added to the map: a small row of icons, spaced evenly along the foot of the Layers
+   pane, each named in its tooltip. It sits on the pane's bottom edge, however long the pane is. */
+.layer-adds {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-evenly;
+  margin: auto calc(-1 * var(--space-4)) 0;
+  padding: 0.35rem var(--space-4);
+  border-top: 1px solid var(--rule);
+  background: var(--paper-raised);
+}
+.right-body:has(> .layer-panel > .layer-adds) {
+  padding-bottom: 0;
+}
+.right-body > .layer-panel:has(> .layer-adds) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* The Map tab: the map's own settings and its terrain, headed as the Layers tab's parts are. */
+.map-setup-panel h3 {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.map-setup-panel .map-setup {
+  margin-bottom: 1rem;
+}
+.map-setup-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.map-setup-panel .layer-terrain > span:first-child {
+  flex-basis: 100%;
+}
+.map-setup-panel .layer-terrain button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}

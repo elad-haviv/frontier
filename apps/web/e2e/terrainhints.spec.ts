@@ -295,8 +295,11 @@ test("finds a cliff and hills, reads and types peak names, puts a peak on the ma
 
   // The Layers row says why; Build again builds where it is.
   const row = page.locator(".layer-terrain");
-  if (!(await row.isVisible()))
-    await page.getByRole("button", { name: "Layers", exact: true }).click();
+  if (!(await row.isVisible())) {
+    if ((await page.getByRole("tab", { name: "Map", exact: true }).count()) === 0)
+      await page.getByRole("button", { name: "Layers", exact: true }).click();
+    await page.getByRole("tab", { name: "Map", exact: true }).click();
+  }
   await expect(row).toContainText(
     "Hints changed since it was built: you moved the marker “Mt. Corran”, which holds a peak.",
   );
