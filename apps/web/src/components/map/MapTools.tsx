@@ -12,7 +12,10 @@ import {
   Pentagon,
   Redo2,
   Route,
+  Lasso,
   Ruler,
+  SquareDashed,
+  SquareDashedMousePointer,
   Scissors,
   Settings,
   Sparkles,
@@ -418,10 +421,10 @@ function ToolList({
 
 export type PickMode = "click" | "box" | "lasso";
 
-const PICK_MODES: [PickMode, string, string][] = [
-  ["click", "Click", "Click picks one; Shift-drag draws a box"],
-  ["box", "Box", "Drag a box: what is inside is picked"],
-  ["lasso", "Lasso", "Drag a loop: what is inside is picked"],
+const PICK_MODES: [PickMode, string, string, LucideIcon][] = [
+  ["click", "Click", "Click picks one; Shift-drag draws a box", MousePointer2],
+  ["box", "Box", "Drag a box: what is inside is picked", SquareDashed],
+  ["lasso", "Lasso", "Drag a loop: what is inside is picked", Lasso],
 ];
 
 /** How long the Select button is held down before its list of ways to pick opens. */
@@ -503,8 +506,14 @@ function SelectButton({
           aria-label="Pick by"
         >
           <MenuHeading>Pick by</MenuHeading>
-          {PICK_MODES.map(([m, label, about]) => (
-            <MenuItem key={m} checked={m === mode} textValue={label} onSelect={() => onMode(m)}>
+          {PICK_MODES.map(([m, label, about, icon]) => (
+            <MenuItem
+              key={m}
+              icon={icon}
+              checked={m === mode}
+              textValue={label}
+              onSelect={() => onMode(m)}
+            >
               <span className="map-find-name">{label}</span>
               <span className="map-find-about">{about}</span>
             </MenuItem>
@@ -512,7 +521,11 @@ function SelectButton({
           {onSelectAll && (
             <>
               <MenuSeparator />
-              <MenuItem keys={shortcutText("map.selectAll")} onSelect={onSelectAll}>
+              <MenuItem
+                icon={SquareDashedMousePointer}
+                keys={shortcutText("map.selectAll")}
+                onSelect={onSelectAll}
+              >
                 Select all
               </MenuItem>
             </>
