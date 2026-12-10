@@ -69,6 +69,8 @@ export class MapRenderer {
   private readonly indices: WebGLBuffer;
   private readonly textures = new Map<string, WebGLTexture>();
   private readonly loading = new Set<string>();
+  /** What each texture made from a canvas was made from (stage 56 paint), to make it again. */
+  private readonly made = new Map<string, string>();
   private readonly sizeAt: WebGLUniformLocation | null;
   private readonly clipAt: WebGLUniformLocation | null;
   private readonly alphaAt: WebGLUniformLocation | null;
@@ -117,6 +119,28 @@ export class MapRenderer {
   /** The largest picture this device can draw, in pixels a side. */
   get maxTexture(): number {
     return this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number;
+  }
+
+  /**
+   * Keeps a canvas as a texture (stage 56 paint), made again when `key`, what it was made from,
+   * changes. Drawn at once: there is nothing to wait for.
+   */
+  loadCanvas(id: string, key: string, canvas: TexImageSource): void {
+    if (this.made.get(id) === key && this.textures.has(id)) return;
+    const gl = this.gl;
+    const old = this.textures.get(id);
+    if (old) gl.deleteTexture(old);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.textures.set(id, texture);
+    this.made.set(id, key);
+    this.canvas.dataset["images"] = String(this.textures.size);
   }
 
   /** Fetches an image once and keeps it as a texture. */

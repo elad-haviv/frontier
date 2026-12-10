@@ -19,6 +19,7 @@ import {
   type MapFile,
   type StatusSnapshot,
   versionMark,
+  picturesOf,
 } from "@frontier/schema";
 import { apiFor, ApiFailure, fromServer, imageUrl, mapImageUrl, requireSlug } from "../api.ts";
 import type { Connection } from "../sync/connection.ts";
@@ -341,7 +342,7 @@ export class Keeper {
       });
       return [
         ...new Set([
-          ...map.images.map((i) => mapImageUrl(i.path, size, this.slug())),
+          ...picturesOf(map.images).map((i) => mapImageUrl(i.path, size, this.slug())),
           ...iconPaths,
         ]),
       ];

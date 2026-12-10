@@ -8,6 +8,7 @@ import { drawLegendCard, type LegendRow } from "./biomeLegend.ts";
 import { drawOverlay, type OverlayInput } from "./overlay.ts";
 import { MapRenderer } from "./renderer.ts";
 import { splitImages } from "./imageLayers.ts";
+import { composited, drawComposited, paintCanvas, paintKey } from "./paintDraw.ts";
 
 /** The view scaled up: the same place in the middle, everything `f` times larger. */
 export function scaleView(state: ViewState, f: number): ViewState {
@@ -47,12 +48,19 @@ export async function mapPicture(input: {
   let arrived = 0;
   let ready: () => void = () => undefined;
   const all = new Promise<void>((resolve) => (ready = resolve));
+  const space = planarSpace(input.map.space);
+  // Paint (stage 56) is made here, with nothing to wait for.
+  const fetched = input.images.filter((i) => !i.paint);
   const renderer = new MapRenderer(glCanvas, () => {
     arrived += 1;
-    if (arrived >= input.images.length) ready();
+    if (arrived >= fetched.length) ready();
   });
-  for (const image of input.images) renderer.load(image.id, image.url);
-  if (input.images.length === 0) ready();
+  for (const image of input.images) {
+    if (image.paint)
+      renderer.loadCanvas(image.id, paintKey(image, space), paintCanvas(image, space));
+    else renderer.load(image.id, image.url);
+  }
+  if (fetched.length === 0) ready();
   await Promise.race([all, new Promise((r) => setTimeout(r, 30_000))]);
 
   top.width = Math.round(w * ratio);
@@ -61,7 +69,7 @@ export async function mapPicture(input: {
   out.width = top.width;
   out.height = top.height;
   const ctx = out.getContext("2d")!;
-  const space = planarSpace(input.map.space);
+  const view = makeView(state, w, h);
   // Images under every zone first; those between zones are drawn with the features (stage 48).
   const shownIds = new Set(input.images.map((i) => i.id));
   const byId = new Map(input.images.map((i) => [i.id, i]));
@@ -77,6 +85,11 @@ export async function mapPicture(input: {
     order,
     draw: (c: CanvasRenderingContext2D) => {
       renderer.draw(space, state, [image], w, h, false);
+      if (composited(image)) {
+        const at = { map: input.map, view, space, hidden: input.overlay.hidden, land: null };
+        drawComposited(c, glCanvas, image, at);
+        return;
+      }
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
       c.filter = "none";
@@ -89,7 +102,7 @@ export async function mapPicture(input: {
     ...input.overlay,
     ...(again ? { pathNames: { on: true, again: { placed: again.placed, scale: f } } } : {}),
     map: input.map,
-    view: makeView(state, w, h),
+    view,
     selected: null,
     selectedVertex: null,
     sketch: null,

@@ -8,7 +8,14 @@
  */
 import { makeView, type Position, type Space, type ViewState } from "@frontier/geo";
 import type { Point } from "../../map/gesture.ts";
-import { biomeById, layerTree, type MapFile, type MapImage, type MapStyle } from "@frontier/schema";
+import {
+  biomeById,
+  layerTree,
+  type MapFile,
+  type MapImage,
+  type MapStyle,
+  picturesOf,
+} from "@frontier/schema";
 import { Minus, Plus, SlidersHorizontal } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { mapImageUrl } from "../../api.ts";
@@ -104,7 +111,7 @@ export default function FindAreas(p: {
   const phone = usePhone();
   const sphere = map.space.kind === "sphere";
   const pictures = useMemo(
-    () => map.images.filter((i) => p.shownImages.has(i.id)),
+    () => picturesOf(map.images).filter((i) => p.shownImages.has(i.id)),
     [map.images, p.shownImages],
   );
 

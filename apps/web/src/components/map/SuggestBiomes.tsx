@@ -23,6 +23,7 @@ import {
   speedWords,
   type Wind,
   WINDS,
+  picturesOf,
 } from "@frontier/schema";
 import { ChevronDown, ChevronUp, Globe, Leaf, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -163,7 +164,10 @@ export default function SuggestBiomes(p: {
   const { custom } = useBiomes();
   const space = map.space as Space;
   const picture: MapImage | null = useMemo(
-    () => [...map.images].reverse().find((i) => p.shownImages.has(i.id)) ?? null,
+    () =>
+      picturesOf(map.images)
+        .reverse()
+        .find((i) => p.shownImages.has(i.id)) ?? null,
     [map.images, p.shownImages],
   );
   const terrain = map.terrain ?? null;

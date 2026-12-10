@@ -264,6 +264,72 @@ function insideOnGlobe(view: View, rings: Position[][]): (p: Point) => boolean {
   };
 }
 
+/**
+ * Fills a zone's rings (its own outline first) as each kind of view needs, by the even-odd rule.
+ * `tapBy` is told the screen pieces a projection or a flat globe cuts it into. Also used to mask
+ * paint and images by zones (stage 56).
+ */
+function fillRings(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  ring: Position[],
+  allRings: Position[][],
+  fillAll: () => void,
+  tapBy: (pieces: Point[][]) => void = () => {},
+): void {
+  if (view.state.kind === "globe") fillOnGlobe(ctx, view, allRings, fillAll);
+  if (view.rings && hasInside(ring)) {
+    // In a projection the zone is filled as the pieces it is cut into, and tapped by them too.
+    ctx.beginPath();
+    const pieces = allRings.flatMap((r) => view.rings!(r));
+    for (const piece of pieces) {
+      trace(ctx, piece);
+      ctx.closePath();
+    }
+    tapBy(pieces);
+    fillAll();
+  }
+  if (view.state.kind === "plate") {
+    // On a globe laid flat the inside is not simply the closed outline: a zone may be cut by
+    // the edge of the picture, or reach up to a pole across the whole width.
+    const lon = view.state.lon;
+    const rings = allRings.flatMap((r) =>
+      zoneOnPlate(r, lon).map((piece) => piece.map((p) => view.projectClamped(p).point)),
+    );
+    for (const shift of view.repeats()) {
+      ctx.beginPath();
+      const moved = rings.map((r) => r.map(([x, y]): Point => [x + shift, y]));
+      for (const r of moved) {
+        trace(ctx, r);
+        ctx.closePath();
+      }
+      tapBy(moved);
+      fillAll();
+    }
+  }
+  // On a flat map the inside is measured flat: a position is not a longitude and latitude
+  // there, and a large zone of a picture's pixels is no shape on a globe.
+  if (view.state.kind === "flat" && ring.length >= 4 && ringArea(ring) > 1e-9) {
+    ctx.beginPath();
+    for (const r of allRings) for (const line of screenLines(view, r)) trace(ctx, line);
+    fillAll();
+  }
+}
+
+/** Fills the zone `f` on its own, as it is drawn: the path a mask by zones is cut by. */
+export function fillZone(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  space: Space,
+  f: MapFeature,
+  fill: () => void,
+): void {
+  if (f.kind !== "zone") return;
+  const ring = outlineOf(space, f).line;
+  const allRings = [ring, ...otherRings(space, f)].filter(hasInsideOr(view));
+  fillRings(ctx, view, ring, allRings, fill);
+}
+
 /** Whether a point of the screen is inside an odd number of rings: in the zone, not a hole. */
 function evenOdd(pieces: Point[][]): (p: Point) => boolean {
   return (p) => pieces.filter((r) => r.length >= 3 && pointInPolygon(p, r)).length % 2 === 1;
@@ -559,45 +625,9 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
         });
       }
     };
-    if (view.state.kind === "globe") fillOnGlobe(ctx, view, allRings, fillAll);
-    if (view.rings && hasInside(ring)) {
-      // In a projection the zone is filled as the pieces it is cut into, and tapped by them too.
-      ctx.beginPath();
-      const pieces = allRings.flatMap((r) => view.rings!(r));
-      for (const piece of pieces) {
-        trace(ctx, piece);
-        ctx.closePath();
-      }
-      tapBy(pieces);
-      fillAll();
-    }
-    if (view.state.kind === "plate") {
-      // On a globe laid flat the inside is not simply the closed outline: a zone may be cut by
-      // the edge of the picture, or reach up to a pole across the whole width.
-      const lon = view.state.lon;
-      const rings = allRings.flatMap((r) =>
-        zoneOnPlate(r, lon).map((piece) => piece.map((p) => view.projectClamped(p).point)),
-      );
-      for (const shift of view.repeats()) {
-        ctx.beginPath();
-        const moved = rings.map((r) => r.map(([x, y]): Point => [x + shift, y]));
-        for (const r of moved) {
-          trace(ctx, r);
-          ctx.closePath();
-        }
-        tapBy(moved);
-        fillAll();
-      }
-    }
+    fillRings(ctx, view, ring, allRings, fillAll, tapBy);
     const inside = view.state.kind === "globe" ? insideOnGlobe(view, allRings) : undefined;
-    // On a flat map the inside is measured flat: a position is not a longitude and latitude
-    // there, and a large zone of a picture's pixels is no shape on a globe.
     const drawnRings = allRings.map((r) => screenLines(view, r));
-    if (view.state.kind === "flat" && ring.length >= 4 && ringArea(ring) > 1e-9) {
-      ctx.beginPath();
-      for (const lines of drawnRings) for (const line of lines) trace(ctx, line);
-      fillAll();
-    }
     const flatPieces: Point[][] = [];
     for (const drawn of drawnRings) {
       for (const line of drawn) {

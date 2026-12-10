@@ -51,6 +51,91 @@ export const MapSpace = z.discriminatedUnion("kind", [
 ]);
 export type MapSpace = z.infer<typeof MapSpace>;
 
+const Colour = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** The noise patterns paint can have (stage 56), in four families: grain, smooth, fractal, cells. */
+export const NOISE_PATTERNS = [
+  "uniform",
+  "gaussian",
+  "value",
+  "perlin",
+  "fbm",
+  "turbulence",
+  "ridged",
+  "warped",
+  "cells",
+  "cracks",
+] as const;
+export type NoisePattern = (typeof NOISE_PATTERNS)[number];
+
+/** How a paint item or an image is blended with what is under it: the browser's own modes. */
+export const BLEND_MODES = [
+  "multiply",
+  "screen",
+  "overlay",
+  "soft-light",
+  "darken",
+  "lighten",
+  "color",
+  "luminosity",
+] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+
+/**
+ * What a paint item paints (stage 56): one colour, a gradient across its frame, or noise. Paint
+ * fills its frame (the image's extent) as a picture would.
+ */
+export const MapPaint = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("colour"), colour: Colour }).passthrough(),
+  z
+    .object({
+      kind: z.literal("gradient"),
+      shape: z.enum(["linear", "radial"]),
+      /** A linear gradient's direction in degrees: 0 runs left to right, 90 top to bottom. */
+      angle: z.number().min(-360).max(360).optional(),
+      /** Each colour and where it sits, 0 at the start, 1 at the end (the rim of a radial one). */
+      stops: z
+        .array(z.object({ at: z.number().min(0).max(1), colour: Colour }).passthrough())
+        .min(2)
+        .max(5),
+    })
+    .passthrough(),
+  z
+    .object({
+      kind: z.literal("noise"),
+      pattern: z.enum(NOISE_PATTERNS),
+      /** The low and the high colour. */
+      colours: z.tuple([Colour, Colour]),
+      /** How large its features are: about this many across the frame. */
+      scale: z.number().min(0.5).max(200),
+      /** 1 as made; more pushes the two colours apart, less brings them together. */
+      contrast: z.number().min(0.1).max(4).optional(),
+      seed: z.number().int().min(0).max(1_000_000),
+      // The fractal patterns' layers: how many, how much each finer one adds, how much finer.
+      octaves: z.number().int().min(1).max(8).optional(),
+      roughness: z.number().min(0).max(1).optional(),
+      lacunarity: z.number().min(1).max(4).optional(),
+    })
+    .passthrough(),
+]);
+export type MapPaint = z.infer<typeof MapPaint>;
+
+/**
+ * Where a paint item or an image shows (stage 56): inside some zones (by their ids, or a layer's
+ * id for all its zones), on land or at sea by the height map, or outside any of those.
+ */
+export const MapMask = z
+  .object({
+    where: z.enum(["zones", "land", "sea"]),
+    zones: z.array(ItemId).max(500).optional(),
+    /** Everywhere but there. */
+    outside: z.boolean().optional(),
+    /** A soft edge, in screen pixels. */
+    feather: z.number().min(0).max(40).optional(),
+  })
+  .passthrough();
+export type MapMask = z.infer<typeof MapMask>;
+
 export const MapImage = z
   .object({
     id: ItemId,
@@ -70,9 +155,22 @@ export const MapImage = z
     rotate: z.number().min(-360).max(360).optional(),
     /** How solid it is, 0 to 1; left out: 1. */
     opacity: z.number().min(0).max(1).optional(),
+    /** A paint item (stage 56): what it paints. Its `path` is then empty. */
+    paint: MapPaint.optional(),
+    /** How it blends with what is under it (stage 56); left out: normal. */
+    blend: z.enum(BLEND_MODES).optional(),
+    /** Where it shows (stage 56); left out: everywhere. */
+    mask: MapMask.optional(),
   })
   .passthrough();
 export type MapImage = z.infer<typeof MapImage>;
+
+/** Whether an item of the map's images is paint (stage 56) rather than a picture in the vault. */
+export const isPaint = (image: Pick<MapImage, "paint">): boolean => image.paint !== undefined;
+
+/** The map's pictures: its images that are pictures in the vault, not paint (stage 56). */
+export const picturesOf = (images: readonly MapImage[]): MapImage[] =>
+  images.filter((i) => i.paint === undefined);
 
 /**
  * The map's terrain: a height picture the tools read (Find paths, relief), never drawn as one of
@@ -624,7 +722,19 @@ const TOP = [
   "climate",
 ];
 const ITEM_KEYS: Record<string, string[]> = {
-  images: ["id", "name", "path", "extent", "visible", "layer", "rotate", "opacity"],
+  images: [
+    "id",
+    "name",
+    "path",
+    "extent",
+    "visible",
+    "layer",
+    "rotate",
+    "opacity",
+    "paint",
+    "blend",
+    "mask",
+  ],
   // Fields added later go at the end, so that older files read and write the same.
   layers: ["id", "name", "visible", "color", "parent", "locked"],
   features: [

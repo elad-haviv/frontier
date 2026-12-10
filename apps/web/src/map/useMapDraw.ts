@@ -11,6 +11,9 @@ import type { NameState } from "./featureNames.ts";
 import { type DrawnShape, drawOverlay, type NameReport, type OverlayInput } from "./overlay.ts";
 import { MapRenderer, MapsNeedWebGL } from "./renderer.ts";
 import { splitImages } from "./imageLayers.ts";
+import { composited, drawComposited, type Land, paintCanvas, paintKey } from "./paintDraw.ts";
+import { shadeOf } from "./findPaths/client.ts";
+import { terrainExtent } from "./findPaths/page.ts";
 import type { Tool } from "./tools.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
 
@@ -94,6 +97,43 @@ export function useMapDraw(
 
   const [glError, setGlError] = useState<string | null>(null);
   const [redraw, setRedraw] = useState(0);
+
+  // The height map's land, for paint and images shown only on land or at sea (stage 56).
+  const terrain = map?.space.kind === "flat" ? (map.terrain ?? null) : null;
+  const wantsLand =
+    terrain !== null &&
+    (map?.images.some((i) => i.mask?.where === "land" || i.mask?.where === "sea") ?? false);
+  const landKey = wantsLand ? JSON.stringify(terrain) : null;
+  const [land, setLand] = useState<{ key: string; land: Land } | null>(null);
+  useEffect(() => {
+    if (!landKey || !terrain || !map) return;
+    let stale = false;
+    const extent = terrainExtent(map, terrain);
+    shadeOf({
+      url: mapImageUrl(terrain.image, 2560),
+      invert: terrain.invert === true,
+      smoothing: terrain.smoothing ?? 0,
+      seaLevel: terrain.seaLevel ?? null,
+      land: true,
+    }).then(
+      (r) => {
+        if (stale) return;
+        const picture = document.createElement("canvas");
+        picture.width = r.w;
+        picture.height = r.h;
+        picture
+          .getContext("2d")!
+          .putImageData(new ImageData(new Uint8ClampedArray(r.rgba), r.w, r.h), 0, 0);
+        setLand({ key: landKey, land: { picture, extent } });
+      },
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+    // The key is the terrain.
+  }, [landKey]);
+  const landNow = land && land.key === landKey ? land.land : null;
   useEffect(() => {
     if (!map || !view || size.width === 0 || !glCanvas.current || !topCanvas.current) return;
     if (!renderer.current) {
@@ -109,7 +149,13 @@ export function useMapDraw(
     // Images under every zone shown go on their own canvas; those between zones are drawn into
     // the features' canvas in turn, from a second, hidden one.
     const { under, between: mid } = splitImages(map, shownImages, hidden);
-    for (const image of under) r.load(image.id, mapImageUrl(image.path, wanted));
+    const space = planarSpace(map.space);
+    /** A picture is fetched; paint (stage 56) is made here. */
+    const load = (to: MapRenderer, image: MapFile["images"][number]) => {
+      if (image.paint) to.loadCanvas(image.id, paintKey(image, space), paintCanvas(image, space));
+      else to.load(image.id, mapImageUrl(image.path, wanted));
+    };
+    for (const image of under) load(r, image);
     if (mid.length > 0 && !between.current) {
       try {
         const canvas = document.createElement("canvas");
@@ -119,17 +165,22 @@ export function useMapDraw(
       }
     }
     const b = between.current;
-    if (b) for (const { image } of mid) b.load(image.id, mapImageUrl(image.path, wanted));
+    if (b) for (const { image } of mid) load(b, image);
     // How many images are drawn, for the browser tests, which cannot read the canvas.
     glCanvas.current.dataset["between"] = String(mid.length);
     const handle = requestAnimationFrame(() => {
-      const space = planarSpace(map.space);
       r.draw(space, view, under, size.width, size.height, coarse.current);
+      const drawnView = makeView(view, size.width, size.height);
       const images = b
         ? mid.map(({ image, order }) => ({
             order,
             draw: (ctx: CanvasRenderingContext2D) => {
               b.draw(space, view, [image], size.width, size.height, coarse.current);
+              if (composited(image)) {
+                const at = { map, view: drawnView, space, hidden, land: landNow };
+                drawComposited(ctx, b.target, image, at);
+                return;
+              }
               ctx.setTransform(1, 0, 0, 1, 0, 0);
               ctx.globalAlpha = 1;
               ctx.filter = "none";
@@ -147,7 +198,7 @@ export function useMapDraw(
         map: shownMap ?? map,
         presence,
         styles,
-        view: makeView(view, size.width, size.height),
+        view: drawnView,
         hidden,
         selected,
         selectedVertex: vertex,
@@ -199,6 +250,7 @@ export function useMapDraw(
     iconsLoaded,
     titleOf,
     iconFor,
+    landNow,
   ]);
 
   return {

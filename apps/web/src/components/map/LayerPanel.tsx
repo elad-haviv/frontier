@@ -1,6 +1,8 @@
 import { extentProblem, type MapFeature, type MapFile, wholeExtent } from "@frontier/schema";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
-import { FileUp, ImagePlus, X } from "lucide-react";
+import { FileUp, ImagePlus, Paintbrush, X } from "lucide-react";
+import { NEW_PAINT } from "../../map/paint.ts";
+import { LookFields, PaintFields } from "./PaintFields.tsx";
 import { newItemId } from "../../map/viewUrl.ts";
 import { MapImagePicker } from "../images/MapImagePicker.tsx";
 import { useRefresh } from "../Shell.tsx";
@@ -124,6 +126,29 @@ export function LayerPanel({
   const [picking, setPicking] = useState(false);
   /** The image whose exact place is open under the layers. */
   const [exact, setExact] = useState<string | null>(null);
+  /** The image or paint whose look is open under the layers (stage 56). */
+  const [look, setLook] = useState<string | null>(null);
+  /** Adds paint over the whole map, in the current layer, and opens its look (stage 56). */
+  const onAddPaint = () => {
+    const layer = map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id;
+    const names = new Set(map.images.map((i) => i.name));
+    let name = "Paint";
+    for (let n = 2; names.has(name); n++) name = `Paint ${n}`;
+    const paint = {
+      id: newItemId(),
+      name,
+      path: "",
+      extent: wholeExtent(map.space),
+      visible: true,
+      layer,
+      paint: NEW_PAINT,
+      blend: "multiply" as const,
+    };
+    onChange({ ...map, images: [...map.images, paint] });
+    onShownImages((shown) => new Set(shown).add(paint.id));
+    setExact(null);
+    setLook(paint.id);
+  };
   /** Adds the vault's image at this path to the map, in the current layer, and shows it. */
   const onAddImage = (path: string) => {
     const layer = map.layers.some((l) => l.id === activeLayer) ? activeLayer : map.layers[0]!.id;
@@ -153,18 +178,29 @@ export function LayerPanel({
   async function removeImage(id: string) {
     const image = map.images.find((i) => i.id === id);
     if (!image) return;
-    const ok = await dialogs.confirm({
-      title: `Take "${image.name}" off the map?`,
-      body: "The image stays in the library; only this map stops showing it.",
-      action: "Take it off",
-      danger: true,
-    });
+    const ok = await dialogs.confirm(
+      image.paint
+        ? {
+            title: `Delete "${image.name}"?`,
+            body: "The paint is taken off this map.",
+            action: "Delete",
+            danger: true,
+          }
+        : {
+            title: `Take "${image.name}" off the map?`,
+            body: "The image stays in the library; only this map stops showing it.",
+            action: "Take it off",
+            danger: true,
+          },
+    );
     if (!ok) return;
     if (placing === id) onPlace(null);
     if (exact === id) setExact(null);
+    if (look === id) setLook(null);
     onChange({ ...map, images: map.images.filter((i) => i.id !== id) });
   }
   const exactImage = editing ? map.images.find((i) => i.id === exact) : undefined;
+  const lookImage = editing ? map.images.find((i) => i.id === look) : undefined;
   return (
     <aside className="layer-panel" aria-label="Images and layers">
       {timeLine && <p className="time-line">{timeLine}</p>}
@@ -185,7 +221,14 @@ export function LayerPanel({
         onShownImages={onShownImages}
         placing={placing}
         onPlace={onPlace}
-        onExact={setExact}
+        onExact={(id) => {
+          setLook(null);
+          setExact(id);
+        }}
+        onLook={(id) => {
+          setExact(null);
+          setLook(id);
+        }}
         onRemoveImage={(id) => void removeImage(id)}
         onFitImage={(id) => setImage(id, { extent: wholeExtent(map.space), rotate: undefined })}
         {...groupProps}
@@ -210,9 +253,41 @@ export function LayerPanel({
           <TurnFields image={exactImage} onChange={(change) => setImage(exactImage.id, change)} />
         </div>
       )}
+      {lookImage && (
+        <div className="exact-place look-place">
+          <div className="lt-head">
+            <h3>{lookImage.paint ? `Paint: ${lookImage.name}` : `Look of ${lookImage.name}`}</h3>
+            <IconButton
+              label="Close"
+              icon={X}
+              size="sm"
+              className="plain"
+              onClick={() => setLook(null)}
+            />
+          </div>
+          {lookImage.paint && (
+            <PaintFields
+              paint={lookImage.paint}
+              onChange={(paint) => setImage(lookImage.id, { paint })}
+            />
+          )}
+          <LookFields
+            map={map}
+            image={lookImage}
+            hidden={hidden}
+            titleOf={titleOf}
+            onChange={(change) => setImage(lookImage.id, change)}
+          />
+        </div>
+      )}
       {editing && (
         <button type="button" className="quiet add-image" onClick={() => setPicking(true)}>
           <Icon icon={ImagePlus} size="sm" /> Add an image…
+        </button>
+      )}
+      {editing && (
+        <button type="button" className="quiet add-image" onClick={onAddPaint}>
+          <Icon icon={Paintbrush} size="sm" /> Add paint…
         </button>
       )}
       {editing && onAddShapes && (
@@ -274,7 +349,7 @@ export function TurnFields({
         <span>Opacity</span>
         <input
           type="range"
-          min="10"
+          min="0"
           max="100"
           step="5"
           aria-label="Opacity"

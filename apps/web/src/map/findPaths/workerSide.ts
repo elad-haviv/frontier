@@ -192,6 +192,12 @@ async function shade(
   const level = req.seaLevel ?? LOWEST_SEA;
   const sea = new Uint8Array(src.w * src.h);
   for (let i = 0; i < sea.length; i++) sea[i] = src.data[i]! < level ? 1 : 0;
+  if (req.land) {
+    // Stage 56 masks: land white and solid, sea clear.
+    const rgba = new Uint8ClampedArray(sea.length * 4);
+    for (let i = 0; i < sea.length; i++) if (!sea[i]) rgba.set([255, 255, 255, 255], i * 4);
+    return { value: { w: src.w, h: src.h, rgba }, transfer: [rgba.buffer] };
+  }
   const rgba = reliefPicture(flatGrid(src.w, src.h), src.data, sea);
   return { value: { w: src.w, h: src.h, rgba }, transfer: [rgba.buffer] };
 }

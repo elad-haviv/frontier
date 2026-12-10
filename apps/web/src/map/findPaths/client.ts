@@ -35,4 +35,5 @@ export const shadeOf = (req: {
   invert: boolean;
   smoothing: number;
   seaLevel: number | null;
+  land?: boolean;
 }) => ask<ReliefReply>({ type: "paths.shade", ...req });
