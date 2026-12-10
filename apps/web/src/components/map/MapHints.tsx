@@ -74,7 +74,9 @@ export function MapHints({
               : "Tap to add points. Tap the last point again to finish."}
           {into}
         </span>{" "}
-        {tool === "zone" && onFreehand && (
+        {/* A phone's bar stays short, over a short map: there the Zone button, held, offers
+            Freehand, and the bar shows the choice only while Freehand is on. */}
+        {tool === "zone" && onFreehand && (hover || freehand) && (
           <span className="map-curve" role="group" aria-label="Draw by">
             {([false, true] as const).map((on) => (
               <Tip

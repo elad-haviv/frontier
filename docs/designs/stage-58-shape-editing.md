@@ -142,7 +142,8 @@ the frame to other shapes, turning images inside a mixed pick (images keep their
 
 Elad asked (2026-12-10) for a zone tool that traces: hold and draw round an area, and it becomes a
 zone. Held down (or right-clicked), the rail's Zone button lists **Points** (click each corner, as
-before) and **Freehand**; the Zone options bar has the same choice, and the button shows a pencil
+before) and **Freehand**; the Zone options bar has the same choice (on a phone, only while Freehand is on, so the bar stays
+short over the short map), and the button shows a pencil
 while Freehand is on. In Freehand a drag draws a loop, as Select's Lasso does; let go and the loop
 is simplified (Douglas–Peucker, 2.5 px, `traceZone` in `map/tools.ts`) into a zone, curved when
 Curved is on, and selected. Taps do nothing in Freehand; Space-drag or two fingers pan. Paths stay
