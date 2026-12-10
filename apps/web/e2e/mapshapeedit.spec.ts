@@ -121,10 +121,27 @@ test("turns and sizes a zone, edits its points, and traces a zone freehand", asy
   await page.keyboard.press("Control+z");
   await expect.poll(() => firstPoints(page)).toEqual(before);
 
-  // "]" turns it by 15°; Shift+H flips it back across.
+  // "]" turns it by 15°.
   await page.locator(".map-frame").focus();
   await page.keyboard.press("]");
   await expect.poll(async () => (await firstPoints(page))[0]).not.toEqual(before[0]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => firstPoints(page)).toEqual(before);
+
+  // The pivot dragged to a corner: "]" turns about that corner, which stays put.
+  const pivot = (await page.locator('[data-handle="pivot"]').boundingBox())!;
+  await drag(
+    page,
+    { x: pivot.x + pivot.width / 2, y: pivot.y + pivot.height / 2 },
+    await on(page, { x: -80, y: -80 }),
+  );
+  await page.locator(".map-frame").focus();
+  await page.keyboard.press("]");
+  await expect.poll(async () => (await firstPoints(page))[2]).not.toEqual(before[2]);
+  const aboutCorner = await firstPoints(page);
+  expect(
+    Math.hypot(aboutCorner[0]![0] - before[0]![0], aboutCorner[0]![1] - before[0]![1]),
+  ).toBeLessThan(3);
   await page.keyboard.press("Control+z");
   await expect.poll(() => firstPoints(page)).toEqual(before);
 

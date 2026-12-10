@@ -35,7 +35,7 @@ const WHERE: Record<string, string> = {
   "-1,0": "left side",
 };
 
-type Handle = "turn" | "pivot" | [number, number];
+type Handle = "turn" | [number, number];
 
 interface Drag {
   handle: Handle;
@@ -129,11 +129,6 @@ export function ShapeFrame({
     const d = drag.current;
     if (!d) return;
     const s = at(e);
-    if (d.handle === "pivot") {
-      const p = view.unproject(s[0], s[1]);
-      if (p) edit.setPivot(p);
-      return;
-    }
     let reshape: ((p: Position) => Position) | null = null;
     if (d.handle === "turn") {
       let a = angleAt(s, d.pivotScreen) - d.angle;
@@ -226,10 +221,8 @@ export function ShapeFrame({
       })}
       <g
         className="shape-frame-pivot"
-        role="button"
         aria-label="Pivot: drag to turn and size about another place"
         data-handle="pivot"
-        {...ev("pivot")}
       >
         <circle cx={pivotScreen[0]} cy={pivotScreen[1]} r={phone ? 10 : 6} />
         <path

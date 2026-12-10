@@ -60,6 +60,8 @@ export type Target =
   /** In points: the line from point `segment` of a ring to the next, which picks both ends. */
   | { kind: "line"; feature: string; ring: number; segment: number }
   | { kind: "marker"; feature: string }
+  /** The frame's pivot (stage 58), which a drag moves; a tap on it is a tap on the map. */
+  | { kind: "pivot"; feature: string }
   | { kind: "zone"; feature: string }
   /** Any piece of the selected group, which moves the whole group; `feature` is the group's id. */
   | { kind: "group"; feature: string }
@@ -255,7 +257,7 @@ export function step(state: GestureState, e: GestureEvent, ctx: GestureContext):
           state: { name: "drag", id: e.id, kind: state.kind, at: e.at, target: state.target, from },
           // A stop of a proposed route is not on the map yet: moving it is no step of the map's.
           effects:
-            state.target.kind === "stop"
+            state.target.kind === "stop" || state.target.kind === "pivot"
               ? [{ type: "dragTo", target: state.target, at: e.at, from }]
               : [{ type: "beginStep" }, { type: "dragTo", target: state.target, at: e.at, from }],
         };
@@ -408,7 +410,15 @@ export interface PickInput {
   group?: { id: string; members: ReadonlySet<string> } | null;
   /** In points (stage 58): the paths and zones whose points are being edited, as drawn. */
   points?: readonly MapFeature[] | null;
+  /** The frame's pivot on the screen (stage 58), or null when there is no frame. */
+  pivot?: ScreenPoint | null;
 }
+
+/**
+ * How near the frame's pivot a press must be to drag it, in pixels (stage 58). A finger in the
+ * middle of a shape drags the shape, as before: on a phone the pivot stays where it is.
+ */
+const PIVOT_REACH: Record<PointerKind, number> = { mouse: 7, touch: 0, pen: 8 };
 
 /** How near a line a press must be to pick it, in pixels. */
 export const LINE_REACH: Record<PointerKind, number> = { mouse: 6, touch: 14, pen: 10 };
@@ -490,12 +500,20 @@ export function pick(input: PickInput, at: Point, kind: PointerKind = "mouse"): 
   const { view, chosen } = input;
   const p: ScreenPoint = [at.x, at.y];
   const group = input.group;
+  const onPivot =
+    kind !== "touch" &&
+    input.editing &&
+    input.tool === "select" &&
+    !!input.pivot &&
+    Math.hypot(input.pivot[0] - p[0], input.pivot[1] - p[1]) <= PIVOT_REACH[kind];
   if (input.editing && input.tool === "select" && input.points) {
     const found = pickInPoints(input, input.points, p, kind);
     if (found) return found;
+    if (onPivot) return { kind: "pivot", feature: "" };
     const feature = shapeAt(input.shapes, p);
     return feature === null ? null : { kind: "feature", feature };
   }
+  if (onPivot) return { kind: "pivot", feature: "" };
   if (input.editing && input.tool === "select" && group) {
     // The name is dragged to place it; any piece drags the whole group.
     if (insideDrawn(input.shapes, group.id, p)) return { kind: "groupName", feature: group.id };
@@ -562,7 +580,7 @@ export type MenuTarget =
 
 /** The context menu's target from what `pick` found: the selected marker or zone is a feature. */
 export function menuTargetOf(target: Target | null): MenuTarget {
-  if (!target || target.kind === "stop") return { kind: "nothing" };
+  if (!target || target.kind === "stop" || target.kind === "pivot") return { kind: "nothing" };
   if (target.kind === "corner" || target.kind === "insert") return target;
   if (target.kind === "point" && target.ring === 0) {
     return { kind: "corner", feature: target.feature, vertex: target.vertex };

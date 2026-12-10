@@ -576,6 +576,8 @@ export function MapPage() {
         }
       : null,
     enterPoints: (id) => shapeEdit.enterPoints([id]),
+    // The frame's pivot is dragged through the map, so a tap on it still reaches the map.
+    pivot: shapeEdit.canFrame() ? { at: () => shapeEdit.pivotAt(), set: shapeEdit.setPivot } : null,
     freehand,
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,

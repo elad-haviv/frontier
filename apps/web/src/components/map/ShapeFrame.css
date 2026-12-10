@@ -42,9 +42,9 @@
 .shape-frame-handle[data-handle="-1,1"] {
   cursor: nesw-resize;
 }
+/* The pivot is dragged through the map's own gestures, so a tap on it reaches the map. */
 .shape-frame-pivot {
-  pointer-events: all;
-  cursor: move;
+  pointer-events: none;
 }
 .shape-frame-pivot circle {
   fill: rgb(255 255 255 / 85%);

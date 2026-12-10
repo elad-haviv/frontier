@@ -17,6 +17,7 @@ import {
   type Space,
   spinBy,
   turnBy,
+  type View,
   type ViewState,
   zoomAt,
 } from "@frontier/geo";
@@ -185,6 +186,8 @@ export function usePointer(p: {
   points?: PointsInput | null;
   /** A double-click or double tap on a path or zone: goes into its points (stage 58). */
   enterPoints?: (feature: string) => void;
+  /** The frame's pivot (stage 58): where it is, and a drag on the map moves it. */
+  pivot?: { at: () => Position | null; set: (at: Position) => void } | null;
   /** The Zone tool draws freehand (stage 58): a drag traces a loop that becomes a zone. */
   freehand?: boolean;
 }) {
@@ -422,7 +425,9 @@ export function usePointer(p: {
   useEffect(() => paintLive(), [p.sketch, p.curve]);
 
   /** Sets what is hovered, when it changed: the halo and the name follow. */
-  function hover(target: Target | null, at: Point) {
+  function hover(hit: Target | null, at: Point) {
+    // The frame's pivot has no name or halo of its own (stage 58).
+    const target = hit?.kind === "pivot" ? null : hit;
     const key = target
       ? `${target.kind}:${target.feature}:${"vertex" in target ? target.vertex : ""}:${"segment" in target ? target.segment : ""}`
       : "";
@@ -539,7 +544,15 @@ export function usePointer(p: {
     // In points (stage 58): a tap picks a point, a line's two ends, or adds a point at a "+".
     const pts = editing && tool === "select" ? p.points : null;
     if (pts) {
-      const hit = context().pick({ x, y }, kind);
+      const found = context().pick({ x, y }, kind);
+      // A tap on the frame's pivot is a tap on what is under it.
+      const under = found?.kind === "pivot" ? shapeAt(p.shapes.current, [x, y]) : null;
+      const hit: Target | null =
+        found?.kind === "pivot"
+          ? under === null
+            ? null
+            : { kind: "feature", feature: under }
+          : found;
       const add = addHeld.current || pts.toggle;
       const drawn = drawnNow();
       if (hit?.kind === "point" || hit?.kind === "line") {
@@ -597,8 +610,9 @@ export function usePointer(p: {
       p.shapes.current.filter((s) => ids.has(s.id)),
       [x, y],
     );
-    // A second tap on the same path or zone goes into its points (stage 58).
-    if (editing && tool === "select" && p.enterPoints && piece && !pts) {
+    // A second tap on the same path or zone goes into its points (stage 58); with its group
+    // selected, the second tap goes inside the group first, as ever.
+    if (editing && tool === "select" && p.enterPoints && piece && !pts && !p.group) {
       const last = lastTap.current;
       const t = performance.now();
       const lined = now.features.some(
@@ -734,6 +748,12 @@ export function usePointer(p: {
         const { target } = effect;
         if (target.kind === "stop") {
           p.find?.current?.dragStop?.(target.index, effect.at);
+          return;
+        }
+        if (target.kind === "pivot") {
+          // The frame's pivot (stage 58): where it turns and sizes about.
+          const to = view?.unproject(effect.at.x, effect.at.y);
+          if (to) p.pivot?.set(to);
           return;
         }
         // A corner, or a point pulled out of a "+", snaps to the paths and zones beside it.
@@ -979,6 +999,12 @@ export function usePointer(p: {
     return true;
   }
 
+  /** The frame's pivot on the screen, or null when there is no frame. */
+  function pivotScreen(view: View): [number, number] | null {
+    const at = editing && tool === "select" ? p.pivot?.at() : null;
+    return at ? view.project(at) : null;
+  }
+
   const context = (): GestureContext => ({
     focusing,
     // Picking by area: in Box or Lasso, any drag on nothing; in Click, a drag with Shift.
@@ -1012,6 +1038,7 @@ export function usePointer(p: {
           chosen: chosen(),
           shapes: p.shapes.current,
           group: p.group,
+          pivot: pivotScreen(view),
           points: p.points
             ? p.resolvedRef.current
                 .filter((r) => p.points!.features.includes(r.feature.id))

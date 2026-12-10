@@ -127,6 +127,11 @@ the frame to other shapes, turning images inside a mixed pick (images keep their
 - Turn by and Size % live in the panel's Shape section (beside Edit points and turn/flip), not in
   the options bar, which keeps one compact row: Pick by, Select all, turn left/right, flip across
   and upside down, Edit points.
+- The pivot is dragged through the map's own gestures, so a tap on it still reaches the shape
+  under it. A mouse or pen drags it; on a phone a finger in the middle of a shape drags the
+  shape, as before, so the pivot stays in the middle there.
+- A double-click on a member of a selected group goes inside the group, as before; a second
+  double-click then goes into its points.
 - On a globe, points on the far side are left out of the frame's box.
 - The picked points are drawn on the canvas, under the frame's handles; on a phone the handles are
   bigger and the bottom sheet steps aside when going into points.

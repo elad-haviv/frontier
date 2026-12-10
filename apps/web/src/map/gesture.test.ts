@@ -283,6 +283,14 @@ describe("pan", () => {
 });
 
 describe("drag", () => {
+  it("moves the frame's pivot without a step to undo (stage 58)", () => {
+    const { effects } = run(
+      [down(1, 0, 0), move(1, 20, 0), up(1, 20, 0)],
+      context({ kind: "pivot", feature: "" }),
+    );
+    expect(types(effects)).toEqual(["dragTo"]);
+  });
+
   it("ends on release, and on a cancel without a tap", () => {
     for (const end of [up, cancel]) {
       const { state, effects } = run(
@@ -754,6 +762,16 @@ describe("pick", () => {
       feature: "z1",
       vertex: 2,
     });
+  });
+
+  it("finds the frame's pivot first for a mouse or pen, not a finger (stage 58)", () => {
+    const at = { pivot: [150, 150] as [number, number] };
+    expect(pick(input(at), { x: 155, y: 152 })).toEqual({ kind: "pivot", feature: "" });
+    expect(pick(input(at), { x: 160, y: 150 })).not.toMatchObject({ kind: "pivot" });
+    expect(pick(input(at), { x: 160, y: 150 }, "pen")).not.toMatchObject({ kind: "pivot" });
+    // A finger there drags the shape, as before.
+    expect(pick(input(at), { x: 150, y: 150 }, "touch")).not.toMatchObject({ kind: "pivot" });
+    expect(menuTargetOf({ kind: "pivot", feature: "" })).toEqual({ kind: "nothing" });
   });
 
   it("finds a corner of the selected path or zone first", () => {
