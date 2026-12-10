@@ -135,11 +135,11 @@ test("merges zones, cuts a lake out as a hole, and splits zones with a line", as
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await zones(page)).length).toBe(3);
 
-  // With nothing selected, Split zones on the rail cuts every zone the line crosses: the two
+  // With nothing selected, Split with a line on the rail cuts every zone the line crosses: the two
   // pieces of land and the lake, each in two.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await pickTool(page, "Split zones");
+  await pickTool(page, "Split with a line");
   await expect(page.getByRole("toolbar", { name: "Split options" })).toBeVisible();
   await click(page, { x: -140, y: -40 });
   await click(page, { x: 60, y: -40 });

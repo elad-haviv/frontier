@@ -50,7 +50,7 @@ const DRAW: ToolInfo[] = [
 /** Split with a line (stage 55): a line drawn across zones cuts them in two. */
 const SPLIT: ToolInfo = {
   tool: "split",
-  label: "Split zones",
+  label: "Split with a line",
   icon: Scissors,
   shortcut: "map.split",
 };
@@ -138,7 +138,7 @@ export function MapTools({
   pathsReason: string | null;
   /** Why Suggest biomes cannot be used, or null when it can. */
   biomesReason?: string | null;
-  /** Why Split zones cannot be used, or null when it can. */
+  /** Why Split with a line cannot be used, or null when it can. */
   splitReason?: string | null;
   waysOut?: ToolWaysOut;
   onTool: (tool: Tool) => void;
