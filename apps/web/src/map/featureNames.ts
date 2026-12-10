@@ -403,7 +403,9 @@ export function placeInZone(
   const ys = ring.map((p) => p[1]);
   const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
   if (!opts.force && !nameFits(w, width)) return { state: "small" };
-  const at = polylabel(ring, Math.max(1, Math.min(w, h) / 60));
+  // The zone's holes are kept clear of, as is the rest of it (stage 55).
+  const holes = onScreen.filter((r) => r !== ring);
+  const at = polylabel(ring, Math.max(1, Math.min(w, h) / 60), holes);
   const half = { w: width / 2 + 4, h: text.size * 0.65 };
   const boxAt = ([x, y]: Point): Box => [x - half.w, y - half.h, x + half.w, y + half.h];
   const inside = (b: Box) =>

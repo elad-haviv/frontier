@@ -44,17 +44,37 @@ interface Cell {
   most: number;
 }
 
-const cellOf = (x: number, y: number, half: number, ring: readonly Point[]): Cell => {
-  const d = edgeDistance([x, y], ring);
-  return { x, y, half, d, most: d + half * Math.SQRT2 };
-};
+/**
+ * How far a point is from the nearest edge of any of the rings, above zero inside an odd number
+ * of them (stage 55: a zone's holes count as outside).
+ */
+function ringsDistance(p: Point, rings: readonly (readonly Point[])[]): number {
+  let inside = false;
+  let least = Infinity;
+  for (const ring of rings) {
+    const d = edgeDistance(p, ring);
+    if (d > 0) inside = !inside;
+    least = Math.min(least, Math.abs(d));
+  }
+  return (inside ? 1 : -1) * least;
+}
 
 /**
  * The visual centre of a ring: the point inside it farthest from every edge, to within
  * `precision` pixels (the "pole of inaccessibility", found by splitting the box into cells and
  * looking only in those that could still hold a better point).
  */
-export function polylabel(ring: readonly Point[], precision = 1): Point {
+export function polylabel(
+  ring: readonly Point[],
+  precision = 1,
+  /** Other rings the point must keep clear of: a zone's holes (stage 55). */
+  holes: readonly (readonly Point[])[] = [],
+): Point {
+  const cellOf = (x: number, y: number, half: number, outer: readonly Point[]): Cell => {
+    const d =
+      holes.length > 0 ? ringsDistance([x, y], [outer, ...holes]) : edgeDistance([x, y], outer);
+    return { x, y, half, d, most: d + half * Math.SQRT2 };
+  };
   const xs = ring.map((p) => p[0]);
   const ys = ring.map((p) => p[1]);
   const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];

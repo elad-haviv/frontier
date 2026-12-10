@@ -59,7 +59,11 @@ export function seenThrough(
 }
 
 /** A shape's points on the map, through the box. On a globe, kept near the front meridians. */
-export function placePoints(space: PlanarSpace, box: Turned, shape: SvgShape): Position[] {
+export function placePoints(
+  space: PlanarSpace,
+  box: Turned,
+  shape: Pick<SvgShape, "points">,
+): Position[] {
   const points = shape.points.map(([u, v]) => imagePoint(space.kind, box, u, v));
   if (space.kind !== "sphere" || points.length === 0) return points;
   const shift = 360 * Math.round(points[0]![0] / 360);
@@ -93,12 +97,16 @@ export function importShapes(
     const points = placePoints(space, box, shape);
     if (points.length < (shape.closed ? 3 : 2)) return [];
     const style = shape.closed ? choice.zoneStyle : choice.pathStyle;
+    const holes = shape.closed
+      ? (shape.holes ?? []).map((h) => placePoints(space, box, { points: h }))
+      : [];
     return [
       orderFeature({
         id: newItemId(),
         kind: shape.closed ? "zone" : "path",
         layer,
         points,
+        ...(holes.length > 0 ? { rings: holes } : {}),
         ...(style ? { style } : {}),
         entry: null,
         label: shape.name,

@@ -393,6 +393,7 @@ export function useGroupSelection(o: {
     setPickMode,
     areaNote,
     pickArea,
+    pickItems,
     selectAll,
     invert,
     selectLike,

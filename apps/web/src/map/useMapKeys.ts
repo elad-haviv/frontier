@@ -78,6 +78,10 @@ export interface MapKeys {
    * while several are picked. False when nothing can move.
    */
   nudge?: (dx: number, dy: number) => boolean | void;
+  /** A zone tool on what is picked (stage 55); false when it cannot be used. */
+  zoneOp?: (op: "merge" | "cut" | "overlap") => boolean | void;
+  /** Starts Split with a line on the selected zone (stage 55); false when none is selected. */
+  split?: () => boolean | void;
   /** Turn is on (stage 51): Esc ends it. */
   turning?: boolean;
   stopTurning?: () => void;
@@ -174,8 +178,16 @@ export function useMapKeys(k: MapKeys) {
     return k.vertex !== null || k.selected !== null || k.picking ? k.remove() : false;
   });
   useShortcut("map.finish", () =>
-    editing && free() && k.drawing && (k.tool === "path" || k.tool === "zone") ? k.finish() : false,
+    editing && free() && k.drawing && (k.tool === "path" || k.tool === "zone" || k.tool === "split")
+      ? k.finish()
+      : false,
   );
+  const zoneOp = (op: "merge" | "cut" | "overlap") => () =>
+    editing && free() && k.zoneOp ? k.zoneOp(op) : false;
+  useShortcut("map.merge", zoneOp("merge"));
+  useShortcut("map.cutAway", zoneOp("cut"));
+  useShortcut("map.overlap", zoneOp("overlap"));
+  useShortcut("map.split", () => (editing && free() && k.split ? k.split() : false));
   // Ctrl+G and ⌘G are the browser's "find next": the map takes them only from its own frame.
   useShortcut("map.group", () => (editing && free() && k.group ? k.group() : false));
   useShortcut("map.ungroup", () => (editing && free() && k.ungroup ? k.ungroup() : false));

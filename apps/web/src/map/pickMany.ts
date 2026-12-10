@@ -300,3 +300,20 @@ export function manyShared(features: readonly MapFeature[]) {
     size: shared(features, (f) => (f.kind === "label" ? (f.size ?? LABEL_LOOK.size) : undefined)),
   };
 }
+
+/** The features the picked items stand for, in the order they were picked (stage 55). */
+export function featuresInPickOrder(map: MapFile, items: readonly string[]): MapFeature[] {
+  const byId = new Map(map.features.map((f) => [f.id, f]));
+  const seen = new Set<string>();
+  const out: MapFeature[] = [];
+  for (const id of items) {
+    for (const f of featureIds(map, id)) {
+      const feature = byId.get(f);
+      if (feature && !seen.has(f)) {
+        seen.add(f);
+        out.push(feature);
+      }
+    }
+  }
+  return out;
+}

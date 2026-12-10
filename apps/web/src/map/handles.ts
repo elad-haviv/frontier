@@ -26,6 +26,15 @@ export function outlineOf(space: Space, f: Lined): Outline {
   return outline(space, f.points, { curve: isCurved(f), closed: f.kind === "zone" });
 }
 
+/**
+ * The closed outlines of a zone's other rings (stage 55): its holes and further parts, curved as
+ * the zone is. None for a path, or a zone of one ring.
+ */
+export function otherRings(space: Space, f: Lined): Position[][] {
+  if (f.kind !== "zone" || !f.rings) return [];
+  return f.rings.map((r) => outline(space, r, { curve: isCurved(f), closed: true }).line);
+}
+
 /** The size of a "+" on the screen, in pixels. */
 export const PLUS_SIZE = 14;
 

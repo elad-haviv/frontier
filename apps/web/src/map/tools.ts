@@ -27,6 +27,8 @@ export type Tool =
   | "path"
   | "zone"
   | "measure"
+  /** Split with a line (stage 55): a line drawn across the selected zone cuts it in two. */
+  | "split"
   | "label"
   | "place"
   | "find"
@@ -232,10 +234,34 @@ export function moveZone(
   start: Position[],
   from: Position,
   to: Position,
+  /** Its other rings where they were at the press (stage 55). */
+  startRings?: Position[][],
 ): MapFeature | null {
   const feature = map.features.find((f) => f.id === drawn.feature.id);
   if (!feature || feature.kind !== "zone") return null;
-  return writeShape(feature, drawn.shape, { points: moveBy(map.space as Space, start, from, to) });
+  const moved = writeShape(feature, drawn.shape, {
+    points: moveBy(map.space as Space, start, from, to),
+  });
+  return startRings ? withRings(moved, moveRings(map.space as Space, startRings, from, to)) : moved;
+}
+
+/** A zone's other rings (stage 55) moved as its points were, from where they started. */
+export function moveRings(
+  space: Space,
+  rings: Position[][],
+  from: Position,
+  to: Position,
+): Position[][] {
+  return rings.map((r) => moveBy(space, r, from, to));
+}
+
+/** A zone with these other rings; none takes the key away. */
+export function withRings(feature: MapFeature, rings: Position[][] | null): MapFeature {
+  if (feature.kind !== "zone") return feature;
+  const next = { ...feature };
+  if (rings && rings.length > 0) next.rings = rings as typeof next.rings;
+  else delete next.rings;
+  return orderFeature(next);
 }
 
 /**

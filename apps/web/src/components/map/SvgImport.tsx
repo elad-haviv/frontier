@@ -36,9 +36,9 @@ export function foundWords(read: SvgRead): string {
   const parts = [
     zones && plural(zones, "zone", "zones"),
     paths && plural(paths, "path", "paths"),
+    read.holes && plural(read.holes, "hole", "holes"),
   ].filter(Boolean);
   const left = [
-    read.holes && plural(read.holes, "hole", "holes"),
     read.skipped && `${plural(read.skipped, "picture or text", "pictures or texts")}`,
   ].filter(Boolean);
   return `${plural(read.shapes.length, "shape", "shapes")}: ${parts.join(", ")}${

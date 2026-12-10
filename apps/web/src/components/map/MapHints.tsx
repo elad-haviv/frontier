@@ -104,6 +104,32 @@ export function MapHints({
       </div>
     );
   }
+  if (tool === "split") {
+    const ready = sketch.length >= 2;
+    return (
+      <div className="map-hint map-options" role="toolbar" aria-label="Split options">
+        <span className="map-options-caption">
+          {hover
+            ? "Draw a line across the zone · Double-click or Enter to cut · Esc to stop"
+            : "Tap points across the zone, then Split."}
+        </span>{" "}
+        <Tip
+          label="Split the zone"
+          keys={shortcutText("map.finish")}
+          {...(ready ? {} : { note: "Draw a line of two or more points first" })}
+        >
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={!ready || undefined}
+            onClick={() => ready && onFinish()}
+          >
+            Split
+          </button>
+        </Tip>
+      </div>
+    );
+  }
   if (tool === "marker") {
     return (
       <div className="map-hint map-options" role="toolbar" aria-label="Marker options">

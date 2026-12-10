@@ -44,7 +44,7 @@ describe("shapes from an SVG file (stage 52)", () => {
     ]);
   });
 
-  it("leaves out pictures, text and defs, and holes in a shape", () => {
+  it("leaves out pictures, text and defs, and keeps holes in a shape (stage 55)", () => {
     const read = readSvgShapes(
       svg(`
         <defs><rect width="10" height="10"/></defs>
@@ -54,6 +54,7 @@ describe("shapes from an SVG file (stage 52)", () => {
     expect(read.shapes).toHaveLength(1);
     expect(read.skipped).toBe(2);
     expect(read.holes).toBe(1);
+    expect(read.shapes[0]!.holes).toHaveLength(1);
   });
 
   it("numbers shapes that share a name, and names them after their group", () => {

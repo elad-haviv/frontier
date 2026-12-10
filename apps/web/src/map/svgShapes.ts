@@ -3,7 +3,7 @@
  * shapes as rings and its open lines as lines, in the file's own box from 0 to 1 across and down,
  * with the names it gives them. Curves and arcs are flattened to points and then thinned; every
  * transform is applied. Pictures, text, `<use>` and what lies in `<defs>` are left out and counted.
- * A zone has no holes, so a ring inside another ring of the same shape is left out and counted.
+ * A ring inside another ring of the same shape is that zone's hole (stage 55), and is counted.
  */
 
 export type Pt = [number, number];
@@ -15,6 +15,8 @@ export interface SvgShape {
   closed: boolean;
   /** From 0 to 1 across and down the file's box. */
   points: Pt[];
+  /** A zone's holes (stage 55), in the same units. */
+  holes?: Pt[][];
 }
 
 export interface SvgRead {
@@ -23,7 +25,7 @@ export interface SvgRead {
   aspect: number;
   /** Things that are not shapes (pictures, text, uses), left out. */
   skipped: number;
-  /** Rings inside rings, left out because a zone has no holes. */
+  /** Rings inside rings, kept as the holes of their zones (stage 55). */
   holes: number;
 }
 
@@ -373,7 +375,7 @@ export function readSvgShapes(text: string): SvgRead {
   if (!root || root.localName !== "svg" || doc.getElementsByTagName("parsererror").length) {
     throw new Error("This is not an SVG file.");
   }
-  const raw: { name: string | null; closed: boolean; points: Pt[] }[] = [];
+  const raw: { name: string | null; closed: boolean; points: Pt[]; holes?: Pt[][] }[] = [];
   let skipped = 0;
   let holes = 0;
   const num = (el: Element, a: string) => Number.parseFloat(el.getAttribute(a) ?? "0") || 0;
@@ -459,7 +461,7 @@ export function readSvgShapes(text: string): SvgRead {
       default:
         return;
     }
-    const rings: Pt[][] = [];
+    const rings: { points: Pt[]; at: number }[] = [];
     for (const piece of pieces) {
       let points = piece.points.map((p) => apply(here, p));
       const [fx, fy] = points[0]!;
@@ -470,12 +472,15 @@ export function readSvgShapes(text: string): SvgRead {
       if (closed && ends < size * 1e-3) points = points.slice(0, -1);
       if (closed) {
         if (points.length < 3) continue;
-        // A ring inside an earlier ring of the same shape is a hole.
-        if (rings.some((r) => inside(points[0]!, r))) {
+        // A ring inside an earlier ring of the same shape is that ring's hole.
+        const around = rings.find((r) => inside(points[0]!, r.points));
+        if (around) {
           holes++;
+          const owner = raw[around.at]!;
+          owner.holes = [...(owner.holes ?? []), points];
           continue;
         }
-        rings.push(points);
+        rings.push({ points, at: raw.length });
       }
       raw.push({ name: name ?? groupName, closed, points });
     }
@@ -503,7 +508,17 @@ export function readSvgShapes(text: string): SvgRead {
       s.points.map(([x, y]): Pt => [(x - x0!) / w!, (y - y0!) / h!]),
       (tolerance * scale) / Math.min(w!, h!),
     );
-    if (points.length >= (s.closed ? 3 : 2)) shapes.push({ ...s, points });
+    const holes = (s.holes ?? [])
+      .map((ring) =>
+        thin(
+          ring.map(([x, y]): Pt => [(x - x0!) / w!, (y - y0!) / h!]),
+          (tolerance * scale) / Math.min(w!, h!),
+        ),
+      )
+      .filter((ring) => ring.length >= 3);
+    if (points.length >= (s.closed ? 3 : 2)) {
+      shapes.push({ ...s, points, ...(holes.length > 0 ? { holes } : {}) });
+    }
   }
   // The same name on several shapes is numbered: "Isles", "Isles 2", …
   const seen = new Map<string, number>();

@@ -421,6 +421,12 @@ export const MapFeature = z.discriminatedUnion("kind", [
       ...featureBase,
       kind: z.literal("zone"),
       points: z.array(Pair).min(3),
+      /**
+       * Its other rings (stage 55), filled with `points` by the even-odd rule: a ring inside the
+       * zone is a hole (a lake in a forest), one outside it another part (an island of a realm).
+       * Left out: none. Only `points` has corners to drag; the rings move with the zone.
+       */
+      rings: z.array(z.array(Pair).min(3)).max(500).optional(),
       curve,
       style,
       /**
@@ -650,6 +656,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "pattern",
     "nameOnMap",
     "found",
+    "rings",
   ],
   groups: [
     "id",
