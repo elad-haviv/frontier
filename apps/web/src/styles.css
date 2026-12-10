@@ -5248,3 +5248,17 @@ button[data-offline] {
 .custom-prop-value > input[type="checkbox"] {
   accent-color: var(--accent);
 }
+
+/* What can be added to the map: a small row of icons at the foot of the Layers pane, each named
+   in its tooltip. It stays in sight while the pane scrolls. */
+.layer-adds {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  gap: 0.2rem;
+  margin: 0.4rem -0.2rem 0;
+  padding: 0.3rem 0.2rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-raised);
+}

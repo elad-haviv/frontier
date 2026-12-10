@@ -10,7 +10,6 @@ import { newItemId } from "../../map/viewUrl.ts";
 import { MapImagePicker } from "../images/MapImagePicker.tsx";
 import { useRefresh } from "../Shell.tsx";
 import { useDialogs } from "../Dialogs.tsx";
-import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { type GroupTreeProps, LayerTree } from "./LayerTree.tsx";
 
@@ -314,21 +313,6 @@ export function LayerPanel({
           />
         </div>
       )}
-      {editing && (
-        <button type="button" className="quiet add-image" onClick={() => setPicking(true)}>
-          <Icon icon={ImagePlus} size="sm" /> Add an image…
-        </button>
-      )}
-      {editing && (
-        <button type="button" className="quiet add-image" onClick={onAddPaint}>
-          <Icon icon={Paintbrush} size="sm" /> Add paint…
-        </button>
-      )}
-      {editing && map.space.kind !== "stars" && map.space.kind !== "system" && (
-        <button type="button" className="quiet add-image" onClick={() => setNewHeat(true)}>
-          <Icon icon={Flame} size="sm" /> Add a heat map…
-        </button>
-      )}
       {newHeat && (
         <HeatNew
           map={map}
@@ -353,11 +337,6 @@ export function LayerPanel({
             : {})}
         />
       )}
-      {editing && onAddShapes && (
-        <button type="button" className="quiet add-image" onClick={onAddShapes}>
-          <Icon icon={FileUp} size="sm" /> Add shapes from an SVG file…
-        </button>
-      )}
       {picking && (
         <MapImagePicker
           onClose={() => setPicking(false)}
@@ -375,6 +354,42 @@ export function LayerPanel({
             Open the map like this
           </button>
         </p>
+      )}
+      {editing && (
+        <div className="layer-adds" role="toolbar" aria-label="Add to the map">
+          <IconButton
+            label="Add an image…"
+            icon={ImagePlus}
+            size="sm"
+            tipSide="top"
+            onClick={() => setPicking(true)}
+          />
+          <IconButton
+            label="Add paint…"
+            icon={Paintbrush}
+            size="sm"
+            tipSide="top"
+            onClick={onAddPaint}
+          />
+          {map.space.kind !== "stars" && map.space.kind !== "system" && (
+            <IconButton
+              label="Add a heat map…"
+              icon={Flame}
+              size="sm"
+              tipSide="top"
+              onClick={() => setNewHeat(true)}
+            />
+          )}
+          {onAddShapes && (
+            <IconButton
+              label="Add shapes from an SVG file…"
+              icon={FileUp}
+              size="sm"
+              tipSide="top"
+              onClick={onAddShapes}
+            />
+          )}
+        </div>
       )}
     </aside>
   );
