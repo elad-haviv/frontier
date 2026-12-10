@@ -104,7 +104,6 @@ export function LayerPanel({
   onActive,
   onChange,
   timeLine,
-  setup,
   legend,
   selected,
   onSelect,
@@ -130,8 +129,6 @@ export function LayerPanel({
   titleOf: (feature: MapFeature) => string;
   /** The legend of the styles drawn now, at the top. */
   legend?: ReactNode;
-  /** The map's own settings while editing: what it lies under, and whether it is schematic. */
-  setup?: ReactNode;
   /** How the features stand to the chosen chronicle, while the map is seen in time. */
   timeLine?: string | null;
   map: MapFile;
@@ -241,7 +238,6 @@ export function LayerPanel({
     <aside className="layer-panel" aria-label="Images and layers">
       {timeLine && <p className="time-line">{timeLine}</p>}
       {legend}
-      {setup}
       <LayerTree
         map={map}
         editing={editing}

@@ -5270,3 +5270,28 @@ button[data-offline] {
   flex-direction: column;
   min-height: 100%;
 }
+
+/* The Map tab: the map's own settings and its terrain, headed as the Layers tab's parts are. */
+.map-setup-panel h3 {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.map-setup-panel .map-setup {
+  margin-bottom: 1rem;
+}
+.map-setup-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.map-setup-panel .layer-terrain > span:first-child {
+  flex-basis: 100%;
+}
+.map-setup-panel .layer-terrain button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}

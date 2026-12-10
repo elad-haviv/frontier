@@ -18,8 +18,10 @@ import {
   MapPin,
   Mountain,
   Layers as LayersIcon,
+  Paintbrush,
   Palette,
   Scissors,
+  SlidersHorizontal,
   Sparkles,
   Telescope,
 } from "lucide-react";
@@ -83,6 +85,8 @@ import type { KeptField } from "../components/map/SuggestBiomes.tsx";
 import { niceRange } from "../map/heat.ts";
 import { newItemId } from "../map/viewUrl.ts";
 import { gridFile, gridName, keepGrid } from "../map/heatStore.ts";
+import { buildHeat } from "../map/heatBuild.ts";
+import { HEIGHT_BLANK, heightItem, linkTerrain, paintedTerrain } from "../map/heightPaint.ts";
 import { SvgImport, type SvgImporting } from "../components/map/SvgImport.tsx";
 import { fitBox, importShapes, layerNameOf, seenThrough } from "../map/svgImport.ts";
 import { readSvgShapes } from "../map/svgShapes.ts";
@@ -751,6 +755,68 @@ export function MapPage() {
       say("The heat map could not be saved. Check the connection and try again.");
     }
   };
+  /** Paints on this heat map: the brushes' bar opens, with the heat map shown (stage 57). */
+  const paintHeat = (id: string) => {
+    setFramed(null);
+    setSelected(null);
+    groups.clearPicks();
+    setTool("select");
+    setShownImages((s) => (s.has(id) ? s : new Set(s).add(id)));
+    if (phone) bar.hide();
+    setHeatPainting(id);
+  };
+  /**
+   * Paints the height map with the heat map brushes: on the heat map item that is the terrain's
+   * picture, made first when there is none, from the height map in use (a copy the terrain then
+   * reads) or blank, in metres with the sea at 0 m.
+   */
+  const [heightBusy, setHeightBusy] = useState(false);
+  const paintHeight = async () => {
+    const now = file.mapRef.current;
+    if (!now || heightBusy) return;
+    const had = heightItem(now);
+    if (had) return paintHeat(had.id);
+    setHeightBusy(true);
+    try {
+      const source = now.terrain ? ({ kind: "height" } as const) : ({ kind: "blank" } as const);
+      const built = await buildHeat(now, file.names, source, HEIGHT_BLANK);
+      if (typeof built === "string") return say(built);
+      const grid = { w: built.frame.w, h: built.frame.h, values: built.values, version: 1 };
+      const name = "Height map";
+      const { path } = await api.upload(
+        await gridFile(grid, built.range, gridName(now.title, name)),
+      );
+      const layer = now.layers.some((l) => l.id === activeLayer) ? activeLayer : now.layers[0]!.id;
+      const image: MapImage = {
+        id: newItemId(),
+        name,
+        path,
+        extent: built.frame.extent,
+        visible: true,
+        layer,
+        opacity: 0.6,
+        heat: {
+          unit: now.terrain ? built.unit : "m",
+          range: built.range,
+          ramp: "height",
+          source,
+        },
+      };
+      keepGrid(image, grid);
+      const at = file.mapRef.current ?? now;
+      change({ ...at, images: [...at.images, image], terrain: paintedTerrain(at.terrain, image) });
+      paintHeat(image.id);
+      toast({
+        message: now.terrain
+          ? "The height map is now a heat map you can paint. Hide it in Layers to see the map."
+          : "A new height map, all sea at first: raise the land with the brush.",
+      });
+    } catch {
+      say("The height map could not be saved. Check the connection and try again.");
+    } finally {
+      setHeightBusy(false);
+    }
+  };
   const drawing =
     sketch.length > 0 &&
     (tool === "path" ||
@@ -1129,6 +1195,11 @@ export function MapPage() {
   usePanel(
     map ? { id: "layers", title: "Layers", icon: LayersIcon, render: () => layersPanel } : null,
   );
+  // The map's own settings and its terrain have a tab of their own.
+  let setupPanel: ReactNode = null;
+  usePanel(
+    map ? { id: "setup", title: "Map", icon: SlidersHorizontal, render: () => setupPanel } : null,
+  );
   let explorePanel: ReactNode = null;
   usePanel(
     map && exploring
@@ -1472,6 +1543,105 @@ export function MapPage() {
       : [];
   const legendKeys = [...biomeKeys, ...ghostKeys];
   const anyBiomes = legendKeys.length > 0 || map.features.some((f) => f.kind === "zone" && f.biome);
+  setupPanel = (
+    <div className="map-setup-panel">
+      <>
+        <MapSetup id={id} map={map} otherMaps={file.otherMaps} onChange={change} />
+        {canTerrain && (
+          <>
+            <h3>Terrain</h3>
+            <p className="layer-terrain">
+              {map.terrain ? (
+                <>
+                  <span>
+                    {terrainName}
+                    {generated && (
+                      <>
+                        {" · "}
+                        <span className="terrain-tag" title="Built by Frontier from terrain hints">
+                          generated
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  {generated && (
+                    <span
+                      className={staleHints ? "terrain-from is-stale" : "muted terrain-from"}
+                      role={staleHints ? "status" : undefined}
+                    >
+                      {staleHints
+                        ? `Hints changed since it was built${staleWhy ? `: ${staleWhy.text}` : ""}.`
+                        : builtFrom}
+                    </span>
+                  )}
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={relief}
+                      onChange={(e) => setRelief(e.target.checked)}
+                    />{" "}
+                    Relief
+                  </label>
+                  {staleHints && (
+                    <Tip
+                      label={
+                        online
+                          ? "The same hints and settings"
+                          : "Needs a connection to save the image"
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="primary terrain-again"
+                        disabled={!online || !hintsPicture || rebuilding}
+                        onClick={buildAgainNow}
+                      >
+                        {rebuilding ? "Building…" : "Build again"}
+                      </button>
+                    </Tip>
+                  )}
+                  <button type="button" className="quiet" onClick={() => setTerrainOpen(true)}>
+                    Adjust…
+                  </button>
+                  {editing && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={heightBusy}
+                      onClick={() => void paintHeight()}
+                    >
+                      <Paintbrush size={14} aria-hidden /> Paint the heights
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="muted">
+                    {(map.terrainHints?.length ?? 0) > 0
+                      ? "Terrain hints kept: build the height map to use them."
+                      : "No height map. Find paths guesses the terrain from the picture."}
+                  </span>
+                  <button type="button" className="quiet" onClick={() => setTerrainOpen(true)}>
+                    {(map.terrainHints?.length ?? 0) > 0 ? "Build it…" : "Add a height map…"}
+                  </button>
+                  {editing && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={heightBusy}
+                      onClick={() => void paintHeight()}
+                    >
+                      <Paintbrush size={14} aria-hidden /> Paint a height map
+                    </button>
+                  )}
+                </>
+              )}
+            </p>
+          </>
+        )}
+      </>
+    </div>
+  );
   layersPanel = (
     <LayerPanel
       legend={
@@ -1493,86 +1663,6 @@ export function MapPage() {
         </>
       }
       timeLine={shown.timeLine}
-      setup={
-        <>
-          <MapSetup id={id} map={map} otherMaps={file.otherMaps} onChange={change} />
-          {canTerrain && (
-            <>
-              <h3>Terrain</h3>
-              <p className="layer-terrain">
-                {map.terrain ? (
-                  <>
-                    <span>
-                      {terrainName}
-                      {generated && (
-                        <>
-                          {" · "}
-                          <span
-                            className="terrain-tag"
-                            title="Built by Frontier from terrain hints"
-                          >
-                            generated
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    {generated && (
-                      <span
-                        className={staleHints ? "terrain-from is-stale" : "muted terrain-from"}
-                        role={staleHints ? "status" : undefined}
-                      >
-                        {staleHints
-                          ? `Hints changed since it was built${staleWhy ? `: ${staleWhy.text}` : ""}.`
-                          : builtFrom}
-                      </span>
-                    )}
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={relief}
-                        onChange={(e) => setRelief(e.target.checked)}
-                      />{" "}
-                      Relief
-                    </label>
-                    {staleHints && (
-                      <Tip
-                        label={
-                          online
-                            ? "The same hints and settings"
-                            : "Needs a connection to save the image"
-                        }
-                      >
-                        <button
-                          type="button"
-                          className="primary terrain-again"
-                          disabled={!online || !hintsPicture || rebuilding}
-                          onClick={buildAgainNow}
-                        >
-                          {rebuilding ? "Building…" : "Build again"}
-                        </button>
-                      </Tip>
-                    )}
-                    <button type="button" className="quiet" onClick={() => setTerrainOpen(true)}>
-                      Adjust…
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span className="muted">
-                      {(map.terrainHints?.length ?? 0) > 0
-                        ? "Terrain hints kept: build the height map to use them."
-                        : "No height map. Find paths guesses the terrain from the picture."}
-                    </span>
-                    <button type="button" className="quiet" onClick={() => setTerrainOpen(true)}>
-                      {(map.terrainHints?.length ?? 0) > 0 ? "Build it…" : "Add a height map…"}
-                    </button>
-                  </>
-                )}
-              </p>
-            </>
-          )}
-        </>
-      }
       map={map}
       hidden={hidden}
       shownImages={shownImages}
@@ -1581,20 +1671,12 @@ export function MapPage() {
       onHidden={setHidden}
       onShownImages={setShownImages}
       onActive={setActiveLayer}
-      onChange={change}
+      onChange={(next) => change(linkTerrain(file.mapRef.current, next))}
       placing={editing ? framed : null}
       onPlace={placeImage}
       onAddShapes={() => svgPicker.current?.click()}
       names={file.names}
-      onPaintHeat={(id) => {
-        setFramed(null);
-        setSelected(null);
-        groups.clearPicks();
-        setTool("select");
-        setShownImages((s) => (s.has(id) ? s : new Set(s).add(id)));
-        if (phone) bar.hide();
-        setHeatPainting(id);
-      }}
+      onPaintHeat={paintHeat}
       onClimate={(v) => {
         setClimateStart(v);
         chooseTool("biomes");
@@ -2084,7 +2166,12 @@ export function MapPage() {
             onSaved={(next) => {
               const now = file.mapRef.current;
               if (!now) return;
-              change({ ...now, images: now.images.map((i) => (i.id === next.id ? next : i)) });
+              change(
+                linkTerrain(now, {
+                  ...now,
+                  images: now.images.map((i) => (i.id === next.id ? next : i)),
+                }),
+              );
             }}
             onDone={() => {
               setHeatPainting(null);
@@ -2166,7 +2253,7 @@ export function MapPage() {
               >
                 <button
                   type="button"
-                  onClick={() => (staleHints && phone ? bar.show("layers") : setTerrainOpen(true))}
+                  onClick={() => (staleHints && phone ? bar.show("setup") : setTerrainOpen(true))}
                 >
                   {staleHints && <i className="terrain-amber" aria-hidden />}
                   <Mountain size={14} aria-hidden />{" "}
