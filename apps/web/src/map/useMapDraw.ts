@@ -48,6 +48,8 @@ export function useMapDraw(
     biomes: NonNullable<OverlayInput["biomes"]>;
     /** The names of paths and zones are written (Layers › Names). */
     pathNames?: boolean;
+    /** In points (stage 58): the shapes being edited and the points picked. */
+    points?: OverlayInput["points"];
   },
 ) {
   const { shownMap, presence, view, size, hidden, shownImages, selected, vertex } = input;
@@ -222,6 +224,7 @@ export function useMapDraw(
                 : null,
         editing,
         pluses: editing && tool === "select" ? pressKind : null,
+        points: input.points ?? null,
         ...groups,
         biomes,
         pathNames: { on: namesOn, report: written.current },
@@ -251,6 +254,7 @@ export function useMapDraw(
     pressKind,
     styles,
     groups,
+    input.points,
     biomes,
     namesOn,
     redraw,

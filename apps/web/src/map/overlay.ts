@@ -90,6 +90,11 @@ export interface OverlayInput {
   presence?: ReadonlyMap<string, { opacity: number; dashed: boolean }>;
   /** The library's path and zone styles; a feature without one is drawn in its layer's look. */
   styles?: readonly MapStyle[];
+  /**
+   * In points (stage 58): the paths and zones whose points are being edited, and the points
+   * picked (keys "feature:ring:index"). Their corners are squares, filled when picked.
+   */
+  points?: { features: ReadonlySet<string>; picked: ReadonlySet<string> } | null;
   /** Features drawn as picked besides the selected one: a selected group's, or several picked. */
   picked?: ReadonlySet<string>;
   /** The dashed box around the selected group and its tag; faint while inside it. */
@@ -890,12 +895,47 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   // feature in a locked layer, which cannot be changed on the map.
   const locked = lockedWithin(map.layers);
   const chosen = features.find((f) => f.id === input.selected && !locked.has(f.layer));
-  if (input.editing && chosen && isLined(chosen) && input.pluses) {
+  const inPoints = input.editing && input.points ? input.points : null;
+  if (inPoints) {
+    const editingNow = features.filter(
+      (f) => inPoints.features.has(f.id) && !locked.has(f.layer) && isLined(f),
+    );
+    const pick = selectColour();
+    for (const f of editingNow) {
+      if (input.pluses) {
+        for (const h of plusHandles(planarSpace(map.space), view, f, input.pluses)) {
+          for (const shift of view.repeats()) plus(ctx, [h.screen[0] + shift, h.screen[1]]);
+        }
+      }
+    }
+    for (const f of editingNow) {
+      const rings = [
+        f.points,
+        ...((f.kind === "zone" ? f.rings : undefined) ?? []),
+      ] as Position[][];
+      rings.forEach((ring, r) =>
+        ring.forEach((p, i) => {
+          const s = view.project(p);
+          if (!s) return;
+          const on = inPoints.picked.has(`${f.id}:${r}:${i}`);
+          const half = on ? 5 : 4;
+          for (const shift of view.repeats()) {
+            ctx.fillStyle = on ? pick : PAPER;
+            ctx.fillRect(s[0] + shift - half, s[1] - half, half * 2, half * 2);
+            ctx.strokeStyle = on ? PAPER : INK;
+            ctx.lineWidth = on ? 1.5 : 1.5;
+            ctx.strokeRect(s[0] + shift - half, s[1] - half, half * 2, half * 2);
+          }
+        }),
+      );
+    }
+  }
+  if (!inPoints && input.editing && chosen && isLined(chosen) && input.pluses) {
     for (const h of plusHandles(planarSpace(map.space), view, chosen, input.pluses)) {
       for (const shift of view.repeats()) plus(ctx, [h.screen[0] + shift, h.screen[1]]);
     }
   }
-  if (input.editing && chosen && isLined(chosen)) {
+  if (!inPoints && input.editing && chosen && isLined(chosen)) {
     chosen.points.forEach((p, i) => {
       const s = view.project(p);
       if (!s) return;

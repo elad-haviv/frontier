@@ -10,6 +10,7 @@ import {
   moveBy,
   outline,
   panBy,
+  pointInPolygon,
   type Position,
   type Shape,
   shapeAt,
@@ -47,6 +48,7 @@ import { type MapTime, type Resolved, writeShape } from "./time.ts";
 import {
   addSketchPoint,
   dragShape,
+  finishSketch,
   insertPoint,
   moveRings,
   moveZone,
@@ -56,11 +58,38 @@ import {
   type Step,
   tapSelect,
   type Tool,
+  traceZone,
 } from "./tools.ts";
 import { focusIsFree } from "../keys.ts";
 import { SNAP_REACH, type Snapped, snapAt, type SnapTargets } from "./snap.ts";
 import { pointOn } from "./useMapView.ts";
 import { joinedTo } from "./joins.ts";
+import {
+  allPoints,
+  type Drawn,
+  lineEnds,
+  parseKey,
+  placeOf,
+  pointKey,
+  type Pull,
+  reshapeMap,
+} from "./reshape.ts";
+
+/** In points (stage 58): the shapes whose points are edited, and the points picked. */
+export interface PointsInput {
+  features: readonly string[];
+  picked: ReadonlySet<string>;
+  setPicked: (next: Set<string>) => void;
+  /** Pull neighbours as it is now, or null when it is off. */
+  pull: () => Pull | null;
+  /** Leaves points: a tap on another feature picks it instead. */
+  leave: () => void;
+  /** A tap adds or takes away a point, as Shift does (the phone, which has no Shift). */
+  toggle: boolean;
+}
+
+/** Two taps this close in time and place, on one path or zone, go into its points. */
+const DOUBLE_TAP = { ms: 450, px: 12 };
 
 /** What Find areas and Find paths hear from the pointer: taps, and where a mouse is. */
 export interface FindPointer {
@@ -152,7 +181,25 @@ export function usePointer(p: {
   pickArea?: (found: string[], how: PickHow, shape: MarqueeShape) => void;
   /** Split with a line: the line drawn is finished, and cuts the zone (stage 55). */
   finishSplit?: () => void;
+  /** In points (stage 58), or null outside them. */
+  points?: PointsInput | null;
+  /** A double-click or double tap on a path or zone: goes into its points (stage 58). */
+  enterPoints?: (feature: string) => void;
+  /** The Zone tool draws freehand (stage 58): a drag traces a loop that becomes a zone. */
+  freehand?: boolean;
 }) {
+  /** The last tap with the Select tool, for a double tap. */
+  const lastTap = useRef<{ at: Point; time: number; feature: string } | null>(null);
+  /** The points dragged, as the drag began: so the drag never drifts (stage 58). */
+  const pointsStart = useRef<{
+    map: MapFile;
+    drawn: Map<string, Drawn>;
+    picked: Set<string>;
+    pull: Pull | null;
+  } | null>(null);
+  /** The features as drawn now, by id. */
+  const drawnNow = () =>
+    new Map<string, Drawn>(p.resolvedRef.current.map((r) => [r.feature.id, r]));
   /** Alt held with the last pointer event: points go exactly where they are put. */
   const altHeld = useRef(false);
   /** Shift, Ctrl or ⌘ held as the map was pressed: a tap adds to what is picked. */
@@ -344,11 +391,19 @@ export function usePointer(p: {
     }
     // A "+" is ringed as a corner is.
     if (target?.kind === "insert") corner = viewNow()?.project(target.at) ?? null;
+    if (target?.kind === "point" && p.mapRef.current) {
+      const at = placeOf(drawnNow(), p.mapRef.current, {
+        feature: target.feature,
+        ring: target.ring,
+        index: target.vertex,
+      });
+      corner = at ? (viewNow()?.project(at) ?? null) : null;
+    }
     drawLive(canvas.getContext("2d")!, {
       width: size.width,
       height: size.height,
       shapes:
-        target && target.kind !== "corner" && target.kind !== "insert"
+        target && target.kind !== "corner" && target.kind !== "insert" && target.kind !== "point"
           ? p.shapes.current.filter((s) => p.haloIds(target.feature).has(s.id))
           : litShapes(),
       corner,
@@ -382,7 +437,11 @@ export function usePointer(p: {
     const marker = p.shapes.current.find((s) => s.id === target.feature && s.kind === "marker") as
       { at: [number, number] } | undefined;
     const point =
-      target.kind !== "corner" && target.kind !== "insert" && marker
+      target.kind !== "corner" &&
+      target.kind !== "insert" &&
+      target.kind !== "point" &&
+      target.kind !== "line" &&
+      marker
         ? { x: marker.at[0], y: marker.at[1] }
         : at;
     setHovered({ target, at: point });
@@ -459,7 +518,8 @@ export function usePointer(p: {
       return;
     }
     if (editing && (tool === "path" || tool === "zone" || tool === "measure" || tool === "place")) {
-      if (!p.map) return;
+      // Freehand, a zone is traced, not tapped (stage 58).
+      if (!p.map || (tool === "zone" && p.freehand)) return;
       const snapped = snapFor({ x, y }, null);
       const step = addSketchPoint(
         p.map,
@@ -474,6 +534,42 @@ export function usePointer(p: {
       );
       if (step) p.apply(step);
       return;
+    }
+
+    // In points (stage 58): a tap picks a point, a line's two ends, or adds a point at a "+".
+    const pts = editing && tool === "select" ? p.points : null;
+    if (pts) {
+      const hit = context().pick({ x, y }, kind);
+      const add = addHeld.current || pts.toggle;
+      const drawn = drawnNow();
+      if (hit?.kind === "point" || hit?.kind === "line") {
+        const keys =
+          hit.kind === "point"
+            ? [pointKey({ feature: hit.feature, ring: hit.ring, index: hit.vertex })]
+            : lineEnds(drawn, now, hit.feature, hit.ring, hit.segment);
+        const next = new Set(add ? pts.picked : []);
+        // A point tapped with Shift (or on a phone) comes off when it was on.
+        if (add && hit.kind === "point" && pts.picked.has(keys[0]!)) next.delete(keys[0]!);
+        else for (const k of keys) next.add(k);
+        pts.setPicked(next);
+        return;
+      }
+      if (hit?.kind === "insert") {
+        const d = p.resolvedRef.current.find((r) => r.feature.id === hit.feature);
+        const done = d ? insertPoint(now, d, hit.segment, hit.at) : null;
+        if (done) {
+          p.setFeature(done.feature);
+          pts.setPicked(new Set([pointKey({ feature: hit.feature, ring: 0, index: done.vertex })]));
+        }
+        return;
+      }
+      if (hit?.kind === "feature" && !pts.features.includes(hit.feature)) {
+        // Another feature: points end, and it is picked as ever.
+        pts.leave();
+      } else {
+        if (!add) pts.setPicked(new Set());
+        return;
+      }
     }
 
     // A "+" of the selected feature puts a point there, on the line, and picks it.
@@ -501,6 +597,26 @@ export function usePointer(p: {
       p.shapes.current.filter((s) => ids.has(s.id)),
       [x, y],
     );
+    // A second tap on the same path or zone goes into its points (stage 58).
+    if (editing && tool === "select" && p.enterPoints && piece && !pts) {
+      const last = lastTap.current;
+      const t = performance.now();
+      const lined = now.features.some(
+        (f) => f.id === piece && (f.kind === "path" || f.kind === "zone"),
+      );
+      if (
+        lined &&
+        last &&
+        last.feature === piece &&
+        t - last.time < DOUBLE_TAP.ms &&
+        Math.hypot(last.at.x - x, last.at.y - y) < DOUBLE_TAP.px
+      ) {
+        lastTap.current = null;
+        p.enterPoints(piece);
+        return;
+      }
+      lastTap.current = { at: { x, y }, time: t, feature: piece };
+    }
     p.pickTap(step.selected, { add: editing && addHeld.current, kind, piece });
   }
 
@@ -527,6 +643,7 @@ export function usePointer(p: {
       case "beginStep":
         dragStart.current = null;
         groupStart.current = null;
+        pointsStart.current = null;
         p.beginStep();
         return;
       case "box":
@@ -539,11 +656,43 @@ export function usePointer(p: {
         paintLive();
         return;
       case "marqueeDone": {
+        if (editing && tool === "zone" && p.freehand) {
+          // A loop traced with the Zone tool becomes a zone (stage 58).
+          const view = viewNow();
+          const loop =
+            view &&
+            traceZone(
+              view,
+              effect.points.map((q): Point2 => [q.x, q.y]),
+            );
+          if (loop && p.map) {
+            p.apply(finishSketch(p.map, "zone", loop, p.activeLayer, p.curve));
+          }
+          return;
+        }
         const ring =
           effect.shape === "box"
             ? boxRing(effect.points[0]!, effect.points[effect.points.length - 1]!)
             : effect.points.map((q): [number, number] => [q.x, q.y]);
         const now = p.mapRef.current;
+        const pts = p.points;
+        const view = viewNow();
+        if (pts && now && view) {
+          // In points, the points inside the box or loop are picked.
+          const inside = allPoints(drawnNow(), now, pts.features).filter((k) => {
+            const at = placeOf(drawnNow(), now, parseKey(k));
+            const s = at ? view.project(at) : null;
+            return !!s && pointInPolygon(s, ring);
+          });
+          const next = new Set(
+            shiftHeld.current && modHeld.current ? [] : shiftHeld.current ? pts.picked : [],
+          );
+          if (shiftHeld.current && modHeld.current) {
+            for (const k of pts.picked) if (!inside.includes(k)) next.add(k);
+          } else for (const k of inside) next.add(k);
+          pts.setPicked(next);
+          return;
+        }
         const ids = new Set(now?.features.map((f) => f.id));
         const found = pickInside(
           p.shapes.current.filter((s) => ids.has(s.id)),
@@ -601,6 +750,10 @@ export function usePointer(p: {
         const drawn = p.resolvedRef.current.find((r) => r.feature.id === effect.target.feature);
         // When the pointer leaves the globe, what is dragged stays where it last was.
         if (!view || !position || !now) return;
+        if ((target.kind === "point" || target.kind === "line") && p.points) {
+          movePoints(now, view, target, effect.from, effect.at);
+          return;
+        }
         if (!drawn && target.kind !== "group" && target.kind !== "groupName") return;
         if (target.kind === "groupName") {
           // Placed by hand: it stays where it is put, relative to the map.
@@ -641,7 +794,12 @@ export function usePointer(p: {
             const done = insertPoint(now, before, target.segment, position);
             if (!done) return;
             p.setFeature(done.feature, false);
-            p.apply({ vertex: done.vertex });
+            if (p.points) {
+              const key = pointKey({ feature: target.feature, ring: 0, index: done.vertex });
+              if (!p.points.picked.has(key) || p.points.picked.size !== 1) {
+                p.points.setPicked(new Set([key]));
+              }
+            } else p.apply({ vertex: done.vertex });
           } else {
             const from = view.unproject(effect.from.x, effect.from.y);
             const next = from
@@ -664,6 +822,84 @@ export function usePointer(p: {
         return;
       }
     }
+  }
+
+  /**
+   * In points (stage 58): moves the picked points as the pointer went from `from` to `at` on the
+   * screen. The point or line pressed is picked first if it was not (with Shift, added). One point
+   * alone snaps as a corner does; with Pull neighbours, the points near follow.
+   */
+  function movePoints(
+    now: MapFile,
+    view: NonNullable<ReturnType<typeof viewNow>>,
+    target: Extract<Target, { kind: "point" | "line" }>,
+    fromScreen: Point,
+    at: Point,
+  ) {
+    const pts = p.points;
+    const s = space();
+    if (!pts || !s) return;
+    if (!pointsStart.current) {
+      const drawn = drawnNow();
+      const keys =
+        target.kind === "point"
+          ? [pointKey({ feature: target.feature, ring: target.ring, index: target.vertex })]
+          : lineEnds(drawn, now, target.feature, target.ring, target.segment);
+      let picked = new Set(pts.picked);
+      if (!keys.every((k) => picked.has(k))) {
+        picked = new Set(addHeld.current || pts.toggle ? [...picked, ...keys] : keys);
+        pts.setPicked(picked);
+      }
+      pointsStart.current = { map: now, drawn, picked, pull: pts.pull() };
+    }
+    const start = pointsStart.current;
+    let from = view.unproject(fromScreen.x, fromScreen.y);
+    let to = view.unproject(at.x, at.y);
+    if (target.kind === "point" && start.picked.size === 1 && !start.pull) {
+      // One point alone goes exactly to the pointer, or to what it snaps to.
+      const snapped = snapFor(at, target.feature);
+      snapMark.current = snapped;
+      paintLive();
+      from = placeOf(start.drawn, start.map, {
+        feature: target.feature,
+        ring: target.ring,
+        index: target.vertex,
+      });
+      to = snapped?.at ?? to;
+    }
+    if (!from || !to) return;
+    const a = from;
+    const b = to;
+    const moved = reshapeMap(
+      start.map,
+      start.drawn,
+      { whole: [], points: start.picked },
+      (q) => moveBy(s, [q], a, b)[0]!,
+      start.pull,
+    );
+    p.change(moved, false);
+  }
+
+  /** In points: moves the picked points by some pixels (the arrow keys): one step to undo. */
+  function nudgePoints(dx: number, dy: number): boolean {
+    const view = viewNow();
+    const now = p.mapRef.current;
+    const s = space();
+    const pts = p.points;
+    if (!view || !now || !s || !pts || pts.picked.size === 0) return false;
+    const from = view.unproject(size.width / 2, size.height / 2);
+    const to = view.unproject(size.width / 2 + dx, size.height / 2 + dy);
+    if (!from || !to) return false;
+    p.change(
+      reshapeMap(
+        now,
+        drawnNow(),
+        { whole: [], points: pts.picked },
+        (q) => moveBy(s, [q], from, to)[0]!,
+        pts.pull(),
+      ),
+    );
+    return true;
   }
 
   /**
@@ -747,13 +983,15 @@ export function usePointer(p: {
     focusing,
     // Picking by area: in Box or Lasso, any drag on nothing; in Click, a drag with Shift.
     marquee:
-      editing && tool === "select" && !focusing
-        ? p.pickMode && p.pickMode !== "click"
-          ? p.pickMode
-          : shiftHeld.current
-            ? "box"
-            : null
-        : null,
+      editing && tool === "zone" && p.freehand && !focusing && p.sketch.length === 0
+        ? "lasso"
+        : editing && tool === "select" && !focusing
+          ? p.pickMode && p.pickMode !== "click"
+            ? p.pickMode
+            : shiftHeld.current
+              ? "box"
+              : null
+          : null,
     canTwist: p.viewRef.current?.kind === "projected",
     spaceHeld: spaceHeld.current,
     placing: editing ? tool !== "select" : p.exploring,
@@ -774,6 +1012,11 @@ export function usePointer(p: {
           chosen: chosen(),
           shapes: p.shapes.current,
           group: p.group,
+          points: p.points
+            ? p.resolvedRef.current
+                .filter((r) => p.points!.features.includes(r.feature.id))
+                .map((r) => r.feature)
+            : null,
         },
         at,
         kind,
@@ -854,6 +1097,7 @@ export function usePointer(p: {
     endHover,
     lightUp,
     nudge,
+    nudgePoints,
     showPreview,
     /** What lies under a point of the canvas, as a press there would find it. */
     pickAt: (at: Point) => context().pick(at, "mouse"),

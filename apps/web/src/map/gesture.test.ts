@@ -703,6 +703,59 @@ describe("pick", () => {
     ...over,
   });
 
+  it("in points, finds a point of any ring, then a " + ", then a line (stage 58)", () => {
+    const holed = {
+      ...zone,
+      points: [
+        [0, 0],
+        [300, 0],
+        [300, 300],
+        [0, 300],
+      ],
+      rings: [
+        [
+          [100, 100],
+          [200, 100],
+          [200, 200],
+        ],
+      ],
+    } as MapFeature;
+    const over = { points: [holed], chosen: undefined };
+    expect(pick(input(over), { x: 297, y: 3 })).toEqual({
+      kind: "point",
+      feature: "z1",
+      ring: 0,
+      vertex: 1,
+    });
+    expect(pick(input(over), { x: 198, y: 103 })).toEqual({
+      kind: "point",
+      feature: "z1",
+      ring: 1,
+      vertex: 1,
+    });
+    expect(pick(input(over), { x: 150, y: 2 })).toMatchObject({ kind: "insert", segment: 0 });
+    expect(pick(input(over), { x: 60, y: 3 })).toEqual({
+      kind: "line",
+      feature: "z1",
+      ring: 0,
+      segment: 0,
+    });
+    // Round the zone: the line from the last point back to the first.
+    expect(pick(input(over), { x: 2, y: 60 })).toEqual({
+      kind: "line",
+      feature: "z1",
+      ring: 0,
+      segment: 3,
+    });
+    // Inside, away from every line: the feature, as ever.
+    expect(pick(input(over), { x: 50, y: 50 })).toEqual({ kind: "feature", feature: "z1" });
+    expect(menuTargetOf({ kind: "point", feature: "z1", ring: 0, vertex: 2 })).toEqual({
+      kind: "corner",
+      feature: "z1",
+      vertex: 2,
+    });
+  });
+
   it("finds a corner of the selected path or zone first", () => {
     expect(pick(input(), { x: 98, y: 97 })).toEqual({ kind: "corner", feature: "z1", vertex: 2 });
   });

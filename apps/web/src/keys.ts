@@ -819,6 +819,49 @@ keys.register(
     label: "Split zones with a line",
     when: "editing",
   },
+  // Stage 58: editing shapes freely.
+  {
+    id: "map.turnLeft",
+    keys: ["["],
+    scope: "map",
+    label: "Turn what is picked 15° to the left",
+    when: "editing",
+  },
+  {
+    id: "map.turnRight",
+    keys: ["]"],
+    scope: "map",
+    label: "Turn what is picked 15° to the right",
+    when: "editing",
+  },
+  {
+    id: "map.turnLeftFine",
+    keys: ["{"],
+    scope: "map",
+    label: "Turn what is picked 1° to the left",
+    when: "editing",
+  },
+  {
+    id: "map.turnRightFine",
+    keys: ["}"],
+    scope: "map",
+    label: "Turn what is picked 1° to the right",
+    when: "editing",
+  },
+  {
+    id: "map.flipAcross",
+    keys: ["Shift-h"],
+    scope: "map",
+    label: "Flip what is picked across",
+    when: "editing",
+  },
+  {
+    id: "map.flipDown",
+    keys: ["Shift-v"],
+    scope: "map",
+    label: "Flip what is picked upside down",
+    when: "editing",
+  },
   {
     id: "map.nudge",
     keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
@@ -831,7 +874,8 @@ keys.register(
     id: "map.enter",
     keys: ["Enter"],
     scope: "map",
-    label: "Go inside the selected group (Esc comes back out)",
+    label:
+      "Go inside the selected group, or into the points of the picked paths and zones (Esc comes back out)",
     when: "editing",
   },
   {

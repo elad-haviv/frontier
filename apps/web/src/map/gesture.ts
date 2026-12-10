@@ -22,6 +22,7 @@
  * cursor to show. Touch and pen moves never hover, since a touch screen has no hover.
  */
 import {
+  distanceToSegment,
   HANDLE_REACH,
   handleAt,
   type Point as ScreenPoint,
@@ -54,6 +55,10 @@ export type Rect = [number, number, number, number];
 export type Target =
   | { kind: "corner"; feature: string; vertex: number }
   | { kind: "insert"; feature: string; segment: number; at: Position }
+  /** In points (stage 58): a point of a shape being edited, in its ring (0: the outline). */
+  | { kind: "point"; feature: string; ring: number; vertex: number }
+  /** In points: the line from point `segment` of a ring to the next, which picks both ends. */
+  | { kind: "line"; feature: string; ring: number; segment: number }
   | { kind: "marker"; feature: string }
   | { kind: "zone"; feature: string }
   /** Any piece of the selected group, which moves the whole group; `feature` is the group's id. */
@@ -401,6 +406,76 @@ export interface PickInput {
   shapes: Shape[];
   /** The selected group, when a group is selected and can be changed: its id and members. */
   group?: { id: string; members: ReadonlySet<string> } | null;
+  /** In points (stage 58): the paths and zones whose points are being edited, as drawn. */
+  points?: readonly MapFeature[] | null;
+}
+
+/** How near a line a press must be to pick it, in pixels. */
+export const LINE_REACH: Record<PointerKind, number> = { mouse: 6, touch: 14, pen: 10 };
+
+/** A path's or zone's rings as drawn: its outline, then a zone's holes and parts. */
+const ringsDrawn = (f: MapFeature): Position[][] =>
+  f.kind === "path"
+    ? [f.points]
+    : f.kind === "zone"
+      ? [f.points, ...((f.rings as Position[][] | undefined) ?? [])]
+      : [];
+
+/**
+ * In points: a point of a shape being edited, then one of its "+" handles, then a line; else
+ * null, and `pick` goes on to the features.
+ */
+function pickInPoints(
+  input: PickInput,
+  features: readonly MapFeature[],
+  p: ScreenPoint,
+  kind: PointerKind,
+): Target | null {
+  const { view } = input;
+  const screens = features.map((f) =>
+    ringsDrawn(f).map((ring) => ring.map((q) => view.project(q) ?? FAR)),
+  );
+  let best: { d: number; target: Target } | null = null;
+  features.forEach((f, i) =>
+    screens[i]!.forEach((ring, r) => {
+      const v = vertexAt(ring, p);
+      if (v === null) return;
+      const d = Math.hypot(ring[v]![0] - p[0], ring[v]![1] - p[1]);
+      if (!best || d < best.d) {
+        best = { d, target: { kind: "point", feature: f.id, ring: r, vertex: v } };
+      }
+    }),
+  );
+  if (best) return (best as { target: Target }).target;
+  for (const f of features) {
+    const pluses = plusHandles(input.space, view, f, kind);
+    const plus = handleAt(
+      pluses.map((h) => h.screen),
+      p,
+      HANDLE_REACH,
+    );
+    if (plus !== null) {
+      const { segment, at } = pluses[plus]!;
+      return { kind: "insert", feature: f.id, segment, at };
+    }
+  }
+  let line: { d: number; target: Target } | null = null;
+  features.forEach((f, i) =>
+    screens[i]!.forEach((ring, r) => {
+      const n = ring.length;
+      const last = f.kind === "zone" ? n : n - 1;
+      for (let s = 0; s < last; s++) {
+        const a = ring[s]!;
+        const b = ring[(s + 1) % n]!;
+        if (a === FAR || b === FAR) continue;
+        const d = distanceToSegment(p, a, b);
+        if (d <= LINE_REACH[kind] && (!line || d < line.d)) {
+          line = { d, target: { kind: "line", feature: f.id, ring: r, segment: s } };
+        }
+      }
+    }),
+  );
+  return line ? (line as { target: Target }).target : null;
 }
 
 /** Stands in for a point that is not on the screen: never within reach. */
@@ -415,6 +490,12 @@ export function pick(input: PickInput, at: Point, kind: PointerKind = "mouse"): 
   const { view, chosen } = input;
   const p: ScreenPoint = [at.x, at.y];
   const group = input.group;
+  if (input.editing && input.tool === "select" && input.points) {
+    const found = pickInPoints(input, input.points, p, kind);
+    if (found) return found;
+    const feature = shapeAt(input.shapes, p);
+    return feature === null ? null : { kind: "feature", feature };
+  }
   if (input.editing && input.tool === "select" && group) {
     // The name is dragged to place it; any piece drags the whole group.
     if (insideDrawn(input.shapes, group.id, p)) return { kind: "groupName", feature: group.id };
@@ -483,5 +564,8 @@ export type MenuTarget =
 export function menuTargetOf(target: Target | null): MenuTarget {
   if (!target || target.kind === "stop") return { kind: "nothing" };
   if (target.kind === "corner" || target.kind === "insert") return target;
+  if (target.kind === "point" && target.ring === 0) {
+    return { kind: "corner", feature: target.feature, vertex: target.vertex };
+  }
   return { kind: "feature", feature: target.feature };
 }
