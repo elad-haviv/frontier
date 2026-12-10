@@ -16,6 +16,8 @@ export function MapHints({
   measured,
   sphere,
   curve,
+  freehand = false,
+  onFreehand,
   layer,
   onCurve,
   onFinish,
@@ -38,6 +40,9 @@ export function MapHints({
   sphere: boolean;
   /** New paths and zones are curved. */
   curve: boolean;
+  /** The Zone tool draws freehand: a drag traces the zone (stage 58). */
+  freehand?: boolean;
+  onFreehand?: (on: boolean) => void;
   /** The name of the layer new features go into. */
   layer: string;
   onCurve: (curved: boolean) => void;
@@ -52,6 +57,7 @@ export function MapHints({
   if (tool === "path" || tool === "zone") {
     const ready = canFinish(tool, sketch);
     const finish = tool === "zone" ? "Finish zone" : "Finish path";
+    const tracing = tool === "zone" && freehand && sketch.length === 0;
     return (
       <div
         className="map-hint map-options map-draw-hint"
@@ -59,11 +65,36 @@ export function MapHints({
         aria-label={tool === "zone" ? "Zone options" : "Path options"}
       >
         <span className="map-options-caption">
-          {hover
-            ? "Click to add points · Double-click or Enter to finish · Esc to cancel"
-            : "Tap to add points. Tap the last point again to finish."}
+          {tracing
+            ? hover
+              ? "Hold and trace round the area · Let go to make the zone"
+              : "Trace round the area with a finger. Let go to make the zone."
+            : hover
+              ? "Click to add points · Double-click or Enter to finish · Esc to cancel"
+              : "Tap to add points. Tap the last point again to finish."}
           {into}
         </span>{" "}
+        {/* A phone's bar stays short, over a short map: there the Zone button, held, offers
+            Freehand, and the bar shows the choice only while Freehand is on. */}
+        {tool === "zone" && onFreehand && (hover || freehand) && (
+          <span className="map-curve" role="group" aria-label="Draw by">
+            {([false, true] as const).map((on) => (
+              <Tip
+                key={String(on)}
+                label={on ? "Freehand: hold and trace the zone" : "Points: click each corner"}
+              >
+                <button
+                  type="button"
+                  className={freehand === on ? "is-on" : ""}
+                  aria-pressed={freehand === on}
+                  onClick={() => onFreehand(on)}
+                >
+                  {on ? "Freehand" : "Points"}
+                </button>
+              </Tip>
+            ))}
+          </span>
+        )}{" "}
         {tool === "zone" && biome}{" "}
         <span className="map-curve" role="group" aria-label="Straight or curved">
           {([false, true] as const).map((on) => (
@@ -87,26 +118,28 @@ export function MapHints({
         </span>{" "}
         {snap}
         {layerPicker}
-        <Tip
-          label={finish}
-          keys={shortcutText("map.finish")}
-          note={
-            ready
-              ? hover
-                ? "Or double-click the last point · Esc to cancel"
-                : "Or tap the last point again"
-              : `A ${tool} needs at least ${FEWEST_POINTS[tool]} points`
-          }
-        >
-          <button
-            type="button"
-            className="primary"
-            aria-disabled={!ready || undefined}
-            onClick={() => ready && onFinish()}
+        {!tracing && (
+          <Tip
+            label={finish}
+            keys={shortcutText("map.finish")}
+            note={
+              ready
+                ? hover
+                  ? "Or double-click the last point · Esc to cancel"
+                  : "Or tap the last point again"
+                : `A ${tool} needs at least ${FEWEST_POINTS[tool]} points`
+            }
           >
-            {finish}
-          </button>
-        </Tip>
+            <button
+              type="button"
+              className="primary"
+              aria-disabled={!ready || undefined}
+              onClick={() => ready && onFinish()}
+            >
+              {finish}
+            </button>
+          </Tip>
+        )}
       </div>
     );
   }
@@ -241,7 +274,10 @@ export function PickOptions({
   onMode,
   onSelectAll,
   touch,
+  extra = null,
 }: {
+  /** More controls at the end of the bar: turn, flip and Edit points for what is picked (stage 58). */
+  extra?: ReactNode;
   mode: "click" | "box" | "lasso";
   onMode: (mode: "click" | "box" | "lasso") => void;
   onSelectAll: () => void;
@@ -291,6 +327,12 @@ export function PickOptions({
           Select all
         </button>
       </Tip>
+      {extra && (
+        <>
+          <span className="map-options-sep" aria-hidden="true" />
+          {extra}
+        </>
+      )}
     </div>
   );
 }

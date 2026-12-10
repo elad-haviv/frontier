@@ -104,6 +104,13 @@ import { FocusBox, MapHints, PickOptions } from "../components/map/MapHints.tsx"
 import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
 import { LabelFrame } from "../components/map/LabelFrame.tsx";
+import { ShapeFrame } from "../components/map/ShapeFrame.tsx";
+import {
+  PointsOptions,
+  PointsStrip,
+  ShapeSection,
+  TurnFlipButtons,
+} from "../components/map/ShapeTools.tsx";
 import { LayerPicker, SnapControl } from "../components/map/MapOptions.tsx";
 import { CentrePanel, MapViewControls, TurnBar } from "../components/map/MapViewControls.tsx";
 import { StylesPanel } from "../components/map/StylesPanel.tsx";
@@ -179,6 +186,7 @@ import {
   pickedFeatures,
 } from "../map/pickMany.ts";
 import { useGroupSelection } from "../map/useGroupSelection.ts";
+import { useShapeEdit } from "../map/useShapeEdit.ts";
 import { presenceOf } from "../map/time.ts";
 import { hintsChanged, hintsInUse, restamped } from "../map/terrainHints/hash.ts";
 import { projectWork } from "../projectWork.ts";
@@ -391,6 +399,38 @@ export function MapPage() {
     },
   ); /** Turn is on (stage 51): only a projection turns beneath a drag. */
   const turning = turningWanted && view?.kind === "projected";
+  /** Editing shapes freely (stage 58): the frame, points, turn, size and flip. */
+  const titleRef = useRef<(f: MapFeature) => string>(() => "");
+  const shapeEdit = useShapeEdit({
+    map,
+    mapRef: file.mapRef,
+    change,
+    beginStep: file.beginStep,
+    resolved: shown.resolved,
+    view,
+    size,
+    editing,
+    tool,
+    selected,
+    selectedLocked,
+    group: groups.dragGroup,
+    titleOf: (f) => titleRef.current(f),
+    say,
+  });
+  // On a phone the sheet covers the map: going into points, it steps aside (stage 58).
+  const hideSheet = bar.hide;
+  useEffect(() => {
+    if (phone && shapeEdit.inPoints) hideSheet();
+  }, [phone, shapeEdit.inPoints, hideSheet]);
+  /** The Zone tool draws freehand: a drag traces the zone (stage 58). */
+  const [freehand, setFreehand] = useState(false);
+  const pointsDraw = useMemo(
+    () =>
+      shapeEdit.pointsOf
+        ? { features: new Set(shapeEdit.pointsOf), picked: shapeEdit.picked }
+        : null,
+    [shapeEdit.pointsOf, shapeEdit.picked],
+  );
   const stopTurning = () => {
     setTurning(false);
     setTurnExact(false);
@@ -432,8 +472,10 @@ export function MapPage() {
     groups: groups.draw,
     biomes: drawBiomes,
     pathNames,
+    points: pointsDraw,
   });
   const { titleOf } = draw;
+  titleRef.current = titleOf;
   const discovery = useDiscovery(id, { ...time, setNotice, enabled: canWrite });
   /** The moment the map is seen at, which what the AI proposes must fit. */
   const moment = {
@@ -523,6 +565,20 @@ export function MapPage() {
     pickMode: phone && !groups.picking ? "click" : groups.pickMode,
     pickArea: groups.pickArea,
     finishSplit: () => finishSplitRef.current(),
+    points: shapeEdit.pointsOf
+      ? {
+          features: shapeEdit.pointsOf,
+          picked: shapeEdit.picked,
+          setPicked: shapeEdit.setPicked,
+          pull: () => shapeEdit.pullOf(),
+          leave: shapeEdit.leavePoints,
+          toggle: phone,
+        }
+      : null,
+    enterPoints: (id) => shapeEdit.enterPoints([id]),
+    // The frame's pivot is dragged through the map, so a tap on it still reaches the map.
+    pivot: shapeEdit.canFrame() ? { at: () => shapeEdit.pivotAt(), set: shapeEdit.setPivot } : null,
+    freehand,
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,
     find: tool === "paths" ? pathsRef : tool === "biomes" ? suggestRef : findRef,
@@ -629,6 +685,7 @@ export function MapPage() {
   };
   /** Deletes the picked point if there is one, else the selected feature: one step to undo. */
   const deleteSelection = () => {
+    if (shapeEdit.inPoints) return shapeEdit.removePicked();
     const now = file.mapRef.current;
     if (now && groups.several.length > 0) return groups.deletePicked();
     if (!now || !selected) return;
@@ -1065,8 +1122,22 @@ export function MapPage() {
     clearPicks: groups.clearPicks,
     group: () => groups.group(),
     ungroup: () => groups.ungroup(),
-    enter: () => (tool === "select" ? groups.enter() : false),
-    selectAll: () => (tool === "select" ? groups.selectAll() : false),
+    enter: () => {
+      if (tool !== "select") return false;
+      // A selected group is gone into; a path or zone, into its points (stage 58).
+      if (groups.enter() !== false) return;
+      return !shapeEdit.inPoints && shapeEdit.lined.length > 0 ? shapeEdit.enterPoints() : false;
+    },
+    selectAll: () => {
+      if (tool !== "select") return false;
+      if (shapeEdit.inPoints) return shapeEdit.pickAllPoints();
+      return groups.selectAll();
+    },
+    inPoints: shapeEdit.inPoints,
+    pointsBack: () =>
+      shapeEdit.picked.size > 0 ? shapeEdit.setPicked(new Set()) : shapeEdit.leavePoints(),
+    turnBy: (d) => (tool === "select" && shapeEdit.turnBy(d) ? undefined : false),
+    flip: (across) => (tool === "select" && shapeEdit.flip(across) ? undefined : false),
     zoneOp: (op) => (tool === "select" && zoneShapes.offered ? zoneShapes.run(op) : false),
     split: () => {
       if (splitReason !== null) return false;
@@ -1079,7 +1150,12 @@ export function MapPage() {
     },
     invert: () => (tool === "select" ? groups.invert() : false),
     duplicate: () => (tool === "select" && groups.duplicate() ? undefined : false),
-    nudge: (dx, dy) => (groups.several.length > 1 ? pointer.nudge(dx, dy) : false),
+    nudge: (dx, dy) =>
+      shapeEdit.inPoints
+        ? pointer.nudgePoints(dx, dy)
+        : groups.several.length > 1
+          ? pointer.nudge(dx, dy)
+          : false,
     turning: turning || turnExact,
     stopTurning,
     focusMode: focusMode.on,
@@ -1824,44 +1900,47 @@ export function MapPage() {
         }}
         onDuplicate={() => groups.duplicate()}
         zoneTools={
-          zoneShapes.offered ? (
-            <fieldset className="zone-tools">
-              <legend>Zone shapes</legend>
-              {ZONE_OPS.map((op) => {
-                const why = zoneShapes.reason(op);
-                const show = () => !why && zoneShapes.previewOp(op);
-                const hide = () => zoneShapes.previewOp(null);
-                return (
-                  <Tip
-                    key={op}
-                    label={ZONE_OP_WORDS[op]}
-                    keys={shortcutText(ZONE_OP_KEYS[op])}
-                    {...(why ? { note: why } : {})}
-                  >
-                    <button
-                      type="button"
-                      className="quiet"
-                      aria-disabled={why ? true : undefined}
-                      onPointerEnter={show}
-                      onPointerLeave={hide}
-                      onFocus={show}
-                      onBlur={hide}
-                      onClick={() => !why && zoneShapes.run(op)}
+          <>
+            <ShapeSection edit={shapeEdit} can={shapeEdit.canFrame()} />
+            {zoneShapes.offered ? (
+              <fieldset className="zone-tools">
+                <legend>Zone shapes</legend>
+                {ZONE_OPS.map((op) => {
+                  const why = zoneShapes.reason(op);
+                  const show = () => !why && zoneShapes.previewOp(op);
+                  const hide = () => zoneShapes.previewOp(null);
+                  return (
+                    <Tip
+                      key={op}
+                      label={ZONE_OP_WORDS[op]}
+                      keys={shortcutText(ZONE_OP_KEYS[op])}
+                      {...(why ? { note: why } : {})}
                     >
-                      <ZoneOpIcon op={op} />
-                      {ZONE_OP_WORDS[op]}
-                    </button>
-                  </Tip>
-                );
-              })}
-              <Tip label="Split with a line" keys={shortcutText("map.split")}>
-                <button type="button" className="quiet" onClick={() => chooseTool("split")}>
-                  <Scissors size={16} aria-hidden="true" />
-                  Split
-                </button>
-              </Tip>
-            </fieldset>
-          ) : null
+                      <button
+                        type="button"
+                        className="quiet"
+                        aria-disabled={why ? true : undefined}
+                        onPointerEnter={show}
+                        onPointerLeave={hide}
+                        onFocus={show}
+                        onBlur={hide}
+                        onClick={() => !why && zoneShapes.run(op)}
+                      >
+                        <ZoneOpIcon op={op} />
+                        {ZONE_OP_WORDS[op]}
+                      </button>
+                    </Tip>
+                  );
+                })}
+                <Tip label="Split with a line" keys={shortcutText("map.split")}>
+                  <button type="button" className="quiet" onClick={() => chooseTool("split")}>
+                    <Scissors size={16} aria-hidden="true" />
+                    Split
+                  </button>
+                </Tip>
+              </fieldset>
+            ) : null}
+          </>
         }
         onGroup={() => groups.group()}
         onDelete={() => groups.deletePicked()}
@@ -1908,7 +1987,12 @@ export function MapPage() {
             : null
         }
         onMakeEntry={(name, body) => setMakingEntry({ feature: feature.id, name, body })}
-        memberTop={memberTop}
+        memberTop={
+          <>
+            {memberTop}
+            <ShapeSection edit={shapeEdit} can={shapeEdit.canFrame()} />
+          </>
+        }
       />
     );
   }
@@ -2038,6 +2122,8 @@ export function MapPage() {
           picking={groups.picking}
           pickMode={groups.pickMode}
           onPickMode={groups.setPickMode}
+          freehand={freehand}
+          onFreehand={setFreehand}
           onSelectAll={() => groups.selectAll()}
           onPicking={(on) => {
             if (!on) return groups.clearPicks();
@@ -2209,6 +2295,18 @@ export function MapPage() {
               setFramed(null);
               frame.current?.focus({ preventScroll: true });
             }}
+          />
+        )}
+        {editing && tool === "select" && view && (
+          <ShapeFrame
+            edit={shapeEdit}
+            map={map}
+            mapRef={file.mapRef}
+            view={view}
+            size={size}
+            phone={phone}
+            change={change}
+            beginStep={file.beginStep}
           />
         )}
         {editing &&
@@ -2398,16 +2496,21 @@ export function MapPage() {
             scale={editing && tool === "biomes" ? (suggestLegend?.scale ?? null) : null}
           />
         )}
-        {editing && (groups.picking || groups.several.length > 1 || groups.areaNote) && (
-          <PickStrip
-            count={groups.several.length}
-            canGroup={groups.reason === null}
-            addTo={groups.addTo}
-            note={groups.areaNote}
-            onCancel={groups.clearPicks}
-            onGroup={() => groups.group()}
-          />
+        {editing && tool === "select" && shapeEdit.inPoints && (
+          <PointsStrip edit={shapeEdit} total={shapeEdit.pointCount} can={shapeEdit.canFrame()} />
         )}
+        {editing &&
+          !shapeEdit.inPoints &&
+          (groups.picking || groups.several.length > 1 || groups.areaNote) && (
+            <PickStrip
+              count={groups.several.length}
+              canGroup={groups.reason === null}
+              addTo={groups.addTo}
+              note={groups.areaNote}
+              onCancel={groups.clearPicks}
+              onGroup={() => groups.group()}
+            />
+          )}
         {said && (
           <p className="map-hint map-said" role="status">
             {said}
@@ -2530,14 +2633,48 @@ export function MapPage() {
             </button>
           </p>
         )}
-        {editing && tool === "select" && !focusing && (phone ? groups.picking : toolsTold) && (
-          <PickOptions
+        {editing && tool === "select" && !focusing && shapeEdit.inPoints && (
+          <PointsOptions
+            edit={shapeEdit}
+            names={(shapeEdit.pointsOf ?? [])
+              .map((fid) => {
+                const f = map.features.find((x) => x.id === fid);
+                return f ? titleOf(f) || (f.kind === "zone" ? "a zone" : "a path") : "";
+              })
+              .join(", ")}
             mode={groups.pickMode}
             onMode={groups.setPickMode}
-            onSelectAll={() => groups.selectAll()}
             touch={phone}
           />
         )}
+        {editing &&
+          tool === "select" &&
+          !focusing &&
+          !shapeEdit.inPoints &&
+          (phone ? groups.picking : toolsTold) && (
+            <PickOptions
+              mode={groups.pickMode}
+              onMode={groups.setPickMode}
+              onSelectAll={() => groups.selectAll()}
+              touch={phone}
+              extra={
+                !phone && shapeEdit.whole.length > 0 ? (
+                  <>
+                    <TurnFlipButtons edit={shapeEdit} can={shapeEdit.canFrame()} />
+                    {shapeEdit.lined.length > 0 && (
+                      <button
+                        type="button"
+                        className="quiet"
+                        onClick={() => shapeEdit.enterPoints()}
+                      >
+                        Edit points
+                      </button>
+                    )}
+                  </>
+                ) : null
+              }
+            />
+          )}
         {editing && (
           <MapHints
             tool={tool}
@@ -2545,6 +2682,8 @@ export function MapPage() {
             measured={measured}
             sphere={sphere}
             curve={curve}
+            freehand={freehand}
+            onFreehand={setFreehand}
             layer={
               tool === "zone" && biomeById(zoneBiome, custom)
                 ? "Biomes"

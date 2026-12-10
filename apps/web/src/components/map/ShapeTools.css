@@ -1,0 +1,104 @@
+/* Editing shapes freely (stage 58): turn and flip, the Shape section, and the bars in points. */
+.shape-turns {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+.shape-icon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  padding: 0.25rem 0.4rem;
+}
+.shape-icon[aria-disabled="true"],
+.points-strip [aria-disabled="true"] {
+  opacity: 0.5;
+}
+.shape-section {
+  margin: 0.6rem 0 0.2rem;
+  padding: 0.5rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.shape-section legend {
+  padding: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.shape-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+.shape-row > button,
+.points-strip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.shape-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+.shape-field input {
+  width: 4.2rem;
+  height: 1.9rem;
+  padding: 0 0.35rem;
+}
+.points-options {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.points-whose {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.points-pull,
+.points-reach {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.points-reach input {
+  width: 6rem;
+  accent-color: var(--accent);
+}
+.points-strip {
+  gap: 0.35rem;
+}
+@media (max-width: 640px) {
+  .points-options {
+    gap: 0.35rem;
+    font-size: 0.82rem;
+  }
+  .points-whose {
+    max-width: 5.5rem;
+  }
+  .points-strip {
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
+  }
+  .points-strip > span:first-child {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+.map-options-sep {
+  display: inline-block;
+  width: 1px;
+  height: 1.3rem;
+  margin: 0 0.25rem;
+  vertical-align: middle;
+  background: var(--rule);
+}

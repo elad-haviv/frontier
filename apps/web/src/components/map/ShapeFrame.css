@@ -1,0 +1,66 @@
+/* The frame around what is picked (stage 58). */
+.shape-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  touch-action: none;
+  overflow: visible;
+}
+.shape-frame-box {
+  fill: none;
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1;
+  stroke-dasharray: 5 3;
+}
+.shape-frame-stalk {
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1;
+}
+.shape-frame-knob,
+.shape-frame-handle {
+  fill: var(--paper-raised);
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.6;
+  pointer-events: all;
+}
+.shape-frame-knob {
+  cursor: grab;
+}
+.shape-frame-handle {
+  cursor: ew-resize;
+}
+.shape-frame-handle[data-handle="0,-1"],
+.shape-frame-handle[data-handle="0,1"] {
+  cursor: ns-resize;
+}
+.shape-frame-handle[data-handle="-1,-1"],
+.shape-frame-handle[data-handle="1,1"] {
+  cursor: nwse-resize;
+}
+.shape-frame-handle[data-handle="1,-1"],
+.shape-frame-handle[data-handle="-1,1"] {
+  cursor: nesw-resize;
+}
+/* The pivot is dragged through the map's own gestures, so a tap on it reaches the map. */
+.shape-frame-pivot {
+  pointer-events: none;
+}
+.shape-frame-pivot circle {
+  fill: rgb(255 255 255 / 85%);
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.3;
+}
+.shape-frame-pivot path {
+  stroke: var(--map-select, #c2410c);
+  stroke-width: 1.3;
+}
+.shape-frame-said {
+  font:
+    600 12px system-ui,
+    sans-serif;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #23201b;
+  stroke-width: 3px;
+}

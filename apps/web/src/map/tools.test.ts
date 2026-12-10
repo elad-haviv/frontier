@@ -17,6 +17,7 @@ import {
   setCurve,
   takeBackPoint,
   tapSelect,
+  traceZone,
 } from "./tools.ts";
 
 /** A view whose screen is the map's own units, so taps land where the numbers say. */
@@ -526,5 +527,40 @@ describe("deleting a feature", () => {
   it("leaves the others", () => {
     const map = flat([zone("z"), marker("m")]);
     expect(deleteFeature(map, "z").features.map((f) => f.id)).toEqual(["m"]);
+  });
+});
+
+describe("traceZone (stage 58)", () => {
+  /** A hand-drawn circle: many points, a little wobble. */
+  const circle = Array.from({ length: 120 }, (_, i): [number, number] => {
+    const a = (i / 120) * Math.PI * 2;
+    const r = 100 + Math.sin(i * 7) * 0.8;
+    return [200 + r * Math.cos(a), 200 + r * Math.sin(a)];
+  });
+
+  it("keeps far fewer points, all close to the stroke", () => {
+    const ring = traceZone(view, circle)!;
+    expect(ring.length).toBeGreaterThan(8);
+    expect(ring.length).toBeLessThan(40);
+    for (const [x, y] of ring) expect(Math.abs(Math.hypot(x - 200, y - 200) - 100)).toBeLessThan(3);
+  });
+
+  it("is null for a scribble too small to be a zone, or off the map", () => {
+    expect(
+      traceZone(view, [
+        [0, 0],
+        [3, 0],
+        [3, 3],
+        [0, 3],
+      ]),
+    ).toBeNull();
+    expect(
+      traceZone(view, [
+        [0, 0],
+        [100, 0],
+        [200, 0],
+      ]),
+    ).toBeNull();
+    expect(traceZone(offTheMap, circle)).toBeNull();
   });
 });

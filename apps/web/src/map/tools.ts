@@ -15,6 +15,7 @@ import { isLined, type MapFeature, type MapFile, orderFeature } from "@frontier/
 import { type MapTime, orbitAt, type Resolved, turnAbout, writeShape } from "./time.ts";
 import { joinNewPath } from "./joins.ts";
 import { newItemId } from "./viewUrl.ts";
+import { simplifyRing } from "./findAreas/simplify.ts";
 
 /**
  * `label` writes words on the map; `place` marks a spot or an area to place features with AI;
@@ -120,6 +121,42 @@ export function finishSketch(
     };
   }
   return { sketch: [], tool: "select" };
+}
+
+/** How far, in pixels, a traced zone's edge may stray from the stroke (stage 58). */
+export const TRACE_EPS = 2.5;
+
+/**
+ * A freehand zone (stage 58): the loop traced on the screen, fewer points kept (Douglas–Peucker),
+ * then each put on the map. Null when the loop is too small to be a zone or leaves the map.
+ */
+export function traceZone(
+  view: View,
+  loop: readonly [number, number][],
+  eps = TRACE_EPS,
+): Position[] | null {
+  // Points a pixel apart add nothing; the end is the start again, so it goes.
+  const kept: [number, number][] = [];
+  for (const q of loop) {
+    const last = kept[kept.length - 1];
+    if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= 1) kept.push(q);
+  }
+  let area = 0;
+  for (let i = 0; i < kept.length; i++) {
+    const a = kept[i]!;
+    const b = kept[(i + 1) % kept.length]!;
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  if (kept.length < 3 || Math.abs(area) / 2 < 64) return null;
+  const ring = simplifyRing(kept, eps);
+  if (ring.length < 3) return null;
+  const out: Position[] = [];
+  for (const [x, y] of ring) {
+    const at = view.unproject(x, y);
+    if (!at) return null;
+    out.push(at);
+  }
+  return out;
 }
 
 /**

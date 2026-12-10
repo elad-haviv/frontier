@@ -10,6 +10,7 @@ import {
   MapPin,
   MousePointer2,
   Pentagon,
+  PencilLine,
   Redo2,
   Route,
   Lasso,
@@ -133,6 +134,8 @@ export function MapTools({
   pickMode = "click",
   onPickMode,
   onSelectAll,
+  freehand = false,
+  onFreehand,
 }: {
   tool: Tool;
   phone: boolean;
@@ -162,6 +165,9 @@ export function MapTools({
   pickMode?: PickMode;
   onPickMode?: (mode: PickMode) => void;
   onSelectAll?: () => void;
+  /** The Zone tool draws freehand (stage 58): held down, the Zone button offers it. */
+  freehand?: boolean;
+  onFreehand?: (on: boolean) => void;
 }) {
   const reasons: Partial<Record<Tool, string | null>> = {
     find: findReason,
@@ -182,6 +188,25 @@ export function MapTools({
       onClick={() => onTool(t.tool)}
     />
   );
+  /** The Zone button: held down, it lists Points and Freehand (stage 58). */
+  const zoneButton = (t: ToolInfo, showLabel: boolean) =>
+    onFreehand ? (
+      <ZoneButton
+        key={t.tool}
+        info={t}
+        phone={phone}
+        showLabel={showLabel}
+        pressed={tool === t.tool}
+        freehand={freehand}
+        onZone={() => onTool("zone")}
+        onFreehand={(on) => {
+          onTool("zone");
+          onFreehand(on);
+        }}
+      />
+    ) : (
+      toolButton(t, showLabel)
+    );
   /** The Find & suggest tools, each with its line and key, or why it cannot be used. */
   const findItems = (
     <>
@@ -229,7 +254,9 @@ export function MapTools({
     const moreInfo = [...DRAW, SPLIT, MEASURE, ...FIND].find((t) => t.tool === moreActive);
     return (
       <div className="map-tools is-phone" role="toolbar" aria-label="Map tools">
-        {DRAW.filter((t) => t.tool !== "label").map((t) => toolButton(t, true))}
+        {DRAW.filter((t) => t.tool !== "label").map((t) =>
+          t.tool === "zone" ? zoneButton(t, true) : toolButton(t, true),
+        )}
         <ToolList
           label="More tools"
           side="top"
@@ -292,6 +319,8 @@ export function MapTools({
             }}
             onSelectAll={onSelectAll}
           />
+        ) : t.tool === "zone" ? (
+          zoneButton(t, false)
         ) : (
           toolButton(t, false)
         ),
@@ -486,6 +515,67 @@ function SelectButton({
         shortcut={info.shortcut}
         note="Hold for Box or Lasso"
         tipSide="right"
+        className="has-more"
+        aria-pressed={pressed}
+      />
+    </HoldMenu>
+  );
+}
+
+/**
+ * The Zone button (stage 58): a click picks the tool; held down (or right-clicked, or ArrowDown)
+ * it lists the ways a zone is drawn: corner by corner, or traced freehand.
+ */
+function ZoneButton({
+  info,
+  phone,
+  showLabel,
+  pressed,
+  freehand,
+  onZone,
+  onFreehand,
+}: {
+  info: ToolInfo;
+  phone: boolean;
+  showLabel: boolean;
+  pressed: boolean;
+  freehand: boolean;
+  onZone: () => void;
+  onFreehand: (on: boolean) => void;
+}) {
+  const ways: [boolean, string, string, LucideIcon][] = [
+    [false, "Points", "Click each corner; double-click to finish", Pentagon],
+    [true, "Freehand", "Hold and trace round the area", PencilLine],
+  ];
+  return (
+    <HoldMenu
+      onPress={onZone}
+      side={phone ? "top" : "right"}
+      items={
+        <>
+          <MenuHeading>Draw by</MenuHeading>
+          {ways.map(([on, label, about, icon]) => (
+            <MenuItem
+              key={label}
+              icon={icon}
+              checked={on === freehand}
+              textValue={label}
+              onSelect={() => onFreehand(on)}
+            >
+              <span className="map-find-name">{label}</span>
+              <span className="map-find-about">{about}</span>
+            </MenuItem>
+          ))}
+        </>
+      }
+    >
+      <IconButton
+        label={info.label}
+        icon={freehand ? PencilLine : info.icon}
+        shortcut={info.shortcut}
+        showLabel={showLabel}
+        note="Hold for Freehand"
+        tipSide={phone ? "top" : "right"}
         className="has-more"
         aria-pressed={pressed}
       />

@@ -8,3 +8,4 @@ export * from "./projections.js";
 export * from "./curve.js";
 export * from "./move.js";
 export * from "./turn.js";
+export * from "./reshape.js";

@@ -82,6 +82,13 @@ export interface MapKeys {
   zoneOp?: (op: "merge" | "cut" | "overlap") => boolean | void;
   /** Starts Split with a line on the selected zone (stage 55); false when none is selected. */
   split?: () => boolean | void;
+  /** In points (stage 58): Esc lets the picked points go, then leaves points. */
+  inPoints?: boolean;
+  pointsBack?: () => void;
+  /** Turns what is picked by degrees, clockwise (stage 58); false when nothing can turn. */
+  turnBy?: (degrees: number) => boolean | void;
+  /** Flips what is picked across, or upside down (stage 58); false when nothing can flip. */
+  flip?: (across: boolean) => boolean | void;
   /** Turn is on (stage 51): Esc ends it. */
   turning?: boolean;
   stopTurning?: () => void;
@@ -99,9 +106,10 @@ const ARROWS: Record<string, [number, number]> = {
 
 /**
  * Esc, one step at a time: the focus box, then the drawing in progress (the tool stays), then a
- * tool other than Select, then the picked point, then several picked, then from inside a group
- * back out to it, then the selection, then focus mode. Turn, when on, ends right after the focus
- * box. False when none applies.
+ * tool other than Select, then points (stage 58: the points picked, then points themselves), then
+ * the picked point, then several picked, then from inside a group back out to it, then the
+ * selection, then focus mode. Turn, when on, ends right after the focus box. False when none
+ * applies.
  */
 export function cancelStep(k: MapKeys): boolean {
   if (k.focusing) {
@@ -118,6 +126,10 @@ export function cancelStep(k: MapKeys): boolean {
   }
   if (k.editing && k.tool !== "select") {
     k.setTool("select");
+    return true;
+  }
+  if (k.editing && k.inPoints && k.pointsBack) {
+    k.pointsBack();
     return true;
   }
   if (k.editing && k.vertex !== null) {
@@ -197,6 +209,14 @@ export function useMapKeys(k: MapKeys) {
   useShortcut("map.duplicate", () =>
     editing && free() && !k.drawing && k.duplicate ? k.duplicate() : false,
   );
+  const turn = (degrees: number) => () =>
+    editing && free() && k.turnBy ? k.turnBy(degrees) : false;
+  useShortcut("map.turnLeft", turn(-15));
+  useShortcut("map.turnRight", turn(15));
+  useShortcut("map.turnLeftFine", turn(-1));
+  useShortcut("map.turnRightFine", turn(1));
+  useShortcut("map.flipAcross", () => (editing && free() && k.flip ? k.flip(true) : false));
+  useShortcut("map.flipDown", () => (editing && free() && k.flip ? k.flip(false) : false));
   useShortcut("map.curve", () => (editing ? k.toggleCurve() : false));
   useShortcut("map.cancel", () => cancelStep(k));
   useShortcut("map.zoomIn", () => k.zoom(1.6));
