@@ -136,6 +136,66 @@ export const MapMask = z
   .passthrough();
 export type MapMask = z.infer<typeof MapMask>;
 
+/** The colour ramps a heat map can be drawn through (stage 57); "custom" uses its own stops. */
+export const HEAT_RAMPS = [
+  "heat",
+  "coolwarm",
+  "rain",
+  "height",
+  "greys",
+  "viridis",
+  "custom",
+] as const;
+export type HeatRamp = (typeof HEAT_RAMPS)[number];
+
+/** Where a heat map's numbers came from (stage 57), kept so that Rebuild can make them again. */
+export const HeatSource = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("blank") }).passthrough(),
+  /** A copy of the height map's heights: painting it does not change the terrain. */
+  z.object({ kind: z.literal("height") }).passthrough(),
+  /** The climate Suggest biomes works out. */
+  z.object({ kind: z.literal("temperature") }).passthrough(),
+  z.object({ kind: z.literal("rain") }).passthrough(),
+  /** A number property of markers' entries, spread round each marker over `radius`. */
+  z
+    .object({
+      kind: z.literal("markers"),
+      /** The markers' entries' type, and the number property of it. */
+      type: z.string().min(1).max(120),
+      property: z.string().min(1).max(80),
+      /** Only the markers of this layer; left out: every marker. */
+      layer: ItemId.nullish(),
+      /** In the map's own units (degrees on a globe). */
+      radius: z.number().positive(),
+    })
+    .passthrough(),
+  /** How far each place is from the paths and markers of a layer. */
+  z.object({ kind: z.literal("distance"), layer: ItemId }).passthrough(),
+]);
+export type HeatSource = z.infer<typeof HeatSource>;
+
+/**
+ * A heat map (stage 57): a grid of numbers over the map, kept as a 16-bit grey picture at the
+ * image's `path` (black the lowest value of `range`, white the highest), drawn through a ramp.
+ */
+export const MapHeat = z
+  .object({
+    unit: z.string().max(40),
+    range: z
+      .tuple([z.number(), z.number()])
+      .refine(([low, high]) => low < high, "The lowest value comes first."),
+    ramp: z.enum(HEAT_RAMPS),
+    /** A custom ramp's colours, from the lowest to the highest. */
+    stops: z.array(Colour).min(2).max(7).optional(),
+    /** Drawn in this many bands; left out: smooth. */
+    steps: z.number().int().min(2).max(12).optional(),
+    source: HeatSource,
+    /** Painted on since it was made or rebuilt: Rebuild asks first. */
+    painted: z.boolean().optional(),
+  })
+  .passthrough();
+export type MapHeat = z.infer<typeof MapHeat>;
+
 export const MapImage = z
   .object({
     id: ItemId,
@@ -161,6 +221,8 @@ export const MapImage = z
     blend: z.enum(BLEND_MODES).optional(),
     /** Where it shows (stage 56); left out: everywhere. */
     mask: MapMask.optional(),
+    /** A heat map (stage 57): `path` is its grid of numbers, a 16-bit grey picture. */
+    heat: MapHeat.optional(),
   })
   .passthrough();
 export type MapImage = z.infer<typeof MapImage>;
@@ -168,9 +230,9 @@ export type MapImage = z.infer<typeof MapImage>;
 /** Whether an item of the map's images is paint (stage 56) rather than a picture in the vault. */
 export const isPaint = (image: Pick<MapImage, "paint">): boolean => image.paint !== undefined;
 
-/** The map's pictures: its images that are pictures in the vault, not paint (stage 56). */
+/** The map's pictures: its images that are pictures, not paint (stage 56) or heat maps (57). */
 export const picturesOf = (images: readonly MapImage[]): MapImage[] =>
-  images.filter((i) => i.paint === undefined);
+  images.filter((i) => i.paint === undefined && i.heat === undefined);
 
 /**
  * The map's terrain: a height picture the tools read (Find paths, relief), never drawn as one of
@@ -734,6 +796,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "paint",
     "blend",
     "mask",
+    "heat",
   ],
   // Fields added later go at the end, so that older files read and write the same.
   layers: ["id", "name", "visible", "color", "parent", "locked"],

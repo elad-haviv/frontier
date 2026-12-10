@@ -2528,6 +2528,12 @@ input.map-title {
 .paint-row input[type="number"] {
   width: 6rem;
 }
+.paint-row input[type="text"],
+.paint-row select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
 .paint-row input[type="color"],
 .paint-stops input[type="color"] {
   width: 2rem;

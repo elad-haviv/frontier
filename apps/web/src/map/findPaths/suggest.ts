@@ -65,6 +65,8 @@ export interface SuggestReply {
     rgba: Uint8ClampedArray;
     low: number;
     high: number;
+    /** The numbers themselves, sea and land, to keep as a heat map (stage 57). */
+    values: Float32Array;
   } | null;
   guessed: boolean;
   ms: number;
@@ -235,6 +237,7 @@ export function suggestBiomes(t: TerrainNow, req: SuggestRequest): SuggestReply 
       rgba,
       low: Number.isFinite(low) ? low : 0,
       high: Number.isFinite(high) ? high : 0,
+      values: values.slice(),
     };
   }
   return { ghosts, span, leastSpan, field, guessed: t.guessed, ms: performance.now() - started };

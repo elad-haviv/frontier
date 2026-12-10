@@ -197,6 +197,17 @@ test("suggests biomes from the terrain, moves the rain shadow with the wind, acc
   await page.keyboard.press("2");
   await expect(page.getByRole("region", { name: "Temperature" })).toBeVisible();
   await shot(page, "d-temp");
+  // Kept as a heat map (stage 57): an image of the map, in °C, made from the temperature.
+  await bar.getByRole("button", { name: "Keep as a heat map" }).click();
+  await expect
+    .poll(async () => {
+      const m = (await stored(page)) as unknown as {
+        images: { name: string; heat?: { unit: string; source: { kind: string } } }[];
+      };
+      const heat = m.images.find((i) => i.heat);
+      return heat ? [heat.name, heat.heat!.unit, heat.heat!.source.kind] : null;
+    })
+    .toEqual(["Temperature", "°C", "temperature"]);
   await page.keyboard.press("1");
 
   // A click on a ghost accepts it as a zone in the Biomes layer.

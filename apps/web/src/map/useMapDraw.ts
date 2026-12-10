@@ -13,6 +13,7 @@ import { MapRenderer, MapsNeedWebGL } from "./renderer.ts";
 import { splitImages } from "./imageLayers.ts";
 import { composited, drawComposited, type Land, paintCanvas, paintKey } from "./paintDraw.ts";
 import { shadeOf } from "./findPaths/client.ts";
+import { heatCanvas, heatGrid, heatKey, onHeat } from "./heatStore.ts";
 import { terrainExtent } from "./findPaths/page.ts";
 import type { Tool } from "./tools.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
@@ -97,6 +98,8 @@ export function useMapDraw(
 
   const [glError, setGlError] = useState<string | null>(null);
   const [redraw, setRedraw] = useState(0);
+  // A heat map's grid arrived or was painted on: drawn again (stage 57).
+  useEffect(() => onHeat(() => setRedraw((n) => n + 1)), []);
 
   // The height map's land, for paint and images shown only on land or at sea (stage 56).
   const terrain = map?.space.kind === "flat" ? (map.terrain ?? null) : null;
@@ -153,7 +156,11 @@ export function useMapDraw(
     /** A picture is fetched; paint (stage 56) is made here. */
     const load = (to: MapRenderer, image: MapFile["images"][number]) => {
       if (image.paint) to.loadCanvas(image.id, paintKey(image, space), paintCanvas(image, space));
-      else to.load(image.id, mapImageUrl(image.path, wanted));
+      else if (image.heat) {
+        // A heat map (stage 57): its grid through its ramp, once the grid has arrived.
+        const grid = heatGrid(image);
+        if (grid) to.loadCanvas(image.id, heatKey(image, grid), heatCanvas(image, grid));
+      } else to.load(image.id, mapImageUrl(image.path, wanted));
     };
     for (const image of under) load(r, image);
     if (mid.length > 0 && !between.current) {

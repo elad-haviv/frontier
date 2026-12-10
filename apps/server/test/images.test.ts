@@ -164,3 +164,52 @@ describe("the gallery", () => {
     }
   });
 });
+
+describe("saving a heat map's grid again (stage 57)", () => {
+  const upload = (method: "POST" | "PUT", url: string, name: string, content: Buffer) => {
+    const boundary = "----frontierheat";
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      content,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return t.app.inject({
+      method,
+      url,
+      headers: t.base({ "content-type": `multipart/form-data; boundary=${boundary}` }),
+      payload,
+    });
+  };
+  const png = (colour: string) =>
+    sharp({ create: { width: 4, height: 4, channels: 3, background: colour } })
+      .png()
+      .toBuffer();
+
+  it("replaces an unpublished grid in place, and keeps a published one as a new upload", async () => {
+    const first = await upload("POST", "/api/images", "rain.png", await png("#000000"));
+    expect(first.statusCode).toBe(200);
+    const { path } = first.json() as { path: string };
+    const again = await upload(
+      "PUT",
+      `/api/images?path=${encodeURIComponent(path)}`,
+      "rain.png",
+      await png("#ffffff"),
+    );
+    expect(again.statusCode).toBe(200);
+    expect((again.json() as { path: string }).path).toBe(path);
+    const served = await img(path);
+    const { data } = await sharp(served.rawPayload).raw().toBuffer({ resolveWithObject: true });
+    expect(data[0]).toBe(255);
+
+    const published = await upload(
+      "PUT",
+      `/api/images?path=${encodeURIComponent("99 Appendices/Images/wide.png")}`,
+      "wide.png",
+      await png("#ffffff"),
+    );
+    expect(published.statusCode).toBe(200);
+    expect((published.json() as { path: string }).path).not.toBe("99 Appendices/Images/wide.png");
+  });
+});

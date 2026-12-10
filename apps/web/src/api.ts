@@ -787,6 +787,15 @@ function projectCalls(slugOf: () => string) {
       form.append("file", file, file.name);
       return call<{ path: string; embed: string }>("/images", { method: "POST", body: form });
     },
+    /** Saves a heat map's grid again (stage 57); answers where it now is. */
+    replaceImage: async (path: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return call<{ path: string; embed: string }>(`/images?path=${encodeURIComponent(path)}`, {
+        method: "PUT",
+        body: form,
+      });
+    },
     /** Has the server take an image from a web address; it is kept as an upload. */
     imageFromUrl: (url: string) =>
       post<{ path: string; embed: string }>("/images/from-url", { url }),

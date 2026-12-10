@@ -848,6 +848,23 @@ keys.register(
     label: "Turn the map to the typed angle",
     handledBy: "the Turn panel",
   },
+  // Stage 57: painting a heat map's values.
+  {
+    id: "map.heatBrushSize",
+    keys: ["[", "]"],
+    scope: "map",
+    label: "Painting a heat map: a smaller or larger brush (with Shift, weaker or stronger)",
+    when: "editing",
+    handledBy: "the heat map's brush",
+  },
+  {
+    id: "map.heatBrushMode",
+    keys: ["1", "2", "3", "4", "5"],
+    scope: "map",
+    label: "Painting a heat map: Raise, Lower, Set, Smooth or Erase",
+    when: "editing",
+    handledBy: "the heat map's brush",
+  },
   // Stage 49: a selected label, in its frame on the map.
   {
     id: "map.labelTurn",
