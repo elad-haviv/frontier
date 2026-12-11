@@ -211,6 +211,28 @@ export function useMapFile(
     [key],
   );
 
+  /**
+   * The steps of a drag are put in the queue when the drag rests a moment, not at every step:
+   * keeping a map of many thousand points on the device at each step slowed the drag (stage 59).
+   */
+  const resting = useRef<{ timer: number; map: MapFile; link: LinkItem[] | undefined } | null>(
+    null,
+  );
+  const storeResting = useCallback(() => {
+    const r = resting.current;
+    if (!r) return;
+    resting.current = null;
+    window.clearTimeout(r.timer);
+    store(r.map, r.link);
+  }, [store]);
+  useEffect(() => {
+    window.addEventListener("pagehide", storeResting);
+    return () => {
+      window.removeEventListener("pagehide", storeResting);
+      storeResting();
+    };
+  }, [storeResting]);
+
   /** Applies a change. `remember` is false for the steps of one drag, which undo as a whole. */
   const change = useCallback(
     (next: MapFile, remember = true, link?: LinkItem[]) => {
@@ -224,9 +246,16 @@ export function useMapFile(
       const kept = keepStretches(before, keepJoins(before, next, next.space as Space));
       mapRef.current = kept;
       setMap(kept);
-      store(kept, link);
+      if (remember) {
+        if (resting.current) window.clearTimeout(resting.current.timer);
+        resting.current = null;
+        store(kept, link);
+      } else {
+        if (resting.current) window.clearTimeout(resting.current.timer);
+        resting.current = { timer: window.setTimeout(storeResting, 300), map: kept, link };
+      }
     },
-    [store],
+    [store, storeResting],
   );
 
   const setFeature = useCallback(

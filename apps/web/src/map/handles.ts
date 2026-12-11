@@ -59,26 +59,29 @@ export interface Plus {
  */
 export function plusHandles(space: Space, view: View, f: MapFeature, kind: PointerKind): Plus[] {
   if (!isLined(f)) return [];
-  const o = outlineOf(space, f);
+  // The outline is traced only when a segment is long enough for a "+": on a shape of many
+  // points being dragged, none may be, and tracing them all at each step was slow.
+  let traced: Outline | null = null;
+  const o = () => (traced ??= outlineOf(space, f));
   const n = f.points.length;
   const out: Plus[] = [];
   // Each corner is found on the screen once, not once for each segment it ends.
   const seen = projectAll(view, f.points);
-  o.spans.forEach((_, i) => {
+  for (let i = 0; i < (f.kind === "zone" ? n : n - 1); i++) {
     const [a, b] = [seen[i], seen[(i + 1) % n]];
     // A segment short on the screen is passed over before its middle is looked for: on a shape of
     // many points, most are.
-    if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < SHORTEST[kind]) return;
-    const at = middleOf(space, o, i);
+    if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < SHORTEST[kind]) continue;
+    const at = middleOf(space, o(), i);
     const screen = at ? view.project(at) : null;
-    if (!at || !screen) return;
+    if (!at || !screen) continue;
     // An end on the far side is not drawn: the half of the segment that shows is measured.
     if (!a || !b) {
       const end = a ?? b ?? screen;
-      if (2 * Math.hypot(end[0] - screen[0], end[1] - screen[1]) < SHORTEST[kind]) return;
+      if (2 * Math.hypot(end[0] - screen[0], end[1] - screen[1]) < SHORTEST[kind]) continue;
     }
     out.push({ segment: i, at, screen });
-  });
+  }
   return out;
 }
 
