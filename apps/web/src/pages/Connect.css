@@ -1,0 +1,118 @@
+/* The consent page for AI apps (stage 62): the login card, wider, with a choice per project. */
+.connect-card {
+  width: min(34rem, 100%);
+  gap: 0.75rem;
+}
+.connect-wordmark {
+  margin: 0;
+  text-align: center;
+  font-size: 1.1rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.connect-title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 1.4rem;
+  line-height: 1.25;
+}
+.login-card .connect-as {
+  margin: 0 0 0.4rem;
+  text-align: center;
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+.connect-projects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.connect-project {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--rule);
+  flex-wrap: wrap;
+}
+.connect-project-name {
+  flex: 1;
+  min-width: 8rem;
+  display: grid;
+}
+.connect-project-name small {
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+.connect-seg {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.login-card .connect-seg button {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 500;
+  min-height: 2.25rem;
+}
+.login-card .connect-seg button:first-child {
+  border-left: 0;
+}
+.login-card .connect-seg button.on {
+  background: var(--accent);
+  color: var(--paper-raised);
+}
+.login-card .connect-seg button:disabled:not(.on) {
+  color: var(--ink-faint);
+  opacity: 0.55;
+}
+.connect-can {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.connect-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.login-card .connect-actions button {
+  padding: 0.6rem 1.2rem;
+}
+.login-card .connect-actions button.quiet {
+  background: none;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+}
+.connect-site {
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+.connect-site b {
+  color: var(--ink);
+}
+@media (max-width: 30rem) {
+  .connect-seg {
+    width: 100%;
+    margin-left: 2.1rem;
+  }
+  .login-card .connect-seg button {
+    flex: 1;
+  }
+}

@@ -45,6 +45,7 @@ export const SECTIONS: Section[] = [
   { path: "you/ai-models", title: "AI models", group: "You", offline: false },
   { path: "you/ai-spending", title: "Your AI spending", group: "You", offline: false },
   { path: "you/folder-run", title: "Propose for a folder", group: "You", offline: false },
+  { path: "you/ai-apps", title: "AI apps", group: "You", offline: false },
   { path: "you/keep-going", title: "Keep going", group: "You", offline: false },
   { path: "device/ai-keys", title: "AI keys", group: "This device", offline: true },
   { path: "device/offline", title: "Offline copy", group: "This device", offline: true },

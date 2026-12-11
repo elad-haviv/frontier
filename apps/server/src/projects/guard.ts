@@ -6,6 +6,7 @@ import type { Server } from "../server.js";
 import { decodedPath } from "../auth/openness.js";
 import { PROJECT_PREFIX, type RouteBook } from "./facade.js";
 import { roleFor } from "./roles.js";
+import { cappedRole } from "../mcp/endpoint.js";
 
 /** What a project route's handler gets from the guard. */
 export interface RequestProject {
@@ -117,8 +118,15 @@ export function guardProjects(app: FastifyInstance, server: Server, book: RouteB
     } else {
       record = await aliasProject(server, person);
     }
-    const member = record?.members.find((m) => m.personId === person.id);
-    if (!record || !member) throw new ApiError("no_project", NO_PROJECT);
+    const found = record?.members.find((m) => m.personId === person.id);
+    if (!record || !found) throw new ApiError("no_project", NO_PROJECT);
+    // An AI app (stage 62) has the person's role, never above the access it was given there.
+    let member = found;
+    if (request.aiTicket) {
+      const capped = cappedRole(request.aiTicket.connection, record.id, found.role);
+      if (capped === null) throw new ApiError("no_project", NO_PROJECT);
+      member = { ...found, role: capped };
+    }
 
     // The route a request matched, as the table knows it: the path after `/api`.
     const pattern =

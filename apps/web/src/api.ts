@@ -1,7 +1,12 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   AI_KEYS_HEADER,
+  type AiAppsResponse,
+  type AiGrants,
   type AiProviderKind,
+  type ConnectAnswer,
+  type ConnectDecision,
+  type ConnectRequestView,
   CLIENT_API,
   type NewPrivateNote,
   type PrivateNote,
@@ -557,6 +562,19 @@ const serverApi = {
   },
   /** Takes the linked Google account off the account (the last way in cannot go). */
   unlinkGoogle: () => baseSend<{ ok: true }>("DELETE", "/api/me/google"),
+  // ---- AI apps (stage 62): the connector for Claude, ChatGPT and other apps ----------------
+  /** The person's connected apps, and the address to paste into an app. */
+  aiApps: () => baseCall<AiAppsResponse>("/api/ai-apps"),
+  setAiAppAccess: (id: string, grants: AiGrants) =>
+    baseSend<AiAppsResponse>("PUT", `/api/ai-apps/${encodeURIComponent(id)}`, { grants }),
+  disconnectAiApp: (id: string) =>
+    baseSend<AiAppsResponse>("DELETE", `/api/ai-apps/${encodeURIComponent(id)}`),
+  /** What the consent page shows for an app's request to connect. */
+  connectRequest: (id: string) =>
+    baseCall<ConnectRequestView>(`/api/oauth/requests/${encodeURIComponent(id)}`),
+  /** Allow (with access per project) or refuse; answers where the browser goes next. */
+  decideConnect: (id: string, decision: ConnectDecision) =>
+    basePost<ConnectAnswer>(`/api/oauth/requests/${encodeURIComponent(id)}`, decision),
   // ---- Joining a project by an invite link (stage 31c): public, no project is open -----------
 
   /**

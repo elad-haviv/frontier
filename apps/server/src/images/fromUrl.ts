@@ -162,6 +162,25 @@ export class ImageFetcher {
 
   /** Downloads the image at a web address, or throws an ImageFetchError saying why not. */
   async fetch(address: string): Promise<FetchedImage> {
+    const bytes = await this.download(address, "image/*", this.limits.bytes);
+    return { bytes, extension: await kindOf(bytes) };
+  }
+
+  /**
+   * Reads a small JSON document from a web address with the same safeguards (an AI app's client
+   * metadata document, stage 62), or throws an ImageFetchError saying why not.
+   */
+  async fetchJson(address: string, most = 64 * 1024): Promise<unknown> {
+    const bytes = await this.download(address, "application/json", most);
+    try {
+      return JSON.parse(bytes.toString("utf8"));
+    } catch {
+      throw new ImageFetchError("not JSON");
+    }
+  }
+
+  /** The body at a web address, up to `most` bytes, after every check on every hop. */
+  private async download(address: string, accept: string, most: number): Promise<Buffer> {
     const signal = AbortSignal.timeout(this.limits.ms);
     let url = new URL(address);
     for (let hop = 0; ; hop++) {
@@ -179,7 +198,7 @@ export class ImageFetcher {
           dispatcher: agent,
           method: "GET",
           signal,
-          headers: { "accept-encoding": "identity", accept: "image/*", "user-agent": "Frontier" },
+          headers: { "accept-encoding": "identity", accept, "user-agent": "Frontier" },
         }).catch((err: unknown) => {
           throw new ImageFetchError(signal.aborted ? "timed out" : `could not connect: ${err}`);
         });
@@ -196,13 +215,11 @@ export class ImageFetcher {
           throw new ImageFetchError(`status ${res.statusCode}`);
         }
         const length = Number(res.headers["content-length"]);
-        if (length > this.limits.bytes) {
+        if (length > most) {
           res.body.destroy();
           throw new ImageFetchError(`${length} bytes`);
         }
-        const bytes = await this.read(res.body, signal);
-        const extension = await kindOf(bytes);
-        return { bytes, extension };
+        return await this.read(res.body, signal, most);
       } finally {
         void agent.close().catch(() => undefined);
       }
@@ -210,15 +227,19 @@ export class ImageFetcher {
   }
 
   /** The body, stopped at the size limit. */
-  private async read(body: AsyncIterable<Buffer> & { destroy(): void }, signal: AbortSignal) {
+  private async read(
+    body: AsyncIterable<Buffer> & { destroy(): void },
+    signal: AbortSignal,
+    most: number,
+  ) {
     const parts: Buffer[] = [];
     let size = 0;
     try {
       for await (const chunk of body) {
         size += chunk.length;
-        if (size > this.limits.bytes) {
+        if (size > most) {
           body.destroy();
-          throw new ImageFetchError(`over ${this.limits.bytes} bytes`);
+          throw new ImageFetchError(`over ${most} bytes`);
         }
         parts.push(chunk);
       }

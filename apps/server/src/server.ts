@@ -16,6 +16,7 @@ import { StateFiles } from "./state/files.js";
 import { PeopleStore } from "./state/people.js";
 import { SettingsStore } from "./state/settings.js";
 import type { ProjectRegistry } from "./projects/registry.js";
+import type { AiApps } from "./aiApps/oauth.js";
 
 /**
  * What belongs to the whole server rather than to one project: who has an account, how many login
@@ -64,6 +65,8 @@ export interface Server {
   imageFetcher: ImageFetcher;
   /** Opens a project's services when first used, and closes them. Set once the server is built. */
   registry: ProjectRegistry;
+  /** AI apps' sign-in and connections (stage 62). Set once the server is built. */
+  aiApps: AiApps;
   /** The notice that stored keys were deleted, until someone clears it. */
   keysRemoved: { at: string; providers: string[]; environment: string[] } | null;
 }
@@ -155,6 +158,7 @@ export function makeServer(config: Config, options: ServerOptions = {}): Server 
       ...(options.imageFetchLimits ? { limits: options.imageFetchLimits } : {}),
     }),
     registry: undefined as unknown as ProjectRegistry,
+    aiApps: undefined as unknown as AiApps,
     keysRemoved: null,
   };
 }
