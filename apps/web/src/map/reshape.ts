@@ -10,7 +10,7 @@
  * Shapes are read as they are drawn at the year shown (`Resolved`), and written back into the
  * shape on screen, as every other change on the map is.
  */
-import { pullWeight, type Position } from "@frontier/geo";
+import { detailOf, pullWeight, type Position } from "@frontier/geo";
 import { isLined, type MapFeature, type MapFile } from "@frontier/schema";
 import { type Resolved, writeShape } from "./time.ts";
 import { FEWEST_POINTS, withRings } from "./tools.ts";
@@ -81,11 +81,16 @@ export function placeOf(
   return ringsOf(d.feature, own)[ref.ring]?.[ref.index] ?? null;
 }
 
-/** Every place the frame goes round: the points picked, or all of each whole feature's. */
+/**
+ * Every place the frame goes round: the points picked, or all of each whole feature's. With
+ * `tolerance`, a whole feature's rings are thinned first, to within that much of their shape:
+ * its box is all the frame needs, and a ring of many thousand points made every frame slow.
+ */
 export function framePlaces(
   drawn: ReadonlyMap<string, Drawn>,
   map: MapFile,
   picked: Picked,
+  tolerance = 0,
 ): Position[] {
   if (picked.points.size > 0) {
     return [...picked.points]
@@ -100,7 +105,9 @@ export function framePlaces(
     if (f.kind === "marker" || f.kind === "label") out.push(f.at);
     else if (isLined(f)) {
       const own = map.features.find((x) => x.id === id);
-      for (const ring of ringsOf(f, own)) out.push(...ring);
+      for (const ring of ringsOf(f, own)) {
+        for (const p of tolerance > 0 ? detailOf(ring, tolerance) : ring) out.push(p);
+      }
     }
   }
   return out;

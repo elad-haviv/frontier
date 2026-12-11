@@ -491,6 +491,27 @@ function evenOdd(pieces: Point[][]): (p: Point) => boolean {
 const hasInsideOr = (view: View) => (ring: Position[]) =>
   view.state.kind === "flat" || hasInside(ring);
 
+/** How far apart, in pixels, the corners of the selected path or zone are drawn at the least. */
+const CORNER_SPACING = 8;
+
+/**
+ * A test of points on the screen, met one after another: whether each lies at least `gap`
+ * pixels from the last one that passed. Points off the screen never pass.
+ */
+function spacedOut(view: View): (s: Point, gap: number) => boolean {
+  let last: Point | null = null;
+  const pad = 10;
+  // Where the picture repeats across the screen, a point off it may be drawn at a repeat.
+  const once = view.repeats().length === 1;
+  return (s, gap) => {
+    if (s[1] < -pad || s[1] > view.height + pad) return false;
+    if (once && (s[0] < -pad || s[0] > view.width + pad)) return false;
+    if (last && Math.abs(s[0] - last[0]) < gap && Math.abs(s[1] - last[1]) < gap) return false;
+    last = s;
+    return true;
+  };
+}
+
 /** A "+" handle: a paper disc with a plus in ink. */
 function plus(ctx: CanvasRenderingContext2D, [x, y]: Point): void {
   const r = PLUS_SIZE / 2;
@@ -739,14 +760,17 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   };
 
   // Drawn at the detail seen, and only when on screen (stage 59): see `lod.ts` in @frontier/geo.
-  // While the view moves, a little coarser. What is picked, edited or in a group is drawn whole
-  // and always, as its frame, handles and group box are measured from what is drawn.
-  const tolerance = (input.moving ? 2 : 0.5) * unitsPerPixel(view.state);
+  // While the view moves, a little coarser. What is picked or in a group is always drawn, and at
+  // the still detail even while moving, as its frame, handles and group box are measured from what
+  // is drawn: within half a pixel of the whole line. A shape of many thousand points drawn whole
+  // made a globe crawl while it was picked. What is being edited in points is drawn whole.
+  const still = 0.5 * unitsPerPixel(view.state);
+  const tolerance = input.moving ? 4 * still : still;
   const seen = onScreenTest(view.state, view.width, view.height, 40);
   const whole = (f: MapFeature) =>
     isPicked(f.id) || (f.group ?? null) !== null || input.points?.features.has(f.id) === true;
   const atDetail = (f: MapFeature, line: Position[]) =>
-    whole(f) ? line : detailOf(line, tolerance);
+    input.points?.features.has(f.id) === true ? line : detailOf(line, whole(f) ? still : tolerance);
   const shows = (f: MapFeature, lines: readonly Position[][]) =>
     seen === null || whole(f) || lines.some(seen);
 
@@ -1125,21 +1149,33 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
         f.points,
         ...((f.kind === "zone" ? f.rings : undefined) ?? []),
       ] as Position[][];
+      // All the squares go in two paths, the picked and the rest, each filled and stroked once:
+      // a shape of many thousand points is drawn as fast as one of a few (stage 59).
+      const rest = new Path2D();
+      const on = new Path2D();
+      const spaced = spacedOut(view);
       rings.forEach((ring, r) =>
         ring.forEach((p, i) => {
           const s = view.project(p);
           if (!s) return;
-          const on = inPoints.picked.has(`${f.id}:${r}:${i}`);
-          const half = on ? 5 : 4;
+          const isOn = inPoints.picked.has(`${f.id}:${r}:${i}`);
+          // A square on top of the one before shows nothing new.
+          if (!isOn && !spaced(s, 1.5)) return;
+          const half = isOn ? 5 : 4;
           for (const shift of view.repeats()) {
-            ctx.fillStyle = on ? pick : PAPER;
-            ctx.fillRect(s[0] + shift - half, s[1] - half, half * 2, half * 2);
-            ctx.strokeStyle = on ? PAPER : INK;
-            ctx.lineWidth = on ? 1.5 : 1.5;
-            ctx.strokeRect(s[0] + shift - half, s[1] - half, half * 2, half * 2);
+            (isOn ? on : rest).rect(s[0] + shift - half, s[1] - half, half * 2, half * 2);
           }
         }),
       );
+      ctx.lineWidth = 1.5;
+      ctx.fillStyle = PAPER;
+      ctx.fill(rest);
+      ctx.strokeStyle = INK;
+      ctx.stroke(rest);
+      ctx.fillStyle = pick;
+      ctx.fill(on);
+      ctx.strokeStyle = PAPER;
+      ctx.stroke(on);
     }
   }
   if (!inPoints && input.editing && chosen && isLined(chosen) && input.pluses) {
@@ -1148,19 +1184,40 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     }
   }
   if (!inPoints && input.editing && chosen && isLined(chosen)) {
-    chosen.points.forEach((p, i) => {
+    // The corners, as one path filled and stroked once; a corner too close on the screen to the
+    // one drawn before it is left out, as it would only thicken a dark band along a shape of many
+    // points. The selected corner is always drawn, over the rest.
+    const corners = new Path2D();
+    const spaced = spacedOut(view);
+    // A thinned run of the corners is enough to choose from: the ones left out lie on the line
+    // between those drawn, within a pixel or two of it.
+    const shown = detailOf(chosen.points, 2 * unitsPerPixel(view.state));
+    for (const p of shown) {
       const s = view.project(p);
-      if (!s) return;
+      if (!s || !spaced(s, CORNER_SPACING)) continue;
+      for (const shift of view.repeats()) {
+        corners.moveTo(s[0] + shift + 5, s[1]);
+        corners.arc(s[0] + shift, s[1], 5, 0, Math.PI * 2);
+      }
+    }
+    const v = input.selectedVertex;
+    const selectedPoint = v === null || v === undefined ? undefined : chosen.points[v];
+    const selectedAt: Point | null = selectedPoint ? view.project(selectedPoint) : null;
+    ctx.fillStyle = PAPER;
+    ctx.fill(corners);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.stroke(corners);
+    const at: Point | null = selectedAt;
+    if (at) {
       for (const shift of view.repeats()) {
         ctx.beginPath();
-        ctx.arc(s[0] + shift, s[1], i === input.selectedVertex ? 7 : 5, 0, Math.PI * 2);
-        ctx.fillStyle = i === input.selectedVertex ? INK : PAPER;
+        ctx.arc(at[0] + shift, at[1], 7, 0, Math.PI * 2);
+        ctx.fillStyle = INK;
         ctx.fill();
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 2;
         ctx.stroke();
       }
-    });
+    }
   }
 
   if (input.sketch && input.sketch.points.length > 0) {

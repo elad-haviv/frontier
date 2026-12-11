@@ -11,11 +11,12 @@ import {
   sizeAbout,
   type Space,
   turnAbout,
+  unitsPerPixel,
   type View,
   type ViewState,
 } from "@frontier/geo";
 import { isLined, type MapFeature, type MapFile, planarSpace } from "@frontier/schema";
-import { type RefObject, useEffect, useMemo, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   addBetween,
   allPoints,
@@ -141,10 +142,19 @@ export function useShapeEdit(o: {
   const space = map ? planarSpace(map.space) : null;
   const viewNow = () => (o.view ? makeView(o.view, o.size.width, o.size.height) : null);
 
+  /** The last box found, for the view it was found in: the frame and its pivot ask for it twice. */
+  const lastBox = useRef<{ key: unknown[]; box: ReturnType<typeof screenBox> } | null>(null);
   /** The frame's box on the screen now, or null when it would not show. */
   function frameBox(view: View | null = viewNow()) {
     if (!view || !map) return null;
-    return screenBox(view, framePlaces(drawn, map, target));
+    const key = [view.state, view.width, view.height, map, drawn, target];
+    const last = lastBox.current;
+    if (last && last.key.every((k, i) => k === key[i])) return last.box;
+    // Within a quarter of a pixel of the box of every point.
+    const tolerance = 0.25 * unitsPerPixel(view.state);
+    const box = screenBox(view, framePlaces(drawn, map, target, tolerance));
+    lastBox.current = { key, box };
+    return box;
   }
   /** Where the frame turns and sizes about: the pivot moved by hand, else the box's middle. */
   function pivotAt(view: View | null = viewNow()): Position | null {
