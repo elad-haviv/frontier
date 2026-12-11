@@ -1522,7 +1522,8 @@ export default function FindPaths(p: {
         f.kind !== "path" ||
         p.hidden.has(f.id) ||
         p.hidden.has(f.layer) ||
-        p.locked.has(f.layer)
+        p.locked.has(f.layer) ||
+        f.locked === true
       ) {
         continue;
       }
@@ -1544,7 +1545,9 @@ export default function FindPaths(p: {
   const selectedPath = p.resolved.find(
     (r) => r.feature.id === p.selected && r.feature.kind === "path",
   );
-  const pathLocked = !!selectedPath && p.locked.has(selectedPath.feature.layer);
+  const pathLocked =
+    !!selectedPath &&
+    (p.locked.has(selectedPath.feature.layer) || selectedPath.feature.locked === true);
   const addTo = () => {
     if (!selectedPath || pathLocked || !canMake || !current) return;
     const now = p.mapRef.current;
@@ -1844,7 +1847,7 @@ export default function FindPaths(p: {
   const addToReason = !selectedPath
     ? "Select a path first"
     : pathLocked
-      ? "It is in a locked layer"
+      ? "It is locked"
       : !canMake
         ? "Nothing is proposed yet"
         : null;

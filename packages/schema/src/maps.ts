@@ -223,6 +223,8 @@ export const MapImage = z
     mask: MapMask.optional(),
     /** A heat map (stage 57): `path` is its grid of numbers, a 16-bit grey picture. */
     heat: MapHeat.optional(),
+    /** It cannot be picked, placed or changed on the map (stage 60); left out: no. */
+    locked: z.boolean().optional(),
   })
   .passthrough();
 export type MapImage = z.infer<typeof MapImage>;
@@ -404,6 +406,8 @@ const featureBase = {
   orbit: z.object({ around: ItemId, period: z.number().positive() }).passthrough().nullish(),
   /** The group it is one piece of, in its own layer; none (left out of the file) when in none. */
   group: ItemId.nullish(),
+  /** It cannot be picked or changed on the map (stage 60), as in a locked layer; left out: no. */
+  locked: z.boolean().optional(),
 };
 
 /**
@@ -797,6 +801,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "blend",
     "mask",
     "heat",
+    "locked",
   ],
   // Fields added later go at the end, so that older files read and write the same.
   layers: ["id", "name", "visible", "color", "parent", "locked"],
@@ -830,6 +835,7 @@ const ITEM_KEYS: Record<string, string[]> = {
     "nameOnMap",
     "found",
     "rings",
+    "locked",
   ],
   groups: [
     "id",
@@ -891,11 +897,12 @@ function inOrder<T extends object>(item: T, keys: string[]): T {
  * feature then gives the same bytes, and compares as equal, however it was put together.
  */
 export function orderFeature(feature: MapFeature): MapFeature {
-  const { span, shapes, orbit, group, startOn, endOn, ...rest } = feature as MapFeature &
+  const { span, shapes, orbit, group, startOn, endOn, locked, ...rest } = feature as MapFeature &
     Record<string, unknown>;
   return inOrder(
     {
       ...rest,
+      ...(locked === true ? { locked } : {}),
       ...(span != null ? { span } : {}),
       ...(orbit != null ? { orbit } : {}),
       ...(group != null ? { group } : {}),
@@ -949,10 +956,11 @@ export function orderGroup<T extends MapGroup>(group: T): T {
  * and "solid" are written by leaving the key out, so a file from before stage 48 keeps its bytes.
  */
 export function orderImage<T extends MapImage>(image: T): T {
-  const { layer, rotate, opacity, ...rest } = image;
+  const { layer, rotate, opacity, locked, ...rest } = image;
   return inOrder(
     {
       ...rest,
+      ...(locked === true ? { locked } : {}),
       ...(layer != null ? { layer } : {}),
       ...(rotate ? { rotate } : {}),
       ...(opacity != null && opacity < 1 ? { opacity } : {}),
@@ -1350,6 +1358,30 @@ export function hiddenWithin(
 /** The ids of the layers that are locked, by themselves or by a layer they are inside. */
 export function lockedWithin(layers: readonly MapLayer[]): Set<string> {
   return withinWhere(layers, (l) => l.locked === true);
+}
+
+/**
+ * Whether a feature cannot be picked or changed on the map: it is locked itself (stage 60), or its
+ * group is, or its layer or a layer its layer is inside. `lockedLayers` is `lockedWithin(map.layers)`,
+ * passed in when it is at hand.
+ */
+export function featureLocked(
+  map: Pick<MapFile, "layers" | "groups">,
+  feature: Pick<MapFeature, "layer" | "group" | "locked">,
+  lockedLayers: ReadonlySet<string> = lockedWithin(map.layers),
+): boolean {
+  if (feature.locked === true || lockedLayers.has(feature.layer)) return true;
+  return (
+    feature.group != null && (map.groups ?? []).some((g) => g.id === feature.group && g.locked)
+  );
+}
+
+/** Whether an image cannot be picked, placed or changed on the map: it or its layer is locked. */
+export function imageLocked(
+  image: Pick<MapImage, "layer" | "locked">,
+  lockedLayers: ReadonlySet<string>,
+): boolean {
+  return image.locked === true || (image.layer != null && lockedLayers.has(image.layer));
 }
 
 /**

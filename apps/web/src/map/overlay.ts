@@ -942,13 +942,15 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   plain();
 
   // Corner handles of the selected path or zone, and its "+" handles between them; none for a
-  // feature in a locked layer, which cannot be changed on the map.
+  // feature in a locked layer, or locked itself, which cannot be changed on the map.
   const locked = lockedWithin(map.layers);
-  const chosen = features.find((f) => f.id === input.selected && !locked.has(f.layer));
+  const chosen = features.find(
+    (f) => f.id === input.selected && !locked.has(f.layer) && f.locked !== true,
+  );
   const inPoints = input.editing && input.points ? input.points : null;
   if (inPoints) {
     const editingNow = features.filter(
-      (f) => inPoints.features.has(f.id) && !locked.has(f.layer) && isLined(f),
+      (f) => inPoints.features.has(f.id) && !locked.has(f.layer) && f.locked !== true && isLined(f),
     );
     const pick = selectColour();
     for (const f of editingNow) {

@@ -149,6 +149,15 @@ describe("what can be picked", () => {
     expect(pickableFeatures(plain, new Set(["places"]), new Set()).has("fort")).toBe(false);
   });
 
+  it("leaves out a feature locked by itself (stage 60)", () => {
+    const one = {
+      ...plain,
+      features: plain.features.map((f) => (f.id === "fort" ? { ...f, locked: true } : f)),
+    };
+    expect(pickableFeatures(one, new Set(), new Set()).has("fort")).toBe(false);
+    expect(pickableFeatures(one, new Set(), new Set()).has("inn")).toBe(true);
+  });
+
   it("stands a group for its members, only when all of them are found with whole", () => {
     const grouped = makeGroup(plain, ["calder", "skerra"], "g")!.map;
     expect(itemsOf(grouped, ["calder", "port"], all)).toEqual(["g", "port"]);

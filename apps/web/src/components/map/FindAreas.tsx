@@ -414,7 +414,9 @@ export default function FindAreas(p: {
   const selectedZone = p.resolved.find(
     (r) => r.feature.id === p.selected && r.feature.kind === "zone",
   );
-  const zoneLocked = !!selectedZone && p.locked.has(selectedZone.feature.layer);
+  const zoneLocked =
+    !!selectedZone &&
+    (p.locked.has(selectedZone.feature.layer) || selectedZone.feature.locked === true);
   const ready = !!current && zoneRings(current).length > 0 && !busy;
   const [making, setMaking] = useState(false);
 
@@ -576,7 +578,7 @@ export default function FindAreas(p: {
   const addToReason = !selectedZone
     ? "Select a zone first"
     : zoneLocked
-      ? "It is in a locked layer"
+      ? "It is locked"
       : chosen.size === 0
         ? "Choose an area first"
         : null;
