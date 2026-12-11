@@ -4,7 +4,7 @@
  * is snapped to the same way, as a zone: a coastline traced once as a zone is snapped to after.
  * Outlines found in the map's picture snap to zones in findAreas/snapRings.ts.
  */
-import type { Point, Position, Shape, View } from "@frontier/geo";
+import { boxOf, type Point, type Position, type Shape, type View } from "@frontier/geo";
 import { isLined, type MapFeature } from "@frontier/schema";
 import { useState } from "react";
 
@@ -48,11 +48,20 @@ export function snapAt(
 ): Snapped | null {
   // Only what is drawn now: not a hidden layer, not the far side of a globe.
   const onScreen = new Set(shapes.map((s) => s.id));
+  // Paths and zones drawn near the pointer (stage 59): their corners lie on what is drawn, so one
+  // whose drawn lines are all out of reach has nothing to snap to. Skipping the rest keeps a
+  // drag smooth on a map of many detailed shapes.
+  const nearby = new Set<string>();
+  for (const s of shapes) {
+    if (s.kind !== "marker" && !nearby.has(s.id) && withinReach(boxOf(s.points), at, reach)) {
+      nearby.add(s.id);
+    }
+  }
   const lined = drawn.filter(
     (f) =>
       isLined(f) &&
       f.id !== skip &&
-      onScreen.has(f.id) &&
+      nearby.has(f.id) &&
       (f.kind === "path" ? targets.paths : targets.zones),
   );
   let best: Snapped | null = null;
@@ -92,6 +101,7 @@ export function snapAt(
   let edge: { at: Point; d: number; feature: string } | null = null;
   for (const s of shapes) {
     if ((s.kind !== "path" && s.kind !== "zone") || !ids.has(s.id)) continue;
+    if (!withinReach(boxOf(s.points), at, reach)) continue;
     const pts = s.points;
     const closed = s.kind === "zone" && pts.length > 2;
     const n = closed ? pts.length : pts.length - 1;
@@ -103,6 +113,11 @@ export function snapAt(
   if (!edge) return null;
   const position = view.unproject(edge.at[0], edge.at[1]);
   return position ? { at: position, screen: edge.at, kind: "edge", feature: edge.feature } : null;
+}
+
+/** Whether `p` is within `reach` of a box on the screen. */
+function withinReach([x0, y0, x1, y1]: readonly number[], p: Point, reach: number): boolean {
+  return p[0] >= x0! - reach && p[0] <= x1! + reach && p[1] >= y0! - reach && p[1] <= y1! + reach;
 }
 
 /** What a point snaps to. Each can be turned off by itself; S turns snapping off as a whole. */

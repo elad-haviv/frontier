@@ -882,3 +882,68 @@ describe("organising the Maps page (stage 39)", () => {
     expect(off.json().pins.map((p: { path: string }) => p.path)).toEqual([MIRA]);
   });
 });
+
+describe("big maps (stage 59)", () => {
+  /** A map with one zone of `n` points: about 40 bytes a point in JSON. */
+  const big = (map: MapFile, n: number): MapFile => {
+    const points: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      points.push([+(Math.cos(a) * 40).toFixed(6), +(Math.sin(a) * 30).toFixed(6)]);
+    }
+    const zone = {
+      id: "z1",
+      kind: "zone",
+      layer: map.layers[0]!.id,
+      points,
+      entry: null,
+      label: null,
+      child: null,
+    };
+    return { ...map, features: [zone as MapFile["features"][number]] };
+  };
+
+  it("saves a map of more than a megabyte, sent plainly or packed with gzip", async () => {
+    const { gzipSync } = await import("node:zlib");
+    const id = await create();
+    const first = await load(id);
+    const map = big(first.map, 60_000);
+    const body = JSON.stringify({ map, revision: first.revision, link: [] });
+    expect(body.length).toBeGreaterThan(1024 * 1024);
+
+    const plain = await save(id, map, first.revision);
+    expect(plain.statusCode, plain.body.slice(0, 300)).toBe(200);
+
+    const again = await load(id);
+    const packed = await t.app.inject({
+      method: "PUT",
+      url: `/api/maps/${id}`,
+      headers: { ...t.base(), "content-type": "application/json", "content-encoding": "gzip" },
+      payload: gzipSync(
+        JSON.stringify({ map: big(again.map, 60_001), revision: again.revision, link: [] }),
+      ),
+    });
+    expect(packed.statusCode, packed.body.slice(0, 300)).toBe(200);
+    const after = await load(id);
+    expect((after.map.features[0] as { points: unknown[] }).points).toHaveLength(60_001);
+  });
+
+  it("refuses a broken packed body and other encodings", async () => {
+    const id = await create();
+    const broken = await t.app.inject({
+      method: "PUT",
+      url: `/api/maps/${id}`,
+      headers: { ...t.base(), "content-type": "application/json", "content-encoding": "gzip" },
+      payload: Buffer.from("not gzip at all"),
+    });
+    expect(broken.statusCode).toBeGreaterThanOrEqual(400);
+    expect(broken.statusCode).toBeLessThan(500);
+    const other = await t.app.inject({
+      method: "PUT",
+      url: `/api/maps/${id}`,
+      headers: { ...t.base(), "content-type": "application/json", "content-encoding": "br" },
+      payload: Buffer.from("{}"),
+    });
+    expect(other.statusCode).toBe(400);
+  });
+});

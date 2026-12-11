@@ -9,3 +9,4 @@ export * from "./curve.js";
 export * from "./move.js";
 export * from "./turn.js";
 export * from "./reshape.js";
+export * from "./simplify.js";

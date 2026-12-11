@@ -197,6 +197,30 @@ export function markerRing(
  * visible stretch.
  */
 export function screenLines(view: View, stepped: Position[]): Point[][] {
+  return projectLines(view, stepped).map(thin);
+}
+
+/**
+ * A screen line without the points closer than half a pixel or so to the one kept before them
+ * (stage 59): a detailed coastline seen from afar has many points to a pixel, which cost time to
+ * draw and change nothing. The first and last points are always kept.
+ */
+export function thin(line: Point[]): Point[] {
+  if (line.length < 3) return line;
+  const kept: Point[] = [line[0]!];
+  let [lx, ly] = line[0]!;
+  const last = line.length - 1;
+  for (let i = 1; i < last; i++) {
+    const p = line[i]!;
+    if (Math.abs(p[0] - lx) + Math.abs(p[1] - ly) < 0.7) continue;
+    kept.push(p);
+    [lx, ly] = p;
+  }
+  kept.push(line[last]!);
+  return kept.length === line.length ? line : kept;
+}
+
+function projectLines(view: View, stepped: Position[]): Point[][] {
   if (view.lines) return view.lines(stepped);
   if (view.state.kind === "globe") {
     const out: Point[][] = [];
@@ -286,7 +310,7 @@ function fillRings(
   if (view.rings && hasInside(ring)) {
     // In a projection the zone is filled as the pieces it is cut into, and tapped by them too.
     ctx.beginPath();
-    const pieces = allRings.flatMap((r) => view.rings!(r));
+    const pieces = allRings.flatMap((r) => view.rings!(r)).map(thin);
     for (const piece of pieces) {
       trace(ctx, piece);
       ctx.closePath();
@@ -299,7 +323,7 @@ function fillRings(
     // the edge of the picture, or reach up to a pole across the whole width.
     const lon = view.state.lon;
     const rings = allRings.flatMap((r) =>
-      zoneOnPlate(r, lon).map((piece) => piece.map((p) => view.projectClamped(p).point)),
+      zoneOnPlate(r, lon).map((piece) => thin(piece.map((p) => view.projectClamped(p).point))),
     );
     for (const shift of view.repeats()) {
       ctx.beginPath();

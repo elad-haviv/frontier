@@ -13,6 +13,7 @@ import { z } from "zod";
 import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
+import { mapSaveOptions } from "../maps/packed.js";
 import { previewOf } from "../maps/preview.js";
 
 const IdParam = z.object({ id: z.string().regex(/^[a-z0-9]{8}$/) });
@@ -130,7 +131,7 @@ export function mapRoutes(app: RouteApp, s: Services): void {
     return { id };
   });
 
-  app.put("/api/maps/:id", async (request) => {
+  app.put("/api/maps/:id", mapSaveOptions, async (request) => {
     const { id } = IdParam.parse(request.params);
     const { map, revision, link, baseBlob, op, clashes } = Save.parse(request.body);
     // A join to a path that is not in the map is not kept.

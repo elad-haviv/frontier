@@ -13,6 +13,7 @@ import {
   STARTER_BIOME_STYLES,
   STARTER_STYLES,
 } from "@frontier/schema";
+import { simplify } from "@frontier/geo";
 import { darker, nameFits, polylabel, ringArea } from "./groupLabel.ts";
 
 type Point = [number, number];
@@ -388,24 +389,19 @@ export function placeInZone(
   const width = total(text);
   const onScreen = rings.filter((r) => {
     if (r.length < 3) return false;
-    const xs = r.map((p) => p[0]);
-    const ys = r.map((p) => p[1]);
-    return (
-      Math.max(...xs) > 0 &&
-      Math.min(...xs) < opts.width &&
-      Math.max(...ys) > 0 &&
-      Math.min(...ys) < opts.height
-    );
+    const [x0, y0, x1, y1] = boundsOf(r);
+    return x1 > 0 && x0 < opts.width && y1 > 0 && y0 < opts.height;
   });
   if (onScreen.length === 0) return { state: "away" };
   const ring = onScreen.reduce((a, b) => (ringArea(b) > ringArea(a) ? b : a));
-  const xs = ring.map((p) => p[0]);
-  const ys = ring.map((p) => p[1]);
-  const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  const [x0, y0, x1, y1] = boundsOf(ring);
+  const [w, h] = [x1 - x0, y1 - y0];
   if (!opts.force && !nameFits(w, width)) return { state: "small" };
-  // The zone's holes are kept clear of, as is the rest of it (stage 55).
-  const holes = onScreen.filter((r) => r !== ring);
-  const at = polylabel(ring, Math.max(1, Math.min(w, h) / 60), holes);
+  // The zone's holes are kept clear of, as is the rest of it (stage 55). The centre is searched
+  // for on outlines a pixel coarse (stage 59): a detailed coast has too many points to search, and
+  // a pixel moves no name.
+  const holes = onScreen.filter((r) => r !== ring).map((r) => simplify(r, 1));
+  const at = polylabel(simplify(ring, 1), Math.max(1, Math.min(w, h) / 60), holes);
   const half = { w: width / 2 + 4, h: text.size * 0.65 };
   const boxAt = ([x, y]: Point): Box => [x - half.w, y - half.h, x + half.w, y + half.h];
   const inside = (b: Box) =>
@@ -450,6 +446,21 @@ export function measureName(
     gap: look.spacing * look.size,
     size: look.size,
   };
+}
+
+/** The box round a line's points: left, top, right, bottom. */
+function boundsOf(points: readonly Point[]): Box {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of points) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return [x0, y0, x1, y1];
 }
 
 const PAPER = "#fbf7f0";
