@@ -790,6 +790,14 @@ button.big {
   min-width: 0;
 }
 
+/* Talk with and Propose fields sit at the title's right on a desktop, and wrap below it on a
+   phone, so they take no line of their own. */
+.title-row .entry-actions {
+  flex: none;
+  align-self: center;
+  margin: 0;
+}
+
 /* On a desktop the bar at the top names the folder; here it shows only for a move waiting to
    be saved. */
 .is-desktop .entry-head .crumbs:not(.is-pending) {
@@ -4170,6 +4178,11 @@ input.map-title {
   align-items: center;
   gap: 0.4rem 0.5rem;
   margin: 0.45rem 0 0.6rem;
+}
+@media (max-width: 34rem) {
+  .title-row .entry-actions {
+    margin: 0.5rem 0 0.1rem;
+  }
 }
 /* A soft-filled pill in the ember accent, so talking reads as a thing to do, not a stray link. */
 .talk-with-button {

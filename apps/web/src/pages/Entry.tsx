@@ -693,6 +693,20 @@ export function EntryPage() {
                 <h1>{name}</h1>
               </div>
             )}
+            {((canTalk && ent.fields.chattable) ||
+              (canWrite && ent.state === "published" && !ent.readOnly)) && (
+              <div className="entry-actions">
+                {canTalk && ent.fields.chattable && (
+                  <Link to={talkUrl(ent.path)} className="talk-with-button">
+                    <MessagesSquare size={15} aria-hidden="true" />
+                    Talk with {ent.path.split("/").pop()!.replace(/\.md$/i, "")}
+                  </Link>
+                )}
+                {canWrite && ent.state === "published" && !ent.readOnly && (
+                  <ProposeFields path={ent.path} />
+                )}
+              </div>
+            )}
           </div>
           {moving && (
             <MoveField
@@ -778,20 +792,6 @@ export function EntryPage() {
             }
           />
           <CustomFields text={ent.text} links={ent.links} props={ent.fields.props} />
-          {((canTalk && ent.fields.chattable) ||
-            (canWrite && ent.state === "published" && !ent.readOnly)) && (
-            <div className="entry-actions">
-              {canTalk && ent.fields.chattable && (
-                <Link to={talkUrl(ent.path)} className="talk-with-button">
-                  <MessagesSquare size={15} aria-hidden="true" />
-                  Talk with {ent.path.split("/").pop()!.replace(/\.md$/i, "")}
-                </Link>
-              )}
-              {canWrite && ent.state === "published" && !ent.readOnly && (
-                <ProposeFields path={ent.path} />
-              )}
-            </div>
-          )}
           {openComments > 0 && (
             <p className="on-maps">
               {mayEdit ? (
