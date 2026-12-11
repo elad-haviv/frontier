@@ -93,6 +93,9 @@ export interface GalleryImage {
   usedBy: { path: string; title: string }[];
   /** Uploaded, and not yet published. */
   unpublished?: boolean;
+  /** Its size in pixels, when it could be read. */
+  width?: number;
+  height?: number;
   /** A rename or delete of one's own waiting to be published; `id` is what undoes it. */
   pending?: { kind: "rename" | "delete"; id: string; to?: string };
 }

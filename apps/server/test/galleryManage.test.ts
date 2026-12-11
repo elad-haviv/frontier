@@ -32,6 +32,8 @@ function upload(filename: string) {
 
 type Shown = {
   path: string;
+  width?: number;
+  height?: number;
   unpublished?: boolean;
   pending?: { kind: "delete" | "rename"; id: string; to?: string };
 };
@@ -59,7 +61,11 @@ describe("renaming and deleting images in the Gallery", () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({ to: "99 Appendices/Images/Coastline.png", id: null });
     expect(await shown(path)).toBeUndefined();
-    expect(await shown("99 Appendices/Images/Coastline.png")).toMatchObject({ unpublished: true });
+    expect(await shown("99 Appendices/Images/Coastline.png")).toMatchObject({
+      unpublished: true,
+      width: 40,
+      height: 20,
+    });
     const draft = t.services.drafts.byPath("99 Appendices/Images/Coastline.png")!;
     expect((await t.services.drafts.bytes(draft.id)).equals(png)).toBe(true);
   });
@@ -113,6 +119,12 @@ describe("renaming and deleting images in the Gallery", () => {
     await publishAll();
     expect(t.repo.remoteFiles()).not.toContain(path);
     expect(await shown(path)).toBeUndefined();
+  });
+
+  it("gives each published image's size in pixels", async () => {
+    const lamp = await shown("99 Appendices/Images/lamp.png");
+    expect(lamp?.width).toBeGreaterThan(0);
+    expect(lamp?.height).toBeGreaterThan(0);
   });
 
   it("still keeps notes under 99 Appendices append-only", async () => {

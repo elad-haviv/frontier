@@ -63,7 +63,19 @@ export function imageRoutes(app: RouteApp, s: Services): void {
       .filter((d) => d.binary && d.kind === "create" && isImage(d.path) && !s.index.hasFile(d.path))
       .map((d) => ({ path: d.path, icon: false, usedBy: [], unpublished: true }))
       .sort((x, y) => x.path.localeCompare(y.path));
-    return { images: [...images, ...uploaded] };
+    // Each image's size in pixels, for the Gallery's tiles and viewer.
+    const all = [...images, ...uploaded];
+    const sized = await Promise.all(
+      all.map(async (image) => {
+        const draft = "unpublished" in image ? s.drafts.byPath(image.path) : undefined;
+        const size = await s.images.size(
+          image.path,
+          draft ? await s.drafts.bytes(draft.id) : undefined,
+        );
+        return size ? { ...image, ...size } : image;
+      }),
+    );
+    return { images: sized };
   });
 
   app.get("/api/images", async (request, reply) => {

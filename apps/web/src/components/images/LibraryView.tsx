@@ -50,11 +50,12 @@ function Tile({
   const open = useLightbox();
   const src = imageUrl(image.path, 320);
   const name = nameOf(image.path);
+  const size = image.width && image.height ? `${image.width} × ${image.height}` : undefined;
   return (
     <li className={`gallery-tile${chosen ? " is-chosen" : ""}${fresh ? " is-fresh" : ""}`}>
       {mode === "browse" ? (
         <button type="button" onClick={() => open(src)} aria-label={`Open ${name}`}>
-          <img src={src} alt={name} loading="lazy" decoding="async" />
+          <img src={src} alt={name} loading="lazy" decoding="async" data-size={size} />
         </button>
       ) : (
         <button
@@ -86,6 +87,7 @@ function Tile({
           </Menu>
         )}
       </div>
+      {size && <p className="gallery-size muted">{size}</p>}
       {image.pending && (
         <p className="library-mark library-pending">
           {image.pending.kind === "delete"

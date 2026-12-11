@@ -17,6 +17,8 @@ interface Shot {
   /** The address of the original file. */
   full: string;
   alt: string;
+  /** Its size in pixels, such as "1024 × 576", when the page knows it (`data-size`). */
+  size?: string;
 }
 
 const Open = createContext<(src: string) => void>(() => undefined);
@@ -46,6 +48,7 @@ export function LightboxProvider({ scope, children }: { scope: string; children:
           src: img.currentSrc || img.src,
           full: original(img.currentSrc || img.src),
           alt: img.alt,
+          ...(img.dataset.size ? { size: img.dataset.size } : {}),
         }));
       const index = found.findIndex((s) => s.src.endsWith(src) || s.src === src);
       if (found.length === 0 || index === -1) return;
@@ -121,6 +124,7 @@ export function LightboxProvider({ scope, children }: { scope: string; children:
           <div className="lightbox-bar">
             <span className="lightbox-caption">
               {shot.alt}
+              {shot.size && <span className="lightbox-count"> · {shot.size}</span>}
               {many && (
                 <span className="lightbox-count">
                   {" "}
