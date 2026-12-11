@@ -176,10 +176,9 @@ test.describe("touch", () => {
     const id = await openMap(page, `Boxed ${info.project.name}`);
     await chooseView(page, "robinson");
     await expect(page).toHaveURL(/v=x%2Crobinson|v=x,robinson/);
+    // The Turn bar has Focus on a region itself, one click from the compass.
     await page.getByRole("button", { name: "Turn" }).click();
-    await page.getByRole("button", { name: "The exact numbers" }).click();
-    await page.getByRole("button", { name: "Focus on a region" }).click();
-    await page.locator(".turn-panel").getByRole("button", { name: "Close" }).click();
+    await page.locator(".turn-bar").getByRole("button", { name: "Focus on a region" }).click();
     const hint = page.locator(".map-hint", { hasText: "Drag a box around the place" });
     await expect(hint).toBeVisible();
     const k = scaleOf(page);

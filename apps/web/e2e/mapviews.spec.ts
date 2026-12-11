@@ -253,7 +253,7 @@ test("CUJ 17: lays a globe flat in Robinson, turns it, tilts it and focuses on a
 
   // Focus: a box around a place; the view turns upright onto it and zooms in.
   const k = Number(viewOf(page.url()).split(",")[5]);
-  await page.getByRole("button", { name: "Focus on a region" }).click();
+  await page.locator(".turn-panel").getByRole("button", { name: "Focus on a region" }).click();
   await page.locator(".turn-panel").getByRole("button", { name: "Close" }).click();
   const m = await centre(page);
   await page.mouse.move(m.x - 40, m.y - 30);

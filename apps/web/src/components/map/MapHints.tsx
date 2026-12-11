@@ -254,7 +254,7 @@ export function FocusBox({
         />
       )}
       {focusing && !box && (
-        <p className="map-hint" role="status">
+        <p className="map-hint focus-hint" role="status">
           Drag a box around the place to focus on.{" "}
           <button type="button" className="plain" onClick={onCancel}>
             Cancel
