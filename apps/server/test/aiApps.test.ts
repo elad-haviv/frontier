@@ -402,6 +402,113 @@ describe("writes", () => {
   });
 });
 
+describe("maps", () => {
+  let token: string;
+  let mapId: string;
+  let space: { kind: string; width?: number; height?: number };
+  const json = (s: string) => JSON.parse(s);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await mcp(token, {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    return res.json().result as {
+      content: { type: string; text?: string; data?: string; mimeType?: string }[];
+      isError?: boolean;
+    };
+  };
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+    const made = await tool(token, "create_map", {
+      title: "The Sound",
+      kind: "flat",
+      image: "99 Appendices/Images/map one.png",
+    });
+    expect(made.isError, made.text).toBe(false);
+    mapId = /\(id ([a-z0-9]+)\)/.exec(made.text)![1]!;
+    space = json((await tool(token, "get_map", { map: mapId })).text).space;
+  });
+  const inside = (fx: number, fy: number): [number, number] =>
+    space.kind === "sphere"
+      ? [fx * 360 - 180, 90 - fy * 180]
+      : [fx * space.width!, fy * space.height!];
+
+  it("draws a picture of the map with a grid and the features in view", async () => {
+    const r = await call("look_at_map", { map: mapId, width: 512 });
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0]!.type).toBe("image");
+    expect(r.content[0]!.mimeType).toBe("image/png");
+    const png = Buffer.from(r.content[0]!.data!, "base64");
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(json(r.content[1]!.text!).features).toBeInstanceOf(Array);
+  });
+
+  it("adds a marker for an entry, a styled path and a zone, then changes and deletes", async () => {
+    const marker = await tool(token, "add_marker", {
+      map: mapId,
+      at: inside(0.5, 0.5),
+      entry: MIRA,
+    });
+    expect(marker.isError, marker.text).toBe(false);
+    const markerId = /\(id ([a-z0-9]+)\)/.exec(marker.text)![1]!;
+    const pathRes = await tool(token, "add_path", {
+      map: mapId,
+      points: [inside(0.1, 0.1), inside(0.2, 0.3), inside(0.3, 0.35)],
+      name: "The Long Water",
+      style: "River",
+    });
+    expect(pathRes.isError, pathRes.text).toBe(false);
+    const zone = await tool(token, "add_zone", {
+      map: mapId,
+      points: [inside(0.6, 0.6), inside(0.8, 0.6), inside(0.7, 0.8)],
+      name: "Greywood",
+      style: "Forest",
+      biome: "temperate-forest",
+    });
+    expect(zone.isError, zone.text).toBe(false);
+    const off = await tool(token, "add_marker", { map: mapId, at: [9999, 9999], name: "Nowhere" });
+    expect(off.isError).toBe(true);
+    const read = json((await tool(token, "get_map", { map: mapId })).text);
+    const m = read.features.find((f: { id: string }) => f.id === markerId);
+    expect(m.entry).toBe(MIRA);
+    const river = read.features.find((f: { name?: string }) => f.name === "The Long Water");
+    expect(river.style).toBe("strriver");
+    const styles = (await writer.get(`/api/p/${slug}/library-files/map-styles`)).json();
+    expect(styles.file.styles.some((s: { id: string }) => s.id === "strriver")).toBe(true);
+    const moved = await tool(token, "edit_feature", {
+      map: mapId,
+      feature: markerId,
+      at: inside(0.55, 0.5),
+      name: "Mira's house",
+    });
+    expect(moved.isError, moved.text).toBe(false);
+    const area =
+      space.kind === "sphere" ? [-30, -30, 30, 30] : [0, 0, space.width! / 2, space.height! / 2];
+    const look = await call("look_at_map", { map: mapId, area });
+    expect(look.content[0]!.type).toBe("image");
+    expect((await tool(token, "delete_feature", { map: mapId, feature: markerId })).isError).toBe(
+      false,
+    );
+    const unsaved = (await writer.get(`/api/p/${slug}/unpublished`)).json();
+    const draft = unsaved.drafts.find((d: { path: string }) => d.path.includes(mapId));
+    expect(draft.via).toBe("Claude");
+  });
+
+  it("lists the map tools, with delete marked as destructive", async () => {
+    const list = await mcp(token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const tools = list.json().result.tools as {
+      name: string;
+      annotations: { readOnlyHint: boolean; destructiveHint: boolean };
+    }[];
+    const byName = new Map(tools.map((x) => [x.name, x]));
+    expect(byName.get("look_at_map")!.annotations.readOnlyHint).toBe(true);
+    expect(byName.get("delete_feature")!.annotations.destructiveHint).toBe(true);
+    expect(byName.get("add_zone")!.annotations.readOnlyHint).toBe(false);
+  });
+});
+
 describe("tokens", () => {
   it("refresh tokens rotate, and changing access ends older access tokens", async () => {
     const first = await connect(writer, { [projectId]: "write" });

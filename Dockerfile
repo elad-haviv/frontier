@@ -8,11 +8,12 @@ RUN npm ci
 RUN npm run build
 RUN npm prune --omit=dev
 
-# Run: Node, Git, pandoc (for Word and PDF exports; Trixie's writes Typst), the compiled code
+# Run: Node, Git, pandoc (for Word and PDF exports; Trixie's writes Typst), a font for the map
+# pictures AI apps see (stage 62c), the compiled code
 # and its production dependencies.
 FROM node:22-trixie-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends git ca-certificates curl pandoc \
+  && apt-get install -y --no-install-recommends git ca-certificates curl pandoc fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app /app

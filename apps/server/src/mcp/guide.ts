@@ -80,6 +80,13 @@ Writing (only where the person allowed it):
 *   Relations and Trees: \`add_relation\`, \`remove_relation\`, \`create_tree\`,
     \`edit_tree\`.
 *   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
+*   Maps: \`look_at_map\` (a picture of a map or an area, with a labelled grid; look before
+    placing things and after drawing them), \`create_map\`, \`add_layer\`, \`add_marker\`,
+    \`add_path\`, \`add_zone\`, \`add_label\`, \`edit_feature\`, \`delete_feature\`. Places
+    are \`[longitude, latitude]\` on a globe and \`[x, y]\` pixels on a flat map. Follow the
+    land: a river runs downhill to the sea through enough points to bend with its valley, a
+    border follows rivers and ridges, a town sits on a coast, a river or a road. Link a feature to
+    its entry, and use the project's styles (River, Road, Border, Realm, Forest, Water…).
 *   Unsaved changes: \`discard_change\` throws one away; \`save_version\` saves your changes
     as a version with a one-line message, only when the person asks to save. If someone else saved
     the same file meanwhile, the person compares and saves in Frontier.

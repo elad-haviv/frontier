@@ -156,3 +156,17 @@ ChatGPT render), and listing Frontier in the public connector directories.
 *   Unsaved changes groups an app's drafts under "From Claude" with a count, a tick for the
     group and Discard these; each draft has a "from Claude" chip; the person's own follow under
     "Your own".
+
+## As built (62c)
+
+*   Map tools (`apps/server/src/mcp/mapTools.ts`): `create_map` (a globe or flat map from an image
+    already in the library; a star map or system model without one), `add_layer`, `add_marker`,
+    `add_path`, `add_zone`, `add_label`, `edit_feature` (place, points, moveBy, name, entry, layer,
+    style, biome, smooth), `delete_feature`. Places off the map are refused with the map's
+    coordinates. A style is named by id or name; one of the usual styles (River, Road…) the project
+    lacks is added to its map styles first. Star maps and system models are read but not drawn on.
+*   `look_at_map` draws the map, or an area, server-side with sharp: its visible pictures cut to the
+    view, zones, paths, markers and labels in layer order with their names, and a grid labelled in
+    degrees or pixels; the answer is an MCP image plus the features in view (up to 300) by id. A
+    globe is drawn longitude by latitude. Pictures are not turned, and smooth curves are drawn
+    straight. The Docker image gains `fonts-dejavu-core` for the words.

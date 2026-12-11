@@ -20,10 +20,10 @@ const pathArg = z
   .max(400)
   .describe('The entry\'s path, such as "Places/Merrow.md".');
 
-const asEntryPath = (p: string) => (/\.md$/i.test(p) ? p : `${p}.md`);
+export const asEntryPath = (p: string) => (/\.md$/i.test(p) ? p : `${p}.md`);
 
 /** The project, refused when this connection may only read there. */
-function writable(ctx: ToolContext, asked: unknown): ToolProject {
+export function writable(ctx: ToolContext, asked: unknown): ToolProject {
   const p = pickProject(ctx, asked);
   if (p.access !== "write" || p.role === "reader") {
     throw new ToolError(
@@ -126,7 +126,7 @@ const EditOp = z.object({
 });
 
 /** Item ids in maps, chronicles and Trees: eight lowercase letters and digits. */
-const itemId = () => makeEntryId((n) => randomBytes(n));
+export const itemId = () => makeEntryId((n) => randomBytes(n));
 
 /** A rough year or length: a number, or the words with the lowest and highest value. */
 const RoughArg = z.union([

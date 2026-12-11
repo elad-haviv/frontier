@@ -15,13 +15,15 @@ import { INSTRUCTIONS } from "./guide.js";
 import {
   TOOLS as READ_TOOLS,
   ToolError,
+  ToolPicture,
   toolList,
   type ToolContext,
   type ToolProject,
 } from "./tools.js";
+import { MAP_TOOLS } from "./mapTools.js";
 import { WRITE_TOOLS } from "./writeTools.js";
 
-const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS];
+const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...MAP_TOOLS];
 
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -104,6 +106,21 @@ export function mcpRoutes(
   const contextFor = async (connection: AiConnection): Promise<ToolContext> => ({
     projects: await projectsOf(connection),
     appName: connection.name,
+    bytes: async (project, path, query) => {
+      const ticket = tickets.issue({ personId: connection.personId, connection });
+      try {
+        const res = await app.inject({
+          method: "GET",
+          url: `/api/p/${encodeURIComponent(project.slug)}${path}`,
+          ...(query ? { query } : {}),
+          headers: { [AI_TICKET_HEADER]: ticket },
+        });
+        if (res.statusCode >= 400) throw new ToolError(`Frontier answered ${res.statusCode}.`);
+        return res.rawPayload;
+      } finally {
+        tickets.drop(ticket);
+      }
+    },
     call: async (project, method, path, options = {}) => {
       const ticket = tickets.issue({ personId: connection.personId, connection });
       try {
@@ -182,6 +199,16 @@ export function mcpRoutes(
         try {
           const ctx = await contextFor(connection);
           const result = await tool.run(parsed.data as Record<string, unknown>, ctx);
+          if (result instanceof ToolPicture) {
+            const note =
+              typeof result.note === "string" ? result.note : JSON.stringify(result.note);
+            return ok({
+              content: [
+                { type: "image", data: result.png.toString("base64"), mimeType: "image/png" },
+                { type: "text", text: note },
+              ],
+            });
+          }
           const text = typeof result === "string" ? result : JSON.stringify(result);
           return ok({ content: [{ type: "text", text }] });
         } catch (err) {

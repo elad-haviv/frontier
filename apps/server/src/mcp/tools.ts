@@ -27,8 +27,18 @@ export interface ToolContext {
     path: string,
     options?: { query?: Record<string, string>; body?: unknown },
   ) => Promise<unknown>;
+  /** Reads a project route's bytes, such as an image, as the connected person. */
+  bytes: (project: ToolProject, path: string, query?: Record<string, string>) => Promise<Buffer>;
   /** The connected app's name, which marks its unsaved changes ("Claude"). */
   appName: string;
+}
+
+/** A tool's answer that is a picture, with words beside it. */
+export class ToolPicture {
+  constructor(
+    readonly png: Buffer,
+    readonly note: unknown,
+  ) {}
 }
 
 /** A problem to tell the AI in words, as the tool's answer. */
