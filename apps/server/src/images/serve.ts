@@ -3,7 +3,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAP_IMAGE_SIZES } from "@frontier/schema";
 import sharp from "sharp";
@@ -38,6 +38,33 @@ export class ImageServer {
 
   close(): void {
     this.closed = true;
+  }
+
+  /** Sizes already read, by path, kept while the file's time and length stay the same. */
+  private readonly sizes = new Map<string, { stamp: string; width: number; height: number }>();
+
+  /**
+   * An image's width and height in pixels, from its header, or null when it cannot be read.
+   * With `bytes`, they are read from those (an unpublished upload) and not kept.
+   */
+  async size(path: string, bytes?: Buffer): Promise<{ width: number; height: number } | null> {
+    try {
+      if (bytes) {
+        const meta = await sharp(bytes).metadata();
+        return meta.width && meta.height ? { width: meta.width, height: meta.height } : null;
+      }
+      const file = join(this.vaultDir, path);
+      const info = await stat(file);
+      const stamp = `${info.mtimeMs}:${info.size}`;
+      const known = this.sizes.get(path);
+      if (known?.stamp === stamp) return { width: known.width, height: known.height };
+      const meta = await sharp(file).metadata();
+      if (!meta.width || !meta.height) return null;
+      this.sizes.set(path, { stamp, width: meta.width, height: meta.height });
+      return { width: meta.width, height: meta.height };
+    } catch {
+      return null;
+    }
   }
 
   /**

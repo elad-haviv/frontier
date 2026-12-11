@@ -267,11 +267,12 @@ export function GalleryPage() {
         <div className="gallery-add">
           <button
             type="button"
-            className="primary"
+            className="pill-soft"
             disabled={busy !== null}
             onClick={() => files.current?.click()}
           >
-            <Icon icon={Upload} size="sm" /> Upload images…
+            <Upload size={15} aria-hidden="true" />
+            Upload images…
           </button>
           <input
             ref={files}
@@ -288,8 +289,14 @@ export function GalleryPage() {
               if (picked.length) void upload(picked);
             }}
           />
-          <button type="button" disabled={busy !== null} onClick={() => void pasteButton()}>
-            <Icon icon={ClipboardPaste} size="sm" /> Paste image
+          <button
+            type="button"
+            className="pill-outline"
+            disabled={busy !== null}
+            onClick={() => void pasteButton()}
+          >
+            <ClipboardPaste size={13} aria-hidden="true" />
+            Paste image
           </button>
           <span className="gallery-add-hint muted">or drop images anywhere on this page</span>
         </div>

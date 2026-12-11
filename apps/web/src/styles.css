@@ -1208,15 +1208,18 @@ button.big {
   border-radius: 2px;
 }
 
-/* Full size: the image keeps its own size and the stage scrolls in both directions. */
+/* Full size: the image keeps its own size and the stage scrolls in both directions. Auto margins
+   centre an image smaller than the screen, and leave a larger one scrollable from its edge. */
 .is-zoomed .lightbox-stage {
-  display: block;
+  display: flex;
   overflow: auto;
   padding: 0;
   -webkit-overflow-scrolling: touch;
 }
 
 .is-zoomed .lightbox-stage img {
+  flex: none;
+  margin: auto;
   max-width: none;
   max-height: none;
   cursor: zoom-out;
@@ -1795,8 +1798,10 @@ button.big {
 .propose {
   font-size: 0.85rem;
 }
-/* A quieter outlined pill beside Talk: an AI action, but a secondary one. */
-.propose-button {
+/* A quieter outlined pill beside Talk: an AI action, but a secondary one. `.pill-outline` is the
+   same pill for other pages' secondary actions, such as the Gallery's Paste image. */
+.propose-button,
+.pill-outline {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -1808,15 +1813,24 @@ button.big {
   color: var(--ink-soft);
   font: inherit;
 }
-.propose-button:hover:not(:disabled) {
+/* After the shared rule, whose `font: inherit` would undo the size. */
+.pill-outline {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.propose-button:hover:not(:disabled),
+.pill-outline:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--accent);
 }
-.propose-button:disabled {
+.propose-button:disabled,
+.pill-outline:disabled {
   opacity: 0.7;
   cursor: progress;
 }
-.propose-button:focus-visible {
+.propose-button:focus-visible,
+.pill-outline:focus-visible {
   border-radius: 999px;
 }
 .operation-value {
@@ -4209,8 +4223,17 @@ input.map-title {
     margin: 0.5rem 0 0.1rem;
   }
 }
-/* A soft-filled pill in the ember accent, so talking reads as a thing to do, not a stray link. */
-.talk-with-button {
+/* A soft-filled pill in the ember accent, so talking reads as a thing to do, not a stray link.
+   `.pill-soft` is the same pill for other pages' main actions, such as the Gallery's Upload. */
+.pill-soft {
+  cursor: pointer;
+}
+.pill-soft:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.talk-with-button,
+.pill-soft {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -4229,13 +4252,15 @@ input.map-title {
     color 0.15s,
     border-color 0.15s;
 }
-.talk-with-button:hover {
+.talk-with-button:hover,
+.pill-soft:hover:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--paper-raised);
   text-decoration: none;
 }
-.talk-with-button:focus-visible {
+.talk-with-button:focus-visible,
+.pill-soft:focus-visible {
   border-radius: 999px;
 }
 .entry.wide.talk {

@@ -160,6 +160,14 @@ test("the gallery adds images by upload and by dropping them, and shows them fir
   await expect(fresh).toHaveCount(2);
   await expect(page.locator(".gallery-tile").first()).toHaveClass(/is-fresh/);
   await expect(fresh.first()).toContainText("Just added");
+  // Each image says its size, on its tile and in the viewer.
+  await expect(fresh.first()).toContainText("24 × 16");
+  await fresh
+    .first()
+    .getByRole("button", { name: /^Open / })
+    .click();
+  await expect(page.locator(".lightbox-bar")).toContainText("24 × 16");
+  await page.keyboard.press("Escape");
 
   // Dropped on the page: the sheet shows while dragging, and a file that is not an image is
   // skipped and named.

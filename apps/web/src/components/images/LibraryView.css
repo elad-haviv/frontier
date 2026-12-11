@@ -131,3 +131,8 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.gallery-size {
+  margin: 0;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
