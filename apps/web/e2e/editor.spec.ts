@@ -553,3 +553,17 @@ test("the link tool finds an entry by name and writes the link at the cursor", a
   await saved(page);
   await discardDraft(page);
 });
+
+test("Save & publish under Done's chevron saves a version at once, without the review", async ({
+  page,
+}, info) => {
+  const line = `Published straight from the editor at ${info.project.name} size.`;
+  await openEditor(page, "03 Things/Long.md");
+  await page.keyboard.type(`\n\n${line}`);
+  await page.getByRole("button", { name: "More ways to finish" }).click();
+  await page.getByRole("menuitem", { name: /Save & publish|Save as a version/ }).click();
+  await expect(page.locator(".prose")).toContainText(line);
+  await expect.poll(() => onMain("03 Things/Long.md")).toContain(line);
+  await page.goto(proj("/unpublished"));
+  await expect(page.locator(".changes", { hasText: "Long" })).toHaveCount(0);
+});
