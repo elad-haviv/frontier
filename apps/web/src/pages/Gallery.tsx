@@ -1,17 +1,22 @@
 import { ClipboardPaste, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiFailure } from "../api.ts";
-import { LibraryView } from "../components/images/LibraryView.tsx";
+import { api, ApiFailure, type GalleryImage } from "../api.ts";
+import { useDialogs } from "../components/Dialogs.tsx";
+import { type ImageActions, LibraryView } from "../components/images/LibraryView.tsx";
 import { LightboxProvider } from "../components/Lightbox.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
 import { Icon } from "../components/ui/Icon.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
 import { projectWork } from "../projectWork.ts";
 import { failureOf, useAsync } from "../useAsync.ts";
 import "./Gallery.css";
 
 const isImageFile = (f: File) => f.type.startsWith("image/");
+const nameOf = (path: string) => path.split("/").pop() ?? path;
+/** The name without its ending, as the rename box shows it. */
+const stemOf = (name: string) => name.replace(/\.[^.]+$/, "");
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Whether a drag carries files, as far as the browser tells before the drop. */
@@ -21,6 +26,8 @@ const carriesFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includ
  * Every image of the library, by folder, each with the entries that use it. Writers add images
  * here too: with the Upload button, by dropping files anywhere on the page, or by pasting. New
  * images are unpublished uploads, like those added in the image dialog, and are shown first.
+ * Each image can be renamed (the entries' embeds follow it) or deleted, even under 99 Appendices:
+ * an unpublished upload at once, a published image when the change is published.
  */
 export function GalleryPage() {
   const gallery = useAsync(() => api.gallery(), "gallery");
@@ -35,6 +42,109 @@ export function GalleryPage() {
   const busyNow = useRef(false);
   const reload = useRef(gallery.retry);
   reload.current = gallery.retry;
+  const dialogs = useDialogs();
+  const toast = useToast();
+
+  const failed = (err: unknown, fallback: string) =>
+    setProblem(err instanceof ApiFailure ? err.message : fallback);
+
+  const actions: ImageActions = {
+    async rename(image: GalleryImage) {
+      const name = nameOf(image.path);
+      const ending = name.slice(stemOf(name).length);
+      const uses = image.usedBy.length;
+      const wanted = await dialogs.prompt({
+        title: `Rename ${name}`,
+        body: image.unpublished
+          ? "It is renamed at once; it is not published yet."
+          : uses
+            ? `The ${plural(uses, "entry")} showing it will point at the new name when you publish.`
+            : "The new name is used when you publish.",
+        label: `New name (it stays ${ending || "the same kind"})`,
+        initial: stemOf(name),
+        action: "Rename",
+      });
+      if (wanted === null || !wanted.trim() || wanted.trim() === stemOf(name)) return;
+      setProblem(null);
+      setDone(null);
+      try {
+        const made = await projectWork().api.renameImage(image.path, wanted.trim());
+        reload.current();
+        const now = nameOf(made.to);
+        if (made.id === null) setFresh(new Set([made.to]));
+        toast({
+          message: made.id === null ? `Renamed to ${now}.` : `${now} once you publish.`,
+          ...(made.id !== null
+            ? {
+                action: {
+                  label: "Undo",
+                  run: () =>
+                    void api
+                      .cancelRename(made.id!)
+                      .then(() => reload.current())
+                      .catch((err: unknown) => failed(err, "Could not undo the rename.")),
+                },
+              }
+            : {}),
+        });
+      } catch (err) {
+        failed(err, "Could not rename the image.");
+      }
+    },
+    async remove(image: GalleryImage) {
+      const name = nameOf(image.path);
+      const uses = image.usedBy;
+      const shown = uses
+        .slice(0, 5)
+        .map((e) => e.title)
+        .join(", ");
+      const ok = await dialogs.confirm({
+        title: `Delete ${name}?`,
+        body: image.unpublished
+          ? "It was never published, so it is gone at once."
+          : (uses.length
+              ? `It is shown in ${shown}${uses.length > 5 ? ` and ${uses.length - 5} more` : ""}. Those places will show it as missing.\n\n`
+              : "") + "It goes when you publish, and stays in the history.",
+        action: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      setProblem(null);
+      setDone(null);
+      try {
+        const gone = await projectWork().api.deleteImage(image.path);
+        reload.current();
+        toast({
+          message: gone.gone === "now" ? `${name} deleted.` : `${name} goes when you publish.`,
+          ...(gone.id
+            ? {
+                action: {
+                  label: "Undo",
+                  run: () =>
+                    void api
+                      .discardDraft(gone.id!)
+                      .then(() => reload.current())
+                      .catch((err: unknown) => failed(err, "Could not undo the delete.")),
+                },
+              }
+            : {}),
+        });
+      } catch (err) {
+        failed(err, "Could not delete the image.");
+      }
+    },
+    async undo(image: GalleryImage) {
+      const p = image.pending;
+      if (!p) return;
+      try {
+        if (p.kind === "rename") await api.cancelRename(p.id);
+        else await api.discardDraft(p.id);
+        reload.current();
+      } catch (err) {
+        failed(err, "Could not undo that.");
+      }
+    },
+  };
 
   /** Uploads each image in turn; one that fails is named, and the rest still go. */
   const upload = useCallback(async (given: File[]) => {
@@ -207,7 +317,12 @@ export function GalleryPage() {
       )}
       {gallery.state === "ready" && (
         <LightboxProvider scope=".gallery">
-          <LibraryView images={gallery.value.images} mode="browse" fresh={fresh} />
+          <LibraryView
+            images={gallery.value.images}
+            mode="browse"
+            fresh={fresh}
+            {...(canWrite ? { actions } : {})}
+          />
         </LightboxProvider>
       )}
 

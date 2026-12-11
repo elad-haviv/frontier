@@ -94,3 +94,40 @@
   color: var(--ink-soft);
   font-size: 0.72rem;
 }
+/* The name, with the image's "⋯" menu beside it in the Gallery. */
+.gallery-name-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.gallery-name-row .gallery-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.gallery-tile .gallery-more {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  min-height: 0;
+  margin-top: 0.05rem;
+  aspect-ratio: auto;
+  border: 0;
+  background: none;
+}
+.library-pending {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.gallery-tile .library-undo {
+  display: inline;
+  width: auto;
+  aspect-ratio: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

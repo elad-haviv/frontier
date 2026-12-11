@@ -210,6 +210,19 @@ describe("refusals", () => {
     expect(() => plan(".obsidian/app.json", "app.json")).toThrow(/append-only or excluded/);
   });
 
+  it("renames an image on its own under 99 Appendices, and the embeds follow it", () => {
+    const p = plan("99 Appendices/Images/map one.png", "99 Appendices/Images/sea map.png");
+    expect(p.moves).toEqual([
+      { from: "99 Appendices/Images/map one.png", to: "99 Appendices/Images/sea map.png" },
+    ]);
+    const gallery = p.edits.find((e) => e.path === "03 Things/Gallery.md")!.text;
+    expect(gallery).toContain("![a map](<../99 Appendices/Images/sea map.png>)");
+    expect(gallery).toContain("![[sea map.png]]");
+    expect(gallery).not.toContain("map one");
+    // Its folder still cannot be moved, nor a note beside it.
+    expect(() => plan("99 Appendices/Images", "Images")).toThrow(/append-only/);
+  });
+
   it("refuses to change a file's extension", () => {
     expect(() => plan("02 People/Mira.md", "02 People/Mira.txt")).toThrow(/extension/);
   });

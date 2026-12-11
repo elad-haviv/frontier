@@ -1,12 +1,21 @@
-import { Check } from "lucide-react";
+import { Check, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../nav.tsx";
 import { entryUrl, type GalleryImage, imageUrl } from "../../api.ts";
 import { useLightbox } from "../Lightbox.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Menu, MenuItem } from "../ui/Menu.tsx";
 import "./LibraryView.css";
 
 type Show = "used" | "unused" | "icons" | "all";
+
+/** What the Gallery does with one image, for people who can write. */
+export interface ImageActions {
+  rename: (image: GalleryImage) => void;
+  remove: (image: GalleryImage) => void;
+  /** Takes back a rename or delete waiting to be published. */
+  undo: (image: GalleryImage) => void;
+}
 
 const nameOf = (path: string) => path.split("/").pop() ?? path;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -29,11 +38,13 @@ function Tile({
   chosen,
   fresh,
   onToggle,
+  actions,
 }: {
   image: GalleryImage;
   mode: "browse" | "pick";
   chosen: boolean;
   fresh: boolean;
+  actions?: ImageActions | undefined;
   onToggle?: ((path: string) => void) | undefined;
 }) {
   const open = useLightbox();
@@ -60,9 +71,36 @@ function Tile({
           )}
         </button>
       )}
-      <p className="gallery-name" title={image.path}>
-        {name}
-      </p>
+      <div className="gallery-name-row">
+        <p className="gallery-name" title={image.path}>
+          {name}
+        </p>
+        {mode === "browse" && actions && !image.pending && (
+          <Menu label={`More for ${name}`} className="plain gallery-more">
+            <MenuItem icon={Pencil} onSelect={() => actions.rename(image)}>
+              Rename…
+            </MenuItem>
+            <MenuItem icon={Trash2} danger onSelect={() => actions.remove(image)}>
+              Delete…
+            </MenuItem>
+          </Menu>
+        )}
+      </div>
+      {image.pending && (
+        <p className="library-mark library-pending">
+          {image.pending.kind === "delete"
+            ? "Deleted when you publish"
+            : `Renamed to ${nameOf(image.pending.to ?? "")} when you publish`}
+          {actions && (
+            <>
+              {" · "}
+              <button type="button" className="library-undo" onClick={() => actions.undo(image)}>
+                Undo
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {image.unpublished && (
         <p className="library-mark">{fresh ? "Just added · unpublished" : "Unpublished"}</p>
       )}
@@ -93,6 +131,7 @@ export function LibraryView({
   chosen,
   fresh,
   onToggle,
+  actions,
 }: {
   images: GalleryImage[];
   mode: "browse" | "pick";
@@ -100,6 +139,8 @@ export function LibraryView({
   /** Images just added: shown first and marked, with every image in view so none is hidden. */
   fresh?: ReadonlySet<string>;
   onToggle?: (path: string) => void;
+  /** Rename and delete, in the Gallery, for people who can write. */
+  actions?: ImageActions;
 }) {
   const [show, setShow] = useState<Show>(mode === "browse" ? "used" : "all");
   const [find, setFind] = useState("");
@@ -213,6 +254,7 @@ export function LibraryView({
                   chosen={chosen?.has(p.path) ?? false}
                   fresh={fresh?.has(p.path) ?? false}
                   onToggle={onToggle}
+                  actions={actions}
                 />
               ))}
             </ul>

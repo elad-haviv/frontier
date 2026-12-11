@@ -153,6 +153,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /images": "writer",
   "POST /images/from-url": "writer",
   "PUT /images": "writer",
+  "DELETE /images": "writer",
+  "POST /images/rename": "writer",
   "POST /import": "writer",
   "POST /import/vault": "writer",
   "POST /maps": "writer",

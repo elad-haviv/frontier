@@ -4,7 +4,9 @@ import {
   dirname,
   extension,
   isEditable,
+  isExcluded,
   isFolderNote,
+  isImage,
   isNote,
   normalisePath,
   stem,
@@ -72,7 +74,8 @@ export function planRename(
   if (/["\\]/.test(dst)) throw new RenameError('A name cannot contain " or \\.');
 
   const moves = new Map<string, string>();
-  if (existing.has(src.toLowerCase())) {
+  const single = existing.has(src.toLowerCase());
+  if (single) {
     moves.set(existing.get(src.toLowerCase())!, dst);
   } else {
     const prefix = src + "/";
@@ -89,7 +92,10 @@ export function planRename(
   }
 
   for (const [oldPath, newPath] of moves) {
-    if (!isEditable(oldPath)) {
+    // An image on its own may be renamed even under 99 Appendices: the append-only rule keeps
+    // the text there as written, and an image is no text (decided 2026-12-11, the Gallery).
+    const imageAlone = single && isImage(oldPath) && !isExcluded(oldPath);
+    if (!isEditable(oldPath) && !imageAlone) {
       throw new RenameError(
         `"${oldPath}" is in an append-only or excluded folder and cannot be moved.`,
       );
