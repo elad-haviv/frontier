@@ -46,7 +46,7 @@ import {
   placeNames,
 } from "./featureNames.ts";
 import { ringArea } from "./biomes.ts";
-import { otherRings, outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
+import { isCurved, otherRings, outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
 import { patternFor } from "./patterns.ts";
 import {
   flatTriangles,
@@ -491,6 +491,9 @@ function evenOdd(pieces: Point[][]): (p: Point) => boolean {
 const hasInsideOr = (view: View) => (ring: Position[]) =>
   view.state.kind === "flat" || hasInside(ring);
 
+/** A zone with more points than this is traced through them thinned (see `zoneRing`). */
+const DENSE = 4000;
+
 /** How far apart, in pixels, the corners of the selected path or zone are drawn at the least. */
 const CORNER_SPACING = 8;
 
@@ -771,6 +774,16 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     isPicked(f.id) || (f.group ?? null) !== null || input.points?.features.has(f.id) === true;
   const atDetail = (f: MapFeature, line: Position[]) =>
     input.points?.features.has(f.id) === true ? line : detailOf(line, whole(f) ? still : tolerance);
+  // A zone of very many points is traced through its points thinned to the still detail first:
+  // tracing every point again at each step of a drag made a big coastline crawl. Its points are
+  // all kept in the map; only the drawn line is thinner, within half a pixel.
+  const zoneRing = (f: Extract<MapFeature, { kind: "zone" }>) =>
+    f.points.length > DENSE && input.points?.features.has(f.id) !== true
+      ? outline(planarSpace(map.space), detailOf(f.points, still), {
+          curve: isCurved(f),
+          closed: true,
+        }).line
+      : outlineOf(planarSpace(map.space), f).line;
   const shows = (f: MapFeature, lines: readonly Position[][]) =>
     seen === null || whole(f) || lines.some(seen);
 
@@ -778,7 +791,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   for (const f of features) {
     if (f.kind !== "zone") continue;
     imagesUpTo(order.get(f.layer) ?? 0);
-    const fullRing = outlineOf(planarSpace(map.space), f).line;
+    const fullRing = zoneRing(f);
     const fullRings = [fullRing, ...otherRings(planarSpace(map.space), f)];
     if (!shows(f, fullRings)) continue;
     const undated = look(f).dashed;

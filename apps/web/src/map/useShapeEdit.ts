@@ -150,8 +150,8 @@ export function useShapeEdit(o: {
     const key = [view.state, view.width, view.height, map, drawn, target];
     const last = lastBox.current;
     if (last && last.key.every((k, i) => k === key[i])) return last.box;
-    // Within a quarter of a pixel of the box of every point.
-    const tolerance = 0.25 * unitsPerPixel(view.state);
+    // Within half a pixel of the box of every point: thinned as the drawn zone is, sharing its work.
+    const tolerance = 0.5 * unitsPerPixel(view.state);
     const box = screenBox(view, framePlaces(drawn, map, target, tolerance));
     lastBox.current = { key, box };
     return box;

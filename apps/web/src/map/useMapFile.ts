@@ -58,7 +58,11 @@ export function useMapFile(
   /** When the map was opened from this device's copy, the time that copy was stored. */
   const [offlineAt, setOfflineAt] = useState<number | null>(null);
   const key: QueueKey = `map:${id}`;
-  const saving = useSaveState(key);
+  const queued = useSaveState(key);
+  /** A drag's steps are waiting to go into the queue (see `resting`): not saved yet. */
+  const [waiting, setWaiting] = useState(false);
+  const saving =
+    waiting && queued.state === "saved" ? { state: "saving" as const, error: null } : queued;
   const [sets, setSets] = useState<MarkerSets>([]);
   const [otherMaps, setOtherMaps] = useState<OtherMap[]>([]);
   const [pendingNames, setPendingNames] = useState<Record<string, string>>({});
@@ -211,6 +215,36 @@ export function useMapFile(
     [key],
   );
 
+  /**
+   * The steps of a drag are put in the queue when the drag rests a moment or ends, not at every step:
+   * keeping a map of many thousand points on the device at each step slowed the drag (stage 59).
+   */
+  const resting = useRef<{ timer: number; map: MapFile; link: LinkItem[] | undefined } | null>(
+    null,
+  );
+  const storeResting = useCallback(() => {
+    const r = resting.current;
+    if (!r) return;
+    resting.current = null;
+    window.clearTimeout(r.timer);
+    store(r.map, r.link);
+    setWaiting(false);
+  }, [store]);
+  // A drag's last step is stored as the pointer lifts, so a saved map is never a step behind.
+  useEffect(() => {
+    // After the page's own handling of the lift, which may make the last step.
+    const lifted = () => window.setTimeout(storeResting, 0);
+    window.addEventListener("pagehide", storeResting);
+    window.addEventListener("pointerup", lifted);
+    window.addEventListener("pointercancel", lifted);
+    return () => {
+      window.removeEventListener("pagehide", storeResting);
+      window.removeEventListener("pointerup", lifted);
+      window.removeEventListener("pointercancel", lifted);
+      storeResting();
+    };
+  }, [storeResting]);
+
   /** Applies a change. `remember` is false for the steps of one drag, which undo as a whole. */
   const change = useCallback(
     (next: MapFile, remember = true, link?: LinkItem[]) => {
@@ -224,9 +258,18 @@ export function useMapFile(
       const kept = keepStretches(before, keepJoins(before, next, next.space as Space));
       mapRef.current = kept;
       setMap(kept);
-      store(kept, link);
+      if (remember) {
+        if (resting.current) window.clearTimeout(resting.current.timer);
+        resting.current = null;
+        store(kept, link);
+        setWaiting(false);
+      } else {
+        if (resting.current) window.clearTimeout(resting.current.timer);
+        resting.current = { timer: window.setTimeout(storeResting, 300), map: kept, link };
+        setWaiting(true);
+      }
     },
-    [store],
+    [store, storeResting],
   );
 
   const setFeature = useCallback(
