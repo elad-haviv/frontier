@@ -395,7 +395,7 @@ test("CUJ 12: drafts a character's profile, approves it, talks, and adds a line 
   await page.getByLabel("Say something to Shade").press("Enter");
   const lines = page.locator(".talk-character");
   await expect(lines).toHaveCount(2);
-  await expect(lines.first()).toContainText("A quiet figure. Friend of [[Mira]].");
+  await expect(lines.first()).toContainText("A quiet figure. Friend of Mira.");
   await expect(lines.first().locator(".sources")).toContainText("Shade");
   await expect(lines.nth(1)).toHaveClass(/is-improvised/);
   await expect(lines.nth(1)).toContainText("Improvised");
