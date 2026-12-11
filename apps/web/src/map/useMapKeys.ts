@@ -85,6 +85,9 @@ export interface MapKeys {
   /** In points (stage 58): Esc lets the picked points go, then leaves points. */
   inPoints?: boolean;
   pointsBack?: () => void;
+  /** Stage 61: a Detail change is shown and not yet applied; Esc puts it back. */
+  detailPending?: boolean;
+  cancelDetail?: () => void;
   /** Turns what is picked by degrees, clockwise (stage 58); false when nothing can turn. */
   turnBy?: (degrees: number) => boolean | void;
   /** Flips what is picked across, or upside down (stage 58); false when nothing can flip. */
@@ -105,13 +108,17 @@ const ARROWS: Record<string, [number, number]> = {
 };
 
 /**
- * Esc, one step at a time: the focus box, then the drawing in progress (the tool stays), then a
+ * Esc, one step at a time: a Detail change shown (stage 61), the focus box, then the drawing in progress (the tool stays), then a
  * tool other than Select, then points (stage 58: the points picked, then points themselves), then
  * the picked point, then several picked, then from inside a group back out to it, then the
  * selection, then focus mode. Turn, when on, ends right after the focus box. False when none
  * applies.
  */
 export function cancelStep(k: MapKeys): boolean {
+  if (k.editing && k.detailPending && k.cancelDetail) {
+    k.cancelDetail();
+    return true;
+  }
   if (k.focusing) {
     k.stopFocus();
     return true;

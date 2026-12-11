@@ -10,3 +10,4 @@ export * from "./move.js";
 export * from "./turn.js";
 export * from "./reshape.js";
 export * from "./simplify.js";
+export * from "./detail.js";

@@ -104,6 +104,7 @@ import { FocusBox, MapHints, PickOptions } from "../components/map/MapHints.tsx"
 import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
 import { LabelFrame } from "../components/map/LabelFrame.tsx";
+import { DetailGhost } from "../components/map/DetailGhost.tsx";
 import { ShapeFrame } from "../components/map/ShapeFrame.tsx";
 import {
   PointsOptions,
@@ -1134,6 +1135,8 @@ export function MapPage() {
       return groups.selectAll();
     },
     inPoints: shapeEdit.inPoints,
+    detailPending: shapeEdit.detail.pending,
+    cancelDetail: () => shapeEdit.detail.cancel(),
     pointsBack: () =>
       shapeEdit.picked.size > 0 ? shapeEdit.setPicked(new Set()) : shapeEdit.leavePoints(),
     turnBy: (d) => (tool === "select" && shapeEdit.turnBy(d) ? undefined : false),
@@ -2296,6 +2299,9 @@ export function MapPage() {
               frame.current?.focus({ preventScroll: true });
             }}
           />
+        )}
+        {editing && tool === "select" && view && shapeEdit.detail.ghost && (
+          <DetailGhost lines={shapeEdit.detail.ghost} view={view} size={size} />
         )}
         {editing && tool === "select" && view && (
           <ShapeFrame
