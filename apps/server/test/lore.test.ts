@@ -1338,6 +1338,72 @@ describe("discovering what lies at a place", () => {
     });
     expect(bad.statusCode).toBe(400);
   });
+
+  it("names a zone for what the author made it, not for the land it was drawn on", async () => {
+    const p = await start([
+      { items: [{ name: "Elderwood", description: "Old trees.", choice: "bioforst", basis: [] }] },
+    ]);
+    const ice = {
+      id: "ice01",
+      kind: "zone",
+      layer: "lay1",
+      points: [
+        [0, 0],
+        [1000, 0],
+        [1000, 1000],
+        [0, 1000],
+      ],
+      entry: null,
+      label: null,
+      child: null,
+      style: "bioicesh",
+      biome: "ice",
+    };
+    const forest = {
+      id: "wood1",
+      kind: "zone",
+      layer: "lay1",
+      points: [
+        [100, 100],
+        [300, 100],
+        [300, 300],
+        [100, 300],
+      ],
+      entry: "niraniid",
+      label: "Forest",
+      child: null,
+      style: "bioforst",
+      biome: "forest",
+    };
+    t.repo.pushFromOutside({
+      [NIRANI]: `---\nid: niraniid\n---\n${NOTES[NIRANI]}`,
+      [`.frontier/maps/${MAP_ID}.json`]: serialiseMap({
+        ...map,
+        features: [ice, forest],
+      } as unknown as MapFile),
+    });
+    await t.services.sync();
+    const res = await t.post(`/api/maps/${MAP_ID}/generate`, {
+      at: [200, 200],
+      kind: "zone",
+      count: 1,
+      prompt: null,
+      exclude: "wood1",
+      choices: [
+        { id: "bioicesh", name: "Ice / glacier" },
+        { id: "bioforst", name: "Forest" },
+      ],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().items[0]).toMatchObject({ name: "Elderwood", choice: "bioforst" });
+    const sent = p.calls[0]!.body.messages[1]!.content;
+    expect(sent).toContain('What the author wrote on it: "Forest"');
+    expect(sent).toContain("Its look now: Forest");
+    expect(sent).toMatch(/Its ground: Temperate forest/);
+    expect(sent).toContain('drawn for the entry "Nirani"');
+    // The ice it was drawn over is not told as its ground.
+    expect(sent).not.toContain("The land here: on the ice");
+  });
 });
 
 describe("drafting an entry from what the author said", () => {
