@@ -2496,11 +2496,14 @@ export function MapPage() {
           </p>
         )}
         <FocusBox box={box} focusing={focusing} onCancel={() => setFocusing(false)} />
-        {turning && view?.kind === "projected" && (
+        {/* While a box is marked, its hint and Cancel take the Turn bar's place at the top. */}
+        {turning && !focusing && view?.kind === "projected" && (
           <TurnBar
             phone={phone}
             exact={turnExact}
             onExact={() => setTurnExact(!turnExact)}
+            focusing={focusing}
+            onFocus={() => setFocusing(!focusing)}
             onUpright={() => setView(turnTo(view, [view.rotate[0], 0, 0]))}
             onDone={stopTurning}
           />

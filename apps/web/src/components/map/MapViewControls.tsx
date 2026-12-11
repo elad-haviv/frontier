@@ -1,5 +1,5 @@
 import { PROJECTIONS, type ProjectionId, switchView, type ViewState } from "@frontier/geo";
-import { Globe, Map as MapIcon, Maximize2, Minus, Plus, Settings2 } from "lucide-react";
+import { Globe, Map as MapIcon, Maximize2, Minus, Plus, ScanSearch, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Tip } from "../ui/Tip.tsx";
@@ -224,6 +224,9 @@ export function TurnBar(p: {
   phone: boolean;
   exact: boolean;
   onExact: () => void;
+  /** Marking a box to focus on: the projection centres and zooms on it. */
+  focusing: boolean;
+  onFocus: () => void;
   onUpright: () => void;
   onDone: () => void;
 }) {
@@ -243,6 +246,14 @@ export function TurnBar(p: {
         icon={Settings2}
         aria-pressed={p.exact}
         onClick={p.onExact}
+      />
+      <IconButton
+        label="Focus on a region"
+        icon={ScanSearch}
+        showLabel={!p.phone}
+        className="quiet"
+        aria-pressed={p.focusing}
+        onClick={p.onFocus}
       />
       <Tip label="North straight up, the equator level">
         <button type="button" className="quiet" onClick={p.onUpright}>

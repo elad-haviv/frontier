@@ -162,6 +162,19 @@
   }
 }
 
+/* Marking a box to focus on: the hint takes the Turn bar's place, over the phone's view corner. */
+.map-frame > .focus-hint {
+  z-index: 4;
+}
+@media (max-width: 47.99rem) {
+  .map-frame > .focus-hint {
+    right: 0.5rem;
+    left: 0.5rem;
+    max-width: none;
+    transform: none;
+  }
+}
+
 /* The exact numbers: each angle's name above its slider and box. */
 .turn-panel .turn-angle {
   display: grid;
