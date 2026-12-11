@@ -12,6 +12,7 @@ import {
   orderFeature,
 } from "@frontier/schema";
 import type { GeneratedFeature } from "../api.ts";
+import { polylabel } from "./groupLabel.ts";
 import { stylesFor } from "./mapStyles.ts";
 import type { MarkerSets } from "./useMapFile.ts";
 import { iconLabel, newItemId } from "./viewUrl.ts";
@@ -82,13 +83,20 @@ export function placeSpots(view: View, marked: Position[], count: number): Posit
   return back(chosen);
 }
 
-/** The middle of a feature's shape, as the place it is asked about. */
+/**
+ * The place a feature is asked about: a marker's own place, a point on a path halfway along its
+ * corners, and the point well inside a zone (its average corner can lie outside a bent zone, on
+ * whatever it was drawn beside).
+ */
 export function middleOf(feature: MapFeature): Position {
   if (feature.kind === "route") return [0, 0];
   if (!isLined(feature)) return feature.at;
-  const n = feature.points.length;
-  const [x, y] = feature.points.reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0]);
-  return [x / n, y / n];
+  const pts = feature.points;
+  if (feature.kind === "path") return pts[Math.floor((pts.length - 1) / 2)]!;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  return polylabel(pts as [number, number][], size / 100 || 1, feature.rings ?? []);
 }
 
 /** The looks a feature may take, offered to the model: the styles of its kind, or marker icons. */

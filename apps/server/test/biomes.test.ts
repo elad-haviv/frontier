@@ -1,6 +1,6 @@
 import type { MapFeature } from "@frontier/schema";
 import { describe, expect, it } from "vitest";
-import { landAt, placesText } from "../src/ai/discover.js";
+import { featureText, landAt, placesText } from "../src/ai/discover.js";
 
 const zone = (id: string, x0: number, x1: number, extra: Record<string, unknown> = {}) =>
   ({
@@ -63,5 +63,26 @@ describe("the land of each place, when several are asked about", () => {
     const [first, second] = text.split("=== Place ").slice(1);
     expect(first).not.toContain("The land here");
     expect(second).toContain("On the Old Road.\nThe land here: in the marshes");
+  });
+});
+
+describe("what the feature being named already is", () => {
+  const forest = zone("f", 0, 10, { label: " Forest ", style: "bioforst", biome: "forest" });
+  const looks = [
+    { id: "bioicesh", name: "Ice / glacier" },
+    { id: "bioforst", name: "Forest" },
+  ];
+
+  it("gives its words, look, ground and entry, so they lead over what is around it", () => {
+    const text = featureText(forest, looks, [], "Gavyris")!;
+    expect(text).toContain('What the author wrote on it: "Forest"');
+    expect(text).toContain("Its look now: Forest");
+    expect(text).toMatch(/Its ground: .*forest/i);
+    expect(text).toContain('drawn for the entry "Gavyris"');
+    expect(text).not.toContain("Ice");
+  });
+
+  it("says nothing of a bare feature", () => {
+    expect(featureText(zone("z", 0, 10), looks)).toBeNull();
   });
 });
