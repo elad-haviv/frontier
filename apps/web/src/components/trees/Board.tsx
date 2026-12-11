@@ -53,24 +53,41 @@ export function boardKeys(t: TreeLine): string[] {
   return [...out];
 }
 
-/** Where each card is: where it was put, else on a grid below those placed. */
+/**
+ * Where each card is: where it was put, else in rings round the start (round the first card put
+ * on the board, when the start has no place), skipping spots another card already holds.
+ */
 export function boardPlaces(t: TreeLine): Map<string, { x: number; y: number }> {
   const keys = boardKeys(t);
   const placed = t.places ?? {};
   const out = new Map<string, { x: number; y: number }>();
-  let bottom = 0;
-  for (const k of keys) {
-    const p = placed[k];
-    if (p) {
-      out.set(k, p);
-      bottom = Math.max(bottom, p.y + GAP_Y);
-    }
-  }
-  let i = 0;
+  for (const k of keys) if (placed[k]) out.set(k, placed[k]);
+  const centre = out.get(t.start) ?? out.values().next().value ?? { x: 0, y: 0 };
+  if (!out.has(t.start)) out.set(t.start, centre);
+  const free = (x: number, y: number) =>
+    [...out.values()].every(
+      (p) => Math.abs(p.x - x) >= GAP_X * 0.8 || Math.abs(p.y - y) >= GAP_Y * 0.8,
+    );
+  let ring = 1;
+  let slot = 0;
   for (const k of keys) {
     if (out.has(k)) continue;
-    out.set(k, { x: (i % 4) * GAP_X, y: bottom + Math.floor(i / 4) * GAP_Y });
-    i++;
+    for (;;) {
+      const slots = ring * 6;
+      if (slot >= slots) {
+        ring++;
+        slot = 0;
+        continue;
+      }
+      const a = -Math.PI / 2 + (slot / slots) * Math.PI * 2;
+      slot++;
+      const x = Math.round(centre.x + Math.cos(a) * GAP_X * 1.15 * ring);
+      const y = Math.round(centre.y + Math.sin(a) * GAP_Y * ring);
+      if (free(x, y)) {
+        out.set(k, { x, y });
+        break;
+      }
+    }
   }
   return out;
 }
@@ -623,5 +640,34 @@ export function BoardAdd({
         Cancel
       </button>
     </div>
+  );
+}
+
+/** A board's cards and ties, small, for its card on the Trees page. */
+export function BoardShape({ tree }: { tree: TreeLine }) {
+  const places = boardPlaces(tree);
+  const ps = [...places.values()];
+  if (ps.length === 0) return null;
+  const x0 = Math.min(...ps.map((p) => p.x)) - 20;
+  const y0 = Math.min(...ps.map((p) => p.y)) - 20;
+  const x1 = Math.max(...ps.map((p) => p.x)) + CARD_W + 20;
+  const y1 = Math.max(...ps.map((p) => p.y)) + CARD_H + 20;
+  return (
+    <svg className="tr-shape" viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} aria-hidden="true">
+      {(tree.ties ?? []).map((x) => {
+        const A = places.get(x.a);
+        const B = places.get(x.b);
+        if (!A || !B) return null;
+        return (
+          <path
+            key={x.id}
+            d={`M${A.x + CARD_W / 2},${A.y + CARD_H / 2} L${B.x + CARD_W / 2},${B.y + CARD_H / 2}`}
+          />
+        );
+      })}
+      {[...places.entries()].map(([k, p]) => (
+        <rect key={k} x={p.x} y={p.y} width={CARD_W} height={CARD_H} rx={10} />
+      ))}
+    </svg>
   );
 }

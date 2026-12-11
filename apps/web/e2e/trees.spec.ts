@@ -13,25 +13,29 @@ const family = (project: string) => {
   };
 };
 
+// Stage 63: the old relations written in Arlen's entry are copied once into the new tree.
 async function seed(page: Page, f: ReturnType<typeof family>) {
-  const add = async (data: Record<string, unknown>) => {
-    const res = await page.request.post(api("/relations"), { data });
+  const stamp = Date.now().toString(36);
+  const make = async (n: number, name: string, text: string) => {
+    const res = await page.request.put(api("/drafts"), {
+      data: {
+        id: `tr${n}${stamp}`.slice(0, 12).padEnd(12, "0"),
+        path: f.path(name),
+        kind: "create",
+        text,
+        revision: 0,
+        baseBlob: "",
+      },
+    });
     expect(res.ok(), await res.text()).toBe(true);
   };
-  // Arlen is made first, as an entry the others are made beside.
-  const made = await page.request.put(api("/drafts"), {
-    data: {
-      id: `trees${Date.now().toString(36)}`.slice(0, 12).padEnd(12, "0"),
-      path: f.path(f.a),
-      kind: "create",
-      text: `# ${f.a}\n\n`,
-      revision: 0,
-      baseBlob: "",
-    },
-  });
-  expect(made.ok(), await made.text()).toBe(true);
-  await add({ path: f.path(f.a), what: "partner", who: f.b, create: true });
-  await add({ path: f.path(f.a), what: "child", who: f.c, with: f.path(f.b), create: true });
+  await make(
+    1,
+    f.a,
+    `---\nrelations:\n  - what: partner\n    who: "[[${f.b}]]"\n  - what: child\n    who: "[[${f.c}]]"\n    with: "[[${f.b}]]"\n---\n# ${f.a}\n`,
+  );
+  await make(2, f.b, `# ${f.b}\n`);
+  await make(3, f.c, `# ${f.c}\n`);
 }
 
 test("a family tree: make it, read it, add to it, compare two", async ({ page }, info) => {
@@ -51,6 +55,9 @@ test("a family tree: make it, read it, add to it, compare two", async ({ page },
   await dialog.getByRole("combobox").click();
   await page.getByPlaceholder("Find an entry").fill(f.a);
   await page.getByRole("option", { name: f.a, exact: true }).click();
+  await expect(
+    dialog.getByRole("checkbox", { name: /Start from the relations already written/ }),
+  ).toBeChecked();
   await dialog.getByRole("button", { name: "Make the tree" }).click();
   await expect(page).toHaveURL(/\/tree\/[a-z0-9]{8}$/);
 
@@ -75,21 +82,19 @@ test("a family tree: make it, read it, add to it, compare two", async ({ page },
   await card(f.c).click();
   const panel = page.getByRole("complementary", { name: "Selected" });
   await expect(panel.getByRole("heading", { name: f.c })).toBeVisible();
-  await expect(panel.getByRole("button", { name: f.a })).toBeVisible();
-  await expect(panel.getByRole("button", { name: f.b })).toBeVisible();
+  await expect(panel.getByRole("button", { name: f.a, exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: f.b, exact: true })).toBeVisible();
 
-  // Add a child by name only: saved on the selected entry, drawn as a dashed card.
+  // Add a child by name only: kept in the tree, drawn as a dashed card; no entry changes.
   await page.locator("svg.tr-svg").focus();
   await page.keyboard.press("a");
   const picker = page.getByRole("dialog", { name: `Add a child of ${f.c}` });
   await picker.getByRole("combobox").fill("Dovey");
   await picker.getByRole("option", { name: /Just the name/ }).click();
-  await expect(page.getByText(`Saved on ${f.c}'s entry: child [[Dovey]].`)).toBeVisible();
+  await expect(page.getByText(/No entry was changed\./)).toBeVisible();
   await expect(page.locator('.tr-card[data-key="?Dovey"]')).toBeVisible();
   const text = await page.request.get(api(`/entries?path=${encodeURIComponent(f.path(f.c))}`));
-  expect(((await text.json()) as { text: string }).text).toContain(
-    'what: child\n    who: "[[Dovey]]"',
-  );
+  expect(((await text.json()) as { text: string }).text).not.toContain("relations:");
 
   // How are they related: C, then pick the second.
   await page.keyboard.press("f");
@@ -100,9 +105,9 @@ test("a family tree: make it, read it, add to it, compare two", async ({ page },
     `${f.a} is ${f.c}'s parent.`,
   );
 
-  // The entry's Relations tab shows what it writes itself.
+  // The entry's In trees tab lists the tree and its ties there.
   await page.goto(`/e/${encodeURIComponent(f.path(f.a)).replace(/%2F/g, "/")}`);
-  await page.getByRole("button", { name: "Relations", exact: true }).first().click();
-  await expect(page.locator(".tr-written")).toContainText(f.b);
-  await expect(page.locator(".tr-written")).toContainText(`with ${f.b}`);
+  await page.getByRole("button", { name: "In trees", exact: true }).first().click();
+  await expect(page.locator(".tr-in-tree")).toContainText(`House ${f.a}`);
+  await expect(page.locator(".tr-in-tree .tr-written")).toContainText(f.b);
 });

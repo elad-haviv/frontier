@@ -48,33 +48,7 @@ test("relations read from the text: decide in the inbox and the tree, and undo",
   await page.getByRole("button", { name: "Propose fields" }).click();
   await expect(page.locator(".propose")).toContainText("proposed");
 
-  // The inbox: the relation, how its person was matched, and the words that state it.
-  await page.goto("/inbox");
-  await page.getByRole("button", { name: /^Relations · / }).click();
-  const section = page.locator(".proposal", { hasText: "Ada Rook" });
-  const parent = section.locator(".rp", { hasText: "Bram Rook" });
-  await expect(parent.locator(".rp-match")).toHaveText("→ entry");
-  await expect(parent.locator("mark")).toHaveText("daughter of Bram Rook");
-  await parent.getByRole("button", { name: "Accept" }).click();
-  await expect(page.getByText("Saved on Ada Rook's entry: parent [[Bram Rook]].")).toBeVisible();
-  const text = async () =>
-    (
-      (await (await page.request.get(`/api/entries?path=${encodeURIComponent(ADA)}`)).json()) as {
-        text: string;
-      }
-    ).text;
-  expect(await text()).toContain('what: parent\n    who: "[[Bram Rook]]"');
-
-  // Undo takes it back, and the proposal waits again.
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(text).not.toContain("relations:");
-  await page.reload();
-  await page.getByRole("button", { name: /^Relations · / }).click();
-  await expect(
-    page.locator(".proposal", { hasText: "Ada Rook" }).locator(".rp", { hasText: "Bram Rook" }),
-  ).toBeVisible();
-
-  // A tree from Bram draws the proposals dotted, each with a ? that opens it.
+  // A tree from Bram, for accepted relations to go into.
   await page.goto("/trees");
   await page
     .getByRole("button", { name: /^New tree/ })
@@ -87,6 +61,47 @@ test("relations read from the text: decide in the inbox and the tree, and undo",
   await page.getByRole("option", { name: "Bram Rook", exact: true }).click();
   await dialog.getByRole("button", { name: "Make the tree" }).click();
   await expect(page).toHaveURL(/\/tree\/[a-z0-9]{8}$/);
+  // The inbox: the relation, how its person was matched, and the words that state it.
+  await page.goto("/inbox");
+  await page.getByRole("button", { name: /^Relations · / }).click();
+  const section = page.locator(".proposal", { hasText: "Ada Rook" });
+  const parent = section.locator(".rp", { hasText: "Bram Rook" });
+  await expect(parent.locator(".rp-match")).toHaveText("→ entry");
+  await expect(parent.locator("mark")).toHaveText("daughter of Bram Rook");
+  await parent.getByRole("button", { name: "Accept" }).click();
+  // Stage 63: it goes into the picked tree, and the entry is not changed.
+  await expect(page.getByLabel("Accepted relations go into")).toHaveValue(/[a-z0-9]{8}/);
+  await expect(page.getByText(/^Added to The Rooks: .*No entry was changed\.$/)).toBeVisible();
+  const text = async () =>
+    (
+      (await (await page.request.get(`/api/entries?path=${encodeURIComponent(ADA)}`)).json()) as {
+        text: string;
+      }
+    ).text;
+  expect(await text()).not.toContain("relations:");
+  const tieCount = async () =>
+    (
+      (await (await page.request.get("/api/library-files/trees")).json()) as {
+        file: { trees: { ties?: unknown[] }[] };
+      }
+    ).file.trees.reduce((n, t) => n + (t.ties?.length ?? 0), 0);
+  expect(await tieCount()).toBe(1);
+
+  // Undo takes it back, and the proposal waits again.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(tieCount).toBe(0);
+  await page.reload();
+  await page.getByRole("button", { name: /^Relations · / }).click();
+  await expect(
+    page.locator(".proposal", { hasText: "Ada Rook" }).locator(".rp", { hasText: "Bram Rook" }),
+  ).toBeVisible();
+
+  // The tree draws the proposals dotted, each with a ? that opens it.
+  await page.goto("/trees");
+  await page
+    .getByRole("link", { name: /The Rooks/ })
+    .first()
+    .click();
   await expect(page.getByRole("button", { name: /Proposed · 2/ })).toBeVisible();
   const mark = page.getByRole("button", { name: /^Proposed: Ada Rook, partner Cole Ash/ });
   await mark.focus();
@@ -96,8 +111,8 @@ test("relations read from the text: decide in the inbox and the tree, and undo",
   await box.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByRole("button", { name: /Proposed · 1/ })).toBeVisible();
 
-  // The entry's Relations tab lists what was read in its text.
+  // The entry's In trees tab lists what was read in its text.
   await page.goto("/e/Zz%20Kin/Ada%20Rook.md");
-  await page.getByRole("button", { name: "Relations", exact: true }).first().click();
+  await page.getByRole("button", { name: "In trees", exact: true }).first().click();
   await expect(page.getByText(/Proposed from the text · 1/)).toBeVisible();
 });

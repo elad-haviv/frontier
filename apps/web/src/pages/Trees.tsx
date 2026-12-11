@@ -17,7 +17,7 @@ import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { useScope, useShortcut } from "../keys.ts";
 import { factsReachable, kindsOf, type RelationsResponse, tiesOfFacts } from "@frontier/schema";
-import { boardKeys } from "../components/trees/Board.tsx";
+import { boardKeys, BoardShape } from "../components/trees/Board.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { ApiFailure } from "../api.ts";
 import { newTreeId, treeGraph, useRelations, useTrees, writtenGraph } from "../trees/data.ts";
@@ -250,7 +250,9 @@ function TreeCard({ tree, response }: { tree: TreeLine; response: RelationsRespo
   const ties = tree.ties?.length ?? 0;
   return (
     <Link to={treeUrl(tree.id)} className="tr-card-link">
-      <span className="tr-pic">{L && <TreeShape layout={L} />}</span>
+      <span className="tr-pic">
+        {L ? <TreeShape layout={L} /> : board && <BoardShape tree={tree} />}
+      </span>
       <span className="tr-card-text">
         <span className="tr-card-title">{tree.name}</span>
         <span className="tr-muted">
@@ -299,6 +301,7 @@ function ClearWritten({ response }: { response: RelationsResponse }) {
       </p>
       <button
         type="button"
+        className="tr-chip-btn"
         disabled={busy}
         onClick={async () => {
           setBusy(true);

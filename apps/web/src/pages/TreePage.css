@@ -1211,3 +1211,129 @@
 .tr-sec h3 > span + .tr-add-link {
   white-space: nowrap;
 }
+
+/* Stage 63: the Board look, free cards tied by any word. */
+.tr-board {
+  touch-action: none;
+  cursor: grab;
+}
+.tr-board .tr-card {
+  cursor: grab;
+}
+.tr-board .tr-card.is-lifted {
+  cursor: grabbing;
+  filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--ink) 18%, transparent));
+}
+.tr-board.is-tying,
+.tr-board.is-tying .tr-card {
+  cursor: crosshair;
+}
+.tr-line.is-rubber {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+.tr-arrow {
+  fill: color-mix(in srgb, var(--ink-soft) 70%, var(--paper));
+}
+.tr-board-label {
+  fill: var(--paper-raised);
+  stroke: var(--rule);
+}
+.tr-board-word {
+  fill: var(--ink-soft);
+  font-size: 11.5px;
+  font-style: italic;
+}
+.tr-tie-handle {
+  cursor: crosshair;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tr-tie-handle circle {
+  fill: var(--paper-raised);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.tr-card:hover .tr-tie-handle,
+.tr-card.is-selected .tr-tie-handle,
+.tr-card:focus-within .tr-tie-handle {
+  opacity: 1;
+}
+.tr-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.tr-board-add {
+  width: 22rem;
+}
+.tr-sec li:has(> .tr-unlink) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.tr-sec li:has(> .tr-unlink) > .tr-rel {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+li > button.tr-unlink {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0.1rem 0.45rem;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font-size: 1rem;
+  line-height: 1;
+}
+li > button.tr-unlink:hover {
+  color: var(--warn);
+}
+.tr-copied {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+.tr-copied > :first-child {
+  flex: 1;
+}
+.tr-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.tr-check input {
+  margin-top: 0.2rem;
+}
+.rp-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.9rem;
+}
+.tr-clear-written {
+  border-style: dashed;
+}
+.tr-old-list {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-tie-handle {
+    transition: none;
+  }
+}

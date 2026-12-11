@@ -251,8 +251,8 @@ export function RelationsPanel({
             </p>
           )}
           <p className="tr-muted">
-            Said of this entry: “child” of Corin here is “parent” of this entry there. The tie is
-            kept in the tree; this entry is not changed.
+            Reads as: {who ? who.title : "the entry you pick"} is {titleOf(path)}&rsquo;s{" "}
+            {word === "+new" ? "…" : word}. The tie is kept in the tree; this entry is not changed.
           </p>
         </section>
       )}
