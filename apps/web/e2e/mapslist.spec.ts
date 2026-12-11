@@ -230,3 +230,28 @@ test("with filters on, the chips show counts, Needs publishing narrows to unpubl
   await expect(page.locator(".map-card").first()).toBeVisible();
   await discard(page, [...stars, ...systems]);
 });
+
+test("a map opened from the list on a phone shows its features, not hidden by the list's columns", async ({
+  page,
+}) => {
+  await page.goto(proj("/maps"));
+  const id = await page.evaluate(async () => {
+    const res = await fetch(`${API}/maps`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Features in sight",
+        kind: "flat",
+        image: "99 Appendices/Images/map one.png",
+      }),
+    });
+    return ((await res.json()) as { id: string }).id;
+  });
+  // The list's page brings its own styles; the map's feature canvas must not share their names.
+  await page.reload();
+  await expect(page.getByText("Features in sight").first()).toBeVisible();
+  await page.getByText("Features in sight").first().click();
+  await expect(page).toHaveURL(new RegExp(`/map/${id}`));
+  await expect(page.locator("canvas.map-feature-canvas")).toBeVisible();
+  await discard(page, [id]);
+});
