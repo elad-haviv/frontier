@@ -4,6 +4,7 @@
  * rules that keep a connection inside what the person allowed.
  */
 import { createHash, randomBytes } from "node:crypto";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addMember, addPerson, type Client, makeTestApp, type TestApp } from "./helpers/app.js";
 
@@ -526,6 +527,58 @@ describe("maps", () => {
     expect(byName.get("look_at_map")!.annotations.readOnlyHint).toBe(true);
     expect(byName.get("delete_feature")!.annotations.destructiveHint).toBe(true);
     expect(byName.get("add_zone")!.annotations.readOnlyHint).toBe(false);
+  });
+});
+
+describe("images", () => {
+  let token: string;
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+  });
+
+  it("adds an image from data, shows it in an entry, lists it and looks at it", async () => {
+    const png = await sharp({
+      create: { width: 40, height: 30, channels: 3, background: { r: 200, g: 80, b: 40 } },
+    })
+      .png()
+      .toBuffer();
+    const added = await tool(token, "add_image", {
+      data: `data:image/png;base64,${png.toString("base64")}`,
+      name: "Harbor at dusk",
+      entry: MIRA,
+      caption: "The harbor at dusk",
+      width: 300,
+    });
+    expect(added.isError, added.text).toBe(false);
+    const path = /Added "([^"]+)"/.exec(added.text)![1]!;
+    expect(path).toMatch(/Harbor at dusk\.png$/);
+    const entry = JSON.parse((await tool(token, "get_entry", { path: MIRA })).text);
+    expect(entry.text).toContain("![[Harbor at dusk.png|300]]\n*The harbor at dusk*");
+    const unsaved = (await writer.get(`/api/p/${slug}/unpublished`)).json();
+    const draft = unsaved.drafts.find((d: { path: string }) => d.path === path);
+    expect(draft.via).toBe("Claude");
+    const images = JSON.parse((await tool(token, "list_images")).text) as {
+      path: string;
+      unsaved?: boolean;
+    }[];
+    expect(images.find((i) => i.path === path)?.unsaved).toBe(true);
+    const look = await mcp(token, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "look_at_image", arguments: { path } },
+    });
+    expect(look.json().result.content[0].type).toBe("image");
+  });
+
+  it("refuses data that is not an image, and both or neither of url and data", async () => {
+    expect((await tool(token, "add_image", { data: "bm90IGFuIGltYWdl" })).isError).toBe(true);
+    expect((await tool(token, "add_image", {})).isError).toBe(true);
+    const missing = await tool(token, "add_image", {
+      data: "bm90",
+      entry: "Nowhere/Nobody.md",
+    });
+    expect(missing.isError).toBe(true);
   });
 });
 
