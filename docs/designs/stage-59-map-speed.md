@@ -119,7 +119,7 @@ still at 6 to 12 fps, so the rest of the plan is needed too.
 *Expected after A + B: medium smooth (50–60 fps) in every view, heavy 30+ fps zoomed out and
 smooth zoomed in.*
 
-### Part C: not now: WebGL for features
+### Part C: WebGL for features (proposed as "not now"; built after Elad chose it)
 
 Drawing shapes with the GPU (fills cut into triangles, lines as strips, markers instanced) has the
 highest ceiling, but it would rewrite the whole 1,000-line overlay: patterns, soft edges, dashes,
@@ -235,3 +235,47 @@ view, nothing can be skipped, and the picture can't slide. Part C (WebGL) is aim
 Not done in B: keeping unpicked shapes as a picture while one is edited (step 10), and keeping
 the projection's image mesh between frames (step 6). Both move to Part C, where shapes and
 images are drawn by the same GPU pipeline.
+
+### Part C (PR for stage 59 C)
+
+Elad chose to build WebGL after A and B (2026-12-11). The speed test page
+(`/home/claude/glproto/bench.html`, published as the artifact "Map drawing speed test") on his
+computer (AMD Radeon, Direct3D 11 through ANGLE) drew the heavy world in 3 ms with WebGL against
+75 ms on a canvas, and the medium world in 2.8 ms against 8.6 ms.
+
+Rather than rewrite the overlay, WebGL takes over only the bulk of the work: **plain zones and
+paths** (`glFeatures.ts`).
+
+- The overlay still decides what is drawn, in what order, and where each feature lands for a tap.
+  A zone of one ring with no pattern, soft edge, dashes or undated perforation, that is not
+  picked and not faded by time, and a path with no dashes, stretches or river end, that is not
+  picked and not faded, are handed to the WebGL layer as triangles with their colours. Everything
+  else is drawn on the canvas as before.
+- **Order is kept**: the triangles gathered so far are drawn in one call on a WebGL canvas of
+  their own and laid onto the features' canvas (`drawImage`) just before anything the canvas
+  draws itself: an image between zones, a patterned or picked zone, a path with stretches, the
+  markers. A map of plain shapes is one draw call and one lay.
+- **Fills** are cut into triangles by earcut. On a flat map the triangles are kept with the
+  outline at each level of detail (moving and scaling changes no triangle); on a ball they are
+  kept too, made on the plane touching the globe at the zone's middle, and used while the zone
+  lies wholly on the side in view; a zone across the edge is clipped by d3 and cut afresh (or left
+  to the canvas when d3 gives a piece within another). A globe laid flat keeps its pieces and
+  triangles for as long as its middle longitude stays; a projection cuts its pieces afresh.
+- **Lines** are strips mitred at the joins (mitres kept short at sharp turns), with round caps;
+  paths get their paper casing, then their colour, as on the canvas. Joins are mitred, not round:
+  at the widths used the two can't be told apart.
+- **Where WebGL is not used**: no WebGL 2, a lost context, or WebGL drawn in software (SwiftShader,
+  llvmpipe: there it is slower than the canvas). `localStorage["frontier.glMap"]` set to `"off"`
+  or `"on"` overrides, to compare on one machine. The browser tests run in software, so they draw
+  on the canvas; the map specs were also run here with WebGL forced on (33 passed), and the
+  pictures of every view of the medium world match the canvas's to 0.1% of pixels (antialiasing).
+
+Time per frame can't be measured in this container: it has no graphics card, so WebGL is drawn
+in software, and waiting for it (`drawImage`) is half of each frame. The JavaScript the layer
+adds (strips, triangles, packing) is about 2% of a heavy globe's frame. On a real graphics card
+the GPU's share is what the speed test measured: a few milliseconds.
+
+Not done: markers and names stay on the canvas (they are few, and names are text); the
+projection's image mesh (step 6) and a kept picture of unpicked shapes while one is edited
+(step 10) were left out: with shapes on the GPU they matter less. Worth doing only if a real map
+still feels slow.
