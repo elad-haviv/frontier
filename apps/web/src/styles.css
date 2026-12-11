@@ -1763,6 +1763,30 @@ button.big {
   margin: 0.5rem 0 0;
   font-size: 0.9rem;
 }
+/* A quieter outlined pill beside Talk: an AI action, but a secondary one. */
+.propose-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.8rem 0.25rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+}
+.propose-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.propose-button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.propose-button:focus-visible {
+  border-radius: 999px;
+}
 .operation-value {
   overflow-wrap: anywhere;
 }
@@ -4141,7 +4165,42 @@ input.map-title {
 
 /* Talking with a character (stage 27) */
 .talk-with {
-  margin: 0.4rem 0 1rem;
+  margin: 0.6rem 0 1rem;
+}
+/* A soft-filled pill in the ember accent, so talking reads as a thing to do, not a stray link. */
+.talk-with-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 1.1rem 0.45rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(35, 32, 27, 0.08);
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.talk-with-button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
+  text-decoration: none;
+}
+.talk-with-button:focus-visible {
+  border-radius: 999px;
+}
+@media (max-width: 47.99rem) {
+  .talk-with-button {
+    min-height: 2.75rem;
+  }
 }
 .entry.wide.talk {
   max-width: 64rem;

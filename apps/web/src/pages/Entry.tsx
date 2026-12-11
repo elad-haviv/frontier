@@ -48,6 +48,7 @@ import {
   History,
   Lock,
   MessageSquare,
+  MessagesSquare,
   TableOfContents,
   Network,
   Waypoints,
@@ -779,7 +780,8 @@ export function EntryPage() {
           <CustomFields text={ent.text} links={ent.links} props={ent.fields.props} />
           {canTalk && ent.fields.chattable && (
             <p className="talk-with">
-              <Link to={talkUrl(ent.path)}>
+              <Link to={talkUrl(ent.path)} className="talk-with-button">
+                <MessagesSquare size={17} aria-hidden="true" />
                 Talk with {ent.path.split("/").pop()!.replace(/\.md$/i, "")}
               </Link>
             </p>
