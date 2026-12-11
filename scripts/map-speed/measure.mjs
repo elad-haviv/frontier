@@ -35,6 +35,10 @@ const ctx = await browser.newContext({
   storageState: `${DIR}/auth.json`,
   serviceWorkers: "block",
 });
+// GL=on or GL=off draws the features with WebGL or without, whatever the graphics (stage 59 C).
+if (process.env.GL) {
+  await ctx.addInitScript((v) => window.localStorage.setItem("frontier.glMap", v), process.env.GL);
+}
 const results = [];
 
 async function frames(page, act) {

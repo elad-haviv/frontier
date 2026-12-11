@@ -16,6 +16,7 @@ import { shadeOf } from "./findPaths/client.ts";
 import { heatCanvas, heatGrid, heatKey, onHeat } from "./heatStore.ts";
 import { terrainExtent } from "./findPaths/page.ts";
 import type { Tool } from "./tools.ts";
+import { type GlLayer, makeGlLayer } from "./glFeatures.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
 
 export function useMapDraw(
@@ -74,6 +75,8 @@ export function useMapDraw(
   const between = useRef<MapRenderer | null>(null);
   /** Where each feature landed on the screen at the last draw. */
   const drawnShapes = useRef<DrawnShape[]>([]);
+  /** WebGL for the plain zones and paths, where it helps (stage 59, part C); made at the first draw. */
+  const glLayer = useRef<GlLayer | null | undefined>(undefined);
   /** While a finger pans, the images are drawn at a lower resolution. */
   const coarse = useRef(false);
   const icons = useRef(new Map<string, HTMLImageElement>());
@@ -308,6 +311,7 @@ export function useMapDraw(
         pathNames: { on: namesOn, report: written.current },
         images,
         moving: rough,
+        gl: glLayer.current === undefined ? (glLayer.current = makeGlLayer()) : glLayer.current,
       });
       // Drawn where it stands: no longer slid (stage 59), and the view it was drawn at kept, to
       // slide from while the view next moves.
