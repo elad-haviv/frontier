@@ -562,3 +562,43 @@ test("Escape in a dialog, a context menu or the switcher leaves a floating pane 
   await page.keyboard.press("Escape");
   await expect(pane(page)).toHaveCount(0);
 });
+
+test("the pane's edge drags it wider or narrower, and the device keeps the width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page, HARBOR);
+  await expect(pane(page)).toBeVisible();
+  const grip = page.getByRole("separator", { name: "Library width" });
+  const before = (await pane(page).boundingBox())!;
+  expect(before.width).toBeCloseTo(272, -1);
+  // A drag with the mouse.
+  const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 60, at.y + 200, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await pane(page).boundingBox())!.width).toBeCloseTo(332, -1);
+  // The arrow keys, and Home for the least width.
+  await grip.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(grip).toHaveAttribute("aria-valuenow", "348");
+  await page.keyboard.press("Home");
+  await expect(grip).toHaveAttribute("aria-valuenow", "200");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(grip).toHaveAttribute("aria-valuenow", "264");
+  // Kept on the device: the next visit opens the pane at that width.
+  await page.reload();
+  await expect(pane(page)).toBeVisible();
+  expect((await pane(page).boundingBox())!.width).toBeCloseTo(264, 0);
+  // A docked pane never squeezes the page under its least width.
+  await page.getByRole("separator", { name: "Library width" }).focus();
+  await page.keyboard.press("End");
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect(pane(page)).not.toHaveClass(/is-floating/);
+  expect((await page.locator(".content").boundingBox())!.width).toBeGreaterThanOrEqual(559);
+  // A double click gives back the usual width.
+  await page.getByRole("separator", { name: "Library width" }).dblclick();
+  await expect.poll(async () => (await pane(page).boundingBox())!.width).toBeCloseTo(272, -1);
+  await page.evaluate(() => localStorage.removeItem("frontier.shell.libraryWidth"));
+});
