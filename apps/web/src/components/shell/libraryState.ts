@@ -5,8 +5,41 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-/** The pane's width in rem; `LibraryPane.css` draws it at the same width. */
+/**
+ * The pane's usual width in rem. The author can drag it wider or narrower (its width in pixels is
+ * kept on the device, `readLibraryWidth`); whether it floats is still judged by this usual width,
+ * so dragging the pane never throws it over the page. A docked pane is held narrower than the room
+ * the page needs in `LibraryPane.css`.
+ */
 export const LIBRARY_PANE_REM = 17;
+
+/** The pane's width in pixels, as the author drags it: one for the device, whatever the screen. */
+export const LIBRARY_WIDTH = { fallback: 272, min: 200, max: 560 };
+const LIBRARY_WIDTH_KEY = "frontier.shell.libraryWidth";
+
+/** Holds a width in pixels within the pane's bounds. */
+export function clampLibraryWidth(px: number): number {
+  return Math.min(LIBRARY_WIDTH.max, Math.max(LIBRARY_WIDTH.min, Math.round(px)));
+}
+
+export function readLibraryWidth(): number {
+  try {
+    const raw = localStorage.getItem(LIBRARY_WIDTH_KEY);
+    const saved = Number(raw);
+    if (raw === null || !Number.isFinite(saved) || saved <= 0) return LIBRARY_WIDTH.fallback;
+    return clampLibraryWidth(saved);
+  } catch {
+    return LIBRARY_WIDTH.fallback;
+  }
+}
+
+export function writeLibraryWidth(px: number): void {
+  try {
+    localStorage.setItem(LIBRARY_WIDTH_KEY, String(clampLibraryWidth(px)));
+  } catch {
+    /* the width lasts for this visit only */
+  }
+}
 
 /** The least width in pixels the page keeps beside a docked pane; under it the pane floats. */
 export const LIBRARY_PAGE_MIN = 560;

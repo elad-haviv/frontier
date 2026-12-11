@@ -1,10 +1,16 @@
 /* Stage 28: the library as a pane beside the side bar on a desktop. It shares the phone panel's top
    bar and body (DrawerLibrary.css); what is here is where it sits and how it floats. */
 .library-pane {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
+  /* The width the author dragged it to is set on the element; this is the usual one. Docked, the
+     page keeps its least width beside the pane (LIBRARY_PAGE_MIN), so a wide pane gives way in a
+     narrower window; it never gives way under its usual width (from there it floats). */
   width: 17rem;
+  min-width: 0;
+  max-width: max(17rem, calc(100% - 560px));
   height: 100%;
   min-height: 0;
   border-right: 1px solid var(--rule);
@@ -16,6 +22,31 @@
 }
 .library-pane .library-title {
   text-align: left;
+}
+
+/* The pane's right edge drags it wider or narrower, like the side bars (Shell.css .splitter). It
+   lies over the pane's border, so the pane keeps its place. */
+.library-pane > .library-splitter {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  bottom: 0;
+  z-index: 2;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.library-pane > .library-splitter::after {
+  inset: 0 -3px;
+}
+.library-pane > .library-splitter:hover,
+.library-pane > .library-splitter[data-separator="active"],
+.library-pane > .library-splitter:focus-visible {
+  background: var(--accent);
+}
+body.is-resizing-library {
+  cursor: col-resize;
+  user-select: none;
 }
 
 /* A narrow window: the pane lies over the page, right of the side bar, with the page dimmed. */
@@ -31,6 +62,7 @@
   top: 0;
   bottom: 0;
   left: 0;
+  max-width: calc(100% - 3rem);
   box-shadow: var(--shadow);
   animation: library-in 160ms ease;
 }

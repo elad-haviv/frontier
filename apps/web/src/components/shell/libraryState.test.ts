@@ -5,8 +5,11 @@ import {
   LIBRARY_FLOAT_QUERY,
   LIBRARY_PAGE_MIN,
   LIBRARY_PANE_REM,
+  LIBRARY_WIDTH,
   libraryFloats,
   readLegacyLibraryOpen,
+  readLibraryWidth,
+  writeLibraryWidth,
 } from "./libraryState.ts";
 import { readPrefs, writePrefs } from "./panels.tsx";
 
@@ -84,5 +87,25 @@ describe("when the pane floats", () => {
     const max = Number(/max-width: ([\d.]+)px/.exec(LIBRARY_FLOAT_QUERY)![1]);
     expect(max).toBeLessThan(LIBRARY_DOCK_MIN);
     expect(max).toBeGreaterThan(LIBRARY_DOCK_MIN - 1);
+  });
+});
+
+describe("the pane's width", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("starts at its usual width, the same as the pane's 17rem", () => {
+    expect(readLibraryWidth()).toBe(LIBRARY_WIDTH.fallback);
+    expect(LIBRARY_WIDTH.fallback).toBe(LIBRARY_PANE_REM * 16);
+    localStorage.setItem("frontier.shell.libraryWidth", "wide");
+    expect(readLibraryWidth()).toBe(LIBRARY_WIDTH.fallback);
+  });
+
+  it("is kept on the device, within its bounds", () => {
+    writeLibraryWidth(333.6);
+    expect(readLibraryWidth()).toBe(334);
+    writeLibraryWidth(5000);
+    expect(readLibraryWidth()).toBe(LIBRARY_WIDTH.max);
+    writeLibraryWidth(20);
+    expect(readLibraryWidth()).toBe(LIBRARY_WIDTH.min);
   });
 });
