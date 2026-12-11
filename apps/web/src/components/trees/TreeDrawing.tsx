@@ -8,6 +8,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import type { TreeLine } from "@frontier/schema";
 import type { AddWhere } from "../../trees/data.ts";
@@ -21,6 +22,7 @@ import {
   type Kinship,
   kindNamed,
   type Layout,
+  nudgeLayout,
   title,
   ups,
   warningsOf,
@@ -88,9 +90,19 @@ export const TreeDrawing = forwardRef<
     proposalLabel?: (i: number) => string;
     selectedProposal?: number | null;
     onProposal?: (i: number) => void;
+    /**
+     * A card dragged by hand (stage 63), by how far on the page; absent where the person cannot
+     * write, and on a phone, where a drag pans.
+     */
+    onNudge?: ((key: string, dx: number, dy: number) => void) | undefined;
   }
 >(function TreeDrawing(props, ref) {
-  const { g, tree, layout: L, selected, compare, matches, fine, phone } = props;
+  const { g, tree, selected, compare, matches, fine, phone } = props;
+  // A card being dragged moves at once, with its lines; it is saved when it is let go.
+  const [live, setLive] = useState<{ key: string; dx: number; dy: number } | null>(null);
+  const L = live
+    ? nudgeLayout(props.layout, { [live.key]: { x: live.dx, y: live.dy } })
+    : props.layout;
   const svg = useRef<SVGSVGElement>(null);
   const view = useRef<View | null>(null);
   const sig = `${tree.id}|${tree.way ?? "down"}|${tree.from ?? ""}|${tree.dir}|${L.root}`;
@@ -226,10 +238,16 @@ export const TreeDrawing = forwardRef<
     v: View;
     moved: boolean;
     pinch: number | null;
+    /** The card pressed, when cards can be dragged: the drag moves it instead of panning. */
+    card: string | null;
   } | null>(null);
   function down(e: PointerEvent<SVGSVGElement>) {
     if ((e.target as Element).closest("[data-tool]")) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const card =
+      props.onNudge && !phone && pointers.current.size === 1
+        ? ((e.target as Element).closest<SVGGElement>("[data-key]")?.dataset.key ?? null)
+        : null;
     const pts = [...pointers.current.values()];
     const pinch =
       pts.length === 2 ? Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y) : null;
@@ -239,6 +257,7 @@ export const TreeDrawing = forwardRef<
       v: { ...view.current! },
       moved: drag.current?.moved ?? false,
       pinch,
+      card,
     };
     if (pinch === null) drag.current.moved = false;
   }
@@ -262,12 +281,25 @@ export const TreeDrawing = forwardRef<
     }
     if (!d.moved) return;
     const r = svg.current!.getBoundingClientRect();
+    if (d.card) {
+      const s = d.v.w / r.width;
+      setLive({ key: d.card, dx: (e.clientX - d.x) * s, dy: (e.clientY - d.y) * s });
+      return;
+    }
     view.current.x = d.v.x - (e.clientX - d.x) * (d.v.w / r.width);
     view.current.y = d.v.y - (e.clientY - d.y) * (d.v.h / r.height);
     apply();
   }
   function up(e: PointerEvent<SVGSVGElement>) {
     pointers.current.delete(e.pointerId);
+    const d = drag.current;
+    if (d?.card && d.moved && live) {
+      props.onNudge?.(live.key, live.dx, live.dy);
+      props.onSelect(live.key, false);
+      setLive(null);
+      drag.current = null;
+      return;
+    }
     if (pointers.current.size === 0 && drag.current && !drag.current.moved) {
       const target = e.target as Element;
       const card = target.closest<SVGGElement>("[data-key]");
@@ -466,7 +498,7 @@ export const TreeDrawing = forwardRef<
       ? [CARD_W / 2, CARD_H + 14]
       : [CARD_W + 14, CARD_H / 2];
     const tools: [AddWhere, number, number][] = [];
-    if (!phone && !stub && props.onAdd) {
+    if (!phone && props.onAdd) {
       tools.push(["up", ...above]);
       if (!L.up && (!n.inlaw || !L.family)) tools.push(["down", ...belowAt]);
       if (L.family && !L.up)
@@ -581,6 +613,7 @@ export const TreeDrawing = forwardRef<
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
           drag.current = null;
+          setLive(null);
         }}
         onKeyDown={keys}
       >

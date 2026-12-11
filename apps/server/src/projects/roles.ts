@@ -185,8 +185,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /characters/line": "writer",
   // Relations change an entry (stage 30), pictures make an image to keep in the library (stage 29):
   // both are writers'. The pictures list and the tries are the writer's own.
-  "POST /relations": "writer",
-  "POST /relations/remove": "writer",
+  // Stage 63: taking the old relations lists out of entries.
+  "POST /relations/clear": "writer",
   "GET /pictures": "writer",
   "POST /pictures": "writer",
   "GET /pictures/:id": "writer",

@@ -167,8 +167,7 @@ describe("what each role may do with the new routes", () => {
     expect(said.statusCode, said.body).toBe(200);
 
     const refused: [Parameters<typeof as>[1], string][] = [
-      ["POST", "/relations"],
-      ["POST", "/relations/remove"],
+      ["POST", "/relations/clear"],
       ["GET", `/pictures?entry=${q(NIRANI)}`],
       ["POST", "/pictures"],
       ["GET", "/pictures/abcdefghij12"],
@@ -185,11 +184,18 @@ describe("what each role may do with the new routes", () => {
   });
 
   it("lets a writer make relations, pictures and a character's line, as themselves", async () => {
-    const added = await as(otherWriter, "POST", `${base}/relations`, {
+    // Stage 63: a relation is no longer written on an entry; an old list is taken out as a draft.
+    const kin = (await as(otherWriter, "GET", `${base}/entries?path=${q(KINSMAN)}`)).json();
+    const listed = await as(otherWriter, "PUT", `${base}/drafts`, {
+      id: "draftkinsmn1",
+      kind: "edit",
       path: KINSMAN,
-      what: "friend",
-      who: NIRANI,
+      text: `---\nrelations:\n  - what: friend\n    who: "[[Nirani]]"\n---\n${kin.text}`,
+      revision: 1,
+      baseBlob: kin.blob,
     });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const added = await as(otherWriter, "POST", `${base}/relations/clear`, { paths: [KINSMAN] });
     expect(added.statusCode, added.body).toBe(200);
     // The change is the writer's own unsaved change: the owner and the writer next to them see none of it.
     const mine = (await as(otherWriter, "GET", `${base}/unpublished`)).json();

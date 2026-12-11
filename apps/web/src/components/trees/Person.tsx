@@ -26,7 +26,8 @@ export interface Section {
   where?: AddWhere;
   worked?: boolean;
   /** `proposal`: a relation the AI proposed (stage 33), by its place in the response. */
-  items: { key: string; tag?: string; proposal?: number }[];
+  /** `tie`: the tie in this tree that puts them here (stage 63), for taking it out. */
+  items: { key: string; tag?: string; proposal?: number; tie?: string }[];
 }
 
 /** The people round one person, by kind: parents, partners, children, siblings, rivals. */
@@ -36,8 +37,9 @@ export function sectionsOf(g: Graph, kindName: string, id: string): Section[] {
   const out: Section[] = [];
   const tag = (a: string, b: string, kk = k) => edgeOf(g, kk, a, b)?.how ?? undefined;
   const prop = (a: string, b: string, kk = k) => {
-    const n = edgeOf(g, kk, a, b)?.proposed;
-    return n === undefined ? {} : { proposal: n };
+    const e = edgeOf(g, kk, a, b);
+    if (e?.proposed !== undefined) return { proposal: e.proposed };
+    return e?.fact.tie ? { tie: e.fact.tie } : {};
   };
   out.push({
     title: kind?.family ? "Parents" : `${k[0]!.toUpperCase()}${k.slice(1)}`,
@@ -59,7 +61,11 @@ export function sectionsOf(g: Graph, kindName: string, id: string): Section[] {
         return {
           key: p,
           ...(t ? { tag: t } : {}),
-          ...(e?.proposed !== undefined ? { proposal: e.proposed } : {}),
+          ...(e?.proposed !== undefined
+            ? { proposal: e.proposed }
+            : e?.fact.tie
+              ? { tie: e.fact.tie }
+              : {}),
         };
       }),
     });
@@ -91,7 +97,10 @@ export function sectionsOf(g: Graph, kindName: string, id: string): Section[] {
     if (list.length)
       out.push({
         title: `${other.name[0]!.toUpperCase()}${other.name.slice(1)}s`,
-        items: list.map((key) => ({ key })),
+        items: list.map((key) => {
+          const tie = edgeOf(g, other.name, id, key)?.fact.tie;
+          return { key, ...(tie ? { tie } : {}) };
+        }),
       });
   }
   return out;
@@ -118,6 +127,7 @@ export function PersonDetails({
   onGo,
   onAdd,
   onFine,
+  onRemove,
   actions,
   compact = false,
   checks,
@@ -133,6 +143,8 @@ export function PersonDetails({
   onAdd?: ((where: AddWhere, at: DOMRect) => void) | undefined;
   /** Absent for someone who cannot write: no "It's right" on a warning. */
   onFine?: ((key: string) => void) | undefined;
+  /** Takes a tie out of the tree (stage 63); absent for someone who cannot write. */
+  onRemove?: ((tie: string, other: string) => void) | undefined;
   actions: ReactNode;
   compact?: boolean;
   /** The graph without proposals, for the checks (stage 33). */
@@ -169,12 +181,7 @@ export function PersonDetails({
           </div>
         </div>
       ))}
-      {stub && (
-        <p className="tr-muted">
-          No entry yet. The name is kept on the entry that names it; write its entry to add
-          relations to it.
-        </p>
-      )}
+      {stub && <p className="tr-muted">No entry yet. The name is kept in this tree.</p>}
       {sections.map((s) => (
         <section key={s.title} className="tr-sec">
           <h3>
@@ -182,7 +189,7 @@ export function PersonDetails({
               {s.title}
               {s.worked && <span className="tr-worked"> · worked out</span>}
             </span>
-            {s.where && !stub && onAdd && (
+            {s.where && onAdd && (
               <button
                 type="button"
                 className="tr-add-link"
@@ -214,6 +221,17 @@ export function PersonDetails({
                     {it.tag && <span className="tr-tag-pill">{it.tag}</span>}
                     {!g.people.get(it.key)?.path && <span className="tr-tag-pill">no entry</span>}
                   </button>
+                  {it.tie && onRemove && (
+                    <button
+                      type="button"
+                      className="quiet tr-unlink"
+                      aria-label={`Take the tie with ${title(g, it.key)} out of this tree`}
+                      title="Take this tie out of the tree. No entry is changed."
+                      onClick={() => onRemove(it.tie!, it.key)}
+                    >
+                      ×
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -254,7 +272,6 @@ export function OnePerson({
 }) {
   const kind = kindNamed(g, kindName);
   const k = kind?.name ?? kindName;
-  const stub = !g.people.get(id)?.path;
   const coupleName = g.kinds.find((x) => x.couple)?.name;
   /** The proposal that relates this person to the one in the middle, if that is all that does. */
   const proposalFor = (key: string): number | undefined => {
@@ -288,7 +305,7 @@ export function OnePerson({
     );
   };
   const add = (where: AddWhere, label: string) =>
-    onAdd && !stub ? (
+    onAdd ? (
       <button
         type="button"
         className="tr-pc is-add"

@@ -20,11 +20,9 @@ import { currentSlug } from "./project.ts";
 import { connection } from "./sync/connection.ts";
 import { randomId } from "./sync/db.ts";
 import type {
-  AddRelationRequest,
   PropValue,
   TypeUnreadResponse,
   RelationsResponse,
-  RemoveRelationRequest,
   AfterPublishResponse,
   AttentionResponse,
   CreateRenameResponse,
@@ -784,12 +782,14 @@ function projectCalls(slugOf: () => string) {
     tree: () => call<TreeResponse>("/tree"),
     /** Every entry and every link between two entries, with the top-level folders' colours. */
     graph: () => call<GraphResponse>("/graph"),
-    /** Every entry's relations as facts, with the kinds of relation (stage 30). */
+    /**
+     * Who the trees' ties name, the kinds of relation, the AI's proposals, and the relations
+     * entries still write (stage 30; stage 63: those are only read, to copy into a tree).
+     */
     relations: () => call<RelationsResponse>("/relations"),
-    /** Writes one relation on one entry; `made` is the new entry's path when one was made. */
-    addRelation: (body: AddRelationRequest) =>
-      post<{ ok: true; draft: string | null; made: string | null }>("/relations", body),
-    removeRelation: (body: RemoveRelationRequest) => post<{ ok: true }>("/relations/remove", body),
+    /** Takes the old `relations:` lists out of these entries, as unpublished changes (stage 63). */
+    clearRelations: (paths: string[]) =>
+      post<{ ok: true; cleared: number; skipped: string[] }>("/relations/clear", { paths }),
     entry: (path: string) => call<EntryResponse>(`/entries?path=${encodeURIComponent(path)}`),
     status: () => call<StatusSnapshot>("/status"),
     attention: () => call<AttentionResponse>("/attention"),
@@ -1050,10 +1050,12 @@ function projectCalls(slugOf: () => string) {
           saveOn?: string;
         };
       }[],
+      /** The tree they are added to, as ties (stage 63). */
+      tree: string,
     ) =>
-      post<{ draftId?: string; saved: { path: string; item: { what: string; who: string } }[] }>(
+      post<{ tree: string; ties: { id: string; kind: string; a: string; b: string }[] }>(
         `/proposals/${id}/relations`,
-        { accept },
+        { accept, tree },
       ),
     /** Takes back the person's last Accept of relations, if the entry has not changed since. */
     undoRelations: () => post<{ undone: boolean }>("/proposals/undo", {}),

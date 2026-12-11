@@ -129,6 +129,34 @@ const propose = async (path: string) => {
 };
 const inbox = async () => InboxResponse.parse((await app().get("/api/inbox")).json()).proposals;
 const relations = async () => RelationsResponse.parse((await app().get("/api/relations")).json());
+const TREE = "vane0001";
+/** A tree to accept relations into (stage 63). */
+const makeTree = async () => {
+  const res = await app().put("/api/library-files/trees", {
+    file: {
+      version: 1,
+      trees: [
+        {
+          id: TREE,
+          name: "Vane",
+          kind: "parent",
+          look: "family",
+          start: CORIN,
+          dir: "down",
+          ties: [],
+        },
+      ],
+    },
+    revision: 0,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+};
+const tiesOf = async () =>
+  (
+    (await app().get("/api/library-files/trees")).json() as {
+      file: { trees: { ties?: { kind: string; a: string; b: string }[] }[] };
+    }
+  ).file.trees[0]!.ties!.map((x) => `${x.kind}|${x.a}|${x.b}`);
 const textOf = async (path: string) =>
   ((await app().get(`/api/entries?path=${encodeURIComponent(path)}`)).json() as { text: string })
     .text;
@@ -176,23 +204,37 @@ describe("relations read from the text", () => {
     });
   });
 
-  it("accepts on the entry chosen, in its direction, and Undo takes it back", async () => {
+  it("accepts into a tree, changing no entry, and Undo takes it back (stage 63)", async () => {
     await start();
     await propose(WREN);
+    await makeTree();
     const [p] = await inbox();
     const parent = p!.operations[0]!.operation;
     const res = await app().post(`/api/proposals/${p!.id}/relations`, {
-      accept: [{ op: parent.id, edits: { saveOn: CORIN } }],
+      accept: [{ op: parent.id }],
+      tree: TREE,
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await textOf(CORIN)).toContain('relations:\n  - what: child\n    who: "[[Wren Vane]]"');
     expect(await textOf(WREN)).toBe(WREN_TEXT);
-    expect((await relations()).facts.some((f) => f.kind === "parent" && f.a === CORIN)).toBe(true);
+    expect(await textOf(CORIN)).not.toContain("relations:");
+    expect(await tiesOf()).toEqual([`parent|${CORIN}|${WREN}`]);
+    // A tie a tree keeps is not proposed again.
+    expect(await propose(WREN)).toBe(0);
 
     const undo = await app().post("/api/proposals/undo", {});
     expect(undo.json()).toEqual({ undone: true });
-    expect(await textOf(CORIN)).not.toContain("relations:");
+    expect(await tiesOf()).toEqual([]);
     expect((await inbox())[0]!.operations).toHaveLength(3);
+  });
+
+  it("needs a tree to accept into", async () => {
+    await start();
+    await propose(WREN);
+    const [p] = await inbox();
+    const res = await app().post(`/api/proposals/${p!.id}/relations`, {
+      accept: [{ op: p!.operations[0]!.operation.id }],
+    });
+    expect(res.statusCode).toBe(400);
   });
 
   it("does not propose again what was rejected, or what is already written", async () => {
@@ -206,8 +248,12 @@ describe("relations read from the text", () => {
     expect(rej.statusCode, rej.body).toBe(200);
     // Accept the parent with a name corrected, written on Wren.
     const parent = p!.operations[0]!.operation;
-    await app().post(`/api/proposals/${p!.id}/relations`, { accept: [{ op: parent.id }] });
-    expect(await textOf(WREN)).toContain('who: "[[Corin Vane]]"');
+    await makeTree();
+    await app().post(`/api/proposals/${p!.id}/relations`, {
+      accept: [{ op: parent.id }],
+      tree: TREE,
+    });
+    expect(await tiesOf()).toEqual([`parent|${CORIN}|${WREN}`]);
     // The answer is cached, so asking again proposes nothing new.
     expect(await propose(WREN)).toBe(0);
     expect(

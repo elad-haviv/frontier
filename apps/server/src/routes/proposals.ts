@@ -30,6 +30,8 @@ const RelationEdits = z
   .optional();
 const AcceptRelations = z.object({
   accept: z.array(z.object({ op: Id, edits: RelationEdits })).min(1),
+  /** The tree the relations are added to, as ties (stage 63). */
+  tree: z.string().regex(/^[a-z0-9]{8}$/),
 });
 
 export function proposalRoutes(app: RouteApp, s: Services): void {
@@ -74,15 +76,16 @@ export function proposalRoutes(app: RouteApp, s: Services): void {
     return { paths, entries: paths.length, estimateUsd: await s.fields.estimate(paths) };
   });
 
-  /** Accepts one or more relations of one entry's proposal (stage 33), in one change. */
+  /** Accepts one or more relations of one entry's proposal (stage 33) into a tree (stage 63). */
   app.post("/api/proposals/:id/relations", async (request) => {
     const { id } = IdParams.parse(request.params);
-    const { accept } = AcceptRelations.parse(request.body);
+    const { accept, tree } = AcceptRelations.parse(request.body);
     const kinds = () => kindsOf((s.libraryFiles.current("trees").file as TreesFile).kinds);
     const done = await s.proposals.acceptRelations(
       id,
       accept.map((a) => ({ op: a.op, ...(a.edits ? { edits: a.edits } : {}) })),
       kinds,
+      tree,
     );
     s.status.drafts(s.drafts.count(), 0);
     return done;

@@ -13,7 +13,7 @@ import { drawOverlayPicture } from "./mapPicture.ts";
 import { MapArt } from "../maps/MapArt.tsx";
 import { useProjectWork } from "../../projectWork.ts";
 import { THING_WORD, type Thing, type ThingKind, useThings } from "../../render/things.ts";
-import { useRelations, useTrees } from "../../trees/data.ts";
+import { treeGraph, useRelations, useTrees } from "../../trees/data.ts";
 import { bounds, CARD_H, CARD_W, layoutTree, title } from "../../trees/model.ts";
 import { gensFor, stripOf } from "./embedLayout.ts";
 import "./ThingEmbed.css";
@@ -317,7 +317,9 @@ function TreeEmbed({ thing, width }: { thing: Thing; width: number | null }) {
   const trees = useTrees();
   const relations = useRelations();
   const line = trees.value?.trees.find((t) => t.id === thing.id);
-  const g = relations.graph;
+  const response = relations.response;
+  // Stage 63: drawn from the tree's own ties. A board has no layout here: its cards in a row.
+  const g = useMemo(() => (line && response ? treeGraph(response, line) : null), [line, response]);
 
   const shown = useMemo(() => {
     if (!line || !g) return null;

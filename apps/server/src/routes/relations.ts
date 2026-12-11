@@ -1,35 +1,20 @@
-import { randomBytes } from "node:crypto";
 import type { RouteApp } from "../projects/facade.js";
 import {
-  AddRelationRequest,
+  ClearRelationsRequest,
   findKind,
   kindsOf,
-  makeId,
   type RelationsResponse,
-  RemoveRelationRequest,
   type TreesFile,
 } from "@frontier/schema";
-import {
-  createResolver,
-  dirname,
-  findLinks,
-  isNote,
-  readRelations,
-  setRelations,
-  stem,
-} from "@frontier/vault";
+import { isNote, readRelations, setRelations } from "@frontier/vault";
 import type { Services } from "../app.js";
 import { overlay } from "../entries/overlay.js";
-import { ApiError } from "../errors.js";
-import { collectRelations } from "../relations/collect.js";
-
-const UNREADABLE =
-  "The relations of this entry cannot be read. Correct them in the text first, under Properties.";
+import { collectRelations, personFor } from "../relations/collect.js";
 
 /**
- * Relations between entries (stage 30): every entry's `relations` gathered into facts, and the
- * two changes a tree or the Relations tab makes, each to one entry only: add an item, or take one
- * off. A new name can also be made an entry, in the folder of the entry it is written on.
+ * Relations (stage 30, stage 63): who the trees' ties name, the relations entries still write
+ * (read only, to copy into trees), the AI's proposals, and taking the old lists out of entries.
+ * Trees keep their own ties in the trees file; nothing here writes a tie.
  */
 export function relationRoutes(app: RouteApp, s: Services): void {
   const changed = () => s.status.drafts(s.drafts.count(), 0);
@@ -59,30 +44,21 @@ export function relationRoutes(app: RouteApp, s: Services): void {
     const { notes, files } = await library();
     const kinds = kindsOf(madeKinds());
     const r = collectRelations({ notes, files, schema: s.index.schema, kinds });
-    // Stage 33: what the AI proposed, as facts with where to decide them.
     const people = new Map(r.people.map((p) => [p.key, p]));
     const texts = new Map(notes.map((n) => [n.path, n.text]));
     const person = (key: string) => {
-      if (people.has(key)) return;
-      const p = collectRelations({
-        notes: key.startsWith("?") ? [] : [{ path: key, text: texts.get(key) ?? "" }],
-        files,
-        schema: s.index.schema,
-        kinds,
-      });
-      people.set(
-        key,
-        p.people.find((x) => x.key === key) ?? {
-          key,
-          title: key.startsWith("?") ? key.slice(1) : stem(key),
-          path: key.startsWith("?") ? null : key,
-          type: null,
-          born: null,
-          died: null,
-          dates: null,
-        },
-      );
+      if (!people.has(key)) people.set(key, personFor(key, texts.get(key) ?? null, s.index.schema));
     };
+    // Stage 63: everyone the trees' own ties name.
+    for (const t of (s.libraryFiles.current("trees").file as TreesFile).trees) {
+      for (const x of t.ties ?? []) {
+        person(x.a);
+        person(x.b);
+        if (x.with) person(x.with);
+      }
+      for (const c of t.cards ?? []) person(c);
+    }
+    // Stage 33: what the AI proposed, as facts with where to decide them.
     const proposed: NonNullable<RelationsResponse["proposed"]> = [];
     for (const op of s.proposals.pendingRelations()) {
       const found = findKind(kinds, op.what);
@@ -129,81 +105,28 @@ export function relationRoutes(app: RouteApp, s: Services): void {
     };
   });
 
-  /** How the entry at `target` is best linked from `from`: by its title, or by its path when the title is not enough. */
-  function linkTo(target: string, from: string, files: string[]): string {
-    const resolver = createResolver(files);
-    const byTitle = `[[${stem(target)}]]`;
-    const r = resolver.resolve(findLinks(byTitle)[0]!, from);
-    return r.kind === "note" && r.path === target ? byTitle : `[[${target.replace(/\.md$/i, "")}]]`;
-  }
-
-  app.post("/api/relations", async (request) => {
-    const input = AddRelationRequest.parse(request.body);
-    const { files } = await library();
-    const known = new Set(files);
-    /** A path of an existing entry becomes a link; a title or a link is written as a link. */
-    const asLink = (who: string) =>
-      known.has(who) && isNote(who)
-        ? linkTo(who, input.path, files)
-        : who.includes("[[")
-          ? who
-          : `[[${who.replace(/[[\]|#^]/g, "").trim()}]]`;
-    let made: string | null = null;
-    if (input.create && !known.has(input.who)) {
-      const title = input.who.replace(/[[\]|#^\\/:"*?<>]/g, "").trim();
-      if (title === "") throw new ApiError("invalid", "The new entry needs a name.");
-      const folder = dirname(input.path);
-      const path = folder ? `${folder}/${title}.md` : `${title}.md`;
-      if (s.index.note(path) || s.drafts.byPath(path) || known.has(path)) {
-        throw new ApiError(
-          "not_allowed",
-          `An entry called "${title}" exists. Pick it from the list.`,
-        );
+  /**
+   * Stage 63: takes the `relations:` lists out of entries, each into its draft. Trees keep their
+   * own ties, so the lists are no longer read; this is for an author who wants the text clean.
+   */
+  app.post("/api/relations/clear", async (request) => {
+    const { paths } = ClearRelationsRequest.parse(request.body);
+    let cleared = 0;
+    const skipped: string[] = [];
+    for (const path of paths) {
+      try {
+        await s.changer.apply(path, (text) => {
+          const now = readRelations(text);
+          if (now.items.length === 0 && now.problems.length === 0) return text;
+          // A properties block left empty goes too.
+          return setRelations(text, []).replace(/^---\r?\n---\r?\n/, "");
+        });
+        cleared++;
+      } catch {
+        skipped.push(path);
       }
-      await s.drafts.saveFrom({
-        id: makeId(randomBytes),
-        path,
-        kind: "create",
-        content: `# ${title}\n\n`,
-        baseBlob: "",
-        lineEnding: "lf",
-      });
-      made = path;
     }
-    const item = {
-      what: input.what,
-      who: made ? `[[${stem(made)}]]` : asLink(input.who),
-      ...(input.with ? { with: asLink(input.with) } : {}),
-      ...(input.how ? { how: input.how } : {}),
-      ...(input.when ? { when: input.when } : {}),
-    };
-    const draft = await s.changer.apply(input.path, (text) => {
-      const now = readRelations(text);
-      if (now.problems.length > 0) throw new ApiError("not_allowed", UNREADABLE);
-      const same = now.items.some(
-        (i) => i.what.toLowerCase() === item.what.toLowerCase() && i.who === item.who,
-      );
-      return same ? text : setRelations(text, [...now.items, item]);
-    });
     changed();
-    return { ok: true as const, draft: draft?.id ?? null, made, item };
-  });
-
-  app.post("/api/relations/remove", async (request) => {
-    const input = RemoveRelationRequest.parse(request.body);
-    await s.changer.apply(input.path, (text) => {
-      const now = readRelations(text);
-      if (now.problems.length > 0) throw new ApiError("not_allowed", UNREADABLE);
-      const item = now.items[input.index];
-      if (!item || item.what !== input.what || item.who !== input.who) {
-        throw new ApiError("changed", "This entry's relations changed meanwhile. Look again.");
-      }
-      return setRelations(
-        text,
-        now.items.filter((_, i) => i !== input.index),
-      );
-    });
-    changed();
-    return { ok: true as const };
+    return { ok: true as const, cleared, skipped };
   });
 }

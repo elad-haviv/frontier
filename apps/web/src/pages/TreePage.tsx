@@ -19,7 +19,15 @@ import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { useScope, useShortcut } from "../keys.ts";
 import { projectKey } from "../projectStorage.ts";
-import { type AddWhere, changeTree, useRelations, useTrees } from "../trees/data.ts";
+import {
+  type AddWhere,
+  changeTree,
+  removeTie,
+  treeGraph,
+  treesWith,
+  useRelations,
+  useTrees,
+} from "../trees/data.ts";
 import {
   above,
   describe,
@@ -27,15 +35,18 @@ import {
   kindNamed,
   type Kinship,
   layoutTree,
+  nudgeLayout,
   relate,
   title,
   warningsOf,
-  makeGraph,
 } from "../trees/model.ts";
+import { Board, BoardAdd } from "../components/trees/Board.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
 import "./TreePage.css";
 import "../components/trees/ProposedRelation.css";
 
 const PHONE_VIEW = "frontier.trees.phoneView";
+const COPIED = (tree: string) => projectKey(`frontier.trees.copiedSeen.${tree}`);
 const LAST = (tree: string) => projectKey(`frontier.trees.selected.${tree}`);
 const read = (key: string) => {
   try {
@@ -59,7 +70,7 @@ function wayWords(g: Graph, t: TreeLine) {
   return { down: "Everything below", up: "Everything above" };
 }
 
-/** One tree (stage 30): drawn from the relations on the entries, saved as a view in the trees file. */
+/** One tree (stage 30): a canvas that keeps its own ties in the trees file (stage 63). */
 export function TreePage() {
   const { id } = useParams();
   const trees = useTrees();
@@ -86,12 +97,7 @@ export function TreePage() {
         onRetry={() => void relations.reload()}
       />
     );
-  if (
-    trees.state === "loading" ||
-    relations.state === "loading" ||
-    !relations.graph ||
-    !relations.response
-  )
+  if (trees.state === "loading" || relations.state === "loading" || !relations.response)
     return <Progress label="Loading the tree" />;
   if (!tree)
     return (
@@ -103,7 +109,6 @@ export function TreePage() {
   return (
     <Tree
       key={tree.id}
-      g={relations.graph}
       response={relations.response}
       tree={tree}
       fine={file?.fine ?? []}
@@ -115,7 +120,6 @@ export function TreePage() {
 }
 
 function Tree({
-  g,
   response,
   tree,
   fine,
@@ -123,8 +127,6 @@ function Tree({
   change,
   canWrite,
 }: {
-  /** The relations as written; checks and kinship use only these. */
-  g: Graph;
   response: RelationsResponse;
   tree: TreeLine;
   fine: string[];
@@ -135,6 +137,13 @@ function Tree({
   const phone = usePhone();
   const navigate = useNavigate();
   const dialogs = useDialogs();
+  const toast = useToast();
+  // The tree's own ties; checks and kinship use only these, not the AI's proposals.
+  const g = useMemo(() => treeGraph(response, tree), [response, tree]);
+  const board = tree.look === "board";
+  const [tieFrom, setTieFrom] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [copiedSeen, setCopiedSeen] = useState(() => read(COPIED(tree.id)) === "1");
   const drawing = useRef<TreeDrawingHandle>(null);
   const findBox = useRef<HTMLInputElement>(null);
   const kind = kindNamed(g, tree.kind);
@@ -160,15 +169,20 @@ function Tree({
   const proposed = response.proposed ?? [];
   const gAll = useMemo(
     () =>
-      tree.hideProposed || proposed.length === 0 ? g : makeGraph(response, { proposed: true }),
-    [g, response, tree.hideProposed, proposed.length],
+      tree.hideProposed || proposed.length === 0 || board
+        ? g
+        : treeGraph(response, tree, { proposed: true }),
+    [g, response, tree, proposed.length, board],
   );
   const [selProp, setSelProp] = useState<number | null>(null);
   const [finding, setFinding] = useState(false);
-  const L = useMemo(() => layoutTree(gAll, tree), [gAll, tree]);
+  const L = useMemo(() => nudgeLayout(layoutTree(gAll, tree), tree.nudged), [gAll, tree]);
   const withAll = useMemo(
-    () => (proposed.length ? layoutTree(makeGraph(response, { proposed: true }), tree) : null),
-    [response, tree, proposed.length],
+    () =>
+      proposed.length && !board
+        ? layoutTree(treeGraph(response, tree, { proposed: true }), tree)
+        : null,
+    [response, tree, proposed.length, board],
   );
   const proposedHere = withAll
     ? new Set(withAll.edges.filter((e) => e.proposal !== null).map((e) => e.proposal!)).size
@@ -202,7 +216,9 @@ function Tree({
     findBox.current.focus();
   });
   useShortcut("tree.add", () => {
-    if (!canWrite || !selected || !g.people.get(selected)?.path) return false;
+    if (!canWrite) return false;
+    if (board) return void setAdding(true);
+    if (!selected) return false;
     setPicker({ where: tree.way === "up" ? "up" : "down", from: selected, at: null });
   });
   useShortcut("tree.compare", () => {
@@ -289,7 +305,7 @@ function Tree({
   async function remove() {
     const ok = await dialogs.confirm({
       title: `Delete the tree "${tree.name}"?`,
-      body: "Only the tree goes. The relations stay on the entries, and other trees still show them.",
+      body: "The tree and the ties it keeps go. No entry is changed, and other trees keep their own ties.",
       action: "Delete the tree",
       danger: true,
     });
@@ -305,7 +321,15 @@ function Tree({
       g.edges.some((e) => e.kind === x.name && (L.nodes.has(e.a) || L.nodes.has(e.b))),
   );
   const inTrees = (key: string) =>
-    allTrees.filter((t) => layoutTree(g, t).nodes.has(key)).map((t) => t.name);
+    treesWith(allTrees, key)
+      .filter((x) => x.tree.id !== tree.id)
+      .map((x) => x.tree.name);
+  const untie = (tieId: string, other: string) => {
+    void removeTie(change, tree.id, tieId);
+    toast({
+      message: `Took the tie with ${title(g, other)} out of ${tree.name}. No entry was changed.`,
+    });
+  };
   const sel = selected && g.people.has(selected) ? selected : null;
   const actions = sel ? (
     <>
@@ -324,18 +348,39 @@ function Tree({
       >
         How are they related… <kbd>C</kbd>
       </button>
-      {g.people.get(sel)?.path && sel !== (tree.way === "up" ? tree.from : tree.start) && (
+      {board && canWrite && (
+        <button type="button" onClick={() => setTieFrom(sel)}>
+          Tie to another card… <kbd>T</kbd>
+        </button>
+      )}
+      {board && canWrite && sel !== tree.start && (
         <button
           type="button"
           onClick={() =>
-            update((t) =>
-              t.way === "up" ? { ...t, from: sel } : { ...t, start: sel, folded: [], opened: [] },
-            )
+            update((t) => ({
+              ...t,
+              ties: (t.ties ?? []).filter((x) => x.a !== sel && x.b !== sel),
+              cards: (t.cards ?? []).filter((c) => c !== sel),
+            }))
           }
         >
-          Start the tree here
+          Take off the board
         </button>
       )}
+      {!board &&
+        g.people.get(sel)?.path &&
+        sel !== (tree.way === "up" ? tree.from : tree.start) && (
+          <button
+            type="button"
+            onClick={() =>
+              update((t) =>
+                t.way === "up" ? { ...t, from: sel } : { ...t, start: sel, folded: [], opened: [] },
+              )
+            }
+          >
+            Start the tree here
+          </button>
+        )}
     </>
   ) : null;
   const proposalBox = shownProposal ? (
@@ -343,6 +388,7 @@ function Tree({
       <ProposedRelation
         key={`${shownProposal.proposal}${shownProposal.op}`}
         p={{ ...shownProposal, applies: true }}
+        tree={tree.id}
         tag={false}
         compact
         heading={<h3>Proposed from {title(g, shownProposal.path)}&rsquo;s text</h3>}
@@ -353,32 +399,142 @@ function Tree({
       />
     </div>
   ) : null;
-  const details = sel ? (
-    <PersonDetails
-      g={gAll}
-      checks={g}
-      onProposal={(i) => setSelProp(i)}
-      kindName={k}
-      id={sel}
-      fine={fine}
-      trees={inTrees(sel)}
-      onGo={(key) => {
-        select(key, false);
-        drawing.current?.reveal(key);
-      }}
-      {...(canWrite
-        ? {
-            onAdd: (where: AddWhere, at: DOMRect | null) => setPicker({ where, from: sel, at }),
-            onFine: markFine,
-          }
-        : {})}
-      actions={actions}
-      compact={phone}
-    />
-  ) : null;
+  const boardDetails =
+    sel && board ? (
+      <div className="tr-person">
+        <div className="tr-person-head">
+          <span className="tr-av" aria-hidden="true">
+            {g.people.get(sel)?.path ? title(g, sel).slice(0, 1) : "?"}
+          </span>
+          <div>
+            <h2>{title(g, sel)}</h2>
+            <p>
+              {[g.people.get(sel)?.type, g.people.get(sel)?.dates].filter(Boolean).join(" · ") ||
+                (g.people.get(sel)?.path ? "" : "No entry yet")}
+            </p>
+          </div>
+        </div>
+        <section className="tr-sec">
+          <h3>
+            <span>Ties on this board</span>
+          </h3>
+          {(tree.ties ?? []).filter((x) => x.a === sel || x.b === sel).length === 0 ? (
+            <p className="tr-muted">None yet.</p>
+          ) : (
+            <ul>
+              {(tree.ties ?? [])
+                .filter((x) => x.a === sel || x.b === sel)
+                .map((x) => {
+                  const other = x.a === sel ? x.b : x.a;
+                  const k = kindNamed(g, x.kind);
+                  const word = !k?.reverse ? x.kind : x.a === sel ? `${k.reverse} is` : k.name;
+                  return (
+                    <li key={x.id}>
+                      <button type="button" className="tr-rel" onClick={() => setSelected(other)}>
+                        {k?.reverse && x.a === sel ? (
+                          <>
+                            {title(g, other)}{" "}
+                            <span className="tr-muted">
+                              is {k.reverse === "child" ? "a child" : k.reverse} of this
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="tr-muted">{word}</span> {title(g, other)}
+                          </>
+                        )}
+                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          className="quiet tr-unlink"
+                          aria-label={`Take the tie with ${title(g, other)} off the board`}
+                          title="Take this tie off the board. No entry is changed."
+                          onClick={() => untie(x.id, other)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          )}
+        </section>
+        {inTrees(sel).length > 0 && (
+          <section className="tr-sec">
+            <h3>Also in</h3>
+            <p className="tr-muted">{inTrees(sel).join(", ")}</p>
+          </section>
+        )}
+        <div className="tr-actions">{actions}</div>
+      </div>
+    ) : null;
+  const details =
+    boardDetails ??
+    (sel ? (
+      <PersonDetails
+        g={gAll}
+        checks={g}
+        onProposal={(i) => setSelProp(i)}
+        kindName={k}
+        id={sel}
+        fine={fine}
+        trees={inTrees(sel)}
+        onGo={(key) => {
+          select(key, false);
+          drawing.current?.reveal(key);
+        }}
+        {...(canWrite
+          ? {
+              ...(board
+                ? {}
+                : {
+                    onAdd: (where: AddWhere, at: DOMRect | null) =>
+                      setPicker({ where, from: sel, at }),
+                  }),
+              onFine: markFine,
+              onRemove: untie,
+            }
+          : {})}
+        actions={actions}
+        compact={phone}
+      />
+    ) : null);
 
-  const lonely = L.nodes.size === 1;
-  const showOne = phone && phoneView === "one";
+  const lonely = !board && L.nodes.size === 1;
+  const showOne = phone && phoneView === "one" && !board;
+  const copiedNote =
+    (tree.copied ?? 0) > 0 && !copiedSeen ? (
+      <div className="tr-copied" role="note">
+        <p>
+          <b>
+            Copied {tree.copied} {tree.copied === 1 ? "tie" : "ties"} from the entries into this
+            tree,
+          </b>{" "}
+          so it looks as it did. The entries were not changed, and this tree no longer reads them:
+          what you add here stays in the tree.
+        </p>
+        <button
+          type="button"
+          className="quiet"
+          onClick={() => {
+            write(COPIED(tree.id), "1");
+            setCopiedSeen(true);
+          }}
+        >
+          Got it
+        </button>
+      </div>
+    ) : null;
+  const LOOK_NAMES = {
+    family: "Family tree",
+    descent: "Descent",
+    hierarchy: "Hierarchy",
+    other: "Tree",
+    board: "Board",
+  } as const;
+  const LOOK_KINDS = { family: "parent", descent: "descends from", hierarchy: "serves" } as const;
 
   return (
     <div className="tr-page">
@@ -388,31 +544,27 @@ function Tree({
         </Link>
         <h1>{tree.name}</h1>
         <span className="tr-pill">
-          <b>
-            {
-              { family: "Family tree", descent: "Descent", hierarchy: "Hierarchy", other: "Tree" }[
-                tree.look
-              ]
-            }
-          </b>
-          {!kind?.family && <> · {k}</>}
+          <b>{LOOK_NAMES[tree.look]}</b>
+          {!kind?.family && !board && <> · {k}</>}
         </span>
-        <div className="tr-seg" role="group" aria-label="Which way">
-          <button
-            type="button"
-            aria-pressed={tree.way !== "up"}
-            onClick={() => update((t) => ({ ...t, way: "down" }))}
-          >
-            {words.down} {title(g, tree.start)}
-          </button>
-          <button
-            type="button"
-            aria-pressed={tree.way === "up"}
-            onClick={() => update((t) => ({ ...t, way: "up", from: upFrom }))}
-          >
-            {words.up} {title(g, upFrom)}
-          </button>
-        </div>
+        {!board && (
+          <div className="tr-seg" role="group" aria-label="Which way">
+            <button
+              type="button"
+              aria-pressed={tree.way !== "up"}
+              onClick={() => update((t) => ({ ...t, way: "down" }))}
+            >
+              {words.down} {title(g, tree.start)}
+            </button>
+            <button
+              type="button"
+              aria-pressed={tree.way === "up"}
+              onClick={() => update((t) => ({ ...t, way: "up", from: upFrom }))}
+            >
+              {words.up} {title(g, upFrom)}
+            </button>
+          </div>
+        )}
         {warned.length > 0 && (
           <button
             type="button"
@@ -435,7 +587,13 @@ function Tree({
       </header>
 
       <div className="tr-tools">
-        {phone ? (
+        {phone && board ? (
+          canWrite && (
+            <button type="button" className="primary" onClick={() => setAdding(true)}>
+              + Add entry
+            </button>
+          )
+        ) : phone ? (
           <div className="tr-seg" role="group" aria-label="View">
             <button
               type="button"
@@ -458,12 +616,18 @@ function Tree({
               One at a time
             </button>
           </div>
+        ) : board ? (
+          canWrite && (
+            <button type="button" className="primary" onClick={() => setAdding(true)}>
+              + Add entry <kbd>A</kbd>
+            </button>
+          )
         ) : (
           canWrite && (
             <button
               type="button"
               className="primary"
-              disabled={!sel || !g.people.get(sel)?.path}
+              disabled={!sel}
               onClick={(e) =>
                 sel &&
                 setPicker({
@@ -498,13 +662,55 @@ function Tree({
                 Fit <kbd>F</kbd>
               </button>
             )}
-            {!phone && canWrite && (
+            {!phone && canWrite && !board && Object.keys(tree.nudged ?? {}).length > 0 && (
+              <button
+                type="button"
+                title="Put every card you moved back where the layout puts it"
+                onClick={() =>
+                  update((t) => {
+                    const next = { ...t };
+                    delete next.nudged;
+                    return next;
+                  })
+                }
+              >
+                Tidy up
+              </button>
+            )}
+            {!phone && canWrite && !board && (
               <button type="button" onClick={() => setFinding(true)}>
                 Find relations…
               </button>
             )}
             <span className="tr-spacer" />
-            {proposedHere > 0 && (
+            {!phone && canWrite && (
+              <div className="tr-seg" role="group" aria-label="Look">
+                {(["family", "descent", "hierarchy", "board"] as const).map((look) => (
+                  <button
+                    key={look}
+                    type="button"
+                    aria-pressed={tree.look === look}
+                    onClick={() =>
+                      update((t) => ({
+                        ...t,
+                        look,
+                        ...(look === "board"
+                          ? {}
+                          : t.look === look
+                            ? {}
+                            : {
+                                kind: LOOK_KINDS[look],
+                                dir: look === "descent" ? "right" : "down",
+                              }),
+                      }))
+                    }
+                  >
+                    {look === "family" ? "Family" : LOOK_NAMES[look]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {proposedHere > 0 && !board && (
               <button
                 type="button"
                 className="tr-chip-btn"
@@ -525,28 +731,31 @@ function Tree({
                 Proposed · {proposedHere}
               </button>
             )}
-            {overlays.map((o) => {
-              const on = (tree.show ?? []).includes(o.name);
-              return (
-                <button
-                  key={o.name}
-                  type="button"
-                  className="tr-chip-btn"
-                  aria-pressed={on}
-                  onClick={() =>
-                    update((t) => ({
-                      ...t,
-                      show: on
-                        ? (t.show ?? []).filter((x) => x !== o.name)
-                        : [...(t.show ?? []), o.name],
-                    }))
-                  }
-                >
-                  {o.name === "rival" ? "Rivals" : `${o.name[0]!.toUpperCase()}${o.name.slice(1)}`}
-                </button>
-              );
-            })}
-            {tree.way !== "up" && !phone && (
+            {!board &&
+              overlays.map((o) => {
+                const on = (tree.show ?? []).includes(o.name);
+                return (
+                  <button
+                    key={o.name}
+                    type="button"
+                    className="tr-chip-btn"
+                    aria-pressed={on}
+                    onClick={() =>
+                      update((t) => ({
+                        ...t,
+                        show: on
+                          ? (t.show ?? []).filter((x) => x !== o.name)
+                          : [...(t.show ?? []), o.name],
+                      }))
+                    }
+                  >
+                    {o.name === "rival"
+                      ? "Rivals"
+                      : `${o.name[0]!.toUpperCase()}${o.name.slice(1)}`}
+                  </button>
+                );
+              })}
+            {tree.way !== "up" && !phone && !board && (
               <div className="tr-seg" role="group" aria-label="Generations shown">
                 {[2, 3].map((n) => (
                   <button
@@ -573,7 +782,7 @@ function Tree({
                 </button>
               </div>
             )}
-            {!phone && (
+            {!phone && !board && (
               <div className="tr-seg" role="group" aria-label="Direction">
                 <button
                   type="button"
@@ -619,41 +828,73 @@ function Tree({
           </div>
         ) : (
           <div className="tr-canvas">
-            <TreeDrawing
-              ref={drawing}
-              g={gAll}
-              checks={g}
-              selectedProposal={selProp}
-              onProposal={(i) => {
-                setPicker(null);
-                setSelProp(i);
-              }}
-              proposalLabel={(i) => {
-                const p = proposed[i]!;
-                return `Proposed: ${title(g, p.path)}, ${p.word} ${p.whoPath ? title(g, p.whoPath) : p.who}. Open it to decide.`;
-              }}
-              tree={tree}
-              layout={L}
-              selected={sel}
-              compare={kinship}
-              matches={matches}
-              fine={fine}
-              phone={phone}
-              label={tree.name}
-              said={sel ? describe(g, k, sel, fine) : ""}
-              onSelect={select}
-              onClear={clear}
-              onOpen={open}
-              {...(canWrite
-                ? {
-                    onAdd: (where: AddWhere, key: string, at: DOMRect) => {
-                      setSelected(key);
-                      setPicker({ where, from: key, at });
-                    },
-                  }
-                : {})}
-              onFold={fold}
-            />
+            {copiedNote}
+            {board ? (
+              <Board
+                g={g}
+                response={response}
+                tree={tree}
+                selected={sel}
+                phone={phone}
+                canWrite={canWrite}
+                change={change}
+                onSelect={(key) => setSelected(key)}
+                onOpen={open}
+                tieFrom={tieFrom}
+                setTieFrom={setTieFrom}
+              />
+            ) : (
+              <TreeDrawing
+                ref={drawing}
+                g={gAll}
+                checks={g}
+                selectedProposal={selProp}
+                onProposal={(i) => {
+                  setPicker(null);
+                  setSelProp(i);
+                }}
+                proposalLabel={(i) => {
+                  const p = proposed[i]!;
+                  return `Proposed: ${title(g, p.path)}, ${p.word} ${p.whoPath ? title(g, p.whoPath) : p.who}. Open it to decide.`;
+                }}
+                tree={tree}
+                layout={L}
+                selected={sel}
+                compare={kinship}
+                matches={matches}
+                fine={fine}
+                phone={phone}
+                label={tree.name}
+                said={sel ? describe(g, k, sel, fine) : ""}
+                onSelect={select}
+                onClear={clear}
+                onOpen={open}
+                {...(canWrite
+                  ? {
+                      onAdd: (where: AddWhere, key: string, at: DOMRect) => {
+                        setSelected(key);
+                        setPicker({ where, from: key, at });
+                      },
+                    }
+                  : {})}
+                onFold={fold}
+                {...(canWrite
+                  ? {
+                      onNudge: (key: string, dx: number, dy: number) =>
+                        update((t) => {
+                          const was = t.nudged?.[key] ?? { x: 0, y: 0 };
+                          return {
+                            ...t,
+                            nudged: {
+                              ...(t.nudged ?? {}),
+                              [key]: { x: Math.round(was.x + dx), y: Math.round(was.y + dy) },
+                            },
+                          };
+                        }),
+                    }
+                  : {})}
+              />
+            )}
             {!kinship && !compareFrom && proposedHere > 0 && !tree.hideProposed && (
               <p className="tr-proposed-note">
                 <span>
@@ -681,7 +922,7 @@ function Tree({
             {lonely && canWrite && (
               <p className="tr-hint-card">
                 Add who comes above, beside and below. Select the card and use its +, or press{" "}
-                <kbd>A</kbd>. Picking an entry links it; a new name can wait for its entry.
+                <kbd>A</kbd>. Ties stay in this tree; a new name can wait for its entry.
               </p>
             )}
             <div className="tr-zoom">
@@ -752,14 +993,29 @@ function Tree({
       {!phone && (
         <p className="tr-foot">
           {canWrite
-            ? "The relations are written on the entries. This tree keeps only where it starts, what it shows and what is folded."
-            : "The relations are written on the entries. What you change here is for this visit only."}
+            ? `Ties are kept in this ${board ? "board" : "tree"}. Entries are not changed.${board ? "" : " Drag a card to move it."}`
+            : `Ties are kept in this ${board ? "board" : "tree"}. What you change here is for this visit only.`}
         </p>
       )}
       {finding && <FindRelations unread={response.unread ?? 0} onClose={() => setFinding(false)} />}
+      {adding && board && (
+        <BoardAdd
+          tree={tree}
+          change={change}
+          onAdded={(key) => {
+            setAdding(false);
+            setSelected(key);
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {picker && (
         <AddPicker
           g={g}
+          response={response}
+          treeId={tree.id}
+          treeName={tree.name}
+          change={change}
           kindName={k}
           where={picker.where}
           from={picker.from}
