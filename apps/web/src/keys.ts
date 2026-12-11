@@ -457,6 +457,12 @@ keys.register(
   { id: "editor.save", keys: ["Mod-s"], scope: "editor", label: "Save now" },
   { id: "editor.done", keys: ["Mod-Enter"], scope: "editor", label: "Done" },
   {
+    id: "editor.publish",
+    keys: ["Shift-Mod-Enter"],
+    scope: "editor",
+    label: "Save and publish the entry",
+  },
+  {
     id: "editor.help",
     keys: ["Mod-j"],
     scope: "editor",
@@ -1279,6 +1285,7 @@ export function editorKeymap(registry = keys): Extension {
     // The browser's "Save page" never opens from the editor, even before the page binds Save.
     ...bind("editor.save", runBound("editor.save", registry), { preventDefault: true }),
     ...bind("editor.done", runBound("editor.done", registry)),
+    ...bind("editor.publish", runBound("editor.publish", registry)),
     // The browser's own Ctrl+J (its downloads) never opens from the editor.
     ...bind("editor.help", runBound("editor.help", registry), { preventDefault: true }),
     ...bind("editor.consult", runBound("editor.consult", registry), { preventDefault: true }),

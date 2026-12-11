@@ -22,11 +22,15 @@ import { type Anchor, anchorAt, locate, MIN_QUOTE } from "../components/anchor.t
 import { setCommentMarks } from "../components/commentMarks.ts";
 import { Properties } from "../components/Properties.tsx";
 import { changesOf } from "../components/comments/model.ts";
-import { useRefresh, useStatus } from "../components/Shell.tsx";
+import { useRefresh, useStatus, useWords } from "../components/Shell.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
+import { publishEntry } from "../editor/publishEntry.ts";
+import { followPublish } from "../keepGoing/strip.ts";
+import { proposeAfterPublish } from "../proposeAfterPublish.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu.tsx";
 import { SaveStatus, useSaveState } from "../components/ui/SaveStatus.tsx";
-import { useScope, useShortcut } from "../keys.ts";
+import { shortcutText, useScope, useShortcut } from "../keys.ts";
 import { recents } from "../keepGoing/recents.ts";
 import { type QueueKey } from "../sync/queue.ts";
 import { connection, useNeedsConnection } from "../sync/connection.ts";
@@ -36,7 +40,15 @@ import { folderTypeOf, type OfflineOpen, openOrCreate } from "../offline/openOrC
 import { NotOnDevice } from "../components/NotOnDevice.tsx";
 import type { DraftKind, FolderFile } from "@frontier/schema";
 import { setFrontmatterKey } from "@frontier/vault";
-import { MessageSquare, Scale, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
+import {
+  ChevronDown,
+  CloudUpload,
+  MessageSquare,
+  Scale,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { PageAction, usePanel, useRightBar } from "../components/shell/panels.tsx";
 import { useEditorOutline } from "../components/entry/EditorOutline.tsx";
 import { WideMenuItem } from "../components/entry/WideMenuItem.tsx";
@@ -75,6 +87,8 @@ export function EditPage() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const refresh = useRefresh();
+  const words = useWords();
+  const toast = useToast();
   const path = pathFrom(pathname);
   const creating = new URLSearchParams(search).get("new") === "1";
   /** The type the new entry's folder gives, written into its properties when the text is made. */
@@ -499,11 +513,54 @@ export function EditPage() {
     navigate(entryUrl(path));
   }
 
+  /**
+   * Done, and the entry saved as a version at once instead of waiting on the review page (stage
+   * 64). What needs a look first (someone else's newer version, changes that go out together)
+   * still goes to that page.
+   */
+  const [publishing, setPublishing] = useState(false);
+  async function saveAndPublish() {
+    if (publishing) return;
+    if (offline !== undefined) {
+      setMessage(offline);
+      return;
+    }
+    setPublishing(true);
+    setMessage(words.acting);
+    try {
+      await work.queue.sendNow(key);
+      if (await work.queue.get(key)) {
+        setMessage("The text could not be sent yet, so nothing was published. Try again.");
+        return;
+      }
+      const outcome = await publishEntry(work.api, { path, text: latest.current });
+      if (outcome.kind === "review") {
+        toast({ message: outcome.reason });
+        navigate("/unpublished");
+        return;
+      }
+      if (outcome.kind === "published") {
+        followPublish(work.ref, { renames: [], deleted: [] });
+        void proposeAfterPublish(work.ref, outcome.published).then(
+          (made) => made > 0 && work.open() && refresh(),
+        );
+        toast({ message: words.own ? "Saved as a new version." : "Published." });
+      }
+      refresh();
+      navigate(entryUrl(path));
+    } catch (err) {
+      setMessage(err instanceof ApiFailure ? err.message : "Could not publish. Nothing was saved.");
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   // The editor's keys: Ctrl+S sends the text now instead of after the pause, Ctrl+Enter is Done.
   useScope("editor");
   useScope("table");
   useShortcut("editor.save", () => void work.queue.sendNow(key));
   useShortcut("editor.done", () => void done());
+  useShortcut("editor.publish", () => void saveAndPublish());
   useShortcut("editor.help", () => {
     if (view.current) startHelp(view.current);
   });
@@ -807,9 +864,35 @@ export function EditPage() {
           </button>
           {/* On a phone, Done moves into the top line, beside the title. */}
           <PageAction>
-            <button type="button" className="primary" onClick={done}>
-              Done
-            </button>
+            <span className="editor-done" role="group" aria-label="Finish editing">
+              <button type="button" className="primary" onClick={done} disabled={publishing}>
+                Done
+              </button>
+              <Menu
+                label="More ways to finish"
+                align="end"
+                trigger={
+                  <button
+                    type="button"
+                    className="editor-done-more"
+                    aria-label="More ways to finish"
+                    disabled={publishing}
+                  >
+                    <ChevronDown size={16} aria-hidden />
+                  </button>
+                }
+              >
+                <MenuItem
+                  icon={CloudUpload}
+                  keys={shortcutText("editor.publish")}
+                  disabled={offline !== undefined}
+                  disabledReason={offline}
+                  onSelect={() => void saveAndPublish()}
+                >
+                  {words.own ? "Save as a version" : "Save & publish"}
+                </MenuItem>
+              </Menu>
+            </span>
           </PageAction>
           {/* Taking things back and away sit apart from Done, behind one more press. */}
           <Menu label="More actions" className="editor-more">

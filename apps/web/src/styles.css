@@ -1523,6 +1523,31 @@ button.big {
   color: var(--accent);
 }
 
+/* Done and its chevron (stage 64): one button in two parts, the chevron opening Save & publish. */
+.editor-done {
+  display: inline-flex;
+  align-items: stretch;
+}
+.editor-done > button.primary:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* Drawn like Done, but not `.primary`: Done stays the one primary button on the page. */
+.editor-done > button.editor-done-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  border: 1px solid var(--accent);
+  border-left-color: color-mix(in srgb, var(--paper-raised) 35%, var(--accent));
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+  color: var(--paper-raised);
+}
+.editor-done > button.editor-done-more:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 /* Live preview or Source: two buttons as one control, the one in use marked. */
 .editor-view {
   display: inline-flex;
@@ -4771,9 +4796,13 @@ input.map-title {
     padding: 0.35rem 0.55rem;
     font-size: 0.88rem;
   }
-  .editor-bar .editor-actions button.primary {
+  .editor-bar .editor-actions button.primary,
+  .editor-bar .editor-done {
     order: 0;
     margin-left: auto;
+  }
+  .editor-bar .editor-done > button.primary {
+    margin-left: 0;
   }
   .editor-path {
     max-width: 55%;
