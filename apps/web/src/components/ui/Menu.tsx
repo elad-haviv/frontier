@@ -1,5 +1,5 @@
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, Ellipsis, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Ellipsis, type LucideIcon } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { Link } from "../../nav.tsx";
 import { Icon } from "./Icon.tsx";
@@ -219,4 +219,30 @@ export function MenuHeading({ children }: { children: ReactNode }) {
 
 export function MenuSeparator() {
   return <Dropdown.Separator className="ui-menu-separator" />;
+}
+
+/** An item that opens a further menu beside it, such as "Style ▸", as in the context menu. */
+export function MenuSub({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon?: LucideIcon;
+  children: ReactNode;
+}) {
+  return (
+    <Dropdown.Sub>
+      <Dropdown.SubTrigger className="ui-menu-item ui-menu-sub">
+        {icon && <Icon icon={icon} size="sm" />}
+        <span>{label}</span>
+        <Icon icon={ChevronRight} size="sm" className="ui-menu-chevron" />
+      </Dropdown.SubTrigger>
+      <Dropdown.Portal>
+        <Dropdown.SubContent className="ui-menu" sideOffset={2} collisionPadding={8}>
+          {children}
+        </Dropdown.SubContent>
+      </Dropdown.Portal>
+    </Dropdown.Sub>
+  );
 }

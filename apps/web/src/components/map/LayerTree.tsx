@@ -10,6 +10,7 @@ import {
   type MapImage,
   type MapLayer,
   moveLayer,
+  orderFeature,
   stepLayer,
   picturesOf,
 } from "@frontier/schema";
@@ -77,17 +78,27 @@ import {
   removeLayer,
   type Row,
   setLayer,
-  moveFeatures,
 } from "../../map/layerRows.ts";
 import { setGroup, takeOut } from "../../map/groups.ts";
+import { lockItems, renamedLabel } from "../../map/rowActions.ts";
 import { deleteFeature } from "../../map/tools.ts";
 import { newItemId } from "../../map/viewUrl.ts";
+import { displayKey } from "../../keys.ts";
 import { imageUrl } from "../../api.ts";
 import { DialogFrame } from "../Dialogs.tsx";
-import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "../ui/ContextMenu.tsx";
+import { ContextMenu } from "../ui/ContextMenu.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
-import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
+import { Menu } from "../ui/Menu.tsx";
+import type { MapMenu } from "./MapContextMenu.tsx";
+import {
+  ContextItems,
+  featureActions,
+  HIDE_KEYS,
+  LOCK_KEYS,
+  type MenuAction,
+  MenuItems,
+} from "./menuActions.tsx";
 import "./LayerTree.css";
 
 /** The icon of each kind of feature; a kind this page does not know has a plain one. */
@@ -142,26 +153,30 @@ export interface LayerTreeProps {
   onFitImage?: (id: string) => void;
   /** Picks everything in a layer on the map (stage 54). */
   onSelectLayer?: (layer: string) => void;
+  /**
+   * The map's right-click menu for a feature, which its row offers too (stage 60); null or left
+   * out: the row has only its eye.
+   */
+  featureMenu?: (feature: MapFeature) => MapMenu | null;
+  /** Deletes features and groups, one step to undo (stage 60). */
+  onDeleteItems?: (ids: string[]) => void;
 }
 
 /** What the Layers tab passes on to the tree for groups. */
 export type GroupTreeProps = Pick<
   LayerTreeProps,
-  "groupTitle" | "onPickSeveral" | "onGroup" | "onUngroup" | "onDeleteGroup" | "onSelectLayer"
+  | "groupTitle"
+  | "onPickSeveral"
+  | "onGroup"
+  | "onUngroup"
+  | "onDeleteGroup"
+  | "onSelectLayer"
+  | "featureMenu"
+  | "onDeleteItems"
 >;
 
-/** One action of a layer's menus, shown both in its right-click menu and its "⋯" menu. */
-interface Action {
-  label: string;
-  icon: LucideIcon;
-  run: () => void;
-  keys?: string;
-  danger?: boolean;
-  disabled?: boolean;
-  reason?: string;
-  /** A line goes above it. */
-  apart?: boolean;
-}
+/** One action of a row's menus, shown both in its right-click menu and its "⋯" menu. */
+type Action = MenuAction;
 
 type Open =
   | { kind: "properties"; id: string }
@@ -396,9 +411,16 @@ export function LayerTree(props: LayerTreeProps) {
     focusRow(imageKey(id));
   }
 
+  /** Locks or unlocks an image; one locked is not placed on the map any more. */
+  function lockImage(image: MapImage, lock: boolean) {
+    change(lockItems(map, [image.id], lock));
+    if (lock && props.placing === image.id) props.onPlace?.(null);
+  }
+
   /** An image's menu (stage 48). */
   const imageActions = (image: MapImage): Action[] => {
     const shown = props.shownImages?.has(image.id) ?? image.visible;
+    const imageLocked = image.locked === true;
     // Its neighbours among its layer's images, to move it past one with the keyboard.
     const layer = image.layer ?? map.layers[0]!.id;
     const own = map.images.filter((i) => i.layer === layer);
@@ -409,6 +431,8 @@ export function LayerTree(props: LayerTreeProps) {
       {
         label: "Place on the map",
         icon: Move,
+        disabled: imageLocked,
+        reason: "It is locked",
         run: () => {
           if (!shown) props.onShownImages?.((s) => new Set(s).add(image.id));
           props.onPlace?.(image.id);
@@ -442,10 +466,16 @@ export function LayerTree(props: LayerTreeProps) {
         run: () => props.onFitImage?.(image.id),
       },
       {
+        label: imageLocked ? "Unlock" : "Lock",
+        icon: imageLocked ? LockOpen : Lock,
+        apart: true,
+        keys: displayKey(LOCK_KEYS),
+        run: () => lockImage(image, !imageLocked),
+      },
+      {
         label: "Take it off the map",
         icon: ImageOff,
         danger: true,
-        apart: true,
         disabled: !image.paint && !image.heat && picturesOf(map.images).length === 1,
         reason: "A map keeps at least one image",
         run: () => props.onRemoveImage?.(image.id),
@@ -453,46 +483,61 @@ export function LayerTree(props: LayerTreeProps) {
     ];
   };
 
-  /** A label's menu (stage 49): labels are items of their layer, as images are. */
-  const labelActions = (f: MapFeature): Action[] => {
-    const own = map.features.filter((x) => x.layer === f.layer);
-    const at = own.findIndex((x) => x.id === f.id);
-    const prev = own[at - 1];
-    const next = own[at + 1];
-    return [
-      { label: "Edit words and look", icon: Pencil, run: () => props.onSelect(f.id) },
+  // ---- The buttons of feature, group and image rows (stage 60) -----------------------------
+
+  /** What a row's button acts on: all that is picked when the row is one of several picked. */
+  const together = (id: string) => (picked.has(id) && picked.size > 1 ? pickedIds(picked) : [id]);
+  /** Hides or shows these, as the row's eye now says. */
+  function setHiddenOf(ids: string[], hide: boolean) {
+    onHidden((h) => {
+      const next = new Set(h);
+      for (const id of ids) {
+        if (hide) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+  function setLockedOf(ids: string[], lock: boolean) {
+    change(lockItems(map, ids, lock));
+  }
+  /** Deletes these features and groups: one step, with Undo. */
+  function deleteItems(ids: string[]) {
+    if (props.onDeleteItems) return props.onDeleteItems(ids);
+    let next = map;
+    for (const id of ids) next = deleteFeature(next, id);
+    change(takeOut(next, []));
+  }
+  function renameFeature(f: MapFeature, typed: string) {
+    setRenaming(null);
+    const entryTitle = f.entry ? props.titleOf({ ...f, label: null } as MapFeature) || null : null;
+    const next = renamedLabel(f, typed, entryTitle);
+    if (next) {
+      change({
+        ...map,
+        features: map.features.map((x) =>
+          x.id === f.id ? orderFeature({ ...x, ...next } as MapFeature) : x,
+        ),
+      });
+    }
+    focusRow(featureKey(f.id));
+  }
+  /** A feature's menu: the map's right-click menu for it, with Rename (stage 60). */
+  const featureMenuOf = (f: MapFeature): Action[] => {
+    const menu = props.featureMenu?.(f);
+    if (!menu) return [];
+    return featureActions(
       {
-        label: "Move up",
-        icon: ArrowUp,
-        apart: true,
-        disabled: !prev,
-        reason: "It is first in its layer",
-        run: () =>
-          prev && change(moveFeatures(map, [f.id], f.layer, { id: prev.id, after: false })),
+        ...menu,
+        // Its row's eye, lock and delete act on all that is picked with it.
+        toggleHidden: () => setHiddenOf(together(f.id), !hidden.has(f.id)),
+        toggleLock: () => setLockedOf(together(f.id), f.locked !== true),
+        remove: () => deleteItems(together(f.id)),
       },
-      {
-        label: "Move down",
-        icon: ArrowDown,
-        disabled: !next,
-        reason: "It is last in its layer",
-        run: () => next && change(moveFeatures(map, [f.id], f.layer, { id: next.id, after: true })),
-      },
-      ...map.layers
-        .filter((l) => l.id !== f.layer && !locked.has(l.id))
-        .map((l, i) => ({
-          label: `Move into ${l.name}`,
-          icon: CornerDownRight,
-          ...(i === 0 ? { apart: true } : {}),
-          run: () => change(moveFeatures(map, [f.id], l.id)),
-        })),
-      {
-        label: "Delete",
-        icon: Trash2,
-        danger: true,
-        apart: true,
-        run: () => change(takeOut(deleteFeature(map, f.id), [])),
-      },
-    ];
+      f,
+      "row",
+      { rename: () => setRenaming(f.id) },
+    );
   };
 
   const groupActions = (g: MapGroup): Action[] => {
@@ -550,6 +595,65 @@ export function LayerTree(props: LayerTreeProps) {
     );
   }
 
+  /** The stage 60 keys on a row; answers whether the key was one of them. */
+  function rowKey(e: KeyboardEvent<HTMLDivElement>, row: Row): boolean {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const isLock = mod && !e.shiftKey && !e.altKey && key === LOCK_KEYS.slice(-1);
+    const isHide = !mod && !e.altKey && !e.shiftKey && key === HIDE_KEYS;
+    const isDelete = !mod && (e.key === "Delete" || e.key === "Backspace");
+    const isRename = e.key === "F2";
+    if (!isLock && !isHide && !isDelete && !isRename) return false;
+    const done = () => {
+      e.preventDefault();
+      e.stopPropagation();
+      return true;
+    };
+    if (row.type === "feature") {
+      const f = row.feature;
+      if (isRename) {
+        if (!props.featureMenu) return false;
+        setRenaming(f.id);
+        return done();
+      }
+      if (isHide) setHiddenOf(together(f.id), !hidden.has(f.id));
+      if (isLock) setLockedOf(together(f.id), f.locked !== true);
+      if (isDelete) deleteItems(together(f.id));
+      return done();
+    }
+    if (row.type === "group") {
+      const g = row.group;
+      if (isRename) return false;
+      if (isHide) setHiddenOf(together(g.id), !hidden.has(g.id));
+      if (isLock) setLockedOf(together(g.id), g.locked !== true);
+      if (isDelete) {
+        if (picked.has(g.id) && picked.size > 1) deleteItems(together(g.id));
+        else props.onDeleteGroup?.(g.id);
+      }
+      return done();
+    }
+    if (row.type === "image") {
+      const image = row.image;
+      if (isRename) return false;
+      if (isHide) props.onShownImages?.((s) => toggle(s, image.id));
+      if (isLock) lockImage(image, image.locked !== true);
+      if (isDelete) props.onRemoveImage?.(image.id);
+      return done();
+    }
+    if (row.type === "layer") {
+      const layer = row.node.layer;
+      if (isRename) return false;
+      if (isHide) toggleHidden(layer.id);
+      if (isLock) change(setLayer(map, layer.id, { locked: layer.locked !== true }));
+      if (isDelete) {
+        if (map.layers.length === 1) return false;
+        deleteLayer(layer.id);
+      }
+      return done();
+    }
+    return false;
+  }
+
   function onRowKey(e: KeyboardEvent<HTMLDivElement>, row: Row, at: number) {
     if (e.target !== e.currentTarget) return;
     const go = (to: Row | undefined) => {
@@ -578,6 +682,9 @@ export function LayerTree(props: LayerTreeProps) {
       }
       return;
     }
+    // Stage 60: H hides, Ctrl/⌘+L locks, Delete deletes what the row stands for, with what is
+    // picked with it; F2 renames a feature.
+    if (editing && rowKey(e, row)) return;
     if (row.type === "group") {
       const gid = row.group.id;
       switch (e.key) {
@@ -850,16 +957,19 @@ export function LayerTree(props: LayerTreeProps) {
             const shown = props.shownImages?.has(image.id) ?? image.visible;
             const within = shown && image.layer != null && hiddenNow.has(image.layer);
             const isPlacing = editing && props.placing === image.id;
+            const imageLockedHere = image.locked === true;
+            const imageLockedWithin =
+              !imageLockedHere && image.layer != null && locked.has(image.layer);
             const actions = editing ? imageActions(image) : [];
             const rowEl = (
               <div
                 {...rowProps(row, at, image.name)}
                 aria-selected={isPlacing}
-                className={`lt-row lt-image${isPlacing ? " is-picked" : ""}${!shown || within ? " is-off" : ""}${image.layer != null && locked.has(image.layer) ? " is-locked" : ""}${dropClass(row)}`}
+                className={`lt-row lt-image${isPlacing ? " is-picked" : ""}${!shown || within ? " is-off" : ""}${imageLockedHere || imageLockedWithin ? " is-locked" : ""}${dropClass(row)}`}
                 onClick={(e) => {
                   if (dragged.current || outside(e)) return;
                   if ((e.target as Element).closest("button, input")) return;
-                  if (editing) props.onPlace?.(image.id);
+                  if (editing && !imageLockedHere) props.onPlace?.(image.id);
                 }}
                 onDoubleClick={(e) => {
                   if (editing && !outside(e) && (e.target as Element).closest(".lt-name")) {
@@ -906,11 +1016,43 @@ export function LayerTree(props: LayerTreeProps) {
                   onClick={() => props.onShownImages?.((s) => toggle(s, image.id))}
                 />
                 {editing && (
-                  <Menu label={`More for ${image.name}`} className="plain row-more lt-menu">
-                    {actions.map((a) => (
-                      <MenuItemOf key={a.label} action={a} />
-                    ))}
-                  </Menu>
+                  <>
+                    <LockButton
+                      name={image.name}
+                      on={imageLockedHere}
+                      within={imageLockedWithin}
+                      onClick={() => lockImage(image, !imageLockedHere)}
+                    />
+                    <IconButton
+                      label={
+                        image.paint
+                          ? `Paint of ${image.name}`
+                          : image.heat
+                            ? `Heat map of ${image.name}`
+                            : `Look of ${image.name}`
+                      }
+                      icon={Palette}
+                      size="sm"
+                      tabIndex={-1}
+                      className="plain lt-extra"
+                      onClick={() => props.onLook?.(image.id)}
+                    />
+                    <IconButton
+                      label={`Take ${image.name} off the map`}
+                      icon={Trash2}
+                      size="sm"
+                      tabIndex={-1}
+                      className="plain lt-extra"
+                      disabled={actions.at(-1)?.disabled ?? false}
+                      {...(actions.at(-1)?.reason
+                        ? { disabledReason: actions.at(-1)!.reason! }
+                        : {})}
+                      onClick={() => props.onRemoveImage?.(image.id)}
+                    />
+                    <Menu label={`More for ${image.name}`} className="plain row-more lt-menu">
+                      <MenuItems actions={actions} />
+                    </Menu>
+                  </>
                 )}
               </div>
             );
@@ -918,9 +1060,7 @@ export function LayerTree(props: LayerTreeProps) {
               <ContextMenu
                 key={row.key}
                 onCloseAutoFocus={(e) => e.preventDefault()}
-                items={actions.map((a) => (
-                  <ContextItemOf key={a.label} action={a} />
-                ))}
+                items={<ContextItems actions={actions} />}
               >
                 {rowEl}
               </ContextMenu>
@@ -935,47 +1075,105 @@ export function LayerTree(props: LayerTreeProps) {
             const within =
               !off && (hiddenNow.has(f.layer) || (f.group != null && hidden.has(f.group)));
             const isPicked = picked.has(f.id) || f.id === selected;
-            const labelMenu = editing && f.kind === "label" ? labelActions(f) : null;
+            const lockedHere = f.locked === true;
+            const lockedWithin =
+              !lockedHere &&
+              (locked.has(f.layer) ||
+                (f.group != null &&
+                  map.groups?.some((g) => g.id === f.group && g.locked) === true));
+            const withMenu = editing && props.featureMenu !== undefined;
+            const lined = f.kind === "path" || f.kind === "zone";
             const featureEl = (
               <div
                 key={row.key}
                 {...rowProps(row, at, name)}
                 aria-selected={isPicked}
-                className={`lt-row lt-feature${isPicked ? " is-picked" : ""}${off || within ? " is-off" : ""}${locked.has(f.layer) ? " is-locked" : ""}${dropClass(row)}`}
+                className={`lt-row lt-feature${isPicked ? " is-picked" : ""}${off || within ? " is-off" : ""}${lockedHere || lockedWithin ? " is-locked" : ""}${dropClass(row)}`}
                 onClick={(e) => {
                   if (dragged.current || outside(e)) return;
-                  if ((e.target as Element).closest("button")) return;
+                  if ((e.target as Element).closest("button, input")) return;
                   pickFeature(f.id, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey });
+                }}
+                onDoubleClick={(e) => {
+                  if (withMenu && !outside(e) && (e.target as Element).closest(".lt-name")) {
+                    setRenaming(f.id);
+                  }
                 }}
               >
                 {grip(row)}
                 <Icon icon={KIND_ICONS[f.kind] ?? Shapes} size="sm" className="lt-kind" />
-                <span className="lt-name" title={name}>
-                  {name}
-                </span>
+                {renaming === f.id ? (
+                  <RenameBox
+                    name={name === kindName(f.kind as string) && !f.label ? "" : name}
+                    label="Feature name"
+                    onDone={(n) => renameFeature(f, n)}
+                    onCancel={() => {
+                      setRenaming(null);
+                      focusRow(row.key);
+                    }}
+                  />
+                ) : (
+                  <span className="lt-name" title={name}>
+                    {name}
+                  </span>
+                )}
                 <IconButton
                   label={off ? `Show ${name}` : `Hide ${name}`}
-                  icon={off ? EyeOff : Eye}
+                  icon={off || within ? EyeOff : Eye}
                   size="sm"
                   className={`plain lt-eye${off ? " is-on" : ""}`}
-                  onClick={() => toggleHidden(f.id)}
+                  onClick={() => setHiddenOf(together(f.id), !off)}
                 />
-                {labelMenu && (
-                  <Menu label={`More for ${name}`} className="plain row-more lt-menu">
-                    {labelMenu.map((a) => (
-                      <MenuItemOf key={a.label} action={a} />
-                    ))}
-                  </Menu>
+                {withMenu && (
+                  <>
+                    <LockButton
+                      name={name}
+                      on={lockedHere}
+                      within={lockedWithin}
+                      onClick={() => setLockedOf(together(f.id), !lockedHere)}
+                    />
+                    {lined ? (
+                      <Menu
+                        label={`Style of ${name}`}
+                        icon={Palette}
+                        className="plain lt-extra lt-menu"
+                      >
+                        <Later
+                          get={() =>
+                            featureMenuOf(f).find((a) => a.icon === Palette && a.sub)?.sub ?? []
+                          }
+                        />
+                      </Menu>
+                    ) : (
+                      <IconButton
+                        label={`Edit ${name}`}
+                        icon={Pencil}
+                        size="sm"
+                        tabIndex={-1}
+                        className="plain lt-extra"
+                        onClick={() => props.featureMenu?.(f)?.showInBar(f)}
+                      />
+                    )}
+                    <IconButton
+                      label={`Delete ${name}`}
+                      icon={Trash2}
+                      size="sm"
+                      tabIndex={-1}
+                      className="plain lt-extra"
+                      onClick={() => deleteItems(together(f.id))}
+                    />
+                    <Menu label={`More for ${name}`} className="plain row-more lt-menu">
+                      <Later get={() => featureMenuOf(f)} />
+                    </Menu>
+                  </>
                 )}
               </div>
             );
-            return labelMenu ? (
+            return withMenu ? (
               <ContextMenu
                 key={row.key}
                 onCloseAutoFocus={(e) => e.preventDefault()}
-                items={labelMenu.map((a) => (
-                  <ContextItemOf key={a.label} action={a} />
-                ))}
+                items={<Later get={() => featureMenuOf(f)} context />}
               >
                 {featureEl}
               </ContextMenu>
@@ -1043,9 +1241,7 @@ export function LayerTree(props: LayerTreeProps) {
                     size="sm"
                     className={`plain lt-lock${lockedHere ? " is-on" : ""}`}
                     aria-pressed={lockedHere}
-                    onClick={() =>
-                      actions.find((a) => a.icon === Lock || a.icon === LockOpen)?.run()
-                    }
+                    onClick={() => setLockedOf(together(g.id), !lockedHere)}
                   />
                 )}
                 <IconButton
@@ -1053,14 +1249,26 @@ export function LayerTree(props: LayerTreeProps) {
                   icon={off || within ? EyeOff : Eye}
                   size="sm"
                   className={`plain lt-eye${off ? " is-on" : ""}`}
-                  onClick={() => toggleHidden(g.id)}
+                  onClick={() => setHiddenOf(together(g.id), !off)}
                 />
                 {editing && (
-                  <Menu label={`More for ${name}`} className="plain row-more lt-menu">
-                    {actions.map((a) => (
-                      <MenuItemOf key={a.label} action={a} />
-                    ))}
-                  </Menu>
+                  <>
+                    <IconButton
+                      label={`Delete ${name} with its members`}
+                      icon={Trash2}
+                      size="sm"
+                      tabIndex={-1}
+                      className="plain lt-extra"
+                      onClick={() =>
+                        picked.has(g.id) && picked.size > 1
+                          ? deleteItems(together(g.id))
+                          : props.onDeleteGroup?.(g.id)
+                      }
+                    />
+                    <Menu label={`More for ${name}`} className="plain row-more lt-menu">
+                      <MenuItems actions={actions} />
+                    </Menu>
+                  </>
                 )}
               </div>
             );
@@ -1068,9 +1276,7 @@ export function LayerTree(props: LayerTreeProps) {
               <ContextMenu
                 key={row.key}
                 onCloseAutoFocus={(e) => e.preventDefault()}
-                items={actions.map((a) => (
-                  <ContextItemOf key={a.label} action={a} />
-                ))}
+                items={<ContextItems actions={actions} />}
               >
                 {rowEl}
               </ContextMenu>
@@ -1193,9 +1399,7 @@ export function LayerTree(props: LayerTreeProps) {
                     onClick={() => deleteLayer(id)}
                   />
                   <Menu label={`More for ${layer.name}`} className="plain row-more lt-menu">
-                    {actions.map((a) => (
-                      <MenuItemOf key={a.label} action={a} />
-                    ))}
+                    <MenuItems actions={actions} />
                   </Menu>
                 </>
               )}
@@ -1206,9 +1410,7 @@ export function LayerTree(props: LayerTreeProps) {
               key={row.key}
               // The focus stays where an item put it, such as in the name being typed.
               onCloseAutoFocus={(e) => e.preventDefault()}
-              items={actions.map((a) => (
-                <ContextItemOf key={a.label} action={a} />
-              ))}
+              items={<ContextItems actions={actions} />}
             >
               {rowEl}
             </ContextMenu>
@@ -1293,40 +1495,37 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-function MenuItemOf({ action: a }: { action: Action }) {
+/** A row's lock (stage 60): engaged, or greyed when its layer or group locks it. */
+function LockButton({
+  name,
+  on,
+  within,
+  onClick,
+}: {
+  name: string;
+  on: boolean;
+  within: boolean;
+  onClick: () => void;
+}) {
   return (
-    <>
-      {a.apart && <MenuSeparator />}
-      <MenuItem
-        icon={a.icon}
-        onSelect={a.run}
-        {...(a.keys ? { keys: a.keys } : {})}
-        danger={a.danger ?? false}
-        disabled={a.disabled ?? false}
-        disabledReason={a.reason}
-      >
-        {a.label}
-      </MenuItem>
-    </>
+    <IconButton
+      label={on ? `Unlock ${name}` : `Lock ${name}`}
+      icon={on || within ? Lock : LockOpen}
+      size="sm"
+      className={`plain lt-lock${on ? " is-on" : ""}${within ? " is-within" : ""}`}
+      aria-pressed={on}
+      onClick={onClick}
+    />
   );
 }
 
-function ContextItemOf({ action: a }: { action: Action }) {
-  return (
-    <>
-      {a.apart && <ContextMenuSeparator />}
-      <ContextMenuItem
-        icon={a.icon}
-        onSelect={a.run}
-        {...(a.keys ? { keys: a.keys } : {})}
-        danger={a.danger ?? false}
-        disabled={a.disabled ?? false}
-        disabledReason={a.reason}
-      >
-        {a.label}
-      </ContextMenuItem>
-    </>
-  );
+/**
+ * A menu's items, worked out only when the menu opens: a feature's menu reads much of the map,
+ * which a long list of rows should not do for every row each time it is drawn.
+ */
+function Later({ get, context = false }: { get: () => Action[]; context?: boolean }) {
+  const actions = get();
+  return context ? <ContextItems actions={actions} /> : <MenuItems actions={actions} />;
 }
 
 /** The name of a layer, typed in place: Enter or leaving keeps it, Escape puts it back. */

@@ -282,10 +282,15 @@ export function groupNamesOf(
   return out;
 }
 
-/** The ids of the features of locked groups, which cannot be picked on the map. */
+/**
+ * The ids of the features that cannot be picked on the map for a lock of their own: those of
+ * locked groups, and those locked themselves (stage 60).
+ */
 export function lockedMembers(map: MapFile): Set<string> {
   const locked = new Set((map.groups ?? []).filter((g) => g.locked).map((g) => g.id));
   return new Set(
-    map.features.filter((f) => f.group != null && locked.has(f.group)).map((f) => f.id),
+    map.features
+      .filter((f) => f.locked === true || (f.group != null && locked.has(f.group)))
+      .map((f) => f.id),
   );
 }
