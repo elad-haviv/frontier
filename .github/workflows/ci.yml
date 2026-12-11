@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The runner image's Microsoft apt source sometimes answers 403, which fails apt-get update
+      # and Playwright's install-deps; nothing here needs it.
+      - run: grep -rlZ packages.microsoft.com /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | sudo xargs -0r rm -f || true
       # pandoc makes the Word, PDF and slide exports, which the export tests make for real.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pandoc
       - run: npm ci
@@ -47,6 +50,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The runner image's Microsoft apt source sometimes answers 403, which fails apt-get update
+      # and Playwright's install-deps; nothing here needs it.
+      - run: grep -rlZ packages.microsoft.com /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | sudo xargs -0r rm -f || true
       # The export test downloads a real Word file, which the server makes with pandoc.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pandoc
       - run: npm ci
