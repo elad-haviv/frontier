@@ -17,7 +17,13 @@ import {
   type ViewState,
 } from "@frontier/geo";
 import type { MapImage } from "@frontier/schema";
-import { type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import "./ImageFrame.css";
 
 type Handle = "move" | "turn" | [number, number];
@@ -108,6 +114,11 @@ export function scaledImage(space: Space, image: MapImage, factor: number): MapI
 /** An angle brought into -180 to 180, to a tenth of a degree. */
 const tidyAngle = (a: number) => Math.round((((((a + 180) % 360) + 360) % 360) - 180) * 10) / 10;
 
+/** Room kept clear at the map's top for the tool's options and, in focus mode, the map's bar. */
+const TOP_ROW = 68;
+/** Room kept between the bar and the map's edges. */
+const BAR_MARGIN = 8;
+
 export function ImageFrame({
   space,
   image,
@@ -138,6 +149,23 @@ export function ImageFrame({
 }) {
   const v = makeView(view, size.width, size.height);
   const svg = useRef<SVGSVGElement>(null);
+  // The bar's own size, so it can be kept wholly on the screen.
+  const barEl = useRef<HTMLDivElement>(null);
+  const [barSize, setBarSize] = useState({ width: 400, height: 40 });
+  useEffect(() => {
+    const el = barEl.current;
+    if (!el) return;
+    const measure = () =>
+      setBarSize((was) =>
+        was.width === el.offsetWidth && was.height === el.offsetHeight
+          ? was
+          : { width: el.offsetWidth, height: el.offsetHeight },
+      );
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, []);
   const drag = useRef<{
     handle: Handle;
     start: MapImage;
@@ -311,13 +339,19 @@ export function ImageFrame({
   const knobSize = phone ? 13 : 7;
   const angle = Math.round((image.rotate ?? 0) * 10) / 10;
   const solid = Math.round((image.opacity ?? 1) * 100);
-  // The bar sits over the frame's top on a desktop, kept on the screen; on a phone, at the bottom.
+  // The bar sits over the frame's top on a desktop, wholly on the screen and below the row of bars
+  // at the map's top; on a phone, at the bottom.
   const ys = outline.map((p) => p[1]);
   const xs = outline.map((p) => p[0]);
-  const barLeft = xs.length
-    ? Math.min(size.width - 200, Math.max(200, (Math.min(...xs) + Math.max(...xs)) / 2))
-    : size.width / 2;
-  const barTop = ys.length ? Math.max(56, Math.min(...ys, knob?.[1] ?? Infinity) - 14) : 56;
+  const halfBar = barSize.width / 2 + BAR_MARGIN;
+  const middleX = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : size.width / 2;
+  // In focus mode the side pane floats over the map's right side (--floating-right, Shell.tsx).
+  const barLeft = `clamp(${halfBar}px, ${middleX}px, calc(100% - ${halfBar}px - min(var(--floating-right, 0px), 60%) - 0.6rem))`;
+  const lowest = size.height - BAR_MARGIN;
+  const highest = Math.min(lowest, TOP_ROW + barSize.height);
+  const barTop = ys.length
+    ? Math.min(lowest, Math.max(highest, Math.min(...ys, knob?.[1] ?? Infinity) - 14))
+    : highest;
 
   return (
     <>
@@ -373,6 +407,7 @@ export function ImageFrame({
         })}
       </svg>
       <div
+        ref={barEl}
         className={phone ? "image-frame-bar is-phone" : "image-frame-bar"}
         style={phone ? undefined : { left: barLeft, top: barTop }}
         role="toolbar"
