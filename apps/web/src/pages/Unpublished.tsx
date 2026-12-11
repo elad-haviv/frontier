@@ -16,6 +16,7 @@ import { loadPins } from "../keepGoing/pins.ts";
 import { followPublish, publishedEntries } from "../keepGoing/strip.ts";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
+import { isImage } from "@frontier/vault";
 import { libraryReason, partialSaveText, reasonOf, savedItems } from "../people/compare.ts";
 
 const KIND = { edit: "Edited", create: "New", delete: "Deleted" } as const;
@@ -404,7 +405,8 @@ export function UnpublishedPage() {
           Holds an addition the AI drafted in a lore conversation. Read it before saving.
         </p>
       )}
-      {d.binary ? (
+      {d.binary || isImage(d.path) ? (
+        // An image to be deleted is shown as it is published, until the change is.
         <img className="change-image" src={imageUrl(d.path, 320)} alt={d.path} />
       ) : (
         <details>

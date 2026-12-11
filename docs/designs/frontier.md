@@ -211,7 +211,8 @@ Each goal states how it is checked.
 *   **Drawing base maps.** Map images are still made in outside tools and imported. Frontier draws markers,
     paths, zones and labels on top of them.
 *   **Editing `99 Appendices`.** That folder is append-only by vault rule. Frontier shows it and can add new
-    files to it, and cannot edit existing ones.
+    files to it, and cannot edit existing ones. Images are the exception (decided 2026-12-11): the
+    Gallery renames and deletes an image anywhere, Appendices included; notes there stay append-only.
 
 ## Resolved decisions
 

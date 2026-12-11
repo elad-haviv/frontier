@@ -36,7 +36,10 @@ test("the gallery shows images by folder, finds one by its entry and opens it la
 
   // Folders down the side narrow the grid.
   await page.getByRole("button", { name: /^All folders/ }).click();
-  await tiles.first().getByRole("button").click();
+  await tiles
+    .first()
+    .getByRole("button", { name: /^Open / })
+    .click();
   await expect(page.locator(".lightbox")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".lightbox")).toHaveCount(0);
@@ -128,4 +131,126 @@ test("CUJ 4: adds an image three ways: from the library, by upload, by paste and
   for (const d of drafts.filter((d) => d.path.includes(tag) && /\.png$/.test(d.path))) {
     expect((await page.request.delete(api(`/drafts/${d.id}`))).ok()).toBe(true);
   }
+});
+
+test("the gallery adds images by upload and by dropping them, and shows them first", async ({
+  page,
+}, info) => {
+  const tag = info.project.name;
+  const png = await sharp({
+    create: { width: 24, height: 16, channels: 3, background: { r: 160, g: 90, b: 40 } },
+  })
+    .png()
+    .toBuffer();
+  await page.goto(proj("/gallery"));
+  await expect(page.locator(".gallery-tile").first()).toBeVisible();
+
+  // Two files at once from the Upload button: both are added, first in the grid and marked.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Upload images…" }).click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: `Gallery one ${tag}.png`, mimeType: "image/png", buffer: png },
+    { name: `Gallery two ${tag}.png`, mimeType: "image/png", buffer: png },
+  ]);
+  await expect(page.locator(".gallery-add-status")).toContainText("Added 2 images");
+  await expect(page.getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
+  const fresh = page.locator(".gallery-tile.is-fresh");
+  await expect(fresh).toHaveCount(2);
+  await expect(page.locator(".gallery-tile").first()).toHaveClass(/is-fresh/);
+  await expect(fresh.first()).toContainText("Just added");
+
+  // Dropped on the page: the sheet shows while dragging, and a file that is not an image is
+  // skipped and named.
+  await page.evaluate(
+    ({ bytes, name }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], name, { type: "image/png" }));
+      data.items.add(new File(["words"], "notes.txt", { type: "text/plain" }));
+      window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: data, bubbles: true }));
+    },
+    { bytes: [...png], name: `Gallery dropped ${tag}.png` },
+  );
+  await expect(page.locator(".gallery-drop")).toBeVisible();
+  await page.evaluate(
+    ({ bytes, name }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], name, { type: "image/png" }));
+      data.items.add(new File(["words"], "notes.txt", { type: "text/plain" }));
+      window.dispatchEvent(
+        new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+    },
+    { bytes: [...png], name: `Gallery dropped ${tag}.png` },
+  );
+  await expect(page.locator(".gallery-drop")).toHaveCount(0);
+  await expect(page.locator(".gallery-add-status")).toContainText("Added 1 image");
+  await expect(page.locator(".gallery-add-problem")).toContainText("1 file skipped: not an image.");
+  await expect(page.locator(".gallery-tile.is-fresh")).toHaveCount(1);
+  await expect(page.locator(".gallery-tile").first()).toContainText(`Gallery dropped ${tag}`);
+  await noSidewaysScroll(page);
+
+  // The images go, so later tests start from the library as it was.
+  const { drafts } = (await (await page.request.get(api("/unpublished"))).json()) as {
+    drafts: { id: string; path: string }[];
+  };
+  for (const d of drafts.filter((d) => d.path.includes(`Gallery`) && d.path.includes(tag))) {
+    expect((await page.request.delete(api(`/drafts/${d.id}`))).ok()).toBe(true);
+  }
+});
+
+test("the gallery renames and deletes images, at once while unpublished and on publish after", async ({
+  page,
+}, info) => {
+  const tag = info.project.name;
+  const png = await sharp({
+    create: { width: 24, height: 16, channels: 3, background: { r: 40, g: 140, b: 90 } },
+  })
+    .png()
+    .toBuffer();
+  await page.goto(proj("/gallery"));
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Upload images…" }).click();
+  await (
+    await chooser
+  ).setFiles([{ name: `Rename me ${tag}.png`, mimeType: "image/png", buffer: png }]);
+  await expect(page.locator(".gallery-tile.is-fresh")).toHaveCount(1);
+
+  // An unpublished upload is renamed at once, its ending kept.
+  await page.getByRole("button", { name: `More for Rename me ${tag}.png` }).click();
+  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  const box = page.getByRole("dialog");
+  await box.getByRole("textbox").fill(`Renamed ${tag}`);
+  await box.getByRole("button", { name: "Rename" }).click();
+  await expect(page.locator(".gallery-tile").first()).toContainText(`Renamed ${tag}.png`);
+  await expect(page.getByText(`Rename me ${tag}.png`)).toHaveCount(0);
+
+  // And deleted at once.
+  await page.getByRole("button", { name: `More for Renamed ${tag}.png` }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(`Renamed ${tag}.png`)).toHaveCount(0);
+
+  // A published image is renamed and deleted when published; each can be undone from its tile.
+  await page.getByRole("tab", { name: /^All/ }).click();
+  await page.getByLabel("Find an image by its name or its entry").fill("photo");
+  const tile = page.locator(".gallery-tile", { hasText: "photo.png" });
+  await tile.getByRole("button", { name: "More for photo.png" }).click();
+  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("point at the new name when you publish");
+  await page.getByRole("dialog").getByRole("textbox").fill(`World ${tag}`);
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(tile).toContainText(`Renamed to World ${tag}.png when you publish`);
+  await tile.getByRole("button", { name: "Undo" }).click();
+  await expect(tile.locator(".library-pending")).toHaveCount(0);
+
+  await tile.getByRole("button", { name: "More for photo.png" }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("show it as missing");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(tile).toContainText("Deleted when you publish");
+  await tile.getByRole("button", { name: "Undo" }).click();
+  await expect(tile.locator(".library-pending")).toHaveCount(0);
+  await noSidewaysScroll(page);
 });

@@ -1,0 +1,66 @@
+/* Adding images in the Gallery: the Upload and Paste buttons, what is happening, and the sheet
+   that covers the page while files are dragged over it. */
+.gallery-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+  margin: 0 0 1rem;
+}
+.gallery-add button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+}
+.gallery-add-hint {
+  font-size: 0.85rem;
+}
+/* A phone has nothing to drag from. */
+@media (pointer: coarse) {
+  .gallery-add-hint {
+    display: none;
+  }
+}
+.gallery-files {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.gallery-add-status,
+.gallery-add-problem {
+  margin: -0.4rem 0 1rem;
+  font-size: 0.9rem;
+}
+.gallery-add-problem {
+  color: var(--warn);
+}
+.gallery-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  pointer-events: none;
+}
+.gallery-drop p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 2.5rem 3rem;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 1.05rem;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+}
+.gallery-tile.is-fresh > button {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

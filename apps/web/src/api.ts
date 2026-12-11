@@ -93,6 +93,8 @@ export interface GalleryImage {
   usedBy: { path: string; title: string }[];
   /** Uploaded, and not yet published. */
   unpublished?: boolean;
+  /** A rename or delete of one's own waiting to be published; `id` is what undoes it. */
+  pending?: { kind: "rename" | "delete"; id: string; to?: string };
 }
 
 export class ApiFailure extends Error {
@@ -843,6 +845,15 @@ function projectCalls(slugOf: () => string) {
         body: form,
       });
     },
+    /** Deletes an image: an unpublished upload at once, a published one when published. */
+    deleteImage: (path: string) =>
+      send<{ gone: "now" | "on_publish"; id?: string }>(
+        "DELETE",
+        `/images?path=${encodeURIComponent(path)}`,
+      ),
+    /** Renames an image in its folder; `id` is the rename to undo, null when done at once. */
+    renameImage: (path: string, name: string) =>
+      post<{ path: string; to: string; id: string | null }>("/images/rename", { path, name }),
     /** Has the server take an image from a web address; it is kept as an upload. */
     imageFromUrl: (url: string) =>
       post<{ path: string; embed: string }>("/images/from-url", { url }),

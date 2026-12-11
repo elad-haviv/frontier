@@ -1,6 +1,7 @@
 import type { RouteApp } from "../projects/facade.js";
-import { ImageFromUrlRequest, ImageQuery, roleAtLeast } from "@frontier/schema";
-import { isExcluded, isImage } from "@frontier/vault";
+import { randomBytes } from "node:crypto";
+import { ImageFromUrlRequest, ImageQuery, makeId, roleAtLeast } from "@frontier/schema";
+import { extension, isExcluded, isImage, nextFreeName } from "@frontier/vault";
 import sharp from "sharp";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
@@ -12,6 +13,13 @@ import { cleanImageName, saveImage } from "../images/save.js";
 const FETCH_FAILED = "Frontier could not get an image from that address.";
 
 const ReplaceImageQuery = z.object({ path: z.string().min(1).max(400) });
+const RenameImageRequest = z.object({
+  path: z.string().min(1).max(400),
+  /** The new file name, without a folder; the old extension is kept when it has none. */
+  name: z.string().min(1).max(200),
+});
+
+const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
 export function imageRoutes(app: RouteApp, s: Services): void {
   /**
@@ -32,6 +40,15 @@ export function imageRoutes(app: RouteApp, s: Services): void {
       }
     }
     const icons = s.config.iconFolder + "/";
+    const renames = s.drafts.listRenames();
+    /** A rename or delete of this person's that waits to be published, with what undoes it. */
+    const pendingOf = (path: string) => {
+      const draft = s.drafts.byPath(path);
+      if (draft?.kind === "delete") return { pending: { kind: "delete" as const, id: draft.id } };
+      const rename = renames.find((r) => r.from === path);
+      if (rename) return { pending: { kind: "rename" as const, id: rename.id, to: rename.to } };
+      return {};
+    };
     const images = s.index.files
       .filter((f) => isImage(f) && !isExcluded(f))
       .sort((x, y) => x.localeCompare(y))
@@ -39,6 +56,7 @@ export function imageRoutes(app: RouteApp, s: Services): void {
         path,
         icon: path.startsWith(icons),
         usedBy: (usedBy.get(path) ?? []).sort((x, y) => x.title.localeCompare(y.title)),
+        ...pendingOf(path),
       }));
     const uploaded = s.drafts
       .list()
@@ -100,6 +118,96 @@ export function imageRoutes(app: RouteApp, s: Services): void {
       throw new ApiError("invalid", "The file needs an image extension, such as .png or .jpg.");
     }
     return saveImage(s, wanted, content);
+  });
+
+  /**
+   * Deletes an image. One uploaded and never published is simply gone; a published one, even
+   * under 99 Appendices, gets a delete draft and goes when the change is published. Embeds of it
+   * are left as written, and show as missing.
+   */
+  app.delete("/api/images", async (request) => {
+    const { path } = ReplaceImageQuery.parse(request.query);
+    if (!isImage(path) || isExcluded(path)) {
+      throw new ApiError("not_found", `There is no image at "${path}".`);
+    }
+    const draft = s.drafts.byPath(path);
+    if (!s.index.hasFile(path)) {
+      if (!draft?.binary || draft.kind !== "create") {
+        throw new ApiError("not_found", `There is no image at "${path}".`);
+      }
+      await s.drafts.discard(draft.id);
+      s.status.drafts(s.drafts.count(), 0);
+      return { gone: "now" as const };
+    }
+    if (draft?.kind === "delete") return { gone: "on_publish" as const, id: draft.id };
+    if (draft) await s.drafts.discard(draft.id);
+    const record = await s.drafts.saveFrom({
+      id: makeId(randomBytes),
+      path,
+      kind: "delete",
+      // As a map is deleted: no bytes, so Publish removes the file rather than writing one.
+      content: "",
+      baseBlob: (await s.git.blobHash(path)) ?? "",
+      lineEnding: "lf",
+    });
+    s.status.drafts(s.drafts.count(), 0);
+    return { gone: "on_publish" as const, id: record.id };
+  });
+
+  /**
+   * Renames an image in its folder. One never published is kept again under the new name; a
+   * published one, even under 99 Appendices, gets a rename that rewrites the entries' embeds of it
+   * when published, as any rename does.
+   */
+  app.post("/api/images/rename", async (request) => {
+    const { path, name: asked } = RenameImageRequest.parse(request.body);
+    if (!isImage(path) || isExcluded(path)) {
+      throw new ApiError("not_found", `There is no image at "${path}".`);
+    }
+    let name = cleanImageName(asked);
+    if (!name) throw new ApiError("invalid", "Give the image a name.");
+    const old = extension(path);
+    if (extension(name) !== old) {
+      if (isImage(name)) {
+        throw new ApiError(
+          "invalid",
+          `Keep the ending .${old}: a rename cannot change the kind of image.`,
+        );
+      }
+      name = `${name}.${old}`;
+    }
+    const folder = folderOf(path);
+    const to = folder ? `${folder}/${name}` : name;
+    if (to === path) return { path, to, id: null };
+    // Names are unique across the whole vault, ignoring case, so an embed needs no folder.
+    const others = [...s.index.files, ...s.drafts.list().map((d) => d.path)].filter(
+      (p) => p !== path,
+    );
+    if (nextFreeName(name, others) !== name) {
+      throw new ApiError("invalid", `An image called "${name}" exists already. Pick another name.`);
+    }
+
+    const draft = s.drafts.byPath(path);
+    if (!s.index.hasFile(path)) {
+      if (!draft?.binary || draft.kind !== "create") {
+        throw new ApiError("not_found", `There is no image at "${path}".`);
+      }
+      const bytes = await s.drafts.bytes(draft.id);
+      await s.drafts.saveBinary(makeId(randomBytes), to, bytes);
+      await s.drafts.discard(draft.id);
+      s.status.drafts(s.drafts.count(), 0);
+      return { path, to, id: null };
+    }
+    if (draft?.kind === "delete") {
+      throw new ApiError("not_allowed", "This image is to be deleted. Undo that first.");
+    }
+    const earlier = s.drafts.listRenames().find((r) => r.from === path);
+    const intent = { id: makeId(randomBytes), from: path, to, createdAt: new Date().toISOString() };
+    await s.publisher.previewRename(intent, earlier?.id);
+    if (earlier) await s.drafts.removeRename(earlier.id);
+    await s.drafts.addRename(intent);
+    s.status.drafts(s.drafts.count(), 0);
+    return { path, to, id: intent.id };
   });
 
   /**
