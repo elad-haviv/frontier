@@ -319,7 +319,10 @@ export function useMapDraw(
       ].join("|");
       setSelectedName(selected ? (written.current.states.get(selected) ?? null) : null);
     };
+    // A press before the next frame reads the features as they are now, not as last drawn.
+    m.pending = () => drawFeatures(false);
     const handle = requestAnimationFrame(() => {
+      m.pending = null;
       r.draw(space, view, under, size.width, size.height, coarse.current);
       // On a flat map or a globe laid flat, the last full drawing slides and scales with the view.
       if (moving && m.stillView && slide(canvas, m.stillView, view)) {
