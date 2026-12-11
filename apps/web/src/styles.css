@@ -4957,10 +4957,20 @@ button[data-offline] {
     flex: 0 1 auto;
     font-size: 1rem;
   }
-  /* What sat at the map's top comes down below the floating bar. */
-  .map-page.is-focus .map-frame > .map-hint,
+  /* A tool's options at the map's top sit level with the floating bar when the room beside it
+     is wide enough (useFocusTopRow in map/focusMode.ts), and come down below it when not. */
+  .map-page.is-focus .map-frame > .map-hint:not(.map-said),
+  .map-page.is-focus .map-frame > .turn-bar,
   .map-page.is-focus:has(> .map-rail) .map-frame > .find-bar {
-    top: 3.9rem;
+    top: 4.25rem;
+  }
+  .map-page.is-focus[data-focus-top="level"]
+    .map-frame
+    > :is(.map-hint:not(.map-said), .turn-bar, .find-bar) {
+    top: 0.6rem;
+  }
+  .map-page.is-focus[data-focus-top="level"] .map-frame > :is(.map-hint:not(.map-said), .turn-bar) {
+    transform: translateX(calc(-50% + var(--focus-shift, 0px)));
   }
 }
 

@@ -120,7 +120,7 @@ import { StylesPanel } from "../components/map/StylesPanel.tsx";
 import { TimeBar } from "../components/MapTime.tsx";
 import { TurnPanel } from "../components/MapTurn.tsx";
 import { foldSidebar, openKeySheet, useRefresh } from "../components/Shell.tsx";
-import { useFocusMode } from "../map/focusMode.ts";
+import { useFocusMode, useFocusTopRow } from "../map/focusMode.ts";
 import { usePageTitle, usePanel, useRightBar, useSheetFloor } from "../components/shell/panels.tsx";
 import { Tip } from "../components/ui/Tip.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
@@ -318,6 +318,7 @@ export function MapPage() {
   const [zoneBiome, setZoneBiome] = useZoneBiome();
   const phone = usePhone();
   const focusMode = useFocusMode(phone);
+  const focusTopRow = useFocusTopRow(focusMode.on);
   // The terrain in use drawn as relief: a view, remembered on this device.
   const [relief, setRelief] = useReliefSetting();
   // The names of paths and zones written on the map: a view, remembered on this device.
@@ -2084,7 +2085,7 @@ export function MapPage() {
   }
 
   return (
-    <div className={`map-page${focusMode.on ? " is-focus" : ""}`}>
+    <div className={`map-page${focusMode.on ? " is-focus" : ""}`} ref={focusTopRow}>
       <MapBar
         focusMode={phone ? null : focusMode.on}
         onFocusMode={focusMode.toggle}

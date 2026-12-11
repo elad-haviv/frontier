@@ -125,10 +125,10 @@
 }
 
 /* Focus mode (stage 50): the panels float over the page's right side, under the map's floating
-   bar, instead of taking room from the map. */
+   bar, with a little room between them, instead of taking room from the map. */
 .shell-right.is-floating {
   position: absolute;
-  top: 3.8rem;
+  top: 4.25rem;
   right: 0.6rem;
   bottom: 0.6rem;
   z-index: 6;

@@ -147,9 +147,6 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-.map-page.is-focus .turn-bar {
-  top: 3.9rem;
-}
 @media (max-width: 47.99rem) {
   .turn-bar {
     right: 0.5rem;
