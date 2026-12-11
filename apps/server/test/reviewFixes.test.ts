@@ -96,6 +96,18 @@ describe("openness is declared by the route, not read from the address", () => {
         "POST /api/login",
         "POST /api/passkeys/login/options",
         "POST /api/passkeys/login/verify",
+        // Stage 62: AI apps. Discovery and the OAuth endpoints an app calls before it has a
+        // token; /mcp checks the app's own bearer token (aiApps.test.ts asks it for its 401).
+        "GET /.well-known/oauth-authorization-server",
+        "GET /.well-known/oauth-protected-resource",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /api/oauth/authorize",
+        "POST /api/oauth/register",
+        "POST /api/oauth/revoke",
+        "POST /api/oauth/token",
+        "GET /mcp",
+        "POST /mcp",
+        "DELETE /mcp",
       ].sort(),
     );
     // What is not under /api is the web app's files: nothing else.
