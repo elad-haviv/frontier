@@ -119,7 +119,7 @@ still at 6 to 12 fps, so the rest of the plan is needed too.
 *Expected after A + B: medium smooth (50–60 fps) in every view, heavy 30+ fps zoomed out and
 smooth zoomed in.*
 
-### Part C: not now: WebGL for features
+### Part C: WebGL for features (proposed as "not now"; built after Elad chose it)
 
 Drawing shapes with the GPU (fills cut into triangles, lines as strips, markers instanced) has the
 highest ceiling, but it would rewrite the whole 1,000-line overlay: patterns, soft edges, dashes,
@@ -190,3 +190,92 @@ short, so their numbers move by ±30% from run to run):
 Zooming: medium globe 237 → 48 ms, heavy globe 844 → 160 ms. Hover on heavy, globe laid flat:
 5 → 45 fps. After A, 35–57% of a medium frame is the browser filling and stroking pixels, and on
 a globe most of the rest is projecting each point: both are what Part B cuts.
+
+### Part B (PR for stage 59 B)
+
+- **Levels of detail** (`lod.ts` in `@frontier/geo`): every path and zone outline is drawn
+  simplified to half a screen pixel (`detailOf`, Douglas–Peucker in map units), made once per zoom
+  band (powers of two) and kept with the outline. `unitsPerPixel` gives a pixel's size in map
+  units for each view; projections divide it by 3 (Mercator by 12), as they stretch away from
+  their middle. Picked shapes, shapes in a group and shapes whose points are being edited are
+  always drawn whole.
+- **Off the screen** (`onScreenTest`): a flat map tests each outline's box; a globe, and a globe
+  laid flat, test a cap round the outline against the part of the ball in view, so the far side
+  and everything beyond a close view are skipped. Projections draw everything. Markers were
+  already skipped off screen.
+- **While the view moves** (decision 2): any change of the view alone counts as moving. The
+  features are drawn on a canvas of their own (`.map-features`, under `.map-top`, which only takes
+  the presses). On a flat map and a globe laid flat that canvas is slid and scaled by CSS as a
+  picture, with nothing redrawn; on a ball or a projection the shapes are drawn at 2 px detail and
+  the names of paths and zones wait. 150 ms after the view last changed, everything is drawn in
+  full. A press that reads where the features are (`shapes.current`) draws in full first, so it
+  never hits a shape where it used to be.
+- Path and zone names gather each feature's screen lines once instead of searching every shape
+  for every feature (that was quadratic in the map's size).
+
+Time per frame while panning (on flat maps and globes laid flat this is the slide; the full
+drawing once the view rests costs about what "After A" says, once):
+
+| World / view          | Before | After A | After B | fps after B |
+| --------------------- | ------ | ------- | ------- | ----------- |
+| Medium, flat map      | 251 ms | 81 ms   | 20 ms   | 51          |
+| Medium, globe         | 365 ms | 80 ms   | 27 ms   | 37          |
+| Medium, globe flat    | 565 ms | 118 ms  | 21 ms   | 49          |
+| Medium, projection    | 483 ms | 137 ms  | 70 ms   | 14          |
+| Heavy, flat map       | 1.1 s  | 253 ms  | 23 ms   | 43          |
+| Heavy, globe          | 1.2 s  | 350 ms  | 65 ms   | 15          |
+| Heavy, globe (close)  |        |         | 24 ms   | 41          |
+| Heavy, globe flat     | 3.2 s  | 491 ms  | 27 ms   | 37          |
+| Heavy, projection     | 1.9 s  | 423 ms  | 240 ms  | 4           |
+
+After B, more than half of what is left on a globe or a projection is the browser filling and
+stroking (on this machine, in software). Projections are the slowest: the whole world is in
+view, nothing can be skipped, and the picture can't slide. Part C (WebGL) is aimed there.
+
+Not done in B: keeping unpicked shapes as a picture while one is edited (step 10), and keeping
+the projection's image mesh between frames (step 6). Both move to Part C, where shapes and
+images are drawn by the same GPU pipeline.
+
+### Part C (PR for stage 59 C)
+
+Elad chose to build WebGL after A and B (2026-12-11). The speed test page
+(`/home/claude/glproto/bench.html`, published as the artifact "Map drawing speed test") on his
+computer (AMD Radeon, Direct3D 11 through ANGLE) drew the heavy world in 3 ms with WebGL against
+75 ms on a canvas, and the medium world in 2.8 ms against 8.6 ms.
+
+Rather than rewrite the overlay, WebGL takes over only the bulk of the work: **plain zones and
+paths** (`glFeatures.ts`).
+
+- The overlay still decides what is drawn, in what order, and where each feature lands for a tap.
+  A zone of one ring with no pattern, soft edge, dashes or undated perforation, that is not
+  picked and not faded by time, and a path with no dashes, stretches or river end, that is not
+  picked and not faded, are handed to the WebGL layer as triangles with their colours. Everything
+  else is drawn on the canvas as before.
+- **Order is kept**: the triangles gathered so far are drawn in one call on a WebGL canvas of
+  their own and laid onto the features' canvas (`drawImage`) just before anything the canvas
+  draws itself: an image between zones, a patterned or picked zone, a path with stretches, the
+  markers. A map of plain shapes is one draw call and one lay.
+- **Fills** are cut into triangles by earcut. On a flat map the triangles are kept with the
+  outline at each level of detail (moving and scaling changes no triangle); on a ball they are
+  kept too, made on the plane touching the globe at the zone's middle, and used while the zone
+  lies wholly on the side in view; a zone across the edge is clipped by d3 and cut afresh (or left
+  to the canvas when d3 gives a piece within another). A globe laid flat keeps its pieces and
+  triangles for as long as its middle longitude stays; a projection cuts its pieces afresh.
+- **Lines** are strips mitred at the joins (mitres kept short at sharp turns), with round caps;
+  paths get their paper casing, then their colour, as on the canvas. Joins are mitred, not round:
+  at the widths used the two can't be told apart.
+- **Where WebGL is not used**: no WebGL 2, a lost context, or WebGL drawn in software (SwiftShader,
+  llvmpipe: there it is slower than the canvas). `localStorage["frontier.glMap"]` set to `"off"`
+  or `"on"` overrides, to compare on one machine. The browser tests run in software, so they draw
+  on the canvas; the map specs were also run here with WebGL forced on (33 passed), and the
+  pictures of every view of the medium world match the canvas's to 0.1% of pixels (antialiasing).
+
+Time per frame can't be measured in this container: it has no graphics card, so WebGL is drawn
+in software, and waiting for it (`drawImage`) is half of each frame. The JavaScript the layer
+adds (strips, triangles, packing) is about 2% of a heavy globe's frame. On a real graphics card
+the GPU's share is what the speed test measured: a few milliseconds.
+
+Not done: markers and names stay on the canvas (they are few, and names are text); the
+projection's image mesh (step 6) and a kept picture of unpicked shapes while one is edited
+(step 10) were left out: with shapes on the GPU they matter less. Worth doing only if a real map
+still feels slow.

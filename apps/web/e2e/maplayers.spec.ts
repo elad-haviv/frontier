@@ -9,7 +9,10 @@ import { drawn, rightPanel, proj } from "./helpers.ts";
 const IMAGE = "99 Appendices/Images/map one.png";
 
 type Layer = { id: string; name: string; parent?: string; locked?: boolean };
-type Stored = { layers: Layer[]; features: { id: string; layer: string }[] };
+type Stored = {
+  layers: Layer[];
+  features: { id: string; layer: string; label: string | null; locked?: boolean }[];
+};
 
 /**
  * Makes a flat map through the API with a marker "Beacon" in the middle of it, in a sublayer
@@ -263,5 +266,66 @@ test("hiding a layer hides its sublayers and their features", async ({ page }, i
   await drawn(page);
   await page.mouse.click(centre.x, centre.y);
   await expect(featureTab(page)).toHaveCount(1);
+  await cleanUp(page, id);
+});
+
+test("a feature's row locks, renames, hides and deletes it, and offers the map's menu (stage 60)", async ({
+  page,
+}, info) => {
+  const id = await openMap(page, `Rows ${info.project.name}`);
+  const phone = info.project.name === "phone";
+  const panel = await rightPanel(page, "Layers");
+
+  // Chosen in the list, the map centres it; off it, nothing is chosen.
+  await row(panel, "Beacon").click();
+  await expect(featureTab(page)).toHaveCount(1);
+  const centre = await middle(page);
+  await page.mouse.click(centre.x - 120, centre.y - 90);
+  await expect(featureTab(page)).toHaveCount(0);
+
+  // Locked from its row, a click on the map passes through it.
+  const again = await rightPanel(page, "Layers");
+  await row(again, "Beacon").hover();
+  await again.getByRole("button", { name: "Lock Beacon", exact: true }).click();
+  await expect.poll(async () => (await stored(page)).features[0]!.locked).toBe(true);
+  await expect(row(again, "Beacon")).toHaveClass(/is-locked/);
+  await page.mouse.click(centre.x, centre.y);
+  await page.waitForTimeout(300);
+  await expect(featureTab(page)).toHaveCount(0);
+
+  // Ctrl/⌘+L on the row unlocks it.
+  const list = await rightPanel(page, "Layers");
+  await row(list, "Beacon").focus();
+  await page.keyboard.press("ControlOrMeta+l");
+  await expect.poll(async () => (await stored(page)).features[0]!.locked).toBeUndefined();
+
+  // Its "⋯" menu is the map's right-click menu, with Rename.
+  await row(list, "Beacon").hover();
+  await list.getByRole("button", { name: "More for Beacon" }).click();
+  for (const item of ["Edit in the side bar", "Duplicate", "Bring forward", "Lock", "Delete"]) {
+    // Its words, then perhaps its keys.
+    await expect(page.getByRole("menuitem", { name: new RegExp(`^${item}( |$)`) })).toBeVisible();
+  }
+  await page.getByRole("menuitem", { name: /^Rename/ }).click();
+  const name = list.getByRole("textbox", { name: "Feature name" });
+  await expect(name).toBeFocused();
+  await name.fill("Lighthouse");
+  await name.press("Enter");
+  await expect.poll(async () => (await stored(page)).features[0]!.label).toBe("Lighthouse");
+
+  // H hides it from the row.
+  await row(list, "Lighthouse").focus();
+  await page.keyboard.press("h");
+  await expect(list.getByRole("button", { name: "Show Lighthouse" })).toBeVisible();
+
+  // Delete: a button on the row with a mouse, in the menu on a phone.
+  await row(list, "Lighthouse").hover();
+  if (phone) {
+    await list.getByRole("button", { name: "More for Lighthouse" }).click();
+    await page.getByRole("menuitem", { name: /^Delete( |$)/ }).click();
+  } else {
+    await list.getByRole("button", { name: "Delete Lighthouse", exact: true }).click();
+  }
+  await expect.poll(async () => (await stored(page)).features.length).toBe(0);
   await cleanUp(page, id);
 });

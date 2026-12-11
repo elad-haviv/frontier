@@ -178,15 +178,15 @@ input.lt-swatch::-moz-color-swatch {
 }
 
 /* With a mouse, the less used buttons show on the row under it, or with the focus in it, so the
-   names have room; the eye and an engaged lock always show. */
+   names have room; the eye and an engaged lock always show, on every kind of row (stage 60). */
 @media (hover: hover) and (pointer: fine) {
   .lt-row:not(:hover):not(:focus-within) .lt-grip {
     visibility: hidden;
   }
   .lt-row:not(:hover):not(:focus-within):not(:has([aria-expanded="true"])) .lt-extra,
   .lt-row:not(:hover):not(:focus-within):not(:has([aria-expanded="true"])) .lt-menu,
-  .lt-row:not(:hover):not(:focus-within) .lt-lock:not(.is-on):not(.is-within),
-  .lt-feature:not(:hover):not(:focus-within) .lt-eye:not(.is-on) {
+  .lt-row:not(:hover):not(:focus-within):not(:has([aria-expanded="true"]))
+    .lt-lock:not(.is-on):not(.is-within) {
     display: none;
   }
   .layer-tree .lt-row .ui-icon-button.plain {

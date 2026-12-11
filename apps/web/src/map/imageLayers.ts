@@ -4,7 +4,7 @@
  * labels are drawn after every zone, so they stay above every image and can always be reached.
  */
 import { type Position, imageUV, type Space } from "@frontier/geo";
-import { layerTree, type MapFile, type MapImage } from "@frontier/schema";
+import { imageLocked, layerTree, type MapFile, type MapImage } from "@frontier/schema";
 
 /** Each layer's place in the order of drawing. An image in no layer comes before them all. */
 export function layerOrder(map: MapFile): Map<string, number> {
@@ -79,7 +79,7 @@ export function imageAt(
   const drawn = drawnImages(map, shown, hidden);
   for (let i = drawn.length - 1; i >= 0; i--) {
     const { image } = drawn[i]!;
-    if (coversWhole(space, image) || (image.layer != null && locked.has(image.layer))) continue;
+    if (coversWhole(space, image) || imageLocked(image, locked)) continue;
     const [u, v] = imageUV(space.kind, image, at);
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return image;
   }

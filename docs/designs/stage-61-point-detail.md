@@ -131,6 +131,6 @@ already draws far-away shapes thinner without changing the file).
 - In points, the picked stretch (first to last picked point of each ring, two or more picked)
   stays picked at its new points while the slider moves.
 - Seed: any text; the ↻ button (tooltip "Again") puts in a new word-and-number seed.
-- Not yet: the "Detail…" item in the feature menus waits for stage 60 (PR 44), which adds the
-  `detail` hook to the shared menu; it will focus `#shape-detail-slider`. A shape locked by
-  itself (stage 60) gets no Shape section, as a locked layer already does.
+- The "Detail…" item in the feature menus (stage 60's shared list: right-click and the Layers
+  row ⋯) picks the path or zone, opens its panel and puts the focus on `#shape-detail-slider`.
+  It is left out for a feature that is locked (by itself, its group or its layer).

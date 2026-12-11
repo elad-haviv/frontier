@@ -4,7 +4,7 @@
  */
 import { makeView, type Position, type ViewState } from "@frontier/geo";
 import { type MapFeature, type MapFile, type MapStyle, planarSpace } from "@frontier/schema";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { imageUrl, mapImageUrl } from "../api.ts";
 import type { PointerKind } from "./gesture.ts";
 import type { NameState } from "./featureNames.ts";
@@ -16,6 +16,7 @@ import { shadeOf } from "./findPaths/client.ts";
 import { heatCanvas, heatGrid, heatKey, onHeat } from "./heatStore.ts";
 import { terrainExtent } from "./findPaths/page.ts";
 import type { Tool } from "./tools.ts";
+import { type GlLayer, makeGlLayer } from "./glFeatures.ts";
 import type { MarkerSets, Names } from "./useMapFile.ts";
 
 export function useMapDraw(
@@ -62,13 +63,20 @@ export function useMapDraw(
   const [selectedName, setSelectedName] = useState<NameState | null>(null);
   const glCanvas = useRef<HTMLCanvasElement>(null);
   const topCanvas = useRef<HTMLCanvasElement>(null);
+  /**
+   * The canvas the features are drawn on, under the top one, which takes the presses (stage 59):
+   * while the view moves it is slid and scaled as a picture, and drawn again once it rests.
+   */
+  const featureCanvas = useRef<HTMLCanvasElement>(null);
   /** The canvas above the features, for what follows the pointer: the hover halo. */
   const liveCanvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<MapRenderer | null>(null);
   /** Draws the images that lie between zones, one at a time, to be copied in (stage 48). */
   const between = useRef<MapRenderer | null>(null);
   /** Where each feature landed on the screen at the last draw. */
-  const shapes = useRef<DrawnShape[]>([]);
+  const drawnShapes = useRef<DrawnShape[]>([]);
+  /** WebGL for the plain zones and paths, where it helps (stage 59, part C); made at the first draw. */
+  const glLayer = useRef<GlLayer | null | undefined>(undefined);
   /** While a finger pans, the images are drawn at a lower resolution. */
   const coarse = useRef(false);
   const icons = useRef(new Map<string, HTMLImageElement>());
@@ -98,6 +106,37 @@ export function useMapDraw(
     [sets],
   );
 
+  /**
+   * While the view moves (stage 59): what else the last drawing was made from, the view of the last
+   * full drawing, and the timer for the full drawing once it rests.
+   */
+  const motion = useRef<{
+    others: unknown[] | null;
+    stillView: ViewState | null;
+    rest: number | null;
+    /** Draws the features in full, while what is on screen is a moment old. */
+    pending: (() => void) | null;
+  }>({ others: null, stillView: null, rest: null, pending: null });
+  /**
+   * Where each feature landed on the screen at the last full drawing. Read while the view is
+   * moving, it is drawn in full first, so a press finds what is under it now.
+   */
+  const shapes = useMemo(
+    () => ({
+      get current(): DrawnShape[] {
+        const pending = motion.current.pending;
+        if (pending) {
+          motion.current.pending = null;
+          pending();
+        }
+        return drawnShapes.current;
+      },
+      set current(next: DrawnShape[]) {
+        drawnShapes.current = next;
+      },
+    }),
+    [],
+  );
   const [glError, setGlError] = useState<string | null>(null);
   const [redraw, setRedraw] = useState(0);
   // A heat map's grid arrived or was painted on: drawn again (stage 57).
@@ -141,6 +180,7 @@ export function useMapDraw(
   const landNow = land && land.key === landKey ? land.land : null;
   useEffect(() => {
     if (!map || !view || size.width === 0 || !glCanvas.current || !topCanvas.current) return;
+    if (!featureCanvas.current) return;
     if (!renderer.current) {
       try {
         renderer.current = new MapRenderer(glCanvas.current, () => setRedraw((n) => n + 1));
@@ -177,8 +217,47 @@ export function useMapDraw(
     if (b) for (const { image } of mid) load(b, image);
     // How many images are drawn, for the browser tests, which cannot read the canvas.
     glCanvas.current.dataset["between"] = String(mid.length);
-    const handle = requestAnimationFrame(() => {
-      r.draw(space, view, under, size.width, size.height, coarse.current);
+    // Only the view changed: it is moving under a finger, a drag, the wheel or a key. The features
+    // then slide as a picture, or are drawn rough, and are drawn in full once the view has rested
+    // for a moment (decision 2). Even the first step of a move is cheap, so a slow full drawing
+    // never makes the next step wait on another.
+    const others = [
+      map,
+      shownMap,
+      presence,
+      size,
+      hidden,
+      shownImages,
+      selected,
+      vertex,
+      sketch,
+      tool,
+      editing,
+      curve,
+      pressKind,
+      styles,
+      groups,
+      input.points,
+      biomes,
+      namesOn,
+      redraw,
+      iconsLoaded,
+      titleOf,
+      iconFor,
+      landNow,
+    ];
+    const m = motion.current;
+    const onlyView = m.others !== null && others.every((o, i) => o === m.others![i]);
+    const moving = onlyView;
+    m.others = others;
+    if (m.rest !== null) window.clearTimeout(m.rest);
+    m.rest = moving ? window.setTimeout(() => setRedraw((n) => n + 1), MOVING_FOR) : null;
+    const canvas = featureCanvas.current;
+    /** Draws the features: coarser and without names while `rough` (the view is moving). */
+    const drawFeatures = (rough: boolean) => {
+      // Until a full drawing, the places the features were last drawn at are a moment old: a press
+      // that reads them draws in full first (`shapes` below).
+      m.pending = rough ? () => drawFeatures(false) : null;
       const drawnView = makeView(view, size.width, size.height);
       const images = b
         ? mid.map(({ image, order }) => ({
@@ -197,13 +276,15 @@ export function useMapDraw(
             },
           }))
         : [];
-      const canvas = topCanvas.current!;
       const ratio = window.devicePixelRatio || 1;
-      if (canvas.width !== Math.round(size.width * ratio))
-        canvas.width = Math.round(size.width * ratio);
-      if (canvas.height !== Math.round(size.height * ratio))
-        canvas.height = Math.round(size.height * ratio);
-      shapes.current = drawOverlay(canvas.getContext("2d")!, {
+      // The top canvas only takes the presses, but is sized as the features' (the browser tests
+      // read its size to know the map is drawn at the size it is laid out at).
+      for (const c of [canvas, topCanvas.current!]) {
+        if (c.width !== Math.round(size.width * ratio)) c.width = Math.round(size.width * ratio);
+        if (c.height !== Math.round(size.height * ratio))
+          c.height = Math.round(size.height * ratio);
+      }
+      drawnShapes.current = drawOverlay(canvas.getContext("2d")!, {
         map: shownMap ?? map,
         presence,
         styles,
@@ -229,12 +310,30 @@ export function useMapDraw(
         biomes,
         pathNames: { on: namesOn, report: written.current },
         images,
+        moving: rough,
+        gl: glLayer.current === undefined ? (glLayer.current = makeGlLayer()) : glLayer.current,
       });
+      // Drawn where it stands: no longer slid (stage 59), and the view it was drawn at kept, to
+      // slide from while the view next moves.
+      canvas.style.transform = "";
+      m.stillView = rough ? null : view;
       // The names written, for the browser tests, which cannot read the canvas.
-      canvas.dataset["names"] = [
+      topCanvas.current!.dataset["names"] = [
         ...new Set(written.current.placed.map((n) => n.letters.map((l) => l.ch).join(""))),
       ].join("|");
       setSelectedName(selected ? (written.current.states.get(selected) ?? null) : null);
+    };
+    // A press before the next frame reads the features as they are now, not as last drawn.
+    m.pending = () => drawFeatures(false);
+    const handle = requestAnimationFrame(() => {
+      m.pending = null;
+      r.draw(space, view, under, size.width, size.height, coarse.current);
+      // On a flat map or a globe laid flat, the last full drawing slides and scales with the view.
+      if (moving && m.stillView && slide(canvas, m.stillView, view)) {
+        m.pending = () => drawFeatures(false);
+        return;
+      }
+      drawFeatures(moving);
     });
     return () => cancelAnimationFrame(handle);
   }, [
@@ -267,6 +366,7 @@ export function useMapDraw(
   return {
     glCanvas,
     topCanvas,
+    featureCanvas,
     liveCanvas,
     shapes,
     coarse,
@@ -293,4 +393,29 @@ export function useMapDraw(
     /** Draws again, as after a pan with a finger, at the full resolution. */
     redrawNow: () => setRedraw((n) => n + 1),
   };
+}
+
+/** How long the view rests before the features are drawn in full again, in milliseconds. */
+const MOVING_FOR = 150;
+
+/**
+ * Slides and scales the features' canvas, drawn at `from`, to where they stand at `to`, as a
+ * picture, on a flat map or a globe laid flat (stage 59). Nothing is copied: the browser moves
+ * the canvas. False where a view cannot be slid so: a globe or a projection turns.
+ */
+function slide(canvas: HTMLCanvasElement, from: ViewState, to: ViewState): boolean {
+  let dx: number;
+  let dy: number;
+  if (from.kind === "flat" && to.kind === "flat") {
+    dx = (from.x - to.x) * to.k;
+    dy = (from.y - to.y) * to.k;
+  } else if (from.kind === "plate" && to.kind === "plate") {
+    // A globe laid flat repeats every 360°: the nearer way round.
+    const turn = ((((from.lon - to.lon + 180) % 360) + 360) % 360) - 180;
+    dx = turn * to.k;
+    dy = (to.lat - from.lat) * to.k;
+  } else return false;
+  // About the middle of the canvas, as its transform-origin is: s' = (s - c) * scale + d + c.
+  canvas.style.transform = `translate(${dx}px, ${dy}px) scale(${to.k / from.k})`;
+  return true;
 }

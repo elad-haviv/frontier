@@ -2224,6 +2224,12 @@ input.map-title {
   width: 100%;
   height: 100%;
 }
+/* The features (stage 59): slid as a picture while the view moves, under the canvas that takes
+   the presses. */
+.map-features {
+  pointer-events: none;
+  will-change: transform;
+}
 .map-top {
   touch-action: none;
   cursor: grab;

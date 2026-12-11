@@ -8,7 +8,7 @@
 import { LABEL_LOOK, type MapFeature, type MapFile, orderFeature } from "@frontier/schema";
 import { featureIds, groupById, membersOf, moveGroupTo, pickOf, tidyGroups } from "./groups.ts";
 
-/** What can be picked on the map: features neither hidden nor in a locked layer or group. */
+/** What can be picked on the map: features neither hidden, locked, nor in a locked layer or group. */
 export function pickableFeatures(
   map: MapFile,
   hidden: ReadonlySet<string>,
@@ -21,6 +21,7 @@ export function pickableFeatures(
         (f) =>
           !hidden.has(f.id) &&
           !hidden.has(f.layer) &&
+          f.locked !== true &&
           !lockedLayers.has(f.layer) &&
           !(f.group != null && (lockedGroups.has(f.group) || hidden.has(f.group))),
       )

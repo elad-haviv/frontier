@@ -81,11 +81,15 @@ test("Detail takes points away, adds rough ones, and works on a picked stretch",
   await expect(page).toHaveURL(/v=/);
   await page.waitForTimeout(300);
 
-  // Pick the zone on its rim's inside.
+  // Detail… in the zone's right-click menu picks it and puts the focus on the slider.
   const box = (await page.locator(".map-top").boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10);
+  await page.mouse.click(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10, {
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Detail…" }).click();
   const slider = page.locator("#shape-detail-slider");
   await expect(slider).toBeVisible();
+  await expect(slider).toBeFocused();
   const detail = page.getByRole("group", { name: "Detail" });
   await expect(detail.getByRole("spinbutton", { name: "Points" })).toHaveValue("60");
 

@@ -40,6 +40,7 @@ import {
   type MapTerrain,
   type MapTerrainHint,
   featuresStart,
+  featureLocked,
   lockedWithin,
   orderFeature,
   planarSpace,
@@ -108,6 +109,7 @@ import { DetailGhost } from "../components/map/DetailGhost.tsx";
 import { ShapeFrame } from "../components/map/ShapeFrame.tsx";
 import {
   PointsOptions,
+  DETAIL_SLIDER_ID,
   PointsStrip,
   ShapeSection,
   TurnFlipButtons,
@@ -215,6 +217,13 @@ const SuggestBiomes = lazy(() => import("../components/map/SuggestBiomes.tsx"));
 
 /** Kept on the device once the line about the tools is closed (stage 49). */
 const TOOLS_TOLD = "frontier.mapToolsTold";
+
+/** The set with the id added, or taken out when it was there. */
+const toggled = (set: ReadonlySet<string>, id: string) => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
 
 export function MapPage() {
   const dialogs = useDialogs();
@@ -339,8 +348,13 @@ export function MapPage() {
     return new Set([...hiddenWithin(layers, hidden), ...hiddenMembers(map, hidden)]);
   }, [layers, hidden, map]);
   const locked = useMemo(() => (layers ? lockedWithin(layers) : new Set<string>()), [layers]);
-  /** The selected feature is in a locked layer: it is shown, but cannot be changed on the map. */
-  const selectedLocked = !!map?.features.some((f) => f.id === selected && locked.has(f.layer));
+  /**
+   * The selected feature is locked, or in a locked layer: it is shown, but cannot be changed on
+   * the map.
+   */
+  const selectedLocked = !!map?.features.some(
+    (f) => f.id === selected && (locked.has(f.layer) || f.locked === true),
+  );
   const shown = useShownAt(map, time, { selected, editing, hidden: hiddenNow });
   const { onScreen } = shown;
   // The library's path and zone styles, shared by every open map.
@@ -615,7 +629,7 @@ export function MapPage() {
     if (selected) return [selected];
     const drawn = new Set(draw.shapes.current.map((s) => s.id));
     return (file.mapRef.current?.features ?? [])
-      .filter((f) => f.kind === "zone" && drawn.has(f.id) && !locked.has(f.layer))
+      .filter((f) => f.kind === "zone" && drawn.has(f.id) && !featureLocked(map!, f, locked))
       .map((f) => f.id);
   };
   /** Cuts the zones along the line drawn, and goes back to Select. */
@@ -690,7 +704,7 @@ export function MapPage() {
     const now = file.mapRef.current;
     if (now && groups.several.length > 0) return groups.deletePicked();
     if (!now || !selected) return;
-    if (selectedLocked) return say("It is in a locked layer.");
+    if (selectedLocked) return say("It is locked.");
     // A group goes with its members, one step to undo.
     if (groupById(now, selected)) return groups.deletePicked([selected]);
     if (vertex !== null && shown.onScreen) {
@@ -1487,95 +1501,110 @@ export function MapPage() {
         }
       : null;
 
-  // The right-click menu, for what was under the pointer.
-  const menuFeature =
-    menuAt && menuAt.target.kind !== "nothing"
-      ? (map.features.find((f) => f.id === (menuAt.target as { feature: string }).feature) ?? null)
-      : null;
-  const menuDrawn = menuFeature && shown.resolved.find((r) => r.feature.id === menuFeature.id);
-  const menu: MapMenu | null = menuAt
-    ? {
-        target: menuAt.target,
-        editing,
-        feature: menuFeature,
-        map,
-        entryPath: menuFeature?.entry ? (file.names[menuFeature.entry]?.path ?? null) : null,
-        childFound: menuFeature?.child ? menuFeature.child in file.children : false,
-        removeReason: menuDrawn ? removeReason(menuDrawn.feature) : null,
-        canMove: {
-          forward:
-            !!menuFeature && reorderFeature(map.features, menuFeature.id, 1) !== map.features,
-          back: !!menuFeature && reorderFeature(map.features, menuFeature.id, -1) !== map.features,
-        },
-        canExplore: found.ready && canWrite,
-        openEntry: (path) => navigate(entryUrl(path)),
-        openChild: (f) =>
-          f.child && navigate(mapUrl(f.child) + (time.carry ? `?${time.carry}` : "")),
-        copyPlace: (f) => copyPlace(f.id),
-        editFeature: (f) => startEditing(f.id),
-        copyView,
-        explore: () => {
-          if (!menuAt.at || !canWrite) return;
-          if (!discovery.exploring) toggleExploring();
-          explore.chooseHere(menuAt.at);
-          openExplore(menuAt.at);
-        },
-        showInBar: (f) => {
-          chooseTool("select");
-          setSelected(f.id);
-          bar.show("feature");
-        },
-        moveToLayer: (f, layer) => change(withFeature(map, orderFeature({ ...f, layer }))),
-        reorder: (f, by) => change({ ...map, features: reorderFeature(map.features, f.id, by) }),
-        remove: (f) => {
-          change(takeOut(deleteFeature(map, f.id), []));
-          if (selected === f.id) setSelected(null);
-        },
-        insertPoint: (f, segment, at) => {
-          const drawn = shown.resolved.find((r) => r.feature.id === f.id);
-          const done = drawn ? insertPoint(map, drawn, segment, at) : null;
-          if (!done) return;
+  /**
+   * The right-click menu for what was under the pointer at a place; from a row of the Layers tab
+   * (stage 60), for a feature with no place. The zone tools are offered there only on a feature
+   * that is picked, as they act on what is picked.
+   */
+  const menuFor = (target: MenuTarget, at: Position | null, fromRow = false): MapMenu => {
+    const menuFeature =
+      target.kind !== "nothing"
+        ? (map.features.find((f) => f.id === (target as { feature: string }).feature) ?? null)
+        : null;
+    const menuDrawn = menuFeature && shown.resolved.find((r) => r.feature.id === menuFeature.id);
+    const pickedNow =
+      !!menuFeature && (selected === menuFeature.id || groups.several.includes(menuFeature.id));
+    return {
+      target,
+      editing,
+      feature: menuFeature,
+      map,
+      entryPath: menuFeature?.entry ? (file.names[menuFeature.entry]?.path ?? null) : null,
+      childFound: menuFeature?.child ? menuFeature.child in file.children : false,
+      removeReason: menuDrawn ? removeReason(menuDrawn.feature) : null,
+      canMove: {
+        forward: !!menuFeature && reorderFeature(map.features, menuFeature.id, 1) !== map.features,
+        back: !!menuFeature && reorderFeature(map.features, menuFeature.id, -1) !== map.features,
+      },
+      canExplore: found.ready && canWrite,
+      openEntry: (path) => navigate(entryUrl(path)),
+      openChild: (f) => f.child && navigate(mapUrl(f.child) + (time.carry ? `?${time.carry}` : "")),
+      copyPlace: (f) => copyPlace(f.id),
+      editFeature: (f) => startEditing(f.id),
+      copyView,
+      explore: () => {
+        if (!at || !canWrite) return;
+        if (!discovery.exploring) toggleExploring();
+        explore.chooseHere(at);
+        openExplore(at);
+      },
+      showInBar: (f) => {
+        chooseTool("select");
+        setSelected(f.id);
+        bar.show("feature");
+      },
+      // Detail… (stage 61): the feature picked, its panel open, the focus on the Detail slider.
+      detail:
+        editing && menuFeature && isLined(menuFeature) && !featureLocked(map, menuFeature, locked)
+          ? (f) => {
+              chooseTool("select");
+              setSelected(f.id);
+              bar.show("feature");
+              window.setTimeout(() => document.getElementById(DETAIL_SLIDER_ID)?.focus(), 80);
+            }
+          : undefined,
+      moveToLayer: (f, layer) => change(withFeature(map, orderFeature({ ...f, layer }))),
+      reorder: (f, by) => change({ ...map, features: reorderFeature(map.features, f.id, by) }),
+      remove: (f) => {
+        change(takeOut(deleteFeature(map, f.id), []));
+        if (selected === f.id) setSelected(null);
+      },
+      insertPoint: (f, segment, at) => {
+        const drawn = shown.resolved.find((r) => r.feature.id === f.id);
+        const done = drawn ? insertPoint(map, drawn, segment, at) : null;
+        if (!done) return;
+        file.setFeature(done.feature);
+        setVertex(done.vertex);
+      },
+      setCurve: (f, curved) => file.setFeature(setCurve(f, curved)),
+      styles,
+      setStyle: (f, style) => file.setFeature(withStyle(f, style)),
+      removePoint: (f, at) => {
+        const drawn = shown.resolved.find((r) => r.feature.id === f.id);
+        const done = drawn ? removePoint(map, drawn, at) : null;
+        if (done && "feature" in done) {
           file.setFeature(done.feature);
-          setVertex(done.vertex);
-        },
-        setCurve: (f, curved) => file.setFeature(setCurve(f, curved)),
-        styles,
-        setStyle: (f, style) => file.setFeature(withStyle(f, style)),
-        removePoint: (f, at) => {
-          const drawn = shown.resolved.find((r) => r.feature.id === f.id);
-          const done = drawn ? removePoint(map, drawn, at) : null;
-          if (done && "feature" in done) {
-            file.setFeature(done.feature);
-            setVertex(null);
-          }
-        },
-        addMarker: () => menuAt.at && apply({ ...placeMarker(map, activeLayer, menuAt.at) }),
-        startPath: () => {
-          chooseTool("path");
-          if (menuAt.at) setSketch([menuAt.at]);
-        },
-        branch: (f) => {
-          // From the place on the path nearest the click: finished, it is joined there.
-          if (f.kind !== "path" || !menuAt.at) return;
-          const on = nearestOnPath(map.space as Space, f, menuAt.at).at;
-          chooseTool("path");
-          setSketch([on]);
-        },
-        startZone: () => {
-          chooseTool("zone");
-          if (menuAt.at) setSketch([menuAt.at]);
-        },
-        likeWays: menuFeature ? likeWays(map, menuFeature.id, (e) => file.names[e]?.type) : [],
-        selectLike: (f, how) => {
-          chooseTool("select");
-          groups.selectLike(f.id, how);
-        },
-        duplicate: (f) => groups.duplicate([groups.groupOfItem(f.id)]),
-        selectAll: () => {
-          chooseTool("select");
-          groups.selectAll();
-        },
-        zoneOps: zoneShapes.offered
+          setVertex(null);
+        }
+      },
+      addMarker: () => at && apply({ ...placeMarker(map, activeLayer, at) }),
+      startPath: () => {
+        chooseTool("path");
+        if (at) setSketch([at]);
+      },
+      branch: (f) => {
+        // From the place on the path nearest the click: finished, it is joined there.
+        if (f.kind !== "path" || !at) return;
+        const on = nearestOnPath(map.space as Space, f, at).at;
+        chooseTool("path");
+        setSketch([on]);
+      },
+      startZone: () => {
+        chooseTool("zone");
+        if (at) setSketch([at]);
+      },
+      likeWays: menuFeature ? likeWays(map, menuFeature.id, (e) => file.names[e]?.type) : [],
+      selectLike: (f, how) => {
+        chooseTool("select");
+        groups.selectLike(f.id, how);
+      },
+      duplicate: (f) => groups.duplicate([groups.groupOfItem(f.id)]),
+      selectAll: () => {
+        chooseTool("select");
+        groups.selectAll();
+      },
+      zoneOps:
+        zoneShapes.offered && (!fromRow || pickedNow)
           ? ZONE_OPS.map((op) => ({
               op,
               label: ZONE_OP_WORDS[op],
@@ -1583,14 +1612,19 @@ export function MapPage() {
               reason: zoneShapes.reason(op),
             }))
           : null,
-        runZoneOp: (op) => zoneShapes.run(op),
-        split: (f) => {
-          setSelected(f.id);
-          groups.clearPicks();
-          chooseTool("split");
-        },
-      }
-    : null;
+      runZoneOp: (op) => zoneShapes.run(op),
+      split: (f) => {
+        setSelected(f.id);
+        groups.clearPicks();
+        chooseTool("split");
+      },
+      isHidden: (f) => hidden.has(f.id),
+      toggleHidden: (f) => setHidden((h) => toggled(h, f.id)),
+      toggleLock: (f) =>
+        file.setFeature(orderFeature({ ...f, locked: f.locked === true ? undefined : true })),
+    };
+  };
+  const menu: MapMenu | null = menuAt ? menuFor(menuAt.target, menuAt.at) : null;
 
   // The legend: the styles of the features drawn now, in shown layers and present at the year.
   const legend = legendOf(
@@ -1772,6 +1806,10 @@ export function MapPage() {
       onGroup={(ids) => groups.group(ids)}
       onUngroup={(gid) => groups.ungroup(gid)}
       onDeleteGroup={(gid) => groups.deletePicked([gid])}
+      onDeleteItems={(ids) => groups.deletePicked(ids)}
+      featureMenu={(f) =>
+        editing ? menuFor({ kind: "feature", feature: f.id }, null, true) : null
+      }
       onSelectLayer={(layer) => {
         chooseTool("select");
         groups.selectLayer(layer);
@@ -2178,6 +2216,7 @@ export function MapPage() {
           }}
         />
         <canvas ref={draw.glCanvas} className="map-canvas" />
+        <canvas ref={draw.featureCanvas} className="map-canvas map-features" aria-hidden="true" />
         <MapContextMenu
           menu={menu}
           open={menuOpen}

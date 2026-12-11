@@ -3,8 +3,11 @@
  * screen so that a tap can find it.
  */
 import {
+  detailOf,
   drawingProjection,
   hasInside,
+  onScreenTest,
+  unitsPerPixel,
   outline,
   pointInPolygon,
   type Point,
@@ -45,6 +48,14 @@ import {
 import { ringArea } from "./biomes.ts";
 import { otherRings, outlineOf, PLUS_SIZE, plusHandles } from "./handles.ts";
 import { patternFor } from "./patterns.ts";
+import {
+  flatTriangles,
+  type GlLayer,
+  globeTriangles,
+  rgbaOf,
+  trianglesOf,
+  wholeInView,
+} from "./glFeatures.ts";
 import {
   drawChevrons,
   drawEnd,
@@ -123,6 +134,16 @@ export interface OverlayInput {
    * `order` being the layer's place in the tree, and `draw` painting it on the canvas.
    */
   images?: readonly { order: number; draw: (ctx: CanvasRenderingContext2D) => void }[];
+  /**
+   * The view is moving under a finger or the wheel (stage 59): shapes are drawn a little coarser,
+   * and names wait until it rests.
+   */
+  moving?: boolean;
+  /**
+   * Where WebGL can be used (stage 59, part C): plain zones and paths are drawn with it, laid onto
+   * the canvas in their turn.
+   */
+  gl?: GlLayer | null;
 }
 
 /** What the names of paths and zones did at a draw. */
@@ -155,6 +176,7 @@ export type DrawnShape = Shape & { radius?: number; width?: number };
 
 const INK = "#2a2420";
 const PAPER = "#fbf7f0";
+const PAPER_RGBA = rgbaOf(PAPER)!;
 
 /** The width of a path's line, and of a zone's edge, in pixels, without a style. */
 export const PATH_WIDTH = 2.5;
@@ -343,6 +365,107 @@ function fillRings(
     for (const r of allRings) for (const line of screenLines(view, r)) trace(ctx, line);
     fillAll();
   }
+}
+
+/**
+ * Fills a zone of one ring with WebGL, as `fillRings` does on the canvas, and tells `tapBy` the
+ * pieces as that does. False where it cannot (a piece within another on a ball's edge, which the
+ * canvas fills by the even-odd rule): nothing is drawn then.
+ */
+function glFill(
+  gl: GlLayer,
+  view: View,
+  ring: Position[],
+  colour: readonly [number, number, number, number],
+  tapBy: (pieces: Point[][]) => void,
+): boolean {
+  const state = view.state;
+  if (state.kind === "flat") {
+    if (ring.length < 4 || ringArea(ring) <= 1e-9) return true;
+    const triangles = flatTriangles(ring);
+    for (const piece of projectLines(view, ring)) gl.fill(piece, triangles, colour);
+    return true;
+  }
+  if (state.kind === "globe") {
+    if (!hasInside(ring)) return true;
+    const kept = wholeInView(ring, state.lon, state.lat) ? globeTriangles(ring) : null;
+    if (kept) {
+      gl.fill(
+        ring.map((p) => view.projectClamped(p).point),
+        kept,
+        colour,
+      );
+      return true;
+    }
+    const pieces = recordPath((context) => {
+      const projection = geoOrthographic()
+        .rotate([-state.lon, -state.lat])
+        .scale(state.k)
+        .translate([view.width / 2, view.height / 2])
+        .clipAngle(90);
+      geoPath(projection, context)(zonePolygon(ring));
+    });
+    if (pieces.length > 1) return false;
+    for (const piece of pieces) gl.fill(piece, trianglesOf(piece), colour);
+    return true;
+  }
+  if (view.rings) {
+    if (!hasInside(ring)) return true;
+    const pieces = view.rings(ring);
+    for (const piece of pieces) gl.fill(piece, trianglesOf(piece), colour);
+    tapBy(pieces.map(thin));
+    return true;
+  }
+  if (state.kind === "plate") {
+    const { pieces, triangles } = onPlate(ring, state.lon);
+    const screen = pieces.map((piece) => piece.map((p) => view.projectClamped(p).point));
+    for (const shift of view.repeats()) {
+      const moved = screen.map((r) => r.map(([x, y]): Point => [x + shift, y]));
+      moved.forEach((piece, i) => gl.fill(piece, triangles[i]!, colour));
+      tapBy(moved.map(thin));
+    }
+    return true;
+  }
+  return false;
+}
+
+/** A ring cut as a globe laid flat at `lon` cuts it, with each piece's triangles: kept a while. */
+function onPlate(ring: Position[], lon: number): { pieces: Position[][]; triangles: number[][] } {
+  const was = plates.get(ring);
+  if (was && was.lon === lon) return was;
+  const pieces = zoneOnPlate(ring, lon);
+  const made = {
+    lon,
+    pieces,
+    triangles: pieces.map((piece) => trianglesOf(piece as unknown as Point[])),
+  };
+  plates.set(ring, made);
+  return made;
+}
+
+const plates = new WeakMap<
+  Position[],
+  { lon: number; pieces: Position[][]; triangles: number[][] }
+>();
+
+/** The closed pieces d3 traces, gathered instead of drawn. */
+function recordPath(trace: (context: CanvasRenderingContext2D) => void): Point[][] {
+  const pieces: Point[][] = [];
+  let piece: Point[] = [];
+  const context = {
+    moveTo(x: number, y: number) {
+      if (piece.length > 2) pieces.push(piece);
+      piece = [[x, y]];
+    },
+    lineTo(x: number, y: number) {
+      piece.push([x, y]);
+    },
+    closePath() {},
+    arc() {},
+  };
+  trace(context as unknown as CanvasRenderingContext2D);
+  if (piece.length > 2) pieces.push(piece);
+  return pieces;
 }
 
 /** Fills the zone `f` on its own, as it is drawn: the path a mask by zones is cut by. */
@@ -543,6 +666,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   ctx.clearRect(0, 0, view.width, view.height);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  const gl = input.gl?.usable ? input.gl : null;
+  gl?.begin(view.width, view.height, ratio);
+  /** Lays what WebGL gathered onto the canvas: before anything the canvas draws over it. */
+  const flushGl = () => gl?.flush(ctx);
 
   if (view.state.kind === "globe") {
     ctx.beginPath();
@@ -603,6 +730,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   let nextImage = 0;
   const imagesUpTo = (layerAt: number) => {
     while (nextImage < images.length && images[nextImage]!.order <= layerAt) {
+      flushGl();
       ctx.save();
       images[nextImage]!.draw(ctx);
       ctx.restore();
@@ -610,10 +738,25 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     }
   };
 
+  // Drawn at the detail seen, and only when on screen (stage 59): see `lod.ts` in @frontier/geo.
+  // While the view moves, a little coarser. What is picked, edited or in a group is drawn whole
+  // and always, as its frame, handles and group box are measured from what is drawn.
+  const tolerance = (input.moving ? 2 : 0.5) * unitsPerPixel(view.state);
+  const seen = onScreenTest(view.state, view.width, view.height, 40);
+  const whole = (f: MapFeature) =>
+    isPicked(f.id) || (f.group ?? null) !== null || input.points?.features.has(f.id) === true;
+  const atDetail = (f: MapFeature, line: Position[]) =>
+    whole(f) ? line : detailOf(line, tolerance);
+  const shows = (f: MapFeature, lines: readonly Position[][]) =>
+    seen === null || whole(f) || lines.some(seen);
+
   // Zones first, then paths, then markers, so the small things stay reachable.
   for (const f of features) {
     if (f.kind !== "zone") continue;
     imagesUpTo(order.get(f.layer) ?? 0);
+    const fullRing = outlineOf(planarSpace(map.space), f).line;
+    const fullRings = [fullRing, ...otherRings(planarSpace(map.space), f)];
+    if (!shows(f, fullRings)) continue;
     const undated = look(f).dashed;
     const paint = paintOf(f, colours.get(f.layer), styles);
     const colour = paint.colour;
@@ -638,8 +781,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
       ctx.fillStyle = was;
     };
     // The closed outlines: what is drawn, filled and tapped. The first is the zone's own.
-    const ring = outlineOf(planarSpace(map.space), f).line;
-    const allRings = [ring, ...otherRings(planarSpace(map.space), f)].filter(hasInsideOr(view));
+    const ring = atDetail(f, fullRing);
+    const allRings = [ring, ...fullRings.slice(1).map((r) => atDetail(f, r))].filter(
+      hasInsideOr(view),
+    );
     const several = allRings.length > 1;
     /** The shapes the zone is tapped by: each piece, inside by the even-odd rule of all of them. */
     const tapBy = (pieces: Point[][]) => {
@@ -654,12 +799,35 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
         });
       }
     };
-    fillRings(ctx, view, ring, allRings, fillAll, tapBy);
+    // Plain zones of one ring are drawn with WebGL, where it is used: the rest on the canvas.
+    const fillColour = rgbaOf(colour + fillAlpha(paint.fill, picked), ctx.globalAlpha);
+    const edgeColour = rgbaOf(colour);
+    const byGl =
+      gl !== null &&
+      !picked &&
+      !pattern &&
+      !soft &&
+      !undated &&
+      paint.dash.length === 0 &&
+      ctx.globalAlpha === 1 &&
+      allRings.length === 1 &&
+      fillColour !== null &&
+      edgeColour !== null &&
+      glFill(gl, view, ring, fillColour, tapBy);
+    if (!byGl) {
+      flushGl();
+      fillRings(ctx, view, ring, allRings, fillAll, tapBy);
+    }
     const inside = view.state.kind === "globe" ? insideOnGlobe(view, allRings) : undefined;
     const drawnRings = allRings.map((r) => screenLines(view, r));
     const flatPieces: Point[][] = [];
     for (const drawn of drawnRings) {
       for (const line of drawn) {
+        flatPieces.push(line);
+        if (byGl) {
+          gl.stroke(line, paint.width, edgeColour);
+          continue;
+        }
         ctx.beginPath();
         trace(ctx, line);
         if (picked) {
@@ -670,7 +838,6 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
         }
         stroke(ctx, colour, paint);
         if (undated) perforate(ctx, paint.width);
-        flatPieces.push(line);
       }
     }
     if (view.state.kind !== "plate" && view.state.kind !== "projected") {
@@ -687,7 +854,26 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     const undated = look(f).dashed;
     const paint = paintOf(f, colours.get(f.layer), styles);
     const drawnLine = outlineOf(planarSpace(map.space), f);
-    for (const line of screenLines(view, drawnLine.line)) {
+    if (!shows(f, [drawnLine.line])) continue;
+    // Plain paths are drawn with WebGL, where it is used: the rest on the canvas.
+    const lineColour = rgbaOf(paint.colour);
+    const pathByGl =
+      gl !== null &&
+      !isPicked(f.id) &&
+      !undated &&
+      paint.dash.length === 0 &&
+      ctx.globalAlpha === 1 &&
+      !f.stretches?.length &&
+      !f.endAs &&
+      lineColour !== null;
+    if (!pathByGl) flushGl();
+    for (const line of screenLines(view, atDetail(f, drawnLine.line))) {
+      shapes.push({ id: f.id, kind: "path", points: line, width: paint.width });
+      if (pathByGl) {
+        gl.stroke(line, casingOf(paint.width), PAPER_RGBA);
+        gl.stroke(line, paint.width, lineColour);
+        continue;
+      }
       ctx.beginPath();
       trace(ctx, line);
       if (isPicked(f.id)) {
@@ -701,7 +887,6 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
       ctx.stroke();
       stroke(ctx, paint.colour, paint);
       if (undated) perforate(ctx, paint.width);
-      shapes.push({ id: f.id, kind: "path", points: line, width: paint.width });
     }
     // Tunnels, steps and climbs (Find paths), and a river's end inland, over the line.
     if (f.stretches?.length || f.endAs) {
@@ -736,6 +921,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     }
   }
 
+  flushGl();
   plain();
 
   // Markers in the order of the file, so a later one lies above an earlier one.
@@ -880,7 +1066,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   if (input.pathNames?.again) {
     const { placed, scale } = input.pathNames.again;
     for (const name of placed) drawName(ctx, name, scale);
-  } else if (input.pathNames) {
+  } else if (input.pathNames && !input.moving) {
     writePathNames(ctx, input, features, shapes, taken, colours);
   }
 
@@ -916,13 +1102,15 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   plain();
 
   // Corner handles of the selected path or zone, and its "+" handles between them; none for a
-  // feature in a locked layer, which cannot be changed on the map.
+  // feature in a locked layer, or locked itself, which cannot be changed on the map.
   const locked = lockedWithin(map.layers);
-  const chosen = features.find((f) => f.id === input.selected && !locked.has(f.layer));
+  const chosen = features.find(
+    (f) => f.id === input.selected && !locked.has(f.layer) && f.locked !== true,
+  );
   const inPoints = input.editing && input.points ? input.points : null;
   if (inPoints) {
     const editingNow = features.filter(
-      (f) => inPoints.features.has(f.id) && !locked.has(f.layer) && isLined(f),
+      (f) => inPoints.features.has(f.id) && !locked.has(f.layer) && f.locked !== true && isLined(f),
     );
     const pick = selectColour();
     for (const f of editingNow) {
@@ -1041,6 +1229,15 @@ function writePathNames(
   // A zone in a group that writes its name is named by the group.
   const byGroup = new Set((input.groupNames ?? []).flatMap((g) => [...g.members]));
   const kinds = new Map(features.map((f) => [f.id, f.kind]));
+  // Each feature's lines on the screen, gathered once (stage 59): looking them up in every shape
+  // for every feature took time in the square of the map's size.
+  const linesOf = new Map<string, Point[][]>();
+  for (const s of shapes) {
+    if (s.kind === "marker") continue;
+    const known = linesOf.get(s.id);
+    if (known) known.push(s.points);
+    else linesOf.set(s.id, [s.points]);
+  }
   for (const f of features) {
     if (f.kind !== "path" && f.kind !== "zone") continue;
     const words = input.titleOf(f).trim();
@@ -1061,7 +1258,7 @@ function writePathNames(
         look: nameLook(f.kind, letteringOf(f.kind, paint.style, biome)),
         colour: nameColour(paint.colour, biome),
         opacity,
-        lines: shapes.flatMap((s) => (s.id === f.id && s.kind !== "marker" ? [s.points] : [])),
+        lines: linesOf.get(f.id) ?? [],
         lineWidth: paint.width,
       });
     }

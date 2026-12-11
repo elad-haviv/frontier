@@ -121,7 +121,7 @@ async function onMap(page: Page, map: Stored, [fx, fy]: Position) {
 
 /** The colour drawn on the features' canvas at a point of the page, as "#rrggbb". */
 async function colourAt(page: Page, at: { x: number; y: number }) {
-  return page.locator(".map-top").evaluate((canvas: HTMLCanvasElement, at) => {
+  return page.locator(".map-features").evaluate((canvas: HTMLCanvasElement, at) => {
     const box = canvas.getBoundingClientRect();
     const ratio = canvas.width / box.width;
     const ctx = canvas.getContext("2d")!;

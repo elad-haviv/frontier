@@ -1,40 +1,24 @@
-import { isLined, type MapFeature, type MapFile, type MapStyle } from "@frontier/schema";
+import type { MapFeature, MapFile, MapStyle } from "@frontier/schema";
 import {
-  GitBranch,
-  ArrowDownToLine,
-  ArrowUpToLine,
   BookOpen,
-  Layers,
   Link2,
   Map as MapIcon,
-  Palette,
   MapPin,
   Pencil,
   Pentagon,
   Plus,
-  Slash,
   Spline,
   Telescope,
-  Trash2,
   X,
-  Copy,
   SquareDashedMousePointer,
-  Combine,
-  Scissors,
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { shortcutText } from "../../keys.ts";
 import type { MenuTarget } from "../../map/gesture.ts";
 import type { LikeHow } from "../../map/pickMany.ts";
-import { styleOf, stylesFor } from "../../map/mapStyles.ts";
-import {
-  ContextMenu,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-} from "../ui/ContextMenu.tsx";
+import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "../ui/ContextMenu.tsx";
 import { useCanWrite } from "../projectContext.ts";
-import { ZONE_OP_ICONS } from "./ZoneOpIcon.tsx";
+import { ContextItems, featureActions } from "./menuActions.tsx";
 
 /** What the map's right-click menu acts on, and the actions it offers. */
 export interface MapMenu {
@@ -88,15 +72,14 @@ export interface MapMenu {
   runZoneOp: (op: "merge" | "cut" | "overlap") => void;
   /** Starts Split with a line on a zone. */
   split: (feature: MapFeature) => void;
+  /** Whether the feature is hidden by its own eye (stage 60). */
+  isHidden: (feature: MapFeature) => boolean;
+  toggleHidden: (feature: MapFeature) => void;
+  /** Locks or unlocks the feature itself (stage 60). */
+  toggleLock: (feature: MapFeature) => void;
+  /** Opens the Detail control of a path or zone; left out: not offered. */
+  detail?: ((feature: MapFeature) => void) | undefined;
 }
-
-/** The words of each way of "Select all like this". */
-const LIKE_WORDS: Record<LikeHow, string> = {
-  kind: "Same kind",
-  layer: "Same layer",
-  style: "Same style",
-  type: "Same type",
-};
 
 /** The items for what was right-clicked: a feature, a corner of the selected one, or nothing. */
 function Items({ menu }: { menu: MapMenu }) {
@@ -163,128 +146,7 @@ function Items({ menu }: { menu: MapMenu }) {
     );
   }
   if (target.kind === "feature" && feature) {
-    return (
-      <>
-        <ContextMenuItem icon={Pencil} onSelect={() => menu.showInBar(feature)}>
-          Edit in the side bar
-        </ContextMenuItem>
-        {isLined(feature) && (
-          <ContextMenuItem
-            icon={(feature as { curve?: string }).curve === "smooth" ? Slash : Spline}
-            keys={shortcutText("map.curve")}
-            onSelect={() =>
-              menu.setCurve(feature, (feature as { curve?: string }).curve !== "smooth")
-            }
-          >
-            {(feature as { curve?: string }).curve === "smooth"
-              ? "Make it straight"
-              : "Make it curved"}
-          </ContextMenuItem>
-        )}
-        {feature.kind === "path" && (
-          <ContextMenuItem icon={GitBranch} onSelect={() => menu.branch(feature)}>
-            Branch a path from here
-          </ContextMenuItem>
-        )}
-        {isLined(feature) && (
-          <ContextMenuSub
-            label={feature.kind === "path" ? "Path style" : "Zone style"}
-            icon={Palette}
-          >
-            {[null, ...stylesFor(menu.styles, feature.kind)].map((style) => {
-              const current = styleOf(feature, menu.styles)?.id ?? null;
-              const id = style?.id ?? null;
-              return (
-                <ContextMenuItem
-                  key={id ?? "none"}
-                  disabled={id === current}
-                  disabledReason={id ? "It has this style" : "It has no style"}
-                  onSelect={() => menu.setStyle(feature, id)}
-                >
-                  {style?.name ?? "None"}
-                </ContextMenuItem>
-              );
-            })}
-          </ContextMenuSub>
-        )}
-        {menu.zoneOps && (
-          <ContextMenuSub label="Zone shapes" icon={Combine}>
-            {menu.zoneOps.map((z) => (
-              <ContextMenuItem
-                key={z.op}
-                icon={ZONE_OP_ICONS[z.op]}
-                keys={z.keys}
-                disabled={z.reason !== null}
-                disabledReason={z.reason ?? undefined}
-                onSelect={() => menu.runZoneOp(z.op)}
-              >
-                {z.label}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSub>
-        )}
-        {feature.kind === "zone" && (
-          <ContextMenuItem
-            icon={Scissors}
-            keys={shortcutText("map.split")}
-            onSelect={() => menu.split(feature)}
-          >
-            Split with a line
-          </ContextMenuItem>
-        )}
-        <ContextMenuSub label="Select all like this" icon={SquareDashedMousePointer}>
-          {menu.likeWays.map((how) => (
-            <ContextMenuItem key={how} onSelect={() => menu.selectLike(feature, how)}>
-              {LIKE_WORDS[how]}
-            </ContextMenuItem>
-          ))}
-        </ContextMenuSub>
-        <ContextMenuItem
-          icon={Copy}
-          keys={shortcutText("map.duplicate")}
-          onSelect={() => menu.duplicate(feature)}
-        >
-          Duplicate
-        </ContextMenuItem>
-        <ContextMenuSub label="Move to layer" icon={Layers}>
-          {menu.map.layers.map((layer) => (
-            <ContextMenuItem
-              key={layer.id}
-              disabled={layer.id === feature.layer}
-              disabledReason="It is in this layer"
-              onSelect={() => menu.moveToLayer(feature, layer.id)}
-            >
-              {layer.name}
-            </ContextMenuItem>
-          ))}
-        </ContextMenuSub>
-        <ContextMenuItem
-          icon={ArrowUpToLine}
-          disabled={!menu.canMove.forward}
-          disabledReason="It is already in front of its kind in its layer"
-          onSelect={() => menu.reorder(feature, 1)}
-        >
-          Bring forward
-        </ContextMenuItem>
-        <ContextMenuItem
-          icon={ArrowDownToLine}
-          disabled={!menu.canMove.back}
-          disabledReason="It is already behind its kind in its layer"
-          onSelect={() => menu.reorder(feature, -1)}
-        >
-          Send back
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          icon={Trash2}
-          danger
-          keys={shortcutText("map.delete")}
-          onSelect={() => menu.remove(feature)}
-        >
-          Delete
-        </ContextMenuItem>
-      </>
-    );
+    return <ContextItems actions={featureActions(menu, feature, "map")} />;
   }
   if (editing) {
     return (
