@@ -778,13 +778,19 @@ export function EntryPage() {
             }
           />
           <CustomFields text={ent.text} links={ent.links} props={ent.fields.props} />
-          {canTalk && ent.fields.chattable && (
-            <p className="talk-with">
-              <Link to={talkUrl(ent.path)} className="talk-with-button">
-                <MessagesSquare size={17} aria-hidden="true" />
-                Talk with {ent.path.split("/").pop()!.replace(/\.md$/i, "")}
-              </Link>
-            </p>
+          {((canTalk && ent.fields.chattable) ||
+            (canWrite && ent.state === "published" && !ent.readOnly)) && (
+            <div className="entry-actions">
+              {canTalk && ent.fields.chattable && (
+                <Link to={talkUrl(ent.path)} className="talk-with-button">
+                  <MessagesSquare size={15} aria-hidden="true" />
+                  Talk with {ent.path.split("/").pop()!.replace(/\.md$/i, "")}
+                </Link>
+              )}
+              {canWrite && ent.state === "published" && !ent.readOnly && (
+                <ProposeFields path={ent.path} />
+              )}
+            </div>
           )}
           {openComments > 0 && (
             <p className="on-maps">
@@ -822,9 +828,6 @@ export function EntryPage() {
                 </span>
               ))}
             </p>
-          )}
-          {canWrite && ent.state === "published" && !ent.readOnly && (
-            <ProposeFields path={ent.path} />
           )}
         </header>
 
