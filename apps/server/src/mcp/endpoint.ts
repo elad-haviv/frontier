@@ -20,10 +20,11 @@ import {
   type ToolContext,
   type ToolProject,
 } from "./tools.js";
+import { IMAGE_TOOLS } from "./imageTools.js";
 import { MAP_TOOLS } from "./mapTools.js";
 import { WRITE_TOOLS } from "./writeTools.js";
 
-const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...MAP_TOOLS];
+const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...IMAGE_TOOLS, ...MAP_TOOLS];
 
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -106,6 +107,35 @@ export function mcpRoutes(
   const contextFor = async (connection: AiConnection): Promise<ToolContext> => ({
     projects: await projectsOf(connection),
     appName: connection.name,
+    upload: async (project, path, file) => {
+      const ticket = tickets.issue({ personId: connection.personId, connection });
+      const boundary = `----frontier${Math.random().toString(16).slice(2)}`;
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name.replace(/"/g, "")}"\r\nContent-Type: ${file.type}\r\n\r\n`,
+      );
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+      try {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/p/${encodeURIComponent(project.slug)}${path}`,
+          payload: Buffer.concat([head, file.bytes, tail]),
+          headers: {
+            [AI_TICKET_HEADER]: ticket,
+            "content-type": `multipart/form-data; boundary=${boundary}`,
+          },
+        });
+        const json = res.body ? (JSON.parse(res.body) as unknown) : null;
+        if (res.statusCode >= 400) {
+          const message =
+            (json as { error?: { message?: string } } | null)?.error?.message ??
+            `Frontier answered ${res.statusCode}.`;
+          throw new ToolError(message);
+        }
+        return json;
+      } finally {
+        tickets.drop(ticket);
+      }
+    },
     bytes: async (project, path, query) => {
       const ticket = tickets.issue({ personId: connection.personId, connection });
       try {
@@ -244,22 +274,27 @@ export function mcpRoutes(
     return caller.connection;
   };
 
-  app.post("/mcp", { config: { public: true, fromApps: true } }, async (request, reply) => {
-    const connection = await authenticated(request, reply);
-    if (!connection) return reply;
-    const body = request.body as Message | Message[] | null;
-    if (body === null || typeof body !== "object") {
-      return reply.status(400).send(rpcError(null, -32700, "Parse error."));
-    }
-    const messages = Array.isArray(body) ? body : [body];
-    const answers = (await Promise.all(messages.map((m) => handle(m, connection)))).filter(
-      (a) => a !== null,
-    );
-    if (answers.length === 0) return reply.status(202).send();
-    return reply
-      .header("cache-control", "no-store")
-      .send(Array.isArray(body) ? answers : answers[0]);
-  });
+  app.post(
+    "/mcp",
+    // Room for an image an app sends as data (add_image): 25 MB as base64.
+    { config: { public: true, fromApps: true }, bodyLimit: 36 * 1024 * 1024 },
+    async (request, reply) => {
+      const connection = await authenticated(request, reply);
+      if (!connection) return reply;
+      const body = request.body as Message | Message[] | null;
+      if (body === null || typeof body !== "object") {
+        return reply.status(400).send(rpcError(null, -32700, "Parse error."));
+      }
+      const messages = Array.isArray(body) ? body : [body];
+      const answers = (await Promise.all(messages.map((m) => handle(m, connection)))).filter(
+        (a) => a !== null,
+      );
+      if (answers.length === 0) return reply.status(202).send();
+      return reply
+        .header("cache-control", "no-store")
+        .send(Array.isArray(body) ? answers : answers[0]);
+    },
+  );
 
   // No event stream and no sessions: the app is told so, as the transport allows.
   const notHere = async (request: FastifyRequest, reply: FastifyReply) => {

@@ -41,7 +41,7 @@ interface EntryNow {
   draft: { id: string; revision: number; kind: "edit" | "create" | "delete" } | null;
 }
 
-async function readEntry(ctx: ToolContext, p: ToolProject, path: string): Promise<EntryNow> {
+export async function readEntry(ctx: ToolContext, p: ToolProject, path: string): Promise<EntryNow> {
   return (await ctx.call(p, "GET", "/entries", { query: { path } })) as EntryNow;
 }
 
@@ -56,7 +56,7 @@ async function exists(ctx: ToolContext, p: ToolProject, path: string): Promise<b
 }
 
 /** Saves an entry's new text as the person's unsaved change, on top of what they have. */
-async function saveText(ctx: ToolContext, p: ToolProject, now: EntryNow, text: string) {
+export async function saveText(ctx: ToolContext, p: ToolProject, now: EntryNow, text: string) {
   const draft = now.draft;
   await ctx.call(p, "PUT", "/drafts", {
     body: {
@@ -83,7 +83,7 @@ function onlyPlace(text: string, find: string): number {
 }
 
 /** Adds text at the end of a heading's section, or at the end of the entry. */
-function addUnder(text: string, add: string, heading: string | undefined): string {
+export function addUnder(text: string, add: string, heading: string | undefined): string {
   const piece = add.replace(/\s+$/, "");
   if (!heading) return `${text.replace(/\s+$/, "")}\n\n${piece}\n`;
   const lines = text.split("\n");

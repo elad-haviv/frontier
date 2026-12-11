@@ -45,6 +45,8 @@ you can leave \`project\` out of every tool.
     **spans**: periods with a start and an end, or events (a single moment). Starts and ends may be
     rough (a lowest and a highest value) or tied to another span. A span can stand for an entry. One
     chronicle may be the main one, which maps use to show the world at a time.
+*   **Images.** Pictures in the library, shown on the Gallery page with the entries that use
+    them. New ones are uploaded into the library's upload folder and shown in entries by embeds.
 *   **Unsaved changes and versions.** Every change, a person's or yours, is first an **unsaved
     change** that belongs to that person. A **version** is saved when the person saves (in Frontier,
     or by asking you). Each entry has a history of versions, and any version can be brought back.
@@ -84,6 +86,10 @@ Writing (only where the person allowed it):
 *   Trees: \`create_tree\`, \`edit_tree\`, \`add_tie\` and \`remove_tie\` (each names the
     Tree; entries are never changed by them). Ask which Tree when it is not clear, or make one.
 *   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
+*   Images (the Gallery): \`list_images\`, \`look_at_image\`, \`add_image\` (from a web
+    address, or base64 image data, put into an entry with a caption when you name one). An
+    entry shows an image with \`![[name.png]]\` (or \`![[name.png|300]]\` for a width); to move,
+    resize or take one out, change that line with \`edit_entry\`.
 *   Maps: \`look_at_map\` (a picture of a map or an area, with a labelled grid; look before
     placing things and after drawing them), \`create_map\`, \`add_layer\`, \`add_marker\`,
     \`add_path\`, \`add_zone\`, \`add_label\`, \`edit_feature\`, \`delete_feature\`. Places

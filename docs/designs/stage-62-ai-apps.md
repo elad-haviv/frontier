@@ -170,3 +170,13 @@ ChatGPT render), and listing Frontier in the public connector directories.
     degrees or pixels; the answer is an MCP image plus the features in view (up to 300) by id. A
     globe is drawn longitude by latitude. Pictures are not turned, and smooth curves are drawn
     straight. The Docker image gains `fonts-dejavu-core` for the words.
+
+## Added after release: images
+
+*   Elad could not add images to the Gallery through the connector (2026-12-11). Tools
+    (`apps/server/src/mcp/imageTools.ts`): `list_images` (the Gallery, icons left out unless
+    asked), `look_at_image` (the image as an MCP picture, at most 1600 px), `add_image` (from a
+    web address through the guarded image fetch, or from base64 data uploaded like a browser
+    upload; with `entry` it adds `![[name]]`, an optional width and a caption line under a heading).
+    The upload is the person's draft marked via the app. `/mcp` takes bodies up to 36 MB for the
+    data. Moving or removing an image in an entry is an `edit_entry` of its embed line.
