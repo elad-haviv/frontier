@@ -5,7 +5,7 @@
  * Keep it in step with the tools in `tools.ts`.
  */
 
-export const INSTRUCTIONS = `Frontier is a worldbuilding app: a library of Markdown entries with fields, links, relations, family and other Trees, maps and chronicles (timelines), in one or more projects (worlds). These tools read it, and, where the person allowed writing, change it. Call frontier_guide once before working: it explains the data model and how to work well. Read before you write, keep the author's voice, and say what you changed.`;
+export const INSTRUCTIONS = `Frontier is a worldbuilding app: a library of Markdown entries with fields and links, Trees (canvases of ties between entries: families, descent, hierarchies, boards), maps and chronicles (timelines), in one or more projects (worlds). These tools read it, and, where the person allowed writing, change it. Call frontier_guide once before working: it explains the data model and how to work well. Read before you write, keep the author's voice, and say what you changed.`;
 
 export const GUIDE = `# Working in a Frontier world
 
@@ -17,8 +17,8 @@ you can leave \`project\` out of every tool.
 ## What a library holds
 
 *   **Entries.** Markdown notes, each a file path such as \`Places/Merrow.md\`. Folders group
-    them. An entry's YAML frontmatter holds its **fields** (\`type\`, dates, properties) and its
-    \`relations\` list; the body is prose. Titles are file names.
+    them. An entry's YAML frontmatter holds its **fields** (\`type\`, dates, properties); the body
+    is prose. Titles are file names.
 *   **Links.** \`[[Merrow]]\` links to an entry by name, \`[[Places/Merrow|the port]]\` with a
     path and shown words, \`[[Merrow#Trade]]\` to a heading, and \`![[map.png]]\` embeds an image
     (or \`![[Some Map]]\` a map, chronicle or Tree). Links make the backlinks and the graph. A link to
@@ -26,10 +26,14 @@ you can leave \`project\` out of every tool.
 *   **Types and fields.** A type (Person, Place, Faction, Event…) is set by the \`type\` field or by
     the folder the entry is in. Each type has properties with kinds (text, number, date, link to an
     entry of a type, list). \`get_types\` gives the schema; follow it when you write fields.
-*   **Relations and Trees.** An entry's \`relations\` field lists ties to others, such as
-    \`- parent: "[[Aldric]]"\`, with optional \`with\`, \`how\` and \`when\`. Frontier reads them from
-    both sides (a parent written on the child is a child on the parent). **Trees** (family, descent,
-    hierarchy) are drawn from these relations; \`get_relations\` and \`list_trees\` read them.
+*   **Trees.** A Tree is a canvas where the person shows how entries relate. Each Tree keeps its
+    own **ties** (parent/child, partner, descends from, serves, rival, or any word on a board),
+    each with optional \`with\` (the other parent), \`how\` and \`when\`. Ties live only in the
+    Tree: they never change an entry, and two Trees may show the same people differently. A family,
+    descent or hierarchy Tree is laid out from its ties of one kind from its start entry; a
+    **board** places cards by hand. \`list_trees\` and \`get_relations\` read the ties. Older
+    entries may still have a \`relations\` list in their frontmatter: it is no longer read, so do
+    not add one; put ties in a Tree instead.
 *   **Maps.** Each map has a **space**: \`sphere\` (a globe; positions are \`[longitude, latitude]\`
     in degrees), \`flat\` (positions are \`[x, y]\` in pixels of the map's frame, y downwards),
     \`stars\` (three coordinates) or \`system\` (orbits). A map has **layers** (nested, each with
@@ -49,15 +53,15 @@ you can leave \`project\` out of every tool.
 ## How to work well
 
 1.  **Read before you answer or write.** Search, open the entries that matter, follow their
-    links, and check fields, relations, maps and chronicles. Quote the library rather than
+    links, and check fields, Trees, maps and chronicles. Quote the library rather than
     guessing; say when something is not written down yet, and do not present your ideas as canon.
 2.  **Keep the author's voice.** Match the tone, tense, spelling and formatting of the entries
     around. Reuse the names and terms the library uses.
 3.  **Small, exact changes** over rewrites. Change the passage that needs it; never replace a
     whole entry unless asked.
 4.  **Connect what you add.** Link new entries to existing ones with \`[[links]]\`, set their
-    type and fields as the schema says, add relations, and place them on maps and chronicles
-    when they have a place or a time.
+    type and fields as the schema says, add their ties to the Trees they belong in, and place
+    them on maps and chronicles when they have a place or a time.
 5.  **Check contradictions.** Before stating a date, distance, family tie or fact, look for what
     the library already says, and point out conflicts instead of overwriting them.
 6.  **Say what changed.** After writing, list what you changed and remind the person that the
@@ -77,8 +81,8 @@ Writing (only where the person allowed it):
 *   Entries: \`create_entry\` (the whole Markdown, frontmatter first), \`edit_entry\` (replace
     exact passages, add text under a heading, set fields; prefer it to a full rewrite),
     \`rename_entry\` (links are rewritten when the version is saved), \`delete_entry\`.
-*   Relations and Trees: \`add_relation\`, \`remove_relation\`, \`create_tree\`,
-    \`edit_tree\`.
+*   Trees: \`create_tree\`, \`edit_tree\`, \`add_tie\` and \`remove_tie\` (each names the
+    Tree; entries are never changed by them). Ask which Tree when it is not clear, or make one.
 *   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
 *   Maps: \`look_at_map\` (a picture of a map or an area, with a labelled grid; look before
     placing things and after drawing them), \`create_map\`, \`add_layer\`, \`add_marker\`,

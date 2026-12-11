@@ -20,6 +20,7 @@ import {
   isClear,
   ProposedRelation,
   type RelProposal,
+  TreeTarget,
   useAcceptClear,
 } from "../components/trees/ProposedRelation.tsx";
 import {
@@ -32,8 +33,7 @@ import { useToast } from "../components/ui/Toast.tsx";
 import { useLibraryFile } from "../sync/libraryFile.ts";
 import { reloadRelations } from "../trees/data.ts";
 import { useScope, useShortcut } from "../keys.ts";
-import { useRelations, useTrees } from "../trees/data.ts";
-import { layoutTree } from "../trees/model.ts";
+import { useTargetTree, useTrees } from "../trees/data.ts";
 import { projectWork } from "../projectWork.ts";
 
 const KIND: Record<BranchFile["kind"], string> = {
@@ -242,7 +242,6 @@ export function InboxPage() {
   const [cur, setCur] = useState(0);
   const [startCount, setStartCount] = useState<number | null>(null);
   const trees = useTrees();
-  const relations = useRelations();
   const acceptClear = useAcceptClear();
   const list = useRef<HTMLDivElement>(null);
 
@@ -297,10 +296,14 @@ export function InboxPage() {
   }
 
   const treeList = trees.value?.trees ?? [];
+  // Stage 63: who a tree's own ties name.
   const inTree = useMemo(() => {
     const t = treeList.find((x) => x.id === treeId);
-    return t && relations.graph ? new Set(layoutTree(relations.graph, t).nodes.keys()) : null;
-  }, [treeId, treeList, relations.graph]);
+    return t
+      ? new Set([t.start, ...(t.cards ?? []), ...(t.ties ?? []).flatMap((x) => [x.a, x.b])])
+      : null;
+  }, [treeId, treeList]);
+  const [target] = useTargetTree();
   const folders = [...new Set(proposals.map((p) => topFolder(p.path)))].sort();
   const pending = proposals.reduce((n, p) => n + p.operations.length, 0);
   const asProp = (p: InboxProposal, o: PropOp, applies: boolean): PropProposal =>
@@ -377,10 +380,11 @@ export function InboxPage() {
         );
         steps++;
       }
-      if (rels.length > 0) {
+      if (rels.length > 0 && target) {
         await api.acceptRelations(
           rels[0]!.proposal,
           rels.map((c) => ({ op: c.op })),
+          target,
         );
         steps++;
       }
@@ -629,6 +633,7 @@ export function InboxPage() {
               </select>
             )}
           </div>
+          {relationCount > 0 && <TreeTarget />}
           <p className="inbox-keys">
             Keys: <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject ·{" "}
             <kbd>e</kbd> edit. In each entry the clearest come first.

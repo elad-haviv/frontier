@@ -6,9 +6,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  findKind,
   type InboxProposal,
+  orientTie,
   type RelKind,
+  tieKey,
+  type TreesFile,
+  type TreeTie,
+  TREES_FILE,
   makeId,
   Proposal,
   type ProposalOperation,
@@ -17,12 +21,10 @@ import {
   type TypeProp,
 } from "@frontier/schema";
 import {
+  makeEntryId,
   readFields,
   readFrontmatter,
-  readRelations,
-  type RelationItem,
   setFrontmatterKey,
-  setRelations,
   setTime,
   setType,
   splitFrontmatter,
@@ -165,6 +167,12 @@ export class ProposalStore {
   private readForProps = new Map<string, Set<string>>();
   /** The last Accepts, newest last, by the person who made them. */
   private lastAccept = new Map<string, LastAccept[]>();
+  /** The trees file, where accepted relations go as ties (stage 63); set once it can be read. */
+  trees: {
+    text: () => string;
+    change: (fn: (file: TreesFile) => TreesFile) => Promise<void>;
+    restore: (text: string) => Promise<void>;
+  } | null = null;
   /** What accepting a relation would break; set once the relations can be read. */
   warnFor: (path: string, op: RelationOperation) => string | null = () => null;
   /** The property of an entry's type with this key, from its text (stage 38); set once types can be read. */
@@ -520,15 +528,17 @@ export class ProposalStore {
   }
 
   /**
-   * Accepts relations of one entry's proposal in one change of one entry each, and remembers it
-   * for Undo. Each relation is written on its entry (or on the other one, with `saveOn`), in that
-   * entry's direction.
+   * Accepts relations of one entry's proposal as ties of one tree (stage 63), in one change of the
+   * trees file, and remembers it for Undo. No entry is changed.
    */
   async acceptRelations(
     id: string,
     accepted: { op: string; edits?: RelationEdits }[],
     kindsOf: () => RelKind[],
-  ): Promise<{ draftId?: string; saved: { path: string; item: RelationItem }[] }> {
+    treeId: string,
+  ): Promise<{ tree: string; ties: TreeTie[] }> {
+    const trees = this.trees;
+    if (!trees) throw new ApiError("not_allowed", "Trees cannot be changed here.");
     const proposal = this.proposals.get(id);
     if (!proposal) throw new ApiError("not_found", "This proposal is no longer waiting.");
     const ops = accepted.map((a) => {
@@ -546,78 +556,45 @@ export class ProposalStore {
         );
       }
     }
-    const link = (p: string) => `[[${stem(p)}]]`;
-    const asWho = (who: string) =>
-      who.endsWith(".md") ? link(who) : who.includes("[[") ? who : `[[${who}]]`;
-    // Group by the entry each is saved on.
-    const byPath = new Map<string, RelationItem[]>();
+    /** A path stays a path; a name or a link is the name of someone with no entry yet. */
+    const keyOf = (who: string) =>
+      who.endsWith(".md")
+        ? who
+        : `?${who
+            .replace(/\[\[|\]\]/g, "")
+            .split("|")[0]!
+            .trim()}`;
+    const kinds = kindsOf();
+    const made: TreeTie[] = [];
     for (const { op, edits } of ops) {
       const what = edits.what ?? op.what;
-      const who = edits.who ?? op.whoPath ?? op.who;
-      const saveOn = edits.saveOn ?? proposal.path;
-      let item: RelationItem;
-      if (saveOn === proposal.path) {
-        const withWho = edits.with === undefined ? (op.withPath ?? op.with) : edits.with;
-        const how = edits.how === undefined ? op.how : edits.how;
-        const when = edits.when === undefined ? op.when : edits.when;
-        item = {
-          what,
-          who: asWho(who),
-          ...(withWho ? { with: asWho(withWho) } : {}),
-          ...(how ? { how } : {}),
-          ...(when ? { when } : {}),
-        };
-      } else {
-        // Saved on the other entry: the word the other way round, naming this entry.
-        if (!who.endsWith(".md") || saveOn !== who) {
-          throw new ApiError("invalid", "A relation is saved on one of its two entries.");
-        }
-        const found = findKind(kindsOf(), what);
-        const back = found?.kind.reverse
-          ? found.reversed
-            ? found.kind.name
-            : found.kind.reverse
-          : what;
-        const how = edits.how === undefined ? op.how : edits.how;
-        const when = edits.when === undefined ? op.when : edits.when;
-        item = {
-          what: back,
-          who: link(proposal.path),
-          ...(how ? { how } : {}),
-          ...(when ? { when } : {}),
-        };
-      }
-      byPath.set(saveOn, [...(byPath.get(saveOn) ?? []), item]);
+      const who = keyOf(edits.who ?? op.whoPath ?? op.who);
+      const oriented = orientTie(kinds, what, proposal.path, who);
+      if (!oriented) continue;
+      const withWho = edits.with === undefined ? (op.withPath ?? op.with) : edits.with;
+      const how = edits.how === undefined ? op.how : edits.how;
+      const when = edits.when === undefined ? op.when : edits.when;
+      const w = withWho ? keyOf(withWho) : null;
+      made.push({
+        id: makeEntryId(randomBytes),
+        ...oriented,
+        ...(w && w !== oriented.a && w !== oriented.b ? { with: w } : {}),
+        ...(how ? { how } : {}),
+        ...(when ? { when } : {}),
+      });
     }
-    if (byPath.size > 1 && ops.length > 1) {
-      throw new ApiError("invalid", "Accept relations saved on different entries one at a time.");
-    }
-    const [path, items] = [...byPath][0]!;
-    const before = await this.d.changer.text(path);
-    if (before === null) throw new ApiError("not_found", `There is no note at "${path}".`);
-    const hadDraft = this.d.changer.hasDraft(path);
-    const origin = { kind: "fields" as const, ref: proposal.id, model: ops[0]!.op.model };
-    const draft = await this.d.changer.apply(
-      path,
-      (text) => {
-        const now = readRelations(text);
-        if (now.problems.length > 0) {
-          throw new ApiError(
-            "not_allowed",
-            "The relations of this entry cannot be read. Correct them in the text first.",
-          );
-        }
-        const fresh = items.filter(
-          (i) =>
-            !now.items.some(
-              (n) => n.what.toLowerCase() === i.what.toLowerCase() && n.who === i.who,
-            ),
-        );
-        return fresh.length ? setRelations(text, [...now.items, ...fresh]) : text;
-      },
-      origin,
-    );
-    const after = await this.d.changer.text(path);
+    const before = trees.text();
+    let found = false;
+    await trees.change((file) => ({
+      ...file,
+      trees: file.trees.map((t) => {
+        if (t.id !== treeId) return t;
+        found = true;
+        const have = new Set((t.ties ?? []).map(tieKey));
+        return { ...t, ties: [...(t.ties ?? []), ...made.filter((x) => !have.has(tieKey(x)))] };
+      }),
+    }));
+    if (!found) throw new ApiError("not_found", "There is no such tree. It may have been deleted.");
     const decided = new Set(ops.map((o) => o.op.id));
     const person = currentPersonId() ?? "";
     this.lastAccept.set(
@@ -625,10 +602,10 @@ export class ProposalStore {
       [
         ...(this.lastAccept.get(person) ?? []),
         {
-          path,
+          path: TREES_FILE,
           before,
-          after: after ?? before,
-          madeDraft: hadDraft ? null : (draft?.id ?? null),
+          after: trees.text(),
+          madeDraft: null,
           proposal,
           ops: proposal.operations.filter((o) => decided.has(o.id)),
         },
@@ -638,10 +615,7 @@ export class ProposalStore {
       ...proposal,
       operations: proposal.operations.filter((o) => !decided.has(o.id)),
     });
-    return {
-      ...(draft ? { draftId: draft.id } : {}),
-      saved: items.map((item) => ({ path, item })),
-    };
+    return { tree: treeId, ties: made };
   }
 
   /**
@@ -654,7 +628,11 @@ export class ProposalStore {
     const last = stack.pop();
     if (stack.length === 0) this.lastAccept.delete(who);
     if (!last) return { undone: false };
-    if (last.before !== null) {
+    if (last.path === TREES_FILE && last.before !== null) {
+      // Stage 63: an Accept that added ties to a tree.
+      if (!this.trees || this.trees.text() !== last.after) return { undone: false };
+      await this.trees.restore(last.before);
+    } else if (last.before !== null) {
       if ((await this.d.changer.text(last.path)) !== last.after) return { undone: false };
       const before = last.before;
       if (last.madeDraft && this.d.discard) await this.d.discard(last.madeDraft);

@@ -315,16 +315,10 @@ describe("writes", () => {
     expect(mine.text).toContain("From the AI.");
   });
 
-  it("adds and removes a relation, and makes a Tree", async () => {
-    const add = await tool(token, "add_relation", {
-      entry: "02 People/Tamsin.md",
-      kind: "parent",
-      other: "Mira",
-    });
-    expect(add.isError, add.text).toBe(false);
-    expect(
-      json((await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text).text,
-    ).toMatch(/parent/);
+  it("makes a Tree and adds and removes a tie in it, changing no entry (stage 63)", async () => {
+    const before = json(
+      (await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text,
+    ).text;
     const tree = await tool(token, "create_tree", {
       name: "Tamsin's line",
       kind: "parent",
@@ -332,15 +326,41 @@ describe("writes", () => {
     });
     expect(tree.isError, tree.text).toBe(false);
     const trees = json((await tool(token, "list_trees")).text);
-    expect(trees.trees.some((x: { name: string }) => x.name === "Tamsin's line")).toBe(true);
     const id = trees.trees.find((x: { name: string }) => x.name === "Tamsin's line").id;
-    expect((await tool(token, "edit_tree", { tree: id, name: "The Pilots" })).isError).toBe(false);
-    const gone = await tool(token, "remove_relation", {
+    const add = await tool(token, "add_tie", {
+      tree: id,
       entry: "02 People/Tamsin.md",
       kind: "parent",
-      other: "Mira",
+      other: MIRA,
+    });
+    expect(add.isError, add.text).toBe(false);
+    // A name with no entry yet is kept as a name.
+    const stub = await tool(token, "add_tie", {
+      tree: id,
+      entry: "02 People/Tamsin.md",
+      kind: "child",
+      other: "Little Oren",
+    });
+    expect(stub.isError, stub.text).toBe(false);
+    const ties = json((await tool(token, "get_relations", { entry: "02 People/Tamsin.md" })).text);
+    expect(ties.trees[0].ties).toEqual([
+      { kind: "parent", a: MIRA, b: "02 People/Tamsin.md" },
+      { kind: "parent", a: "02 People/Tamsin.md", b: "Little Oren" },
+    ]);
+    // The entry is as it was.
+    expect(json((await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text).text).toBe(
+      before,
+    );
+    expect((await tool(token, "edit_tree", { tree: id, name: "The Pilots" })).isError).toBe(false);
+    const gone = await tool(token, "remove_tie", {
+      tree: id,
+      entry: "02 People/Tamsin.md",
+      kind: "parent",
+      other: MIRA,
     });
     expect(gone.isError, gone.text).toBe(false);
+    const left = json((await tool(token, "get_relations", { tree: id })).text);
+    expect(left.trees[0].ties).toHaveLength(1);
   });
 
   it("makes a chronicle and changes its spans", async () => {

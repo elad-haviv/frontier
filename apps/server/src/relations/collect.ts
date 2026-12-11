@@ -1,5 +1,6 @@
 /**
- * Gathers every entry's relations into one list of facts (stage 30). Each entry's own text is
+ * Gathers the relations entries write into one list of facts (stage 30). Since stage 63 these are
+ * only read: to copy them into a tree once, and to offer to take them out of the entries. Each entry's own text is
  * read, its draft's when it has one, so a relation added a moment ago is in the tree at once.
  * A fact written on both entries (`child: Nessa` on Wren, `parent: Wren` on Nessa) becomes one
  * fact with two sources; if the two disagree on `how` or `when`, the fact says so.
@@ -54,35 +55,39 @@ function datesOf(text: string, schema: Schema) {
   return { born: yearOf(b), died: yearOf(d), dates };
 }
 
-export function collectRelations(input: CollectInput): RelationsResponse {
+/** Someone a tie or a relation names, as a card shows them: from the entry's text, or a name. */
+export function personFor(key: string, text: string | null, schema: Schema): RelPerson {
+  if (key.startsWith("?")) {
+    return {
+      key,
+      title: key.slice(1),
+      path: null,
+      type: null,
+      born: null,
+      died: null,
+      dates: null,
+    };
+  }
+  const t = text ?? "";
+  return {
+    key,
+    title: stem(key),
+    path: key,
+    type: readFields(t).type ?? typeFromFolder(schema, key),
+    ...datesOf(t, schema),
+  };
+}
+
+export function collectRelations(
+  input: CollectInput,
+): Pick<RelationsResponse, "kinds" | "people" | "written" | "unknown"> {
   const { notes, schema, kinds } = input;
   const resolver = createResolver(input.files);
   const people = new Map<string, RelPerson>();
   const texts = new Map(notes.map((n) => [n.path, n.text]));
 
   const person = (key: string): void => {
-    if (people.has(key)) return;
-    if (key.startsWith("?")) {
-      people.set(key, {
-        key,
-        title: key.slice(1),
-        path: null,
-        type: null,
-        born: null,
-        died: null,
-        dates: null,
-      });
-      return;
-    }
-    const text = texts.get(key) ?? "";
-    const fields = readFields(text);
-    people.set(key, {
-      key,
-      title: stem(key),
-      path: key,
-      type: fields.type ?? typeFromFolder(schema, key),
-      ...datesOf(text, schema),
-    });
+    if (!people.has(key)) people.set(key, personFor(key, texts.get(key) ?? null, schema));
   };
 
   /** The entry a `who` names: its path, or "?" and the name when there is no such entry. */
@@ -167,7 +172,7 @@ export function collectRelations(input: CollectInput): RelationsResponse {
   return {
     kinds,
     people: [...people.values()].sort((x, y) => x.title.localeCompare(y.title)),
-    facts: out,
+    written: out,
     unknown,
   };
 }

@@ -7,6 +7,8 @@
   family, a line of descent, a pantheon and a chain of command; the entry's Relations tab; the
   empty Trees page and the New tree dialog). It was revised once after an independent design
   review, whose changes are listed at the end of the proposal tab.
+- **Superseded in part by [stage 63](stage-63-trees-as-canvas.md):** trees now keep their own ties,
+  and Frontier no longer reads or writes the `relations:` list in entries.
 
 ## What's wrong today
 

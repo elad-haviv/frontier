@@ -54,7 +54,7 @@ const response: RelationsResponse = {
     person("Nessa", 292),
     person("Lysa", 256),
   ],
-  facts: [
+  written: [
     fact("parent", "Aldric", "Corin"),
     fact("parent", "Sera", "Corin"),
     fact("parent", "Aldric", "Maren"),
@@ -74,7 +74,7 @@ const response: RelationsResponse = {
   ],
   unknown: [],
 };
-const g = makeGraph(response);
+const g = makeGraph(response, response.written);
 const tree: TreeLine = {
   id: "vane0001",
   name: "House Vane",

@@ -240,12 +240,12 @@ test("a reader opens Trees and an entry's relations and talks to a character, an
   await expect(r.getByRole("button", { name: /New tree/ })).toHaveCount(0);
   await expect(r.getByRole("button", { name: "New tree", exact: true })).toHaveCount(0);
 
-  // An entry's Relations tab: what is written, and none of the controls that write it.
+  // An entry's In trees tab: the trees it is in, and none of the controls that change them.
   await r.goto(entry(OLD_QUAY));
-  const relations = await rightPanel(r, "Relations");
-  await expect(relations.getByText("As written in this entry")).toBeVisible();
+  const relations = await rightPanel(r, "In trees");
+  await expect(relations.getByText("Not in any tree yet.")).toBeVisible();
   await expect(relations.locator(".tr-add-row")).toHaveCount(0);
-  await expect(relations.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  await expect(relations.getByRole("button", { name: /^Take / })).toHaveCount(0);
 
   // Talking with a character: an entry with no profile has no one to talk with, and a reader
   // cannot draft one.

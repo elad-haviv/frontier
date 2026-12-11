@@ -501,10 +501,10 @@ export function EntryPage() {
       ? null
       : {
           id: "relations",
-          title: "Relations",
+          title: "In trees",
           icon: Network,
           render: () => (
-            <Suspense fallback={<Progress label="Loading the relations" />}>
+            <Suspense fallback={<Progress label="Loading the trees" />}>
               <RelationsPanel
                 key={e.path}
                 path={e.path}

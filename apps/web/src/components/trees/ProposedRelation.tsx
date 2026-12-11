@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Link } from "../../nav.tsx";
 import { api, ApiFailure, entryUrl } from "../../api.ts";
-import { reloadRelations } from "../../trees/data.ts";
+import { reloadRelations, useTargetTree } from "../../trees/data.ts";
 import { EntryCombobox } from "../EntryCombobox.tsx";
 import { useCanWrite } from "../projectContext.ts";
 import { useRefresh } from "../Shell.tsx";
@@ -145,6 +145,7 @@ export function ProposedRelation({
   current = false,
   onDecided,
   heading,
+  tree: inTree,
 }: {
   p: RelProposal;
   tag?: boolean;
@@ -152,7 +153,12 @@ export function ProposedRelation({
   current?: boolean;
   onDecided?: (key: string | null) => void;
   heading?: ReactNode;
+  /** The tree it is accepted into (stage 63); outside a tree, the one chosen on this device. */
+  tree?: string;
 }) {
+  const [target, , treeList] = useTargetTree();
+  const tree = inTree ?? target;
+  const treeName = treeList.find((t) => t.id === tree)?.name ?? "the tree";
   const toast = useToast();
   const refresh = useRefresh();
   const canWrite = useCanWrite();
@@ -170,12 +176,13 @@ export function ProposedRelation({
   );
   const [how, setHow] = useState(p.how ?? "");
   const [when, setWhen] = useState(p.when ?? "");
-  const [saveOn, setSaveOn] = useState(p.path);
   const changedWho = who.path !== p.whoPath || who.name !== p.who;
-  // Where two entries state it, either may hold it.
-  const canSaveOnOther = !!who.path && p.also.length > 0;
 
   async function accept() {
+    if (!tree) {
+      setError("Make a tree first: accepted relations are kept in a tree.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -189,15 +196,16 @@ export function ProposedRelation({
               when: when.trim() || null,
             }
           : {}),
-        ...(saveOn !== p.path ? { saveOn } : {}),
       };
-      await api.acceptRelations(p.proposal, [
-        { op: p.op, ...(Object.keys(edits).length ? { edits } : {}) },
-      ]);
+      await api.acceptRelations(
+        p.proposal,
+        [{ op: p.op, ...(Object.keys(edits).length ? { edits } : {}) }],
+        tree,
+      );
       refresh();
       await reloadRelations();
       toast({
-        message: `Saved on ${titleOf(saveOn)}'s entry: ${word} [[${who.path ? titleOf(who.path) : who.name}]].`,
+        message: `Added to ${treeName}: ${titleOf(p.path)}, ${word} ${who.path ? titleOf(who.path) : who.name}. No entry was changed.`,
         action: {
           label: "Undo",
           run: () =>
@@ -205,7 +213,7 @@ export function ProposedRelation({
               refresh();
               await reloadRelations();
               onDecided?.(null);
-              if (!r.undone) toast({ message: "It could not be undone: the entry changed since." });
+              if (!r.undone) toast({ message: "It could not be undone: the tree changed since." });
             }),
         },
       });
@@ -294,16 +302,7 @@ export function ProposedRelation({
           </label>
         </div>
       )}
-      {canSaveOnOther && who.path && (
-        <p className="rp-save">
-          {p.also.length > 0 ? "Stated in both entries: one proposal. " : ""}Saved on{" "}
-          <select aria-label="Saved on" value={saveOn} onChange={(e) => setSaveOn(e.target.value)}>
-            <option value={p.path}>{titleOf(p.path)}</option>
-            <option value={who.path}>{titleOf(who.path)}</option>
-          </select>
-          ’s entry.
-        </p>
-      )}
+      {p.also.length > 0 && <p className="rp-save">Stated in both entries: one proposal.</p>}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -349,8 +348,10 @@ export function ProposedRelation({
               >
                 Reject
               </button>
-              {!compact && !canSaveOnOther && (
-                <span className="muted rp-saved">Saved on {titleOf(saveOn)}’s entry</span>
+              {!compact && (
+                <span className="muted rp-saved">
+                  {tree ? `Added to ${treeName}` : "Make a tree to accept it"}
+                </span>
               )}
             </>
           )}
@@ -360,23 +361,30 @@ export function ProposedRelation({
   );
 }
 
-/** Accepts every clear relation of one entry's proposal in one change, with Undo. */
-export function useAcceptClear(): (items: RelProposal[]) => Promise<void> {
+/** Accepts every clear relation of one entry's proposal into a tree in one change, with Undo. */
+export function useAcceptClear(inTree?: string): (items: RelProposal[]) => Promise<void> {
   const toast = useToast();
   const refresh = useRefresh();
+  const [target, , treeList] = useTargetTree();
+  const tree = inTree ?? target;
   return async (items) => {
     const clear = items.filter(isClear);
     if (clear.length === 0) return;
+    if (!tree) {
+      toast({ message: "Make a tree first: accepted relations are kept in a tree." });
+      return;
+    }
     const proposal = clear[0]!.proposal;
     try {
       await api.acceptRelations(
         proposal,
         clear.map((c) => ({ op: c.op })),
+        tree,
       );
       refresh();
       await reloadRelations();
       toast({
-        message: `Saved ${clear.length} relations on ${titleOf(clear[0]!.path)}'s entry. The unclear ones still wait.`,
+        message: `Added ${clear.length} ties to ${treeList.find((t) => t.id === tree)?.name ?? "the tree"}. The unclear ones still wait.`,
         action: {
           label: "Undo",
           run: () =>
@@ -443,4 +451,29 @@ export function useMarkInProse(quotes: string[]): void {
     registry.set("rel-proposed", new Highlight(...ranges));
     return () => void registry.delete("rel-proposed");
   }, [key]);
+}
+
+/** Which tree accepted relations go into, outside a tree (stage 63). */
+export function TreeTarget() {
+  const [target, setTarget, list] = useTargetTree();
+  const id = useId();
+  if (list.length === 0)
+    return (
+      <p className="tr-muted rp-target">
+        Accepted relations are kept in a tree. <Link to="/trees">Make a tree</Link> first.
+      </p>
+    );
+  return (
+    <p className="rp-target">
+      <label htmlFor={`${id}-t`}>Accepted relations go into</label>{" "}
+      <select id={`${id}-t`} value={target ?? ""} onChange={(e) => setTarget(e.target.value)}>
+        {list.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      <span className="tr-muted"> No entry is changed.</span>
+    </p>
+  );
 }

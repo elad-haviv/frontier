@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILT_IN_KINDS, type RelationsResponse } from "@frontier/schema";
 import { setCurrentProject } from "../project.ts";
 import { ALPHA, BETA } from "../testing/switchProject.ts";
-import { addRelation, reloadRelations } from "./data.ts";
+import { reloadRelations } from "./data.ts";
 
 const answer = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -20,7 +20,7 @@ const relations = (name: string): RelationsResponse => ({
       dates: null,
     },
   ],
-  facts: [],
+  written: [],
   unknown: [],
 });
 
@@ -37,7 +37,7 @@ async function shown(): Promise<string[]> {
   let titles: string[] = [];
   const Probe = () => {
     const r = useRelations();
-    titles = [...(r.graph?.people.values() ?? [])].map((p) => p.title);
+    titles = (r.response?.people ?? []).map((p) => p.title);
     return null;
   };
   const m = await mount(createElement(Probe), null);
@@ -82,26 +82,5 @@ describe("the relations the Trees pages share", () => {
     release(answer(relations("Alphan")));
     await slow;
     expect(await shown()).toEqual(["Betan"]);
-  });
-
-  it("writes a relation to the project it was asked in, even when another is open by then", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        calls.push(`${init?.method ?? "GET"} ${url}`);
-        if (init?.method === "POST") {
-          // The person goes to another project while the write is on its way.
-          setCurrentProject(BETA);
-          return answer({ ok: true, draft: "d", made: null });
-        }
-        return answer(relations("Betan"));
-      }),
-    );
-    setCurrentProject(ALPHA);
-    await addRelation({ path: "A.md", what: "parent", who: "B.md" } as never);
-    expect(calls[0]).toBe("POST /api/p/alpha/relations");
-    // The list is not read again for a project that is no longer open.
-    expect(calls.filter((c) => c.startsWith("GET"))).toEqual([]);
   });
 });

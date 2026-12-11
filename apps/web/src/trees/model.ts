@@ -49,11 +49,31 @@ const inner = (m: Map<string, Map<string, Edge[]>>, k: string) => {
 };
 
 /**
- * The relations as a graph. With `proposed`, the AI's proposals are in it too, marked, for
- * drawing; checks and kinship are worked out on a graph without them.
+ * A tree's ties as a graph (stage 63: `facts` are the tree's own ties, or for "start from the
+ * entries" the relations they write). With `proposed`, the AI's proposals are in it too, marked,
+ * for drawing; checks and kinship are worked out on a graph without them.
  */
-export function makeGraph(r: RelationsResponse, opts: { proposed?: boolean } = {}): Graph {
+export function makeGraph(
+  r: Pick<RelationsResponse, "people" | "kinds" | "proposed">,
+  facts: RelFact[],
+  opts: { proposed?: boolean } = {},
+): Graph {
   const people = new Map(r.people.map((p) => [p.key, p]));
+  // Someone a tie names before the server has read them (a tie added a moment ago).
+  const known = (key: string | null) => {
+    if (!key || people.has(key)) return;
+    const name = key.startsWith("?") ? key.slice(1) : key.split("/").pop()!.replace(/\.md$/i, "");
+    people.set(key, {
+      key,
+      title: name,
+      path: key.startsWith("?") ? null : key,
+      type: null,
+      born: null,
+      died: null,
+      dates: null,
+    });
+  };
+  for (const f of facts) [f.a, f.b, f.with].forEach(known);
   const edges: Edge[] = [];
   const upMap = new Map<string, Map<string, Edge[]>>();
   const downMap = new Map<string, Map<string, Edge[]>>();
@@ -65,6 +85,8 @@ export function makeGraph(r: RelationsResponse, opts: { proposed?: boolean } = {
     seen.add(id);
     edges.push(e);
     const kind = r.kinds.find((k) => k.name === e.kind);
+    known(e.a);
+    known(e.b);
     if (kind?.reverse) {
       push(inner(upMap, e.kind), e.b, e);
       push(inner(downMap, e.kind), e.a, e);
@@ -73,9 +95,9 @@ export function makeGraph(r: RelationsResponse, opts: { proposed?: boolean } = {
       push(inner(symMap, e.kind), e.b, e);
     }
   };
-  for (const f of r.facts) add({ kind: f.kind, a: f.a, b: f.b, how: f.how, when: f.when, fact: f });
+  for (const f of facts) add({ kind: f.kind, a: f.a, b: f.b, how: f.how, when: f.when, fact: f });
   // "child: Nessa, with: Garrow" on Wren also says Garrow is Nessa's parent.
-  for (const f of r.facts) {
+  for (const f of facts) {
     if (f.with) add({ kind: f.kind, a: f.with, b: f.b, how: f.how, when: f.when, fact: f });
   }
   if (opts.proposed) {
@@ -95,7 +117,7 @@ export function makeGraph(r: RelationsResponse, opts: { proposed?: boolean } = {
         add({ kind: p.kind, a: p.with, b: p.b, how: p.how, when: p.when, fact, proposed: i });
     });
   }
-  return { people, kinds: r.kinds, facts: r.facts, edges, upMap, downMap, symMap };
+  return { people, kinds: r.kinds, facts, edges, upMap, downMap, symMap };
 }
 
 export const kindNamed = (g: Graph, name: string): RelKind | undefined =>
@@ -381,6 +403,39 @@ export function layoutTree(g: Graph, t: TreeLine, root?: string): Layout {
     return down ? { x: n.b - CARD_W / 2, y: n.d } : { x: n.d, y: n.b - CARD_H / 2 };
   };
   return { nodes, edges, lines, down, up, root: start, family, rect, at };
+}
+
+/**
+ * The layout with cards moved by hand (stage 63): each by its offset on the page, with the
+ * lines to and from it moved along. A line from a couple moves with the first of the two.
+ */
+export function nudgeLayout(
+  L: Layout,
+  nudged: Record<string, { x: number; y: number }> | undefined,
+): Layout {
+  if (!nudged || Object.keys(nudged).length === 0) return L;
+  // Offsets are on the page; the layout counts across (b) and along (d).
+  const off = (key: string) => {
+    const n = nudged[key];
+    if (!n) return { b: 0, d: 0 };
+    return L.down ? { b: n.x, d: n.y } : { b: n.y, d: n.x };
+  };
+  const nodes = new Map<string, LaidNode>();
+  for (const [key, n] of L.nodes) {
+    const o = off(key);
+    nodes.set(key, o.b || o.d ? { ...n, b: n.b + o.b, d: n.d + o.d } : n);
+  }
+  const edges = L.edges.map((e) => {
+    if (e.type === "couple") return e;
+    const a = off(e.from);
+    const k = off(e.to);
+    return { ...e, ab: e.ab + a.b, ad: e.ad + a.d, kb: e.kb + k.b, kd: e.kd + k.d };
+  });
+  const rect = (key: string) => {
+    const n = nodes.get(key)!;
+    return L.down ? { x: n.b - CARD_W / 2, y: n.d } : { x: n.d, y: n.b - CARD_H / 2 };
+  };
+  return { ...L, nodes, edges, rect };
 }
 
 export function bounds(L: Layout): { x: number; y: number; w: number; h: number } {

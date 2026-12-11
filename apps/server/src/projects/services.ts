@@ -11,9 +11,13 @@
 import { join } from "node:path";
 import {
   type BiomesFile,
+  factsOfTree,
   kindsOf,
+  parseTrees,
+  serialiseTrees,
   type ProjectRecord,
   type TreesFile,
+  withCopiedTies,
   typeNamed,
 } from "@frontier/schema";
 import { readFields, typeFromFolder } from "@frontier/vault";
@@ -390,33 +394,58 @@ export async function buildServices(
   });
   const libraryFiles = new LibraryFileStore({ vaultDir, drafts });
   const relationKinds = () => kindsOf((libraryFiles.current("trees").file as TreesFile).kinds);
-  let written: { key: string; keys: Set<string> } | null = null;
-  /** Relations already written, the person's drafts included, so an accepted one is not proposed again. */
-  const writtenRelations = async (): Promise<Set<string>> => {
-    const kinds = relationKinds();
+  /** Every entry's text as the author sees it, drafts included, and every file. */
+  const libraryNow = (textOf: (id: string) => string) => {
     const list = drafts.list().filter((d) => d.kind !== "delete" && !d.binary);
-    const key = `${index.generation}|${JSON.stringify(kinds)}|${list.map((d) => `${d.id}:${d.revision}`).join(",")}`;
-    if (written?.key === key) return written.keys;
     const texts = new Map<string, string>();
-    for (const d of list) texts.set(d.path, await drafts.text(d.id));
+    for (const d of list) if (d.path.endsWith(".md")) texts.set(d.path, textOf(d.id));
     const notes = index
       .allNotes()
       .map((n) => ({ path: n.path, text: texts.get(n.path) ?? n.text }));
-    for (const [path, text] of texts)
-      if (!index.note(path) && path.endsWith(".md")) notes.push({ path, text });
-    const r = collectRelations({
-      notes,
-      files: [...index.files, ...texts.keys()],
-      schema: index.schema,
-      kinds,
-    });
+    for (const [path, text] of texts) if (!index.note(path)) notes.push({ path, text });
+    return { notes, files: [...index.files, ...texts.keys()], list };
+  };
+  // Stage 63: a tree from before it reads as the relations it drew, copied from the entries, until
+  // it is saved with ties of its own. Read again only when the library is read again.
+  libraryFiles.register("trees", {
+    stamp: () => String(index.generation),
+    adjust: (file) => {
+      const f = file as TreesFile;
+      if (f.trees.every((t) => t.ties)) return f;
+      const { notes, files } = libraryNow((id) => drafts.textNow(id));
+      const r = collectRelations({ notes, files, schema: index.schema, kinds: kindsOf(f.kinds) });
+      return withCopiedTies(f, r.written);
+    },
+  });
+  let written: { key: string; keys: Set<string> } | null = null;
+  /**
+   * Relations already known, so an accepted one is not proposed again: the ties of every tree
+   * (stage 63), and what entries still write, the person's drafts included.
+   */
+  const writtenRelations = async (): Promise<Set<string>> => {
+    const kinds = relationKinds();
+    const loaded = libraryFiles.current("trees");
+    const trees = loaded.file as TreesFile;
+    const { notes, files, list } = libraryNow((id) => drafts.textNow(id));
+    const key = `${index.generation}|${loaded.blob}:${loaded.revision}|${JSON.stringify(kinds)}|${list.map((d) => `${d.id}:${d.revision}`).join(",")}`;
+    if (written?.key === key) return written.keys;
+    const r = collectRelations({ notes, files, schema: index.schema, kinds });
     const keys = new Set<string>();
-    for (const f of r.facts) {
+    for (const f of [...r.written, ...trees.trees.flatMap((t) => factsOfTree(t))]) {
       keys.add(`${f.kind}|${f.a}|${f.b}`);
       if (f.with) keys.add(`${f.kind}|${f.with}|${f.b}`);
     }
     written = { key, keys };
     return keys;
+  };
+  proposals.trees = {
+    text: () => serialiseTrees(libraryFiles.current("trees").file as TreesFile),
+    change: (fn) => libraryFiles.change("trees", (f) => fn(f as TreesFile)),
+    restore: (text) =>
+      libraryFiles.change("trees", () => {
+        const parsed = parseTrees(text);
+        return parsed.ok ? parsed.file : undefined;
+      }),
   };
   proposals.warnFor = (path, op) =>
     relationWarning(

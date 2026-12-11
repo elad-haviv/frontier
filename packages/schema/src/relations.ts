@@ -1,8 +1,9 @@
 /**
- * Relations between entries and the trees that draw them (stage 30). The relations themselves
- * are written on the entries (`relations:` in the frontmatter); this file holds the kinds of
- * relation, the trees file (`.frontier/trees.json`, one saved view per line) and the shape of
- * `/api/relations`, which gathers every entry's relations into one list of facts.
+ * Relations between entries and the trees that draw them (stage 30, reshaped in stage 63). Since
+ * stage 63 a tree is a canvas that keeps its own ties: nothing a tree does changes an entry. The
+ * `relations:` lists that entries had before are read only to copy them into trees once. This
+ * file holds the kinds of relation, the trees file (`.frontier/trees.json`, one tree per line)
+ * and the shape of `/api/relations`.
  */
 import { z } from "zod";
 import type { LibraryFileKind, ParsedLibraryFile } from "./libraryFiles.js";
@@ -84,9 +85,36 @@ export const isAboveBelow = (k: RelKind): boolean => k.reverse !== undefined;
 export const TREES_FILE = ".frontier/trees.json";
 const TreeId = z.string().regex(/^[a-z0-9]{8}$/);
 
-/** What a tree looks like, chosen in the New tree dialog. */
-export const TreeLook = z.enum(["family", "descent", "hierarchy", "other"]);
+/**
+ * What a tree looks like, chosen in the New tree dialog. "board" (stage 63) places cards by hand
+ * and draws any tie as a labelled line; "other" is the automatic look trees made before it had.
+ */
+export const TreeLook = z.enum(["family", "descent", "hierarchy", "other", "board"]);
 export type TreeLook = z.infer<typeof TreeLook>;
+
+/** Who a tie names: an entry's path, or "?" and a name for someone with no entry yet. */
+const TieEnd = z.string().trim().min(1).max(400);
+
+/**
+ * One tie a tree keeps (stage 63). For a kind with a reverse, `a` is above `b` (the parent);
+ * for a kind the same both ways, the two are in path order. A word that is no kind (on a board)
+ * is kept as written and reads the same both ways.
+ */
+export const TreeTie = z
+  .object({
+    id: TreeId,
+    kind: Word,
+    a: TieEnd,
+    b: TieEnd,
+    /** The other parent of `b`, for a child of a couple. */
+    with: TieEnd.optional(),
+    how: z.string().trim().min(1).max(60).optional(),
+    when: z.string().trim().min(1).max(120).optional(),
+  })
+  .passthrough();
+export type TreeTie = z.infer<typeof TreeTie>;
+
+const Spot = z.object({ x: z.number().finite(), y: z.number().finite() });
 
 export const TreeLine = z
   .object({
@@ -111,6 +139,19 @@ export const TreeLine = z
     opened: z.array(VaultPath).optional(),
     /** Proposed relations are drawn unless this is set (stage 33). */
     hideProposed: z.boolean().optional(),
+    /**
+     * The tree's own ties (stage 63). A tree from before stage 63 has none written: it is read
+     * with the relations it drew then, copied from the entries, until it is next saved.
+     */
+    ties: z.array(TreeTie).optional(),
+    /** How many ties were copied from the entries when the tree was first read with ties. */
+    copied: z.number().int().min(0).optional(),
+    /** On a board: where each card is, by who it is. */
+    places: z.record(z.string(), Spot).optional(),
+    /** In the automatic looks: how far a card was dragged from where the layout puts it. */
+    nudged: z.record(z.string(), Spot).optional(),
+    /** On a board: entries put on it that have no tie yet. */
+    cards: z.array(TieEnd).optional(),
   })
   .passthrough();
 export type TreeLine = z.infer<typeof TreeLine>;
@@ -138,6 +179,9 @@ export type TreesFile = z.infer<typeof TreesFile>;
 const moved = (p: string, from: string, to: string) =>
   p === from ? to : p.startsWith(from + "/") ? to + p.slice(from.length) : p;
 
+const renameKeys = <V>(r: Record<string, V>, m: (p: string) => string): Record<string, V> =>
+  Object.fromEntries(Object.entries(r).map(([k, v]) => [m(k), v]));
+
 /** The trees file after a rename of an entry or a folder. */
 export function renameInTrees(file: TreesFile, from: string, to: string): TreesFile {
   const m = (p: string) => moved(p, from, to);
@@ -149,6 +193,19 @@ export function renameInTrees(file: TreesFile, from: string, to: string): TreesF
       ...(t.from ? { from: m(t.from) } : {}),
       ...(t.folded ? { folded: t.folded.map(m) } : {}),
       ...(t.opened ? { opened: t.opened.map(m) } : {}),
+      ...(t.ties
+        ? {
+            ties: t.ties.map((x) => ({
+              ...x,
+              a: m(x.a),
+              b: m(x.b),
+              ...(x.with ? { with: m(x.with) } : {}),
+            })),
+          }
+        : {}),
+      ...(t.places ? { places: renameKeys(t.places, m) } : {}),
+      ...(t.nudged ? { nudged: renameKeys(t.nudged, m) } : {}),
+      ...(t.cards ? { cards: t.cards.map(m) } : {}),
     })),
     ...(file.fine
       ? {
@@ -185,6 +242,11 @@ export const TREES: LibraryFileKind<TreesFile> = {
     "folded",
     "opened",
     "hideProposed",
+    "ties",
+    "copied",
+    "places",
+    "nudged",
+    "cards",
   ],
   key: (item) => (item as TreeLine).id,
   conflict: "trees_changed_on_both",
@@ -240,16 +302,24 @@ export const RelFact = z.object({
   with: z.string().nullable(),
   how: z.string().nullable(),
   when: z.string().nullable(),
-  sources: z.array(RelSource).min(1),
+  /** Where an entry writes it; empty for a tie a tree keeps. */
+  sources: z.array(RelSource),
   /** Set when the entries that write it disagree on `how` or `when`, in words. */
   disagree: z.string().nullable(),
+  /** The tie this is, in the tree drawn (stage 63). */
+  tie: z.string().optional(),
 });
 export type RelFact = z.infer<typeof RelFact>;
 
 export const RelationsResponse = z.object({
   kinds: z.array(RelKind),
+  /** Everyone a tree's tie, an entry's relations or a proposal names. */
   people: z.array(RelPerson),
-  facts: z.array(RelFact),
+  /**
+   * The `relations:` lists still written in entries (stage 63: read only, to copy into a tree
+   * and to offer to take them out of the entries).
+   */
+  written: z.array(RelFact),
   /**
    * Relations the AI proposed and the author has not decided (stage 33), in the same shape as
    * facts, with where to decide them. They are never counted in checks.
@@ -288,26 +358,144 @@ export const RelationsResponse = z.object({
 });
 export type RelationsResponse = z.infer<typeof RelationsResponse>;
 
-/** `POST /api/relations`: adds one item to one entry's list. */
-export const AddRelationRequest = z.object({
-  /** The entry it is written on. */
-  path: VaultPath,
-  what: Word,
-  /** A title, a path or a wikilink. */
-  who: z.string().trim().min(1).max(200),
-  with: z.string().trim().min(1).max(200).optional(),
-  how: z.string().trim().min(1).max(60).optional(),
-  when: z.string().trim().min(1).max(120).optional(),
-  /** Also make an entry for `who`, in the same folder as `path`. */
-  create: z.boolean().optional(),
-});
-export type AddRelationRequest = z.infer<typeof AddRelationRequest>;
+/** `POST /api/relations/clear`: takes the `relations:` lists out of these entries, as drafts. */
+export const ClearRelationsRequest = z.object({ paths: z.array(VaultPath).min(1).max(5000) });
+export type ClearRelationsRequest = z.infer<typeof ClearRelationsRequest>;
 
-/** `POST /api/relations/remove`: takes one item off an entry's list, if it is still that item. */
-export const RemoveRelationRequest = z.object({
-  path: VaultPath,
-  index: z.number().int().min(0),
-  what: z.string(),
-  who: z.string(),
-});
-export type RemoveRelationRequest = z.infer<typeof RemoveRelationRequest>;
+// ---------- Ties ----------
+
+/** A key for a tie that ignores its id: the same kind between the same two. */
+export const tieKey = (t: { kind: string; a: string; b: string }): string =>
+  `${t.kind}|${t.a}|${t.b}`;
+
+/**
+ * A tie for `kind` written from `from` to `other`, as an entry would have written it: the word on
+ * `from` names `other` ("parent" on Wren naming Corin says Corin is above). Unknown words keep
+ * their spelling and read the same both ways. Null for a tie of someone with themselves.
+ */
+export function orientTie(
+  kinds: RelKind[],
+  word: string,
+  from: string,
+  other: string,
+): { kind: string; a: string; b: string } | null {
+  if (from === other) return null;
+  const found = findKind(kinds, word);
+  if (found?.kind.reverse) {
+    const [a, b] = found.reversed ? [from, other] : [other, from];
+    return { kind: found.kind.name, a, b };
+  }
+  const kind = found?.kind.name ?? word.trim();
+  const [a, b] = from < other ? [from, other] : [other, from];
+  return { kind, a, b };
+}
+
+/** A tree's ties as facts, for drawing. */
+export function factsOfTree(t: Pick<TreeLine, "ties">): RelFact[] {
+  return (t.ties ?? []).map((x) => ({
+    kind: x.kind,
+    a: x.a,
+    b: x.b,
+    with: x.with ?? null,
+    how: x.how ?? null,
+    when: x.when ?? null,
+    sources: [],
+    disagree: null,
+    tie: x.id,
+  }));
+}
+
+/**
+ * The relations written in entries that a tree from before stage 63 drew: those of its kind (and,
+ * for a family, partners; and the kinds drawn over it), reachable from where it starts.
+ */
+export function factsReachable(
+  facts: RelFact[],
+  kinds: RelKind[],
+  t: Pick<TreeLine, "kind" | "start" | "from" | "show">,
+): RelFact[] {
+  const kind = findKind(kinds, t.kind)?.kind;
+  const names = new Set<string>([kind?.name ?? t.kind]);
+  if (kind?.family) for (const k of kinds) if (k.couple) names.add(k.name);
+  for (const s of t.show ?? []) names.add(findKind(kinds, s)?.kind.name ?? s);
+  const useful = facts.filter((f) => names.has(f.kind));
+  const by = new Map<string, RelFact[]>();
+  const link = (k: string, f: RelFact) => by.set(k, [...(by.get(k) ?? []), f]);
+  for (const f of useful) {
+    link(f.a, f);
+    link(f.b, f);
+    if (f.with) link(f.with, f);
+  }
+  const seen = new Set<string>();
+  const out = new Set<RelFact>();
+  const todo = [t.start, ...(t.from ? [t.from] : [])];
+  while (todo.length) {
+    const k = todo.pop()!;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    for (const f of by.get(k) ?? []) {
+      out.add(f);
+      for (const n of [f.a, f.b, f.with]) if (n && !seen.has(n)) todo.push(n);
+    }
+  }
+  return useful.filter((f) => out.has(f));
+}
+
+/**
+ * An id for a tie made from a written relation, the same each time it is made from the same one,
+ * so two reads of a tree not yet saved agree: eight letters and digits from the tie's key.
+ */
+export function stableTieId(key: string, salt = 0): string {
+  let h1 = 0x811c9dc5 ^ salt;
+  let h2 = 0x01000193 + salt;
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 + c, 0x5bd1e995) ^ (h2 >>> 13);
+  }
+  const s = ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)).replace(/[^a-z0-9]/g, "");
+  return (s + "00000000").slice(0, 8);
+}
+
+/** Facts made into ties. Their ids come from the facts, so the same facts make the same ties. */
+export function tiesOfFacts(facts: RelFact[]): TreeTie[] {
+  const seen = new Set<string>();
+  const ids = new Set<string>();
+  const out: TreeTie[] = [];
+  for (const f of facts) {
+    const key = tieKey(f);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let salt = 0;
+    let id = stableTieId(key);
+    while (ids.has(id)) id = stableTieId(key, ++salt);
+    ids.add(id);
+    out.push({
+      id,
+      kind: f.kind,
+      a: f.a,
+      b: f.b,
+      ...(f.with ? { with: f.with } : {}),
+      ...(f.how ? { how: f.how } : {}),
+      ...(f.when ? { when: f.when } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The trees file as read since stage 63: each tree that has no ties of its own yet gets the
+ * relations it drew from the entries, and says how many were copied. Nothing else changes.
+ */
+export function withCopiedTies(file: TreesFile, facts: RelFact[]): TreesFile {
+  if (file.trees.every((t) => t.ties)) return file;
+  const kinds = kindsOf(file.kinds);
+  return {
+    ...file,
+    trees: file.trees.map((t) => {
+      if (t.ties) return t;
+      const ties = tiesOfFacts(factsReachable(facts, kinds, t));
+      return { ...t, ties, copied: ties.length };
+    }),
+  };
+}

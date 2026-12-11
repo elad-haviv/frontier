@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RelationsResponse, TreesFile } from "@frontier/schema";
 import { api, ApiFailure } from "../../api.ts";
-import { addRelation, type AddWhere, addTitle, wordFor } from "../../trees/data.ts";
+import { makeEntry, newEntryText } from "../../map/featureEntry.ts";
+import { addTie, type AddWhere, addTitle, wordFor } from "../../trees/data.ts";
 import { above, below, type Graph, kindNamed, partners, title } from "../../trees/model.ts";
 import { useToast } from "../ui/Toast.tsx";
 
@@ -14,12 +16,16 @@ interface Option {
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
 /**
- * Adds a relation to the selected card: a parent, a child or a partner (or, in other trees,
- * what is above or below). Pick an entry, make a new one, or keep just a name. It is saved on the
- * selected card's entry only, and says so.
+ * Adds a tie to the selected card: a parent, a child or a partner (or, in other trees, what is
+ * above or below). Pick an entry, make a new one, or keep just a name. The tie is kept in this
+ * tree only (stage 63); no entry is changed by it.
  */
 export function AddPicker({
   g,
+  response,
+  treeId,
+  treeName,
+  change,
   kindName,
   where,
   from,
@@ -29,6 +35,10 @@ export function AddPicker({
   onClose,
 }: {
   g: Graph;
+  response: Pick<RelationsResponse, "kinds">;
+  treeId: string;
+  treeName: string;
+  change: (fn: (file: TreesFile) => TreesFile) => Promise<void>;
   kindName: string;
   where: AddWhere;
   from: string;
@@ -109,28 +119,32 @@ export function AddPicker({
     setBusy(true);
     setError(null);
     const what = wordFor(g, k, where);
-    const who = o.kind === "entry" ? o.path! : typed;
     try {
-      const made = await addRelation({
-        path: from,
-        what,
-        who,
-        ...(withWho ? { with: withWho.startsWith("?") ? withWho.slice(1) : withWho } : {}),
-        ...(o.kind === "new" ? { create: true } : {}),
-      });
-      const key = o.kind === "entry" ? o.path! : (made.made ?? `?${typed}`);
+      let key = o.kind === "entry" ? o.path! : `?${typed}`;
+      if (o.kind === "new") {
+        const folder = folderOf(from.startsWith("?") ? "" : from);
+        const clean = typed.replace(/[[\]|#^\\/:"*?<>]/g, "").trim();
+        if (!clean) throw new Error("The new entry needs a name.");
+        key = folder ? `${folder}/${clean}.md` : `${clean}.md`;
+        await makeEntry(key, newEntryText(key, "", null));
+      }
+      await addTie(change, response, treeId, what, from, key, { with: withWho });
       const shown = o.kind === "entry" ? o.label : typed;
-      const also = withWho ? `, with [[${title(g, withWho)}]]` : "";
+      const also = withWho ? `, with ${title(g, withWho)}` : "";
       const after =
         o.kind === "name"
           ? " The name has no entry yet."
           : o.kind === "new"
             ? ` New entry “${typed}” made.`
             : "";
-      toast({ message: `Saved on ${name}'s entry: ${what} [[${shown}]]${also}.${after}` });
+      toast({
+        message: `Added to ${treeName}: ${name}, ${what} ${shown}${also}.${after} No entry was changed.`,
+      });
       onDone(key);
     } catch (err) {
-      setError(err instanceof ApiFailure ? err.message : "It could not be saved.");
+      setError(
+        err instanceof ApiFailure || err instanceof Error ? err.message : "It could not be saved.",
+      );
       setBusy(false);
     }
   }
@@ -240,9 +254,7 @@ export function AddPicker({
             {error}
           </p>
         )}
-        <p className="tr-hint">
-          Saved on {name}&rsquo;s entry only. ↑↓ to choose, Enter to add, Esc to close.
-        </p>
+        <p className="tr-hint">Kept in this tree only. ↑↓ to choose, Enter to add, Esc to close.</p>
       </div>
     </>
   );

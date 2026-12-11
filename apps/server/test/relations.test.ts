@@ -44,7 +44,7 @@ const textOf = async (path: string) =>
 describe("reading relations", () => {
   it("merges a fact written on both entries, whichever word and way round", async () => {
     const r = await relations();
-    const parents = r.facts.filter((f) => f.kind === "parent");
+    const parents = r.written.filter((f) => f.kind === "parent");
     const aldric = parents.find((f) => f.a === ALDRIC)!;
     expect(aldric.b).toBe(CORIN);
     expect(aldric.sources.map((s) => s.path).sort()).toEqual([ALDRIC, CORIN]);
@@ -53,17 +53,17 @@ describe("reading relations", () => {
 
   it("says when the two entries disagree", async () => {
     const r = await relations();
-    const wren = r.facts.find((f) => f.kind === "parent" && f.b === WREN)!;
+    const wren = r.written.find((f) => f.kind === "parent" && f.b === WREN)!;
     expect(wren.how).toBe("adopted");
     expect(wren.disagree).toBe("Only one of Corin Vane and Wren Vane says it is adopted.");
   });
 
   it("keeps the other parent, the time, names with no entry and unknown words", async () => {
     const r = await relations();
-    const nessa = r.facts.find((f) => f.b === NESSA)!;
+    const nessa = r.written.find((f) => f.b === NESSA)!;
     expect(nessa).toMatchObject({ kind: "parent", a: WREN, with: GARROW });
-    expect(r.facts.find((f) => f.kind === "partner")).toMatchObject({ when: "from 288" });
-    const rival = r.facts.find((f) => f.kind === "rival")!;
+    expect(r.written.find((f) => f.kind === "partner")).toMatchObject({ when: "from 288" });
+    const rival = r.written.find((f) => f.kind === "rival")!;
     expect([rival.a, rival.b]).toContain("?Unwritten One");
     expect(r.people.find((p) => p.key === "?Unwritten One")).toMatchObject({ path: null });
     expect(r.unknown).toEqual([{ path: WREN, index: 3, word: "friend" }]);
@@ -82,59 +82,70 @@ describe("reading relations", () => {
   });
 });
 
-describe("adding and removing", () => {
-  it("writes one item on one entry only, and the tree sees it at once", async () => {
-    const res = await t.post("/api/relations", { path: NESSA, what: "partner", who: "Odo Vane" });
-    expect(res.statusCode, res.body).toBe(200);
-    expect(await textOf(NESSA)).toBe(
-      '---\nrelations:\n  - what: partner\n    who: "[[Odo Vane]]"\n---\n# Nessa Pike\n',
-    );
-    expect(await textOf(GARROW)).toBe("# Garrow Pike\n");
-    const r = await relations();
-    expect(r.facts.some((f) => f.kind === "partner" && [f.a, f.b].includes("?Odo Vane"))).toBe(
-      true,
-    );
-  });
+describe("trees keep their own ties (stage 63)", () => {
+  const trees = async () =>
+    (await t.get("/api/library-files/trees")).json() as {
+      file: {
+        trees: {
+          id: string;
+          ties?: { kind: string; a: string; b: string; id: string }[];
+          copied?: number;
+        }[];
+      };
+      revision: number;
+      blob: string;
+    };
 
-  it("links an entry by its path, and can make a new entry in the same folder", async () => {
-    await t.post("/api/relations", { path: GARROW, what: "child", who: NESSA, with: WREN });
-    expect(await textOf(GARROW)).toContain('who: "[[Nessa Pike]]"\n    with: "[[Wren Vane]]"');
-    const made = await t.post("/api/relations", {
-      path: NESSA,
-      what: "child",
-      who: "Tamsin",
-      create: true,
+  it("reads a tree from before with the relations it drew, the same each time", async () => {
+    t.repo.pushFromOutside({
+      ".frontier/trees.json": `{"version":1,"trees":[\n{"id":"vane0001","name":"Vane","kind":"parent","look":"family","start":"${ALDRIC}","dir":"down"}\n]}\n`,
     });
-    expect(made.json()).toMatchObject({ made: "02 People/Tamsin.md" });
-    expect(await textOf("02 People/Tamsin.md")).toBe("# Tamsin\n\n");
-    const r = await relations();
-    expect(r.facts.find((f) => f.b === "02 People/Tamsin.md")).toMatchObject({ a: NESSA });
-  });
-
-  it("removes an item only if it is still the one shown", async () => {
-    const stale = await t.post("/api/relations/remove", {
-      path: WREN,
-      index: 0,
-      what: "partner",
-      who: "x",
-    });
-    expect(stale.statusCode).toBe(409);
-    const ok = await t.post("/api/relations/remove", {
-      path: WREN,
-      index: 0,
-      what: "parent",
-      who: "[[Corin Vane]]",
-    });
-    expect(ok.statusCode, ok.body).toBe(200);
-    expect(await textOf(WREN)).not.toContain("[[Corin Vane]]");
-  });
-
-  it("refuses to write a list it cannot read", async () => {
-    t.repo.pushFromOutside({ [NESSA]: "---\nrelations: lots\n---\n# Nessa Pike\n" });
     await t.services.sync();
-    const res = await t.post("/api/relations", { path: NESSA, what: "rival", who: "Wren Vane" });
-    expect(res.statusCode).toBe(403);
-    const unreadable = t.services.index.attention().unreadableFields;
-    expect(unreadable).toContainEqual({ path: NESSA, problems: ["`relations` is not a list."] });
+    const first = await trees();
+    const vane = first.file.trees[0]!;
+    expect(vane.copied).toBe(4);
+    expect(vane.ties!.map((x) => `${x.kind}|${x.a}|${x.b}`).sort()).toEqual(
+      [
+        `parent|${ALDRIC}|${CORIN}`,
+        `parent|${CORIN}|${WREN}`,
+        `parent|${WREN}|${NESSA}`,
+        `partner|${GARROW}|${WREN}`,
+      ].sort(),
+    );
+    // Read again, the same ties with the same ids, so a device's save merges cleanly.
+    expect((await trees()).file).toEqual(first.file);
+    // Nothing was written: no unpublished change.
+    expect(t.services.drafts.list().length).toBe(0);
+  });
+
+  it("names everyone a tree's ties name, with their dates", async () => {
+    t.repo.pushFromOutside({
+      ".frontier/trees.json": `{"version":1,"trees":[\n{"id":"b0ard001","name":"B","kind":"tie","look":"board","start":"${NESSA}","dir":"down","ties":[{"id":"tie00001","kind":"allied with","a":"${ALDRIC}","b":"?Someone New"}]}\n]}\n`,
+    });
+    await t.services.sync();
+    const r = await relations();
+    expect(r.people.find((p) => p.key === ALDRIC)).toMatchObject({ born: 212 });
+    expect(r.people.find((p) => p.key === "?Someone New")).toMatchObject({ path: null });
+  });
+
+  it("no longer writes relations on entries", async () => {
+    const res = await t.post("/api/relations", { path: NESSA, what: "partner", who: "Odo Vane" });
+    expect(res.statusCode).toBe(404);
+    expect(await textOf(NESSA)).toBe("# Nessa Pike\n");
+  });
+
+  it("takes the old lists out of entries, as drafts, when asked", async () => {
+    const res = await t.post("/api/relations/clear", { paths: [WREN, CORIN, NESSA] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ cleared: 3, skipped: [] });
+    expect(await textOf(WREN)).toBe("# Wren Vane\n");
+    expect(await textOf(CORIN)).toBe("# Corin Vane\n");
+    expect(await textOf(NESSA)).toBe("# Nessa Pike\n");
+    expect(
+      t.services.drafts
+        .list()
+        .map((d) => d.path)
+        .sort(),
+    ).toEqual([CORIN, WREN].sort());
   });
 });

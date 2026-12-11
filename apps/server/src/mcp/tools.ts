@@ -178,6 +178,13 @@ function entryAnswer(e: Record<string, unknown>): Record<string, unknown> {
 
 // ---- the tools -------------------------------------------------------------------------------
 
+interface TreeView {
+  id: string;
+  name: string;
+  look: string;
+  ties?: { kind: string; a: string; b: string; with?: string; how?: string; when?: string }[];
+}
+
 export const TOOLS: Tool[] = [
   {
     name: "frontier_guide",
@@ -314,46 +321,52 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_relations",
-    title: "Relations",
+    title: "Ties in Trees",
     description:
-      "Relations between entries (parent, spouse, ruler, member…), read from both sides. Pass an entry path to get only those that involve it.",
+      "How entries are tied (parent, partner, ruler, ally…) as the project's Trees keep them, tree by tree. Ties live in Trees, never in entries. Pass an entry path to get only the ties that involve it, or a Tree id for one Tree.",
     input: z.object({
       project: projectArg,
-      entry: z.string().max(400).optional().describe("An entry path, to narrow to its relations."),
+      entry: z.string().max(400).optional().describe("An entry path, to narrow to its ties."),
+      tree: z.string().max(20).optional().describe("A Tree's id, to read only that Tree."),
     }),
     readOnly: true,
     run: async (args, ctx) => {
       const p = pickProject(ctx, args.project);
-      const r = (await ctx.call(p, "GET", "/relations")) as {
-        kinds: unknown[];
-        people: { key: string; title: string; path: string | null }[];
-        facts: {
-          kind: string;
-          a: string;
-          b: string;
-          with: string | null;
-          how: string | null;
-          when: string | null;
-          disagree: string | null;
-        }[];
-      };
+      const [r, f] = (await Promise.all([
+        ctx.call(p, "GET", "/relations"),
+        ctx.call(p, "GET", "/library-files/trees"),
+      ])) as [
+        { kinds: unknown[]; people: { key: string; title: string; path: string | null }[] },
+        { file?: { trees: TreeView[] } },
+      ];
       const name = new Map(r.people.map((x) => [x.key, x.path ?? x.title]));
-      let facts = r.facts;
-      if (typeof args.entry === "string" && args.entry) {
-        const want = /\.md$/i.test(args.entry) ? args.entry : `${args.entry}.md`;
-        facts = facts.filter((f) => f.a === want || f.b === want || f.with === want);
-      }
+      const show = (k: string) => name.get(k) ?? (k.startsWith("?") ? k.slice(1) : k);
+      const want =
+        typeof args.entry === "string" && args.entry
+          ? /\.md$/i.test(args.entry)
+            ? args.entry
+            : `${args.entry}.md`
+          : null;
+      const trees = (f.file?.trees ?? []).filter((t) => !args.tree || t.id === args.tree);
       return {
         kinds: r.kinds,
-        relations: facts.map((f) => ({
-          kind: f.kind,
-          a: name.get(f.a) ?? f.a,
-          b: name.get(f.b) ?? f.b,
-          ...(f.with ? { with: name.get(f.with) ?? f.with } : {}),
-          ...(f.how ? { how: f.how } : {}),
-          ...(f.when ? { when: f.when } : {}),
-          ...(f.disagree ? { disagree: f.disagree } : {}),
-        })),
+        trees: trees
+          .map((t) => ({
+            tree: t.id,
+            name: t.name,
+            look: t.look,
+            ties: (t.ties ?? [])
+              .filter((x) => !want || x.a === want || x.b === want || x.with === want)
+              .map((x) => ({
+                kind: x.kind,
+                a: show(x.a),
+                b: show(x.b),
+                ...(x.with ? { with: show(x.with) } : {}),
+                ...(x.how ? { how: x.how } : {}),
+                ...(x.when ? { when: x.when } : {}),
+              })),
+          }))
+          .filter((t) => !want || t.ties.length > 0),
       };
     },
   },
@@ -361,7 +374,7 @@ export const TOOLS: Tool[] = [
     name: "list_trees",
     title: "Trees",
     description:
-      "The project's Trees (family, descent, hierarchy): each with its root entries and look. The lines come from relations; use get_relations for them.",
+      "The project's Trees: each a canvas of ties between entries, kept in the Tree (entries never hold them). Each with its id, name, look (family, descent, hierarchy, board), start entry and ties. For a kind with a reverse (parent/child), `a` is above `b`.",
     input: z.object({ project: projectArg }),
     readOnly: true,
     run: async (args, ctx) => {

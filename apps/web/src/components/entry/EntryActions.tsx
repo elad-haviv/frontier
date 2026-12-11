@@ -91,7 +91,7 @@ function actionsOf(p: EntryActionsProps): { main: Action[]; rest: Action[] } {
   if (p.onRelations) {
     main.push({
       id: "relations",
-      label: "Relations",
+      label: "In trees",
       icon: Network,
       run: p.onRelations,
       pressed: p.relationsOpen ?? false,

@@ -4,8 +4,8 @@
  * the saved library until a version is saved (`save_version`, or the person in Frontier).
  */
 import { randomBytes } from "node:crypto";
-import { makeId } from "@frontier/schema";
-import { makeEntryId, readRelations, setFrontmatterKey } from "@frontier/vault";
+import { kindsOf, makeId, orientTie, type RelKind, tieKey, type TreeTie } from "@frontier/schema";
+import { makeEntryId, setFrontmatterKey } from "@frontier/vault";
 import { z } from "zod/v4";
 import { pickProject, ToolError, type Tool, type ToolContext, type ToolProject } from "./tools.js";
 
@@ -220,6 +220,16 @@ async function readTrees(ctx: ToolContext, p: ToolProject): Promise<TreesNow> {
   return { ...now, file: now.file ?? { version: 1, trees: [] } };
 }
 
+/** An entry path when the entry exists, else "?" and the name: someone with no entry yet. */
+async function keyOf(ctx: ToolContext, p: ToolProject, who: string): Promise<string> {
+  const path = asEntryPath(who.trim());
+  if (await exists(ctx, p, path)) return path;
+  return `?${who.replace(/\.md$/i, "").split("/").pop()!.trim()}`;
+}
+
+const shown = (key: string) =>
+  key.startsWith("?") ? `"${key.slice(1)}" (no entry yet)` : `"${key}"`;
+
 async function saveTrees(ctx: ToolContext, p: ToolProject, now: TreesNow) {
   await ctx.call(p, "PUT", "/library-files/trees", {
     body: {
@@ -238,7 +248,10 @@ const TreeFields = {
     .max(40)
     .optional()
     .describe('The relation that builds it, such as "parent".'),
-  look: z.enum(["family", "descent", "hierarchy", "other"]).optional(),
+  look: z
+    .enum(["family", "descent", "hierarchy", "board"])
+    .optional()
+    .describe("Laid out by kind (family, descent, hierarchy), or a board placed by hand."),
   start: z.string().max(400).optional().describe("The entry path it starts from."),
   way: z.enum(["down", "up"]).optional().describe("Descendants (down) or ancestors (up)."),
   dir: z.enum(["down", "right"]).optional().describe("Down the page, or across it."),
@@ -389,91 +402,101 @@ export const WRITE_TOOLS: Tool[] = [
     },
   },
   {
-    name: "add_relation",
-    title: "Add a relation",
+    name: "add_tie",
+    title: "Add a tie to a Tree",
     description:
-      'Adds a relation to an entry\'s relations list, such as parent, child, spouse, ruler, member, rival. Written on `entry`, naming `other`: "Wren" with kind "parent" and other "Corin" says Corin is Wren\'s parent. Frontier reads it from both sides.',
+      'Adds a tie between two entries to one Tree, such as parent, child, partner, serves, rival, or on a board any word ("allied with"). Read from `entry` naming `other`: entry "Wren", kind "parent", other "Corin" says Corin is Wren\'s parent. The tie is kept in the Tree only; no entry is changed.',
     input: z.object({
       project: projectArg,
-      entry: pathArg,
-      kind: z.string().min(1).max(40).describe("The relation, as get_relations lists the kinds."),
-      other: z.string().min(1).max(200).describe("The other entry's path or title."),
-      with: z.string().max(200).optional().describe("The other parent, for a child."),
+      tree: z.string().min(1).max(20).describe("The Tree's id, from list_trees."),
+      entry: z.string().min(1).max(400).describe("An entry path, or a name with no entry yet."),
+      kind: z.string().min(1).max(40).describe("The relation, as list_trees lists the kinds."),
+      other: z
+        .string()
+        .min(1)
+        .max(400)
+        .describe("The other entry's path, or a name with no entry yet."),
+      with: z.string().max(400).optional().describe("The other parent, for a child."),
       how: z.string().max(60).optional().describe('A qualifier, such as "adopted".'),
       when: z.string().max(120).optional().describe("When it held, in the world's dates."),
-      create: z.boolean().optional().describe("Also make an entry for `other` when it has none."),
     }),
     readOnly: false,
     run: async (args, ctx) => {
       const p = writable(ctx, args.project);
-      const r = (await ctx.call(p, "POST", "/relations", {
-        body: {
-          path: asEntryPath(String(args.entry)),
-          what: args.kind,
-          who: args.other,
-          ...(args.with ? { with: args.with } : {}),
-          ...(args.how ? { how: args.how } : {}),
-          ...(args.when ? { when: args.when } : {}),
-          ...(args.create ? { create: true } : {}),
+      const now = await readTrees(ctx, p);
+      const t = now.file.trees.find((x) => x.id === args.tree);
+      if (!t) throw new ToolError(`There is no Tree "${String(args.tree)}".`);
+      const kinds = kindsOf((now.file as { kinds?: RelKind[] }).kinds);
+      const from = await keyOf(ctx, p, String(args.entry));
+      const to = await keyOf(ctx, p, String(args.other));
+      const oriented = orientTie(kinds, String(args.kind), from, to);
+      if (!oriented) throw new ToolError("A tie is between two different entries.");
+      const w = args.with ? await keyOf(ctx, p, String(args.with)) : null;
+      const ties = (t.ties as TreeTie[] | undefined) ?? [];
+      if (ties.some((x) => tieKey(x) === tieKey(oriented)))
+        return `The Tree already has that tie. Nothing changed.`;
+      t.ties = [
+        ...ties,
+        {
+          id: itemId(),
+          ...oriented,
+          ...(w && w !== oriented.a && w !== oriented.b ? { with: w } : {}),
+          ...(args.how ? { how: String(args.how) } : {}),
+          ...(args.when ? { when: String(args.when) } : {}),
         },
-      })) as { made: string | null; item: { what: string; who: string } };
+      ];
+      await saveTrees(ctx, p, now);
       return done(
-        `Added "${r.item.what}: ${r.item.who}" to "${asEntryPath(String(args.entry))}"${r.made ? ` and made "${r.made}"` : ""}.`,
+        `Added "${oriented.kind}" between ${shown(oriented.a)} and ${shown(oriented.b)} to the Tree "${String(t.name)}".`,
         p,
       );
     },
   },
   {
-    name: "remove_relation",
-    title: "Remove a relation",
-    description: "Takes a relation off the entry it is written on.",
+    name: "remove_tie",
+    title: "Remove a tie from a Tree",
+    description: "Takes a tie out of one Tree. The entries are not changed.",
     input: z.object({
       project: projectArg,
-      entry: pathArg,
+      tree: z.string().min(1).max(20).describe("The Tree's id, from list_trees."),
+      entry: z.string().min(1).max(400),
       kind: z.string().min(1).max(40),
-      other: z.string().min(1).max(200).describe("The other entry's title or path, as written."),
+      other: z.string().min(1).max(400),
     }),
     readOnly: false,
     destructive: true,
     run: async (args, ctx) => {
       const p = writable(ctx, args.project);
-      const now = await readEntry(ctx, p, asEntryPath(String(args.entry)));
-      const { items } = readRelations(now.text);
-      const want = String(args.other).replace(/\.md$/i, "").toLowerCase();
-      const name = (who: string) =>
-        who
-          .replace(/^\[\[|\]\]$/g, "")
-          .split("|")[0]!
-          .split("/")
-          .pop()!
-          .toLowerCase();
-      const index = items.findIndex(
-        (i) =>
-          i.what.toLowerCase() === String(args.kind).toLowerCase() &&
-          (name(i.who) === want.split("/").pop() || i.who.toLowerCase() === want),
+      const now = await readTrees(ctx, p);
+      const t = now.file.trees.find((x) => x.id === args.tree);
+      if (!t) throw new ToolError(`There is no Tree "${String(args.tree)}".`);
+      const kinds = kindsOf((now.file as { kinds?: RelKind[] }).kinds);
+      const oriented = orientTie(
+        kinds,
+        String(args.kind),
+        await keyOf(ctx, p, String(args.entry)),
+        await keyOf(ctx, p, String(args.other)),
       );
-      if (index < 0) {
+      const ties = (t.ties as TreeTie[] | undefined) ?? [];
+      const left = ties.filter((x) => !oriented || tieKey(x) !== tieKey(oriented));
+      if (left.length === ties.length)
         throw new ToolError(
-          `"${now.path}" has no relation "${args.kind}: ${args.other}". It may be written on the other entry.`,
+          `The Tree "${String(t.name)}" has no such tie. list_trees shows its ties.`,
         );
-      }
-      const item = items[index]!;
-      await ctx.call(p, "POST", "/relations/remove", {
-        body: { path: now.path, index, what: item.what, who: item.who },
-      });
-      return done(`Removed "${item.what}: ${item.who}" from "${now.path}".`, p);
+      t.ties = left;
+      await saveTrees(ctx, p, now);
+      return done(`Removed the tie from the Tree "${String(t.name)}".`, p);
     },
   },
   {
     name: "create_tree",
     title: "Create a Tree",
     description:
-      "Adds a Tree (family, descent, hierarchy) drawn from relations of one kind, starting at an entry.",
+      'Adds a Tree: a canvas of ties between entries, kept in the Tree. A family, descent or hierarchy is laid out from ties of one kind ("parent", "descends from", "serves") from its start entry; a board places cards freely and ties them with any word. It starts with only its start entry; add ties with add_tie.',
     input: z.object({
       project: projectArg,
       ...TreeFields,
       name: z.string().min(1).max(120),
-      kind: z.string().min(1).max(40),
       start: z.string().min(1).max(400),
     }),
     readOnly: false,
@@ -481,15 +504,20 @@ export const WRITE_TOOLS: Tool[] = [
       const p = writable(ctx, args.project);
       const now = await readTrees(ctx, p);
       const id = itemId();
+      const look = args.look ?? "family";
+      const start = asEntryPath(String(args.start));
       now.file.trees.push({
         id,
         name: args.name,
-        kind: args.kind,
-        look: args.look ?? "family",
-        start: asEntryPath(String(args.start)),
+        kind:
+          args.kind ?? (look === "board" ? "tie" : look === "family" ? "parent" : "descends from"),
+        look,
+        start,
         ...(args.way ? { way: args.way } : {}),
         dir: args.dir ?? "down",
         ...(args.generations ? { gens: args.generations } : {}),
+        ties: [],
+        ...(look === "board" ? { cards: [start] } : {}),
       });
       await saveTrees(ctx, p, now);
       return done(`Made the Tree "${String(args.name)}" (id ${id}).`, p);

@@ -25,6 +25,13 @@ export interface LibraryFileHooks {
   missing?: () => unknown;
   /** Checks a file about to be saved beyond its schema; throws ApiError to refuse it. */
   check?: (file: unknown) => void;
+  /**
+   * What the file reads as, given what is written: for a kind whose older files are read in a
+   * newer way (stage 63: trees get the relations they drew as ties of their own).
+   */
+  adjust?: (file: unknown) => unknown;
+  /** Changes whenever `adjust` would read the same file differently. */
+  stamp?: () => string;
 }
 
 export interface LoadedLibraryFile {
@@ -65,6 +72,7 @@ export class LibraryFileStore {
   /** Adds what one kind needs beyond the table. */
   register(name: string, hooks: LibraryFileHooks): void {
     this.hooks.set(name, hooks);
+    this.cache.delete(name);
   }
 
   /** The kind with this name, or a not-found error. */
@@ -138,7 +146,7 @@ export class LibraryFileStore {
   current(name: string): LoadedLibraryFile {
     const kind = this.kind(name);
     const draft = this.draftOf(kind);
-    const stamp = `${draft?.id ?? ""}:${draft?.revision ?? 0}:${this.refreshed}`;
+    const stamp = `${draft?.id ?? ""}:${draft?.revision ?? 0}:${this.refreshed}:${this.hooks.get(name)?.stamp?.() ?? ""}`;
     const known = this.cache.get(name);
     if (known && known.stamp === stamp) return known.value;
     const value = this.read(kind, draft);
@@ -148,12 +156,15 @@ export class LibraryFileStore {
 
   private read(kind: AnyLibraryFile, draft: DraftRecord | undefined): LoadedLibraryFile {
     const blob = this.blobOf(kind);
+    const adjust = this.hooks.get(kind.name)?.adjust ?? ((f: unknown) => f);
     if (draft) {
       const parsed = parseLibraryFile(kind, this.d.drafts.textNow(draft.id));
-      if (parsed.ok) return { file: parsed.file, revision: draft.revision, blob, from: "draft" };
+      if (parsed.ok)
+        return { file: adjust(parsed.file), revision: draft.revision, blob, from: "draft" };
     }
     const published = this.published.get(kind.name);
-    if (published !== undefined) return { file: published, revision: 0, blob, from: "library" };
+    if (published !== undefined)
+      return { file: adjust(published), revision: 0, blob, from: "library" };
     return { file: this.missing(kind.name), revision: 0, blob, from: "memory" };
   }
 

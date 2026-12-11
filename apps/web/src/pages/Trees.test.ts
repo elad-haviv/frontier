@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILT_IN_KINDS, type RelationsResponse, type TreeLine } from "@frontier/schema";
 import { type Mounted, mount, projectInfo } from "../testing/mount.ts";
-import { makeGraph } from "../trees/model.ts";
 
 // What the page reads: one saved tree, and the library's relations, set by each test.
 const held = vi.hoisted(() => ({ trees: [] as unknown[], change: vi.fn() }));
@@ -19,8 +18,7 @@ vi.mock("../trees/data.ts", async (original) => {
     }),
     useRelations: () => ({
       state: "ready",
-      graph,
-      response: null,
+      response,
       error: null,
       reload: async () => undefined,
     }),
@@ -28,8 +26,7 @@ vi.mock("../trees/data.ts", async (original) => {
 });
 vi.mock("../components/Shell.tsx", () => ({ usePhone: () => false }));
 
-const response: RelationsResponse = { kinds: BUILT_IN_KINDS, people: [], facts: [], unknown: [] };
-const graph = makeGraph(response);
+const response: RelationsResponse = { kinds: BUILT_IN_KINDS, people: [], written: [], unknown: [] };
 
 let mounted: Mounted | null = null;
 afterEach(async () => {
