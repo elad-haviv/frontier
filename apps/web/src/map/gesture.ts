@@ -35,7 +35,7 @@ import {
   type View,
 } from "@frontier/geo";
 import type { MapFeature } from "@frontier/schema";
-import { plusHandles } from "./handles.ts";
+import { plusHandles, projectAll } from "./handles.ts";
 import type { Tool } from "./tools.ts";
 
 export type PointerKind = "mouse" | "touch" | "pen";
@@ -535,7 +535,7 @@ export function pick(input: PickInput, at: Point, kind: PointerKind = "mouse"): 
     } else if (chosen.kind === "path" || chosen.kind === "zone") {
       // A corner on the far side of a globe is not drawn, so it cannot be picked.
       const corner = vertexAt(
-        chosen.points.map((q) => view.project(q) ?? FAR),
+        projectAll(view, chosen.points).map((s) => s ?? FAR),
         p,
       );
       if (corner !== null) return { kind: "corner", feature: chosen.id, vertex: corner };

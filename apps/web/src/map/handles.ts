@@ -62,19 +62,61 @@ export function plusHandles(space: Space, view: View, f: MapFeature, kind: Point
   const o = outlineOf(space, f);
   const n = f.points.length;
   const out: Plus[] = [];
+  // Each corner is found on the screen once, not once for each segment it ends.
+  const seen = projectAll(view, f.points);
   o.spans.forEach((_, i) => {
-    const at = midpointOn(space, o, i);
+    const [a, b] = [seen[i], seen[(i + 1) % n]];
+    // A segment short on the screen is passed over before its middle is looked for: on a shape of
+    // many points, most are.
+    if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < SHORTEST[kind]) return;
+    const at = middleOf(space, o, i);
     const screen = at ? view.project(at) : null;
     if (!at || !screen) return;
-    const ends = [f.points[i]!, f.points[(i + 1) % n]!].map((p) => view.project(p));
     // An end on the far side is not drawn: the half of the segment that shows is measured.
-    const [a, b] = ends;
-    const long =
-      a && b
-        ? Math.hypot(a[0] - b[0], a[1] - b[1])
-        : 2 * Math.hypot((a ?? b ?? screen)[0] - screen[0], (a ?? b ?? screen)[1] - screen[1]);
-    if (long < SHORTEST[kind]) return;
+    if (!a || !b) {
+      const end = a ?? b ?? screen;
+      if (2 * Math.hypot(end[0] - screen[0], end[1] - screen[1]) < SHORTEST[kind]) return;
+    }
     out.push({ segment: i, at, screen });
   });
   return out;
 }
+
+/** The middle of segment `i` of an outline, found once and kept with the outline. */
+function middleOf(space: Space, o: Outline, i: number): Position | null {
+  let known = middles.get(o);
+  if (!known) middles.set(o, (known = []));
+  let at = known[i];
+  if (at === undefined) known[i] = at = midpointOn(space, o, i);
+  return at;
+}
+
+const middles = new WeakMap<Outline, (Position | null)[]>();
+
+/**
+ * Where each of a run of positions falls on the screen (null on the far side of a globe). The
+ * last few runs are kept for their view, so the drawing and the pointer, which ask about the same
+ * selected shape in the same view, find its points on the screen once.
+ */
+export function projectAll(view: View, points: readonly Position[]): (Point | null)[] {
+  const hit = projected.find(
+    (x) =>
+      x.points === points &&
+      x.state === view.state &&
+      x.width === view.width &&
+      x.height === view.height,
+  );
+  if (hit) return hit.screen;
+  const screen = points.map((p) => view.project(p));
+  projected.unshift({ points, state: view.state, width: view.width, height: view.height, screen });
+  projected.length = Math.min(projected.length, 4);
+  return screen;
+}
+
+const projected: {
+  points: readonly Position[];
+  state: View["state"];
+  width: number;
+  height: number;
+  screen: (Point | null)[];
+}[] = [];

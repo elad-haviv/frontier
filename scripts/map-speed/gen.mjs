@@ -14,6 +14,8 @@ export const SIZES = {
   light: { zones: 30, zonePts: 60, paths: 40, pathPts: 40, markers: 200 },
   medium: { zones: 150, zonePts: 300, paths: 150, pathPts: 300, markers: 1000 },
   heavy: { zones: 400, zonePts: 1200, paths: 400, pathPts: 800, markers: 4000 },
+  // One big, very detailed shape, like a traced coastline.
+  huge: { zones: 1, zonePts: 60000, paths: 0, pathPts: 0, markers: 0, rad: 30 },
 };
 
 export function gen(kind, sizeName, flat) {
@@ -34,9 +36,10 @@ export function gen(kind, sizeName, flat) {
   const pt = (x, y) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5];
   const features = [];
   for (let i = 0; i < size.zones; i++) {
-    const cx = x0 + r() * W;
-    const cy = y0 + r() * H;
-    const rad = (2 + r() * 8) * scale;
+    // The one big shape lies in the middle, where the maps open.
+    const cx = size.rad ? x0 + W / 2 : x0 + r() * W;
+    const cy = size.rad ? y0 + H / 2 : y0 + r() * H;
+    const rad = (size.rad ?? 2 + r() * 8) * scale;
     const n = size.zonePts;
     const ph = [r() * 6, r() * 6, r() * 6];
     const pts = [];
@@ -47,6 +50,7 @@ export function gen(kind, sizeName, flat) {
         0.25 * Math.sin(3 * a + ph[0]) +
         0.12 * Math.sin(11 * a + ph[1]) +
         0.05 * Math.sin(47 * a + ph[2]) +
+        (size.rad ? 0.04 * Math.sin(997 * a) + 0.02 * Math.sin(5003 * a) : 0) +
         0.03 * (r() - 0.5);
       pts.push(pt(cx + Math.cos(a) * rad * wob, cy + Math.sin(a) * rad * wob * (flat ? 1 : 0.8)));
     }
