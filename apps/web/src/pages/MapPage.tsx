@@ -2217,7 +2217,11 @@ export function MapPage() {
           }}
         />
         <canvas ref={draw.glCanvas} className="map-canvas" />
-        <canvas ref={draw.featureCanvas} className="map-canvas map-features" aria-hidden="true" />
+        <canvas
+          ref={draw.featureCanvas}
+          className="map-canvas map-feature-canvas"
+          aria-hidden="true"
+        />
         <MapContextMenu
           menu={menu}
           open={menuOpen}

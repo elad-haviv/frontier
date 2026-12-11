@@ -2226,7 +2226,7 @@ input.map-title {
 }
 /* The features (stage 59): slid as a picture while the view moves, under the canvas that takes
    the presses. */
-.map-features {
+.map-feature-canvas {
   pointer-events: none;
   will-change: transform;
 }
