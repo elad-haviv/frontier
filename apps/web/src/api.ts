@@ -489,6 +489,33 @@ const baseSend = <T>(method: string, url: string, body?: unknown) =>
       : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
 
+/**
+ * Sends a body that may be large, such as a whole map (stage 59): past `PACK_FROM` characters it
+ * goes compressed with gzip, which a map's numbers take well to, where the browser can compress.
+ * The server takes up to 32 MB of map, counted unpacked.
+ */
+async function sendPacked<T>(method: string, url: string, body: unknown): Promise<T> {
+  const text = JSON.stringify(body);
+  if (text.length < PACK_FROM || typeof CompressionStream === "undefined") {
+    return baseCall<T>(url, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: text,
+    });
+  }
+  const packed = await new Response(
+    new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")),
+  ).arrayBuffer();
+  return baseCall<T>(url, {
+    method,
+    headers: { "content-type": "application/json", "content-encoding": "gzip" },
+    body: packed,
+  });
+}
+
+/** How long a body may be, in characters, before it is sent compressed. */
+export const PACK_FROM = 256 * 1024;
+
 const basePost = <T>(url: string, body?: unknown, signal?: AbortSignal) =>
   baseCall<T>(url, {
     method: "POST",
@@ -703,6 +730,8 @@ function projectCalls(slugOf: () => string) {
     baseCall<T>(url(path), init, quiet);
   const send = async <T>(method: string, path: string, body?: unknown) =>
     baseSend<T>(method, url(path), body);
+  const sendLarge = async <T>(method: string, path: string, body: unknown) =>
+    sendPacked<T>(method, url(path), body);
   const post = async <T>(path: string, body?: unknown, signal?: AbortSignal) =>
     basePost<T>(url(path), body, signal);
   const streamed = async <T>(
@@ -884,7 +913,7 @@ function projectCalls(slugOf: () => string) {
       link: { feature: string; path: string }[],
       sent: { baseBlob?: string; op?: string; clashes?: string[] } = {},
     ) =>
-      send<{
+      sendLarge<{
         map: MapFile;
         revision: number;
         unlinked: { feature: string; reason: string }[];

@@ -42,6 +42,37 @@ export type Shape =
     };
 
 /**
+ * The box round a screen line: left, top, right, bottom. Kept with the line (stage 59), so that
+ * finding what is under the pointer looks closely only at the lines it is near: on a detailed map,
+ * a hover would otherwise measure every point of every coastline.
+ */
+export function boxOf(points: readonly Point[]): [number, number, number, number] {
+  let box = boxes.get(points);
+  if (!box) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const [x, y] of points) {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    box = [x0, y0, x1, y1];
+    boxes.set(points, box);
+  }
+  return box;
+}
+
+const boxes = new WeakMap<readonly Point[], [number, number, number, number]>();
+
+/** Whether `p` is within `reach` of a box. */
+function near([x0, y0, x1, y1]: [number, number, number, number], p: Point, reach: number) {
+  return p[0] >= x0 - reach && p[0] <= x1 + reach && p[1] >= y0 - reach && p[1] <= y1 + reach;
+}
+
+/**
  * The shape under a point. Markers win over paths, and paths over zones, because the smaller
  * target would otherwise be unreachable under the larger. Among equals the last drawn wins.
  */
@@ -54,11 +85,16 @@ export function shapeAt(shapes: Shape[], p: Point, reach = 22): string | null {
       const d = Math.hypot(p[0] - s.at[0], p[1] - s.at[1]);
       if (d <= reach && (!marker || d <= marker.d)) marker = { id: s.id, d };
     } else if (s.kind === "path") {
+      if (!near(boxOf(s.points), p, reach / 2)) continue;
       for (let i = 1; i < s.points.length; i++) {
         const d = distanceToSegment(p, s.points[i - 1]!, s.points[i]!);
         if (d <= reach / 2 && (!path || d <= path.d)) path = { id: s.id, d };
       }
-    } else if (s.inside ? s.inside(p) : s.points.length >= 3 && pointInPolygon(p, s.points)) {
+    } else if (
+      s.inside
+        ? s.inside(p)
+        : s.points.length >= 3 && near(boxOf(s.points), p, 0) && pointInPolygon(p, s.points)
+    ) {
       zone = s.id;
     }
   }

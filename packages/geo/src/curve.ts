@@ -134,6 +134,25 @@ export function outline(
   points: Position[],
   options: { curve: boolean; closed: boolean },
 ): Outline {
+  // A map's points are never changed in place (an edit makes a new array), so the outline made
+  // from an array is kept with it and made again only for a new one (stage 59). It depends on the
+  // space only through its kind.
+  let made = outlines.get(points);
+  if (!made) outlines.set(points, (made = new Map()));
+  const key = `${space.kind}${options.curve ? "c" : ""}${options.closed ? "z" : ""}`;
+  let o = made.get(key);
+  if (!o) made.set(key, (o = makeOutline(space, points, options)));
+  return o;
+}
+
+/** The outlines made so far, by the array of points they were made from. */
+const outlines = new WeakMap<Position[], Map<string, Outline>>();
+
+function makeOutline(
+  space: Space,
+  points: Position[],
+  options: { curve: boolean; closed: boolean },
+): Outline {
   const n = points.length;
   const stored = options.closed ? n : Math.max(0, n - 1);
   if (n === 0) return { line: [], spans: [] };

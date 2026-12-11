@@ -7,10 +7,17 @@ import type { Position } from "./space.js";
  * what a zone of fewer than three distinct points is drawn as.
  */
 export function hasInside(ring: Position[]): boolean {
-  if (ring.length < 4) return false;
-  const area = geoArea({ type: "Polygon", coordinates: [ring] });
-  return area > 1e-12 && area < 4 * Math.PI - 1e-12;
+  // Kept with the ring, as an outline is (stage 59): measuring the area on the globe is slow.
+  let known = insides.get(ring);
+  if (known === undefined) {
+    const area = ring.length < 4 ? 0 : geoArea({ type: "Polygon", coordinates: [ring] });
+    known = area > 1e-12 && area < 4 * Math.PI - 1e-12;
+    insides.set(ring, known);
+  }
+  return known;
 }
+
+const insides = new WeakMap<Position[], boolean>();
 
 /**
  * A zone's closed outline as a GeoJSON polygon whose inside is the smaller of the two parts it
@@ -18,10 +25,18 @@ export function hasInside(ring: Position[]): boolean {
  * ring drawn the other way would cover the rest of the globe. Both the globe's fill and the test
  * of a press inside a zone use this.
  */
-export function zonePolygon(ring: Position[]): { type: "Polygon"; coordinates: Position[][] } {
-  const shape = { type: "Polygon" as const, coordinates: [ring] };
-  return geoArea(shape) > 2 * Math.PI ? { ...shape, coordinates: [[...ring].reverse()] } : shape;
+export function zonePolygon(ring: Position[]): ZonePolygon {
+  let known = polygons.get(ring);
+  if (!known) {
+    const shape = { type: "Polygon" as const, coordinates: [ring] };
+    known = geoArea(shape) > 2 * Math.PI ? { ...shape, coordinates: [[...ring].reverse()] } : shape;
+    polygons.set(ring, known);
+  }
+  return known;
 }
+
+type ZonePolygon = { type: "Polygon"; coordinates: Position[][] };
+const polygons = new WeakMap<Position[], ZonePolygon>();
 
 /**
  * The rings to fill for a zone on a sphere in the flat view centred on the longitude `centre`.
