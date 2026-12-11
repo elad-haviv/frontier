@@ -36,7 +36,10 @@ test("the gallery shows images by folder, finds one by its entry and opens it la
 
   // Folders down the side narrow the grid.
   await page.getByRole("button", { name: /^All folders/ }).click();
-  await tiles.first().getByRole("button", { name: /^Open / }).click();
+  await tiles
+    .first()
+    .getByRole("button", { name: /^Open / })
+    .click();
   await expect(page.locator(".lightbox")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".lightbox")).toHaveCount(0);
