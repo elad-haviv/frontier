@@ -14,6 +14,7 @@
   opacity: 0.5;
 }
 .shape-section {
+  min-inline-size: 0;
   margin: 0.6rem 0 0.2rem;
   padding: 0.5rem 0 0;
   border: 0;
@@ -101,4 +102,135 @@
   margin: 0 0.25rem;
   vertical-align: middle;
   background: var(--rule);
+}
+/* Detail (stage 61): fewer or more points. */
+.shape-detail {
+  min-width: 0;
+  margin-top: 0.55rem;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+.shape-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.shape-detail-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.shape-detail-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.shape-detail-count input {
+  width: 5.2rem;
+  height: 1.8rem;
+  padding: 0 0.35rem;
+  text-align: right;
+}
+.shape-detail-slider,
+.shape-detail-rough label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink-soft);
+}
+.shape-detail-slider input,
+.shape-detail-rough input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.shape-detail-note {
+  margin: 0;
+  color: var(--ink-soft);
+}
+.shape-detail-note strong {
+  color: var(--ink);
+}
+.shape-detail-modes {
+  justify-self: start;
+}
+.shape-detail-rough {
+  display: grid;
+  gap: 0.3rem;
+}
+.shape-detail-label {
+  width: 3.6rem;
+  flex: none;
+  color: var(--ink);
+}
+.shape-detail-rough .muted {
+  width: 3rem;
+  flex: none;
+  font-size: 0.8rem;
+}
+.shape-detail-rough label > .muted:last-child {
+  text-align: right;
+}
+.shape-detail-seed {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.shape-detail-seed label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.shape-detail-seed input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 1.9rem;
+  padding: 0 0.4rem;
+}
+.shape-detail-acts {
+  display: flex;
+  gap: 0.4rem;
+}
+.shape-detail.is-popup {
+  white-space: normal;
+  text-align: left;
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.7rem 0.8rem;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.15);
+  z-index: 5;
+}
+@media (max-width: 640px) {
+  .shape-detail-slider input {
+    height: 1.8rem;
+  }
+  .shape-detail-acts button {
+    flex: 1;
+    min-height: 2.6rem;
+  }
+}
+.detail-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.detail-ghost path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
 }

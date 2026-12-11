@@ -29,6 +29,7 @@ import {
 } from "./reshape.ts";
 import type { Resolved } from "./time.ts";
 import type { Tool } from "./tools.ts";
+import { useDetail } from "./useDetail.ts";
 
 /** How far Pull neighbours reaches at first, in pixels on the screen. */
 export const PULL_REACH = 80;
@@ -226,7 +227,21 @@ export function useShapeEdit(o: {
     setPicked(done.points);
   }
 
+  /** Fewer or more points (stage 61): for the whole shapes, or in points the picked stretch. */
+  const detail = useDetail({
+    map,
+    mapRef: o.mapRef,
+    change: o.change,
+    drawn,
+    lined: inPoints ? [] : lined,
+    points: inPoints ? picked : null,
+    view: o.view,
+    size: o.size,
+    setPicked,
+  });
+
   return {
+    detail,
     /** Whole features the frame goes round outside points. */
     whole,
     /** The paths and zones among them. */

@@ -11,3 +11,4 @@ export * from "./turn.js";
 export * from "./reshape.js";
 export * from "./simplify.js";
 export * from "./lod.js";
+export * from "./detail.js";

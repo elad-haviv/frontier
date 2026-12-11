@@ -105,9 +105,11 @@ import { FocusBox, MapHints, PickOptions } from "../components/map/MapHints.tsx"
 import { MapSetup } from "../components/map/MapSetup.tsx";
 import { MapTools } from "../components/map/MapTools.tsx";
 import { LabelFrame } from "../components/map/LabelFrame.tsx";
+import { DetailGhost } from "../components/map/DetailGhost.tsx";
 import { ShapeFrame } from "../components/map/ShapeFrame.tsx";
 import {
   PointsOptions,
+  DETAIL_SLIDER_ID,
   PointsStrip,
   ShapeSection,
   TurnFlipButtons,
@@ -1147,6 +1149,8 @@ export function MapPage() {
       return groups.selectAll();
     },
     inPoints: shapeEdit.inPoints,
+    detailPending: shapeEdit.detail.pending,
+    cancelDetail: () => shapeEdit.detail.cancel(),
     pointsBack: () =>
       shapeEdit.picked.size > 0 ? shapeEdit.setPicked(new Set()) : shapeEdit.leavePoints(),
     turnBy: (d) => (tool === "select" && shapeEdit.turnBy(d) ? undefined : false),
@@ -1539,6 +1543,16 @@ export function MapPage() {
         setSelected(f.id);
         bar.show("feature");
       },
+      // Detail… (stage 61): the feature picked, its panel open, the focus on the Detail slider.
+      detail:
+        editing && menuFeature && isLined(menuFeature) && !featureLocked(map, menuFeature, locked)
+          ? (f) => {
+              chooseTool("select");
+              setSelected(f.id);
+              bar.show("feature");
+              window.setTimeout(() => document.getElementById(DETAIL_SLIDER_ID)?.focus(), 80);
+            }
+          : undefined,
       moveToLayer: (f, layer) => change(withFeature(map, orderFeature({ ...f, layer }))),
       reorder: (f, by) => change({ ...map, features: reorderFeature(map.features, f.id, by) }),
       remove: (f) => {
@@ -2324,6 +2338,9 @@ export function MapPage() {
               frame.current?.focus({ preventScroll: true });
             }}
           />
+        )}
+        {editing && tool === "select" && view && shapeEdit.detail.ghost && (
+          <DetailGhost lines={shapeEdit.detail.ghost} view={view} size={size} />
         )}
         {editing && tool === "select" && view && (
           <ShapeFrame

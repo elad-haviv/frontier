@@ -178,7 +178,11 @@ export function reshapeMap(
 }
 
 /** A path or zone with these rings: the outline into the shape on screen, the rest as its rings. */
-function written(feature: MapFeature, shape: string | null, rings: Position[][]): MapFeature {
+export function written(
+  feature: MapFeature,
+  shape: string | null,
+  rings: Position[][],
+): MapFeature {
   const next = writeShape(feature, shape, { points: rings[0]! });
   return feature.kind === "zone" && rings.length > 1 ? withRings(next, rings.slice(1)) : next;
 }
