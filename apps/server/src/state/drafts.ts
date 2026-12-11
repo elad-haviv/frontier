@@ -28,7 +28,13 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { asPerson, currentPersonId, outsideSavedView, savedViewOnly } from "../projects/view.js";
+import {
+  asPerson,
+  currentPersonId,
+  currentVia,
+  outsideSavedView,
+  savedViewOnly,
+} from "../projects/view.js";
 import {
   AWAY_KEEP_DAYS,
   type OtherUnsaved,
@@ -153,6 +159,12 @@ const NOBODY = "";
 
 /** How many days a person's unsaved changes are kept after they leave the project. */
 const AWAY_MS = AWAY_KEEP_DAYS * 24 * 60 * 60 * 1000;
+
+/** The AI app a change is being made through (stage 62), to mark the draft with. */
+function viaNow(): { via?: string } {
+  const via = currentVia();
+  return via ? { via } : {};
+}
 
 export class DraftStore {
   private records = new Map<string, DraftRecord>();
@@ -493,6 +505,7 @@ export class DraftStore {
       updatedAt: now.toISOString(),
       startedAt: now.toISOString(),
       ...this.stamp(),
+      ...viaNow(),
     };
     await this.files.write(join(this.folder(id), "content"), content);
     await this.files.writeJson(join(this.folder(id), "record.json"), record);
@@ -513,6 +526,7 @@ export class DraftStore {
       ...was,
       revision: was.revision + 1,
       updatedAt: now.toISOString(),
+      ...viaNow(),
     };
     await this.files.write(join(this.folder(was.id), "content"), content);
     await this.files.writeJson(join(this.folder(was.id), "record.json"), record);
@@ -559,6 +573,7 @@ export class DraftStore {
       origins: input.origin ? [input.origin] : [],
       ...(input.op !== undefined ? { lastOp: input.op } : {}),
       ...this.stamp(),
+      ...viaNow(),
     };
     await this.files.write(join(this.folder(record.id), "content"), input.content);
     await this.files.writeJson(join(this.folder(record.id), "record.json"), record);
@@ -762,6 +777,7 @@ export class DraftStore {
     // knows when their change to the file began.
     const record: DraftRecord = {
       ...made,
+      ...viaNow(),
       ...(made.person === undefined ? this.stamp() : {}),
       ...(made.startedAt === undefined && !had ? { startedAt: made.updatedAt } : {}),
     };

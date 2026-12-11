@@ -24,3 +24,4 @@ export * from "./relations.js";
 export * from "./entryTypes.js";
 export * from "./typeTable.js";
 export * from "./notes.js";
+export * from "./aiApps.js";

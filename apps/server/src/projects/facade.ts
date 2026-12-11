@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ProjectRole } from "@frontier/schema";
 import { runWithProject } from "./context.js";
 import { roleFor } from "./roles.js";
-import { asPerson, asSavedView } from "./view.js";
+import { asPerson, asSavedView, asVia } from "./view.js";
 
 /** The part of Fastify the route files use. */
 export type RouteApp = Pick<FastifyInstance, "get" | "post" | "put" | "patch" | "delete" | "log">;
@@ -67,7 +67,10 @@ export function projectApp(
         // A reader sees the last saved version only, never anyone's unsaved changes (`view.ts`).
         // Unsaved changes are each person's own (`state/drafts.ts`): the store answers for this one.
         const person = request.person;
-        const run = () => runWithProject(project.services, () => handler(request, reply));
+        const fromApp = request.aiTicket?.connection.name;
+        const work = () => runWithProject(project.services, () => handler(request, reply));
+        // A call an AI app's tool makes marks what it writes with the app's name (stage 62).
+        const run = fromApp ? () => asVia(fromApp, work) : work;
         const mine = () => (person ? asPerson(person.id, run) : run());
         return project.role === "reader" ? asSavedView(mine) : mine();
       };

@@ -344,6 +344,7 @@ export function draftRoutes(app: RouteApp, s: Services): void {
           s.chronicles.publishedText(d.path) ??
           s.libraryFiles.publishedText(d.path),
         origins: d.origins,
+        ...(d.via ? { via: d.via } : {}),
       })),
     );
     const renames = [];
@@ -374,10 +375,21 @@ export function draftRoutes(app: RouteApp, s: Services): void {
     const { planId, confirmedMergeIds, message } = PublishConfirmRequest.parse(request.body);
     const author = authorOf(personOf(request), s.config.commitAuthor);
     let published: string[] = [];
+    // A version holding what an AI app wrote says so in its line (stage 62): "… · via Claude".
+    const apps = [
+      ...new Set(
+        s.publisher
+          .draftIdsOf(planId)
+          .map((id) => s.drafts.get(id)?.via)
+          .filter((v): v is string => !!v),
+      ),
+    ];
+    const line =
+      apps.length > 0 && !/ · via /.test(message) ? `${message} · via ${apps.join(", ")}` : message;
     const { commit, conflicts } = await s.publisher.confirm(
       planId,
       confirmedMergeIds,
-      message,
+      line,
       author,
       (paths) => {
         published = paths;

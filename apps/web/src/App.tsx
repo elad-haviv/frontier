@@ -38,6 +38,7 @@ import { TreesPage } from "./pages/Trees.tsx";
 import { MapsPage } from "./pages/Maps.tsx";
 import { Login } from "./pages/Login.tsx";
 import { JoinPage } from "./pages/Join.tsx";
+import { ConnectPage } from "./pages/Connect.tsx";
 import { ConfirmPage } from "./email/ConfirmPage.tsx";
 import { ForgotPage } from "./email/ForgotPage.tsx";
 import { ResetPage } from "./email/ResetPage.tsx";
@@ -410,6 +411,8 @@ export function App() {
         <Route path="/confirm/:code" element={<ConfirmRoute loggedIn />} />
         <Route path="/reset/:code" element={<ResetRoute loggedIn />} />
         <Route path="/forgot-password" element={<ForgotPage />} />
+        {/* An AI app asks to connect (stage 62): the consent page, outside any project. */}
+        <Route path="/connect" element={<ConnectPage />} />
         <Route
           path="/projects"
           element={

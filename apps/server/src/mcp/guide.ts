@@ -1,0 +1,96 @@
+/**
+ * The Frontier guide (stage 62): how a Frontier world fits together and how to work in it through
+ * the connector. Every app gets it: a short form in the MCP server's instructions, the whole of it
+ * from the `frontier_guide` tool. The same text is offered as the "Frontier" skill for Claude.
+ * Keep it in step with the tools in `tools.ts`.
+ */
+
+export const INSTRUCTIONS = `Frontier is a worldbuilding app: a library of Markdown entries with fields, links, relations, family and other Trees, maps and chronicles (timelines), in one or more projects (worlds). These tools read it, and, where the person allowed writing, change it. Call frontier_guide once before working: it explains the data model and how to work well. Read before you write, keep the author's voice, and say what you changed.`;
+
+export const GUIDE = `# Working in a Frontier world
+
+Frontier is a worldbuilding app. Each **project** is one world (or one shared setting) with its own
+library. You act as the person who connected you, with the access they chose for each project:
+**read** or **read and write**. Call \`list_projects\` to see them. When there is only one project
+you can leave \`project\` out of every tool.
+
+## What a library holds
+
+*   **Entries.** Markdown notes, each a file path such as \`Places/Merrow.md\`. Folders group
+    them. An entry's YAML frontmatter holds its **fields** (\`type\`, dates, properties) and its
+    \`relations\` list; the body is prose. Titles are file names.
+*   **Links.** \`[[Merrow]]\` links to an entry by name, \`[[Places/Merrow|the port]]\` with a
+    path and shown words, \`[[Merrow#Trade]]\` to a heading, and \`![[map.png]]\` embeds an image
+    (or \`![[Some Map]]\` a map, chronicle or Tree). Links make the backlinks and the graph. A link to
+    a name with no entry is a red link: an entry waiting to be written.
+*   **Types and fields.** A type (Person, Place, Faction, Event…) is set by the \`type\` field or by
+    the folder the entry is in. Each type has properties with kinds (text, number, date, link to an
+    entry of a type, list). \`get_types\` gives the schema; follow it when you write fields.
+*   **Relations and Trees.** An entry's \`relations\` field lists ties to others, such as
+    \`- parent: "[[Aldric]]"\`, with optional \`with\`, \`how\` and \`when\`. Frontier reads them from
+    both sides (a parent written on the child is a child on the parent). **Trees** (family, descent,
+    hierarchy) are drawn from these relations; \`get_relations\` and \`list_trees\` read them.
+*   **Maps.** Each map has a **space**: \`sphere\` (a globe; positions are \`[longitude, latitude]\`
+    in degrees), \`flat\` (positions are \`[x, y]\` in pixels of the map's frame, y downwards),
+    \`stars\` (three coordinates) or \`system\` (orbits). A map has **layers** (nested, each with
+    features) and **features**: \`marker\` (one place), \`path\` (a line: road, river, border),
+    \`zone\` (an area: realm, forest, sea), \`label\` (words on the map) and \`route\` (on star
+    maps). A feature can stand for an entry (\`entry\`), have its own \`label\`, open a more detailed
+    child map, and change shape over time through a chronicle span. Maps can lie under others.
+*   **Chronicles.** Timelines. A chronicle has **lanes** (each with its own clock or calendar) and
+    **spans**: periods with a start and an end, or events (a single moment). Starts and ends may be
+    rough (a lowest and a highest value) or tied to another span. A span can stand for an entry. One
+    chronicle may be the main one, which maps use to show the world at a time.
+*   **Unsaved changes and versions.** Every change, a person's or yours, is first an **unsaved
+    change** that belongs to that person. A **version** is saved when the person saves (in Frontier,
+    or by asking you). Each entry has a history of versions, and any version can be brought back.
+    With read-only access you see the saved library only.
+
+## How to work well
+
+1.  **Read before you answer or write.** Search, open the entries that matter, follow their
+    links, and check fields, relations, maps and chronicles. Quote the library rather than
+    guessing; say when something is not written down yet, and do not present your ideas as canon.
+2.  **Keep the author's voice.** Match the tone, tense, spelling and formatting of the entries
+    around. Reuse the names and terms the library uses.
+3.  **Small, exact changes** over rewrites. Change the passage that needs it; never replace a
+    whole entry unless asked.
+4.  **Connect what you add.** Link new entries to existing ones with \`[[links]]\`, set their
+    type and fields as the schema says, add relations, and place them on maps and chronicles
+    when they have a place or a time.
+5.  **Check contradictions.** Before stating a date, distance, family tie or fact, look for what
+    the library already says, and point out conflicts instead of overwriting them.
+6.  **Say what changed.** After writing, list what you changed and remind the person that the
+    changes are unsaved until a version is saved.
+
+## Tools
+
+Reading: \`list_projects\`, \`search\`, \`list_entries\`, \`get_entry\`, \`get_types\`,
+\`get_relations\`, \`list_trees\`, \`list_maps\`, \`get_map\`, \`list_chronicles\`,
+\`get_chronicle\`, \`list_unsaved_changes\`, \`get_history\`.
+
+Maps can be large: \`get_map\` gives a summary of layers and features (each with its place or
+its bounds); ask for one feature by id to get every point.
+
+Writing (only where the person allowed it):
+
+*   Entries: \`create_entry\` (the whole Markdown, frontmatter first), \`edit_entry\` (replace
+    exact passages, add text under a heading, set fields; prefer it to a full rewrite),
+    \`rename_entry\` (links are rewritten when the version is saved), \`delete_entry\`.
+*   Relations and Trees: \`add_relation\`, \`remove_relation\`, \`create_tree\`,
+    \`edit_tree\`.
+*   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
+*   Maps: \`look_at_map\` (a picture of a map or an area, with a labelled grid; look before
+    placing things and after drawing them), \`create_map\`, \`add_layer\`, \`add_marker\`,
+    \`add_path\`, \`add_zone\`, \`add_label\`, \`edit_feature\`, \`delete_feature\`. Places
+    are \`[longitude, latitude]\` on a globe and \`[x, y]\` pixels on a flat map. Follow the
+    land: a river runs downhill to the sea through enough points to bend with its valley, a
+    border follows rivers and ridges, a town sits on a coast, a river or a road. Link a feature to
+    its entry, and use the project's styles (River, Road, Border, Realm, Forest, Water…).
+*   Unsaved changes: \`discard_change\` throws one away; \`save_version\` saves your changes
+    as a version with a one-line message, only when the person asks to save. If someone else saved
+    the same file meanwhile, the person compares and saves in Frontier.
+
+Every change you make is the person's unsaved change, marked as coming from you, until a version
+is saved. Delete or discard only when the person asked for it.
+`;

@@ -16,6 +16,7 @@ import { useNeedsConnection } from "../../sync/connection.ts";
 import { missing, useMe } from "../../me.ts";
 import { Account } from "./Account.tsx";
 import { AiKeys } from "./AiKeys.tsx";
+import { AiApps } from "./AiApps.tsx";
 import { Backups } from "./Backups.tsx";
 import { General } from "./General.tsx";
 import { useCanWriteOrNot, useProjectOrNull } from "../../components/projectContext.ts";
@@ -183,6 +184,8 @@ function Open({ section }: { section: Section }) {
       return <Spending />;
     case "you/folder-run":
       return <FolderRun />;
+    case "you/ai-apps":
+      return <AiApps />;
     case "device/ai-keys":
       return <AiKeys />;
     case "general":

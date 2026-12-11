@@ -61,6 +61,9 @@ import { makeServer, type Server } from "./server.js";
 import { decodedPath, isApiRequest, isPublicRoute } from "./auth/openness.js";
 import { requirePerson } from "./auth/session.js";
 import { readBuild, webRoutes } from "./web.js";
+import { AiApps, aiAppRoutes, isFromApps } from "./aiApps/oauth.js";
+import { AI_TICKET_HEADER, AiTickets, mcpRoutes, type AiTicket } from "./mcp/endpoint.js";
+import { slugOf } from "./projects/guard.js";
 
 export { backupSources, backupPlan, PrefixedTarget } from "./projects/services.js";
 export type { Services } from "./projects/services.js";
@@ -108,6 +111,13 @@ declare module "@fastify/secure-session" {
       /** The person who asked to link Google from Settings; null for a login or a join. */
       link: string | null;
     };
+  }
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Set on a call an AI app's tool makes (stage 62): who, and the connection's access. */
+    aiTicket: AiTicket | null;
   }
 }
 
@@ -227,6 +237,9 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   // first request.
   await tidyInvites(server);
   const services = await server.registry.adopt(first);
+  // AI apps (stage 62): Frontier's own sign-in for them, and the tickets their tools' calls carry.
+  server.aiApps = new AiApps(server, join(config.dataDir, "state"));
+  const tickets = new AiTickets();
 
   // Coolify's proxy sits in front, so the client address and protocol come from its headers.
   // AI keys arrive in a request header. They are taken off the request before anything else sees
@@ -326,6 +339,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   });
 
   app.decorateRequest("person", null);
+  app.decorateRequest("aiTicket", null);
   // Every route is recorded as it is registered, so the tests can check each one.
   const registered: RegisteredRoute[] = [];
   app.addHook("onRoute", (route) => {
@@ -342,6 +356,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")
       return;
     if (!isApiRequest(request)) return;
+    // AI apps call the sign-in routes from their own servers, with no cookie to misuse.
+    if (isFromApps(request)) return;
     const site = request.headers["sec-fetch-site"];
     if (site === undefined) {
       // An older browser that does not say: what it does send, Origin or else Referer, must be
@@ -359,6 +375,21 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   // anything under `/api` that matched no route.
   app.addHook("onRequest", async (request) => {
     if (!isApiRequest(request) || isPublicRoute(request)) return;
+    // A call a connected AI app's tool makes (stage 62): made inside this process with a ticket
+    // that lives only as long as the call. It acts as the person, on a project route only.
+    const ticketId = request.headers[AI_TICKET_HEADER];
+    if (ticketId !== undefined) {
+      const ticket = typeof ticketId === "string" ? tickets.get(ticketId) : undefined;
+      const person = ticket ? await server.people.get(ticket.personId) : null;
+      if (!ticket || !person) throw new ApiError("unauthenticated", "Log in first.");
+      request.person = person;
+      request.aiTicket = ticket;
+      request.keysHolder.person = person.id;
+      if (slugOf(request) === null) {
+        throw new ApiError("not_allowed", "AI apps reach a project's routes only.");
+      }
+      return;
+    }
     const person = await requirePerson(request, server.people);
     request.keysHolder.person = person.id;
   });
@@ -492,6 +523,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   settingsRoutes(app, server);
   artStyleRoutes(app, server);
   projectsApi(app, server);
+  aiAppRoutes(app, server, server.aiApps);
+  mcpRoutes(app, server, server.aiApps, tickets);
   healthRoute(app, server);
   webhookRoutes(app, server);
 

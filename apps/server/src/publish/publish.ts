@@ -579,6 +579,13 @@ export class Publisher {
 
   // ---- The two calls -------------------------------------------------------------------------
 
+  /** The drafts a plan of the current person's holds; none for a plan that is not theirs or gone. */
+  draftIdsOf(planId: string): string[] {
+    const stored = this.plans.get(planId);
+    if (!stored || stored.person !== this.d.drafts.personId()) return [];
+    return [...stored.classified.keys()];
+  }
+
   plan(draftIds: string[], renameIds: string[], decisionIds: string[] = []): Promise<Plan> {
     return this.serial(() => this.makePlan(draftIds, renameIds, decisionIds));
   }

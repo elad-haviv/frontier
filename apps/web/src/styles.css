@@ -5311,3 +5311,50 @@ button[data-offline] {
   align-items: center;
   gap: 0.3rem;
 }
+
+/* Changes an AI app made (stage 62), grouped under the app. */
+.from-app {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 0 0.9rem;
+}
+
+.from-app-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.from-app-head .change-head {
+  flex: 1;
+}
+
+.from-app-head small {
+  font-weight: 400;
+  margin-left: 0.5rem;
+}
+
+.from-app .changes {
+  margin: 0;
+}
+
+.from-app .changes > li:last-child {
+  border-bottom: 0;
+}
+
+.from-app-own {
+  font-size: 1rem;
+  margin: 1rem 0 0;
+}
+
+.via-chip {
+  font-size: 0.78rem;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  padding: 0.05rem 0.5rem;
+  color: var(--ink-soft, inherit);
+  white-space: nowrap;
+}
