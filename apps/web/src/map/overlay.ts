@@ -3,8 +3,11 @@
  * screen so that a tap can find it.
  */
 import {
+  detailOf,
   drawingProjection,
   hasInside,
+  onScreenTest,
+  unitsPerPixel,
   outline,
   pointInPolygon,
   type Point,
@@ -123,6 +126,11 @@ export interface OverlayInput {
    * `order` being the layer's place in the tree, and `draw` painting it on the canvas.
    */
   images?: readonly { order: number; draw: (ctx: CanvasRenderingContext2D) => void }[];
+  /**
+   * The view is moving under a finger or the wheel (stage 59): shapes are drawn a little coarser,
+   * and names wait until it rests.
+   */
+  moving?: boolean;
 }
 
 /** What the names of paths and zones did at a draw. */
@@ -610,10 +618,25 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     }
   };
 
+  // Drawn at the detail seen, and only when on screen (stage 59): see `lod.ts` in @frontier/geo.
+  // While the view moves, a little coarser. What is picked, edited or in a group is drawn whole
+  // and always, as its frame, handles and group box are measured from what is drawn.
+  const tolerance = (input.moving ? 2 : 0.5) * unitsPerPixel(view.state);
+  const seen = onScreenTest(view.state, view.width, view.height, 40);
+  const whole = (f: MapFeature) =>
+    isPicked(f.id) || (f.group ?? null) !== null || input.points?.features.has(f.id) === true;
+  const atDetail = (f: MapFeature, line: Position[]) =>
+    whole(f) ? line : detailOf(line, tolerance);
+  const shows = (f: MapFeature, lines: readonly Position[][]) =>
+    seen === null || whole(f) || lines.some(seen);
+
   // Zones first, then paths, then markers, so the small things stay reachable.
   for (const f of features) {
     if (f.kind !== "zone") continue;
     imagesUpTo(order.get(f.layer) ?? 0);
+    const fullRing = outlineOf(planarSpace(map.space), f).line;
+    const fullRings = [fullRing, ...otherRings(planarSpace(map.space), f)];
+    if (!shows(f, fullRings)) continue;
     const undated = look(f).dashed;
     const paint = paintOf(f, colours.get(f.layer), styles);
     const colour = paint.colour;
@@ -638,8 +661,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
       ctx.fillStyle = was;
     };
     // The closed outlines: what is drawn, filled and tapped. The first is the zone's own.
-    const ring = outlineOf(planarSpace(map.space), f).line;
-    const allRings = [ring, ...otherRings(planarSpace(map.space), f)].filter(hasInsideOr(view));
+    const ring = atDetail(f, fullRing);
+    const allRings = [ring, ...fullRings.slice(1).map((r) => atDetail(f, r))].filter(
+      hasInsideOr(view),
+    );
     const several = allRings.length > 1;
     /** The shapes the zone is tapped by: each piece, inside by the even-odd rule of all of them. */
     const tapBy = (pieces: Point[][]) => {
@@ -687,7 +712,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
     const undated = look(f).dashed;
     const paint = paintOf(f, colours.get(f.layer), styles);
     const drawnLine = outlineOf(planarSpace(map.space), f);
-    for (const line of screenLines(view, drawnLine.line)) {
+    if (!shows(f, [drawnLine.line])) continue;
+    for (const line of screenLines(view, atDetail(f, drawnLine.line))) {
       ctx.beginPath();
       trace(ctx, line);
       if (isPicked(f.id)) {
@@ -880,7 +906,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, input: OverlayInput):
   if (input.pathNames?.again) {
     const { placed, scale } = input.pathNames.again;
     for (const name of placed) drawName(ctx, name, scale);
-  } else if (input.pathNames) {
+  } else if (input.pathNames && !input.moving) {
     writePathNames(ctx, input, features, shapes, taken, colours);
   }
 
@@ -1041,6 +1067,15 @@ function writePathNames(
   // A zone in a group that writes its name is named by the group.
   const byGroup = new Set((input.groupNames ?? []).flatMap((g) => [...g.members]));
   const kinds = new Map(features.map((f) => [f.id, f.kind]));
+  // Each feature's lines on the screen, gathered once (stage 59): looking them up in every shape
+  // for every feature took time in the square of the map's size.
+  const linesOf = new Map<string, Point[][]>();
+  for (const s of shapes) {
+    if (s.kind === "marker") continue;
+    const known = linesOf.get(s.id);
+    if (known) known.push(s.points);
+    else linesOf.set(s.id, [s.points]);
+  }
   for (const f of features) {
     if (f.kind !== "path" && f.kind !== "zone") continue;
     const words = input.titleOf(f).trim();
@@ -1061,7 +1096,7 @@ function writePathNames(
         look: nameLook(f.kind, letteringOf(f.kind, paint.style, biome)),
         colour: nameColour(paint.colour, biome),
         opacity,
-        lines: shapes.flatMap((s) => (s.id === f.id && s.kind !== "marker" ? [s.points] : [])),
+        lines: linesOf.get(f.id) ?? [],
         lineWidth: paint.width,
       });
     }

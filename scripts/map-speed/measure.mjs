@@ -23,8 +23,9 @@ const VIEWS = {
     globe: "g,10,10,300",
     plate: "p,0,0,4",
     projected: "x,robinson,0,0,0,180,0,0",
+    "globe-close": "g,10,10,4000",
   },
-  flat: { flat: null },
+  flat: { flat: null, "flat-close": "f,1024,512,6" },
 };
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-gl=angle"] });

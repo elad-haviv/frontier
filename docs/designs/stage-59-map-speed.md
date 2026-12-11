@@ -190,3 +190,48 @@ short, so their numbers move by ±30% from run to run):
 Zooming: medium globe 237 → 48 ms, heavy globe 844 → 160 ms. Hover on heavy, globe laid flat:
 5 → 45 fps. After A, 35–57% of a medium frame is the browser filling and stroking pixels, and on
 a globe most of the rest is projecting each point: both are what Part B cuts.
+
+### Part B (PR for stage 59 B)
+
+- **Levels of detail** (`lod.ts` in `@frontier/geo`): every path and zone outline is drawn
+  simplified to half a screen pixel (`detailOf`, Douglas–Peucker in map units), made once per zoom
+  band (powers of two) and kept with the outline. `unitsPerPixel` gives a pixel's size in map
+  units for each view; projections divide it by 3 (Mercator by 12), as they stretch away from
+  their middle. Picked shapes, shapes in a group and shapes whose points are being edited are
+  always drawn whole.
+- **Off the screen** (`onScreenTest`): a flat map tests each outline's box; a globe, and a globe
+  laid flat, test a cap round the outline against the part of the ball in view, so the far side
+  and everything beyond a close view are skipped. Projections draw everything. Markers were
+  already skipped off screen.
+- **While the view moves** (decision 2): any change of the view alone counts as moving. The
+  features are drawn on a canvas of their own (`.map-features`, under `.map-top`, which only takes
+  the presses). On a flat map and a globe laid flat that canvas is slid and scaled by CSS as a
+  picture, with nothing redrawn; on a ball or a projection the shapes are drawn at 2 px detail and
+  the names of paths and zones wait. 150 ms after the view last changed, everything is drawn in
+  full. A press that reads where the features are (`shapes.current`) draws in full first, so it
+  never hits a shape where it used to be.
+- Path and zone names gather each feature's screen lines once instead of searching every shape
+  for every feature (that was quadratic in the map's size).
+
+Time per frame while panning (on flat maps and globes laid flat this is the slide; the full
+drawing once the view rests costs about what "After A" says, once):
+
+| World / view          | Before | After A | After B | fps after B |
+| --------------------- | ------ | ------- | ------- | ----------- |
+| Medium, flat map      | 251 ms | 81 ms   | 20 ms   | 51          |
+| Medium, globe         | 365 ms | 80 ms   | 27 ms   | 37          |
+| Medium, globe flat    | 565 ms | 118 ms  | 21 ms   | 49          |
+| Medium, projection    | 483 ms | 137 ms  | 70 ms   | 14          |
+| Heavy, flat map       | 1.1 s  | 253 ms  | 23 ms   | 43          |
+| Heavy, globe          | 1.2 s  | 350 ms  | 65 ms   | 15          |
+| Heavy, globe (close)  |        |         | 24 ms   | 41          |
+| Heavy, globe flat     | 3.2 s  | 491 ms  | 27 ms   | 37          |
+| Heavy, projection     | 1.9 s  | 423 ms  | 240 ms  | 4           |
+
+After B, more than half of what is left on a globe or a projection is the browser filling and
+stroking (on this machine, in software). Projections are the slowest: the whole world is in
+view, nothing can be skipped, and the picture can't slide. Part C (WebGL) is aimed there.
+
+Not done in B: keeping unpicked shapes as a picture while one is edited (step 10), and keeping
+the projection's image mesh between frames (step 6). Both move to Part C, where shapes and
+images are drawn by the same GPU pipeline.
