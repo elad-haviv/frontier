@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../nav.tsx";
 import { entryUrl, type GalleryImage, imageUrl } from "../../api.ts";
 import { useLightbox } from "../Lightbox.tsx";
@@ -13,10 +13,11 @@ const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const TOP = "(top folder)";
 const MOST_LINKS = 3;
 
-/** Used by entries first, then the rest, each by name. */
-function inOrder(images: GalleryImage[]): GalleryImage[] {
+/** Just added first, then used by entries, then the rest, each by name. */
+function inOrder(images: GalleryImage[], fresh?: ReadonlySet<string>): GalleryImage[] {
   return [...images].sort(
     (x, y) =>
+      Number(fresh?.has(y.path) ?? false) - Number(fresh?.has(x.path) ?? false) ||
       Number(y.usedBy.length > 0) - Number(x.usedBy.length > 0) ||
       nameOf(x.path).localeCompare(nameOf(y.path), undefined, { numeric: true }),
   );
@@ -26,18 +27,20 @@ function Tile({
   image,
   mode,
   chosen,
+  fresh,
   onToggle,
 }: {
   image: GalleryImage;
   mode: "browse" | "pick";
   chosen: boolean;
+  fresh: boolean;
   onToggle?: ((path: string) => void) | undefined;
 }) {
   const open = useLightbox();
   const src = imageUrl(image.path, 320);
   const name = nameOf(image.path);
   return (
-    <li className={`gallery-tile${chosen ? " is-chosen" : ""}`}>
+    <li className={`gallery-tile${chosen ? " is-chosen" : ""}${fresh ? " is-fresh" : ""}`}>
       {mode === "browse" ? (
         <button type="button" onClick={() => open(src)} aria-label={`Open ${name}`}>
           <img src={src} alt={name} loading="lazy" decoding="async" />
@@ -60,7 +63,9 @@ function Tile({
       <p className="gallery-name" title={image.path}>
         {name}
       </p>
-      {image.unpublished && <p className="library-mark">Unpublished</p>}
+      {image.unpublished && (
+        <p className="library-mark">{fresh ? "Just added · unpublished" : "Unpublished"}</p>
+      )}
       {mode === "browse" && image.usedBy.length > 0 && (
         <p className="gallery-used muted">
           In{" "}
@@ -86,16 +91,26 @@ export function LibraryView({
   images,
   mode,
   chosen,
+  fresh,
   onToggle,
 }: {
   images: GalleryImage[];
   mode: "browse" | "pick";
   chosen?: ReadonlySet<string>;
+  /** Images just added: shown first and marked, with every image in view so none is hidden. */
+  fresh?: ReadonlySet<string>;
   onToggle?: (path: string) => void;
 }) {
   const [show, setShow] = useState<Show>(mode === "browse" ? "used" : "all");
   const [find, setFind] = useState("");
   const [folder, setFolder] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fresh?.size) return;
+    setShow("all");
+    setFolder(null);
+    setFind("");
+  }, [fresh]);
 
   const counts = useMemo(
     () => ({
@@ -128,8 +143,9 @@ export function LibraryView({
           p.usedBy.some((e) => e.title.toLowerCase().includes(words))
         );
       }),
+      fresh,
     );
-  }, [images, show, find, folder]);
+  }, [images, show, find, folder, fresh]);
 
   const tabs: [Show, string][] = [
     ["used", `In entries (${counts.used})`],
@@ -195,6 +211,7 @@ export function LibraryView({
                   image={p}
                   mode={mode}
                   chosen={chosen?.has(p.path) ?? false}
+                  fresh={fresh?.has(p.path) ?? false}
                   onToggle={onToggle}
                 />
               ))}
