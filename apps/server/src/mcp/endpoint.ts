@@ -12,7 +12,16 @@ import type { AiApps } from "../aiApps/oauth.js";
 import type { AiConnection } from "../aiApps/store.js";
 import type { Server } from "../server.js";
 import { INSTRUCTIONS } from "./guide.js";
-import { TOOLS, ToolError, toolList, type ToolContext, type ToolProject } from "./tools.js";
+import {
+  TOOLS as READ_TOOLS,
+  ToolError,
+  toolList,
+  type ToolContext,
+  type ToolProject,
+} from "./tools.js";
+import { WRITE_TOOLS } from "./writeTools.js";
+
+const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS];
 
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -94,6 +103,7 @@ export function mcpRoutes(
 
   const contextFor = async (connection: AiConnection): Promise<ToolContext> => ({
     projects: await projectsOf(connection),
+    appName: connection.name,
     call: async (project, method, path, options = {}) => {
       const ticket = tickets.issue({ personId: connection.personId, connection });
       try {
@@ -150,7 +160,7 @@ export function mcpRoutes(
       case "ping":
         return ok({});
       case "tools/list":
-        return ok({ tools: toolList() });
+        return ok({ tools: toolList(TOOLS) });
       case "resources/list":
         return ok({ resources: [] });
       case "resources/templates/list":

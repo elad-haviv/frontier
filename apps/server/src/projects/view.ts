@@ -39,5 +39,16 @@ const person = new AsyncLocalStorage<{ id: string }>();
 
 export const asPerson = <T>(id: string, work: () => T): T => person.run({ id }, work);
 
+/**
+ * The AI app a request comes from (stage 62), when it comes through the connector: the drafts it
+ * writes are marked with the app's name. `facade.ts` sets it for a call an app's tool makes.
+ */
+const via = new AsyncLocalStorage<string>();
+
+export const asVia = <T>(name: string, work: () => T): T => via.run(name, work);
+
+/** The AI app the current request comes from, or null. */
+export const currentVia = (): string | null => via.getStore() ?? null;
+
 /** The person whose request is being served, or null outside one. */
 export const currentPersonId = (): string | null => person.getStore()?.id ?? null;

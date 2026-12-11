@@ -179,7 +179,10 @@ describe("a writer connects with read and write", () => {
       inputSchema: { type: string };
     }[];
     expect(tools.map((x) => x.name)).toContain("get_entry");
-    expect(tools.every((x) => x.annotations.readOnlyHint)).toBe(true);
+    const reads = tools.filter((x) => x.annotations.readOnlyHint).map((x) => x.name);
+    expect(reads).toContain("search");
+    expect(reads).not.toContain("edit_entry");
+    expect(reads).not.toContain("save_version");
     expect(tools.every((x) => x.inputSchema.type === "object")).toBe(true);
   });
 
@@ -255,6 +258,147 @@ describe("read only", () => {
       grants: { [projectId]: "write" },
     });
     expect(res.statusCode).toBe(403);
+  });
+});
+
+describe("writes", () => {
+  let token: string;
+  const base = () => `/api/p/${slug}`;
+  const json = (s: string) => JSON.parse(s);
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+  });
+
+  it("makes an entry as the person's unsaved change, marked from Claude", async () => {
+    const made = await tool(token, "create_entry", {
+      path: "02 People/Tamsin",
+      text: "---\ntype: Person\n---\n# Tamsin\n\nA ferry pilot.\n\n## Deeds\n\nCrossed the Sound.\n",
+    });
+    expect(made.isError, made.text).toBe(false);
+    const again = await tool(token, "create_entry", { path: "02 People/Tamsin.md", text: "x" });
+    expect(again.isError).toBe(true);
+    const unsaved = (await writer.get(`${base()}/unpublished`)).json();
+    const draft = unsaved.drafts.find((d: { path: string }) => d.path === "02 People/Tamsin.md");
+    expect(draft.via).toBe("Claude");
+    // Nobody else sees it.
+    const other = await reader.get(
+      `${base()}/entries?path=${encodeURIComponent("02 People/Tamsin.md")}`,
+    );
+    expect(other.statusCode).toBe(404);
+  });
+
+  it("edits in place: a passage, a section, a field", async () => {
+    const r = await tool(token, "edit_entry", {
+      path: "02 People/Tamsin.md",
+      edits: [{ find: "A ferry pilot.", replace: "A ferry pilot of Merrow." }],
+      add: "Saved the drowned bell.",
+      under: "Deeds",
+      fields: { born: "212 AR" },
+    });
+    expect(r.isError, r.text).toBe(false);
+    const entry = json((await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text);
+    expect(entry.text).toContain("A ferry pilot of Merrow.");
+    expect(entry.text).toMatch(/Crossed the Sound\.\n\nSaved the drowned bell\./);
+    expect(entry.text).toMatch(/born: 212 AR/);
+    const missing = await tool(token, "edit_entry", {
+      path: "02 People/Tamsin.md",
+      edits: [{ find: "not there", replace: "x" }],
+    });
+    expect(missing.isError).toBe(true);
+  });
+
+  it("edits an entry the person already changed, on top of their change", async () => {
+    const r = await tool(token, "edit_entry", { path: MIRA, add: "From the AI." });
+    expect(r.isError, r.text).toBe(false);
+    const mine = (await writer.get(`${base()}/entries?path=${encodeURIComponent(MIRA)}`)).json();
+    expect(mine.text).toContain(SECRET);
+    expect(mine.text).toContain("From the AI.");
+  });
+
+  it("adds and removes a relation, and makes a Tree", async () => {
+    const add = await tool(token, "add_relation", {
+      entry: "02 People/Tamsin.md",
+      kind: "parent",
+      other: "Mira",
+    });
+    expect(add.isError, add.text).toBe(false);
+    expect(
+      json((await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text).text,
+    ).toMatch(/parent/);
+    const tree = await tool(token, "create_tree", {
+      name: "Tamsin's line",
+      kind: "parent",
+      start: "02 People/Tamsin.md",
+    });
+    expect(tree.isError, tree.text).toBe(false);
+    const trees = json((await tool(token, "list_trees")).text);
+    expect(trees.trees.some((x: { name: string }) => x.name === "Tamsin's line")).toBe(true);
+    const id = trees.trees.find((x: { name: string }) => x.name === "Tamsin's line").id;
+    expect((await tool(token, "edit_tree", { tree: id, name: "The Pilots" })).isError).toBe(false);
+    const gone = await tool(token, "remove_relation", {
+      entry: "02 People/Tamsin.md",
+      kind: "parent",
+      other: "Mira",
+    });
+    expect(gone.isError, gone.text).toBe(false);
+  });
+
+  it("makes a chronicle and changes its spans", async () => {
+    const made = await tool(token, "create_chronicle", { title: "The Ferry Years" });
+    expect(made.isError, made.text).toBe(false);
+    const id = /\(id ([a-z0-9]+)\)/.exec(made.text)![1]!;
+    const unsaved = (await writer.get(`${base()}/unpublished`)).json();
+    const draft = unsaved.drafts.find((d: { path: string }) => d.path.includes(id));
+    expect(draft.via).toBe("Claude");
+    const span = await tool(token, "add_span", {
+      chronicle: id,
+      name: "Tamsin pilots the ferry",
+      start: 230,
+      end: { low: 250, high: 255 },
+      entry: "02 People/Tamsin.md",
+    });
+    expect(span.isError, span.text).toBe(false);
+    const spanId = /\(span ([a-z0-9]+)\)/.exec(span.text)![1]!;
+    const event = await tool(token, "add_span", {
+      chronicle: id,
+      name: "The bell",
+      point: true,
+      start: 241,
+    });
+    expect(event.isError, event.text).toBe(false);
+    expect(
+      (await tool(token, "edit_span", { chronicle: id, span: spanId, end: "open" })).isError,
+    ).toBe(false);
+    const c = json((await tool(token, "get_chronicle", { chronicle: id })).text);
+    expect(JSON.stringify(c)).toContain("Tamsin pilots the ferry");
+    expect((await tool(token, "delete_span", { chronicle: id, span: spanId })).isError).toBe(false);
+  });
+
+  it("saves a version of its own changes, marked via Claude", async () => {
+    const saved = await tool(token, "save_version", { message: "Tamsin the pilot" });
+    expect(saved.isError, saved.text).toBe(false);
+    const history = (await writer.get(`${base()}/history`)).json();
+    expect(history.versions[0].message).toMatch(/Tamsin the pilot · via Claude/);
+    // The reader now sees the saved entry.
+    const other = await reader.get(
+      `${base()}/entries?path=${encodeURIComponent("02 People/Tamsin.md")}`,
+    );
+    expect(other.statusCode).toBe(200);
+  });
+
+  it("discards a change", async () => {
+    await tool(token, "edit_entry", { path: "02 People/Tamsin.md", add: "Scratch." });
+    const r = await tool(token, "discard_change", { path: "02 People/Tamsin.md" });
+    expect(r.isError, r.text).toBe(false);
+    const entry = json((await tool(token, "get_entry", { path: "02 People/Tamsin.md" })).text);
+    expect(entry.text).not.toContain("Scratch.");
+  });
+
+  it("refuses writes where it may only read", async () => {
+    const ro = (await connect(reader, { [projectId]: "read" })).access_token;
+    const r = await tool(ro, "create_entry", { path: "x/y.md", text: "y" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/only read/);
   });
 });
 

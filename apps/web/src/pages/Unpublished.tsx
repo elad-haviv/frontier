@@ -244,6 +244,30 @@ export function UnpublishedPage() {
     refresh();
   }
 
+  async function discardMany(ids: string[], app: string) {
+    const work = projectWork();
+    const ok = await dialogs.confirm({
+      title: `Discard the changes from ${app}?`,
+      body: `${ids.length === 1 ? "The change" : `All ${ids.length} changes`} ${app} made are thrown away.`,
+      action: "Discard",
+      danger: true,
+    });
+    if (!ok) return;
+    for (const id of ids) {
+      const d = data?.drafts.find((x) => x.id === id);
+      const library = libraryFileOf(d?.path ?? "");
+      if (library) await work.queue.drop(library.name);
+      await work.api.discardDraft(id).catch((err: unknown) => {
+        if (!(err instanceof ApiFailure && err.status === 404)) fail(err);
+      });
+      if (d?.kind === "create") recentsOf(work.ref).forget(d.path);
+      if (library) await libraryFileClient(library).reload();
+    }
+    setPlan(null);
+    await load();
+    refresh();
+  }
+
   async function cancelRename(id: string) {
     await projectWork()
       .api.cancelRename(id)
@@ -353,6 +377,60 @@ export function UnpublishedPage() {
   const publishable = plan
     ? plan.ready.length + confirmed.size + plan.renames.length + plan.decisions.length
     : 0;
+  // Changes an AI app made, grouped under the app; the person's own after them.
+  const own = data.drafts.filter((d) => !d.via);
+  const apps = [
+    ...data.drafts
+      .filter((d) => d.via)
+      .reduce(
+        (m, d) => m.set(d.via!, [...(m.get(d.via!) ?? []), d]),
+        new Map<string, typeof own>(),
+      ),
+  ];
+  const draftItem = (d: UnpublishedResponse["drafts"][number]) => (
+    <li key={d.id}>
+      <label className="change-head">
+        <input
+          type="checkbox"
+          checked={selected.has(d.id)}
+          onChange={() => toggle(selected, d.id, setSelected)}
+        />
+        <span className={`tag tag-${d.kind}`}>{KIND[d.kind]}</span>
+        <span className="change-path">{libraryFileOf(d.path)?.label ?? d.path}</span>
+        {d.via && <span className="via-chip">from {d.via}</span>}
+      </label>
+      {d.origins.some((o) => o.kind === "lore") && (
+        <p className="muted">
+          Holds an addition the AI drafted in a lore conversation. Read it before saving.
+        </p>
+      )}
+      {d.binary ? (
+        <img className="change-image" src={imageUrl(d.path, 320)} alt={d.path} />
+      ) : (
+        <details>
+          <summary>Show changes</summary>
+          <Diff before={d.mainText ?? ""} after={d.kind === "delete" ? "" : d.text} />
+        </details>
+      )}
+      <p className="change-actions">
+        {d.kind !== "delete" &&
+          !d.binary &&
+          !mapIdOf(d.path) &&
+          !chronicleIdOf(d.path) &&
+          !libraryFileOf(d.path) && <Link to={editUrl(d.path)}>Keep editing</Link>}
+        {d.kind !== "delete" && mapIdOf(d.path) && (
+          <Link to={mapUrl(mapIdOf(d.path)!) + "?edit=1"}>Open the map</Link>
+        )}
+        {d.kind !== "delete" && chronicleIdOf(d.path) && (
+          <Link to={chronicleUrl(chronicleIdOf(d.path)!)}>Open the chronicle</Link>
+        )}
+        <ActionButton type="button" className="plain danger" onClick={() => discard(d.id)}>
+          Discard
+        </ActionButton>
+      </p>
+    </li>
+  );
+
   const pathOf = (id: string) => data.drafts.find((d) => d.id === id)?.path ?? id;
 
   const noticeLine = notice && (
@@ -397,53 +475,49 @@ export function UnpublishedPage() {
 
       {!plan && !empty && (
         <>
-          <ul className="changes">
-            {data.drafts.map((d) => (
-              <li key={d.id}>
-                <label className="change-head">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(d.id)}
-                    onChange={() => toggle(selected, d.id, setSelected)}
-                  />
-                  <span className={`tag tag-${d.kind}`}>{KIND[d.kind]}</span>
-                  <span className="change-path">{libraryFileOf(d.path)?.label ?? d.path}</span>
-                </label>
-                {d.origins.some((o) => o.kind === "lore") && (
-                  <p className="muted">
-                    Holds an addition the AI drafted in a lore conversation. Read it before saving.
-                  </p>
-                )}
-                {d.binary ? (
-                  <img className="change-image" src={imageUrl(d.path, 320)} alt={d.path} />
-                ) : (
-                  <details>
-                    <summary>Show changes</summary>
-                    <Diff before={d.mainText ?? ""} after={d.kind === "delete" ? "" : d.text} />
-                  </details>
-                )}
-                <p className="change-actions">
-                  {d.kind !== "delete" &&
-                    !d.binary &&
-                    !mapIdOf(d.path) &&
-                    !chronicleIdOf(d.path) &&
-                    !libraryFileOf(d.path) && <Link to={editUrl(d.path)}>Keep editing</Link>}
-                  {d.kind !== "delete" && mapIdOf(d.path) && (
-                    <Link to={mapUrl(mapIdOf(d.path)!) + "?edit=1"}>Open the map</Link>
-                  )}
-                  {d.kind !== "delete" && chronicleIdOf(d.path) && (
-                    <Link to={chronicleUrl(chronicleIdOf(d.path)!)}>Open the chronicle</Link>
-                  )}
+          {apps.map(([app, items]) => {
+            const ids = items.map((d) => d.id);
+            const all = ids.every((id) => selected.has(id));
+            return (
+              <section key={app} className="from-app" aria-label={`From ${app}`}>
+                <div className="from-app-head">
+                  <label className="change-head">
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      onChange={() => {
+                        const next = new Set(selected);
+                        for (const id of ids) {
+                          if (all) next.delete(id);
+                          else next.add(id);
+                        }
+                        setSelected(next);
+                      }}
+                    />
+                    <span className="change-path">
+                      From {app}
+                      <small className="muted">
+                        {items.length === 1 ? "1 change" : `${items.length} changes`}
+                      </small>
+                    </span>
+                  </label>
                   <ActionButton
                     type="button"
                     className="plain danger"
-                    onClick={() => discard(d.id)}
+                    onClick={() => discardMany(ids, app)}
                   >
-                    Discard
+                    Discard these
                   </ActionButton>
-                </p>
-              </li>
-            ))}
+                </div>
+                <ul className="changes">{items.map(draftItem)}</ul>
+              </section>
+            );
+          })}
+          {apps.length > 0 && (own.length > 0 || data.renames.length > 0) && (
+            <h2 className="from-app-own">Your own</h2>
+          )}
+          <ul className="changes">
+            {own.map(draftItem)}
             {data.renames.map((r) => (
               <li key={r.id}>
                 <label className="change-head">

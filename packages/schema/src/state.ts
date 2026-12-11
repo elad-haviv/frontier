@@ -71,6 +71,11 @@ export const DraftRecord = z.object({
    * this draft for that person.
    */
   clientId: Id.optional(),
+  /**
+   * The AI app that last changed it through the connector (stage 62), such as "Claude": the change
+   * is shown as "from Claude" until a version is saved.
+   */
+  via: z.string().max(100).optional(),
 });
 export type DraftRecord = z.infer<typeof DraftRecord>;
 

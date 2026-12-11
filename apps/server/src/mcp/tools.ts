@@ -27,6 +27,8 @@ export interface ToolContext {
     path: string,
     options?: { query?: Record<string, string>; body?: unknown },
   ) => Promise<unknown>;
+  /** The connected app's name, which marks its unsaved changes ("Claude"). */
+  appName: string;
 }
 
 /** A problem to tell the AI in words, as the tool's answer. */
@@ -39,6 +41,8 @@ export interface Tool {
   input: z.ZodObject;
   /** Only reads: apps may run it without asking. */
   readOnly: boolean;
+  /** Throws something away (a draft, an entry, a span): apps should ask first. */
+  destructive?: boolean;
   run: (args: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -352,8 +356,8 @@ export const TOOLS: Tool[] = [
     readOnly: true,
     run: async (args, ctx) => {
       const p = pickProject(ctx, args.project);
-      const f = (await ctx.call(p, "GET", "/library-files/trees")) as { value?: unknown };
-      return f.value ?? { trees: [] };
+      const f = (await ctx.call(p, "GET", "/library-files/trees")) as { file?: unknown };
+      return f.file ?? { trees: [] };
     },
   },
   {
@@ -510,8 +514,8 @@ export const TOOLS: Tool[] = [
 ];
 
 /** The tools for `tools/list`, with their input schemas. */
-export function toolList() {
-  return TOOLS.map((t) => {
+export function toolList(tools: Tool[] = TOOLS) {
+  return tools.map((t) => {
     const schema = z.toJSONSchema(t.input) as Record<string, unknown>;
     delete schema.$schema;
     return {
@@ -522,7 +526,7 @@ export function toolList() {
       annotations: {
         title: t.title,
         readOnlyHint: t.readOnly,
-        destructiveHint: false,
+        destructiveHint: t.destructive ?? false,
         openWorldHint: false,
       },
     };

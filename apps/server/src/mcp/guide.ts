@@ -71,4 +71,19 @@ Reading: \`list_projects\`, \`search\`, \`list_entries\`, \`get_entry\`, \`get_t
 
 Maps can be large: \`get_map\` gives a summary of layers and features (each with its place or
 its bounds); ask for one feature by id to get every point.
+
+Writing (only where the person allowed it):
+
+*   Entries: \`create_entry\` (the whole Markdown, frontmatter first), \`edit_entry\` (replace
+    exact passages, add text under a heading, set fields; prefer it to a full rewrite),
+    \`rename_entry\` (links are rewritten when the version is saved), \`delete_entry\`.
+*   Relations and Trees: \`add_relation\`, \`remove_relation\`, \`create_tree\`,
+    \`edit_tree\`.
+*   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
+*   Unsaved changes: \`discard_change\` throws one away; \`save_version\` saves your changes
+    as a version with a one-line message, only when the person asks to save. If someone else saved
+    the same file meanwhile, the person compares and saves in Frontier.
+
+Every change you make is the person's unsaved change, marked as coming from you, until a version
+is saved. Delete or discard only when the person asked for it.
 `;

@@ -328,6 +328,8 @@ export const UnpublishedResponse = z.object({
       mainText: z.string().nullable(),
       /** Where the content came from, when the author did not type it. */
       origins: z.array(Origin),
+      /** The AI app that changed it through the connector (stage 62). */
+      via: z.string().optional(),
     }),
   ),
   renames: z.array(RenameSummary),

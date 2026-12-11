@@ -138,3 +138,21 @@ ChatGPT render), and listing Frontier in the public connector directories.
     person's role capped by the connection's access (read: reader, so the saved view; write: at
     most writer). Tickets reach project routes only.
 *   A read-only connection sees the saved library only, like a reader.
+
+## As built (62b)
+
+*   Write tools (`apps/server/src/mcp/writeTools.ts`): `create_entry`, `edit_entry` (exact
+    passages found once, text added under a heading, fields), `rename_entry`, `delete_entry`,
+    `add_relation`, `remove_relation`, `create_tree`, `edit_tree`, `create_chronicle`,
+    `add_span`, `edit_span`, `delete_span`, `discard_change`, `save_version`. They refuse in a
+    project the connection may only read. Deleting and discarding tools say so
+    (`destructiveHint`), so apps ask before running them.
+*   A change made through an app is the person's draft with `via: "<app name>"` (set from the
+    request's connection, through `asVia` in `projects/view.ts`, by every way a draft is written).
+    An app editing a draft the person already had marks that draft as the app's too.
+*   `save_version` saves the app's own drafts (or all with `all: true`) plus waiting renames; a
+    clash with a newer saved version is left for the person to compare in Frontier. A version whose
+    changes came from an app gets ` · via <app>` on its message, from the browser too.
+*   Unsaved changes groups an app's drafts under "From Claude" with a count, a tick for the
+    group and Discard these; each draft has a "from Claude" chip; the person's own follow under
+    "Your own".
