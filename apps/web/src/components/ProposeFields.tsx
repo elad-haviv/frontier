@@ -1,5 +1,6 @@
 import { ActionButton } from "./ui/ActionButton.tsx";
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { Link } from "../nav.tsx";
 import { api, ApiFailure } from "../api.ts";
 import { useRefresh } from "./Shell.tsx";
@@ -28,7 +29,8 @@ export function ProposeFields({ path }: { path: string }) {
 
   return (
     <p className="propose">
-      <ActionButton type="button" className="plain" disabled={busy} onClick={run}>
+      <ActionButton type="button" className="propose-button" disabled={busy} onClick={run}>
+        <Sparkles size={14} aria-hidden="true" />
         {busy ? "Reading the entry…" : "Propose fields"}
       </ActionButton>
       {result && "error" in result && <span className="error"> {result.error}</span>}
