@@ -64,7 +64,7 @@ test("with no model chosen, Help says how to turn it on", async ({ page }, info)
   await expect(page.locator(".cm-help-passage")).toContainText("The person.");
   await card.getByRole("link", { name: "Open Settings" }).click();
   // Straight to the model for lore conversations and writing help.
-  await expect(page).toHaveURL(/\/settings\/you\/ai-models\/conversation$/);
+  await expect(page).toHaveURL(/\/settings\/ai\/models\/conversation$/);
 });
 
 test("Help from the keyboard: a ready-made request, Keep and Undo, Try again, Discard", async ({
