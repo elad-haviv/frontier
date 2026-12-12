@@ -22,6 +22,9 @@ const NOTES: Record<string, string> = {
     "# Nirani\n\nThe Nirani keep time by the pulse of the deep currents, which they call [[Vaakh]].\n",
   [KINSMAN]: "# Kinsman\n\nKin of the Nirani.\n",
   "01 Universe/Vaakh.md": "# Vaakh\n\nVaakh is counted in slow beats.\n",
+  // Stage 70: what the character is (its folder names its kind), and a rule of that kind elsewhere.
+  "05 Society/Inhabitants.md": "# Inhabitants\n\nThe peoples of the deep.\n",
+  "06 Lore/First Breath.md": "# First Breath\n\nEvery one of the Inhabitants was once mortal.\n",
 };
 
 const PNG = Buffer.from(
@@ -44,17 +47,30 @@ const fake: typeof fetch = async (input, init) => {
   if (path.endsWith("/images")) {
     return Response.json({ data: [{ b64_json: PNG.toString("base64") }], usage: { cost: 0.04 } });
   }
-  return Response.json({
-    choices: [
-      {
-        message: {
-          content: JSON.stringify({
-            lines: [{ text: "We count by the currents.", sources: [NIRANI], quotes: [] }],
-          }),
-        },
-      },
-    ],
-    usage: { prompt_tokens: 900, completion_tokens: 200, cost: 0.004 },
+  const reply = (content: unknown) =>
+    Response.json({
+      choices: [{ message: { content: JSON.stringify(content) } }],
+      usage: { prompt_tokens: 900, completion_tokens: 200, cost: 0.004 },
+    });
+  // Stage 70: a made-up line is checked against the lore, and asked for again when it goes against it.
+  if (text.includes("character_conflicts")) {
+    return reply({
+      conflicts: text.includes("I was never mortal.")
+        ? [{ line: 1, why: "First Breath: every one of the Inhabitants was once mortal" }]
+        : [],
+    });
+  }
+  if (text.includes("Who were you as a mortal?")) {
+    return reply({
+      lines: [
+        text.includes("Your first answer went against the entries")
+          ? { text: "I was mortal once, a diver of the reefs.", sources: [], quotes: [] }
+          : { text: "I was never mortal.", sources: [], quotes: [] },
+      ],
+    });
+  }
+  return reply({
+    lines: [{ text: "We count by the currents.", sources: [NIRANI], quotes: [] }],
   });
 };
 
@@ -275,6 +291,9 @@ describe("talks belong to the person who had them", () => {
   });
 });
 
+/** The last call that was the conversation itself, not a check of it against the lore. */
+const lastTalk = () => sent.filter((c) => !c.text.includes("character_conflicts")).at(-1)!;
+
 describe("free to improvise (stage 70)", () => {
   it("keeps to canon by default, improvises only when asked, and is remembered per conversation", async () => {
     sent.length = 0;
@@ -283,8 +302,11 @@ describe("free to improvise (stage 70)", () => {
       message: "What did you do as a child?",
     });
     expect(canon.statusCode, canon.body).toBe(200);
-    expect(sent.at(-1)!.text).toContain("Stay in canon");
-    expect(sent.at(-1)!.text).not.toContain("You are free to improvise");
+    expect(lastTalk().text).toContain("Stay in canon");
+    expect(lastTalk().text).not.toContain("You are free to improvise");
+    // What the character is, and what the library says of its kind, are given and marked.
+    expect(lastTalk().text).toContain("05 Society/Inhabitants.md (about what you are");
+    expect(lastTalk().text).toContain("06 Lore/First Breath.md (speaks of your kind");
     const talk = canon.json().talk;
     expect(talk.free).toBe(false);
     expect(talk.lines[1].free).toBeUndefined();
@@ -297,7 +319,7 @@ describe("free to improvise (stage 70)", () => {
       free: true,
     });
     expect(free.statusCode, free.body).toBe(200);
-    expect(sent.at(-1)!.text).toContain("You are free to improvise");
+    expect(lastTalk().text).toContain("You are free to improvise");
     const kept = free.json().talk;
     expect(kept.free).toBe(true);
     expect(kept.lines[3].free).toBe(true);
@@ -309,6 +331,19 @@ describe("free to improvise (stage 70)", () => {
     expect(flipped.statusCode, flipped.body).toBe(200);
     expect(flipped.json().talk.free).toBe(false);
     expect(flipped.json().talk.lines).toHaveLength(4);
+    // An invented line that goes against the lore is asked for again.
+    sent.length = 0;
+    const lore = await as(writer, "POST", `${base}/characters/say`, {
+      path: NIRANI,
+      message: "Who were you as a mortal?",
+      talk: talk.id,
+      free: true,
+    });
+    expect(lore.statusCode, lore.body).toBe(200);
+    expect(lore.json().lines.map((l: { text: string }) => l.text)).toEqual([
+      "I was mortal once, a diver of the reefs.",
+    ]);
+    expect(sent.filter((c) => c.text.includes("character_conflicts"))).toHaveLength(2);
     // Someone else cannot flip it.
     expect(
       (await as(otherWriter, "PUT", `${base}/characters/talks/${talk.id}`, { free: false }))
@@ -348,12 +383,15 @@ describe("every AI call uses the key of the person asking", () => {
       prompt: "A river of light.",
     });
     expect(made.statusCode, made.body).toBe(200);
-    expect(sent.map((c) => c.auth)).toEqual([
+    // Each talk is also checked against the lore (stage 70), with the same person's key.
+    expect([...new Set(sent.map((c) => c.auth))]).toEqual([
       "Bearer sk-or-reader-key-1",
       "Bearer sk-or-writer-key-1",
       "Bearer sk-or-olga-key-11",
     ]);
-    const log = await t.server.aiLog.calls(new Date().toISOString().slice(0, 7));
+    const log = (await t.server.aiLog.calls(new Date().toISOString().slice(0, 7))).filter(
+      (c) => c.task !== "extraction",
+    );
     expect(log.at(-1)).toMatchObject({ task: "art", person: otherWriter.client.id, ok: true });
     expect(log.at(-2)).toMatchObject({ task: "characters", person: writer.client.id });
     expect(log.at(-3)).toMatchObject({ task: "characters", person: reader.client.id });

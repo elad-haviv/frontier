@@ -31,3 +31,8 @@ Elad approved this on 2026-12-12 with all four recommended decisions: invention 
 - Talk `free` (absent = canon) and character line `free` (written while free; an improvised line with it shows **Invented**). Say, voice session and voice turn take `free` (default false). PUT /api/characters/talks/:id takes `free` alone to remember the switch.
 - The prompt adds FREE_RULE or CANON_RULE (apps/server/src/ai/characters.ts) to the chat and voice instructions.
 - e2e: apps/web/e2e/talkfree.spec.ts.
+
+## Follow-up: improvising stays true to the lore (2026-12-12)
+Elad found Yagon, free to improvise, saying he was never mortal, when the lore says all demons (Archdemons too) were once mortal. Two causes: the entries a character is given were its own and the entries around it, capped at 12, so the lore about its kind was crowded out; and nothing checked an invented line.
+- A character is now given what it is first: the kind named by its folder ("Archdemons" → Archdemon) or by an entry that lists it and that its opening names, then the entries that speak of that kind most (search for the kind's name). They are marked as true of the character too, in chat, voice, profile drafting and checks.
+- Every improvised line, in canon or free, is checked against the entries (Proposing fields model, else the chat model). A line that goes against them is asked for again once with the reason; one that still does is left out.
