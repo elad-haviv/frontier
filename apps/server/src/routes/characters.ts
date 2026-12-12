@@ -5,7 +5,7 @@ import { VaultPath } from "@frontier/schema";
 import { z } from "zod";
 import { Trait } from "../ai/characters.js";
 import { modelFor } from "../ai/provider.js";
-import { summaryOf } from "../ai/talks.js";
+import { summaryOf, TalkLine } from "../ai/talks.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
@@ -20,6 +20,13 @@ const Say = Path.extend({
   message: z.string().trim().min(1).max(2000),
   /** The conversation to go on with; a new one is started without it. */
   talk: TalkId.nullish(),
+  /**
+   * Stage 68: where in the conversation to say it, an author's line: what was said from there on
+   * is replaced (an edited message). With `again`, the same words are asked again and the answer
+   * given before is kept among the answer's versions.
+   */
+  from: z.number().int().min(0).nullish(),
+  again: z.boolean().optional(),
 });
 const Line = Path.extend({
   text: z.string().trim().min(1).max(4000),
@@ -74,6 +81,25 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     return { talk };
   });
 
+  /**
+   * Stage 68: the conversation's lines as the person left them: a reply deleted, another version of
+   * an answer shown, or a change undone. Only the lines change, and only in their own conversation.
+   */
+  app.put("/api/characters/talks/:id", async (request) => {
+    const { id } = z.object({ id: TalkId }).parse(request.params);
+    const { lines } = z.object({ lines: z.array(TalkLine).max(4000) }).parse(request.body);
+    const me = personOf(request).id;
+    const before = await s.talks.get(me, id);
+    if (!before) throw new ApiError("not_found", "That conversation is not there any more.");
+    const talk = await s.talks.change(
+      me,
+      id,
+      { entry: before.entry, moment: before.moment },
+      (t) => ({ ...t, lines, updatedAt: new Date().toISOString() }),
+    );
+    return { talk };
+  });
+
   app.delete("/api/characters/talks/:id", async (request) => {
     const { id } = z.object({ id: TalkId }).parse(request.params);
     await s.talks.remove(personOf(request).id, id);
@@ -89,14 +115,27 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     me: string,
     o: Parameters<Services["characters"]["say"]>[3] = {},
   ) => {
-    const { path, message, talk: id } = Say.parse(request.body);
+    const { path, message, talk: id, from, again } = Say.parse(request.body);
     const profile = await s.characters.profile(path);
     if (!profile) throw new ApiError("invalid", "Approve a profile for this character first.");
     const before = id ? await s.talks.get(me, id) : null;
     if (id && (!before || before.entry !== profile.entry)) {
       throw new ApiError("not_found", "That conversation is not there any more.");
     }
-    const history = (before?.lines ?? []).map((l) => ({ who: l.who, text: l.text }));
+    const redo = from ?? null;
+    if (redo !== null) {
+      const at = before?.lines[redo];
+      if (!before || at?.who !== "author") {
+        throw new ApiError("invalid", "That message is not in the conversation any more.");
+      }
+      if (again && before.lines.slice(redo + 1).some((l) => l.who === "author")) {
+        throw new ApiError("invalid", "Only the last answer can be asked for again.");
+      }
+    } else if (again) {
+      throw new ApiError("invalid", "Say which message to answer again.");
+    }
+    const kept = redo === null ? (before?.lines ?? []) : before!.lines.slice(0, redo);
+    const history = kept.map((l) => ({ who: l.who, text: l.text }));
     const asked = new Date().toISOString();
     const lines = await s.characters.say(path, history, message, o);
     const answered = new Date().toISOString();
@@ -108,11 +147,37 @@ export function characterRoutes(app: RouteApp, s: Services): void {
         ...t,
         updatedAt: answered,
         moment: profile.moment,
-        lines: [
-          ...t.lines,
-          { who: "author" as const, text: message, at: asked },
-          ...lines.map((l) => ({ who: "character" as const, ...l, at: answered, kept: false })),
-        ],
+        lines: (() => {
+          const said = lines.map((l) => ({
+            who: "character" as const,
+            ...l,
+            at: answered,
+            kept: false,
+          }));
+          if (redo === null) {
+            return [...t.lines, { who: "author" as const, text: message, at: asked }, ...said];
+          }
+          const asker = t.lines[redo];
+          if (asker?.who !== "author") {
+            throw new ApiError("invalid", "That message is not in the conversation any more.");
+          }
+          if (!again) {
+            return [
+              ...t.lines.slice(0, redo),
+              { who: "author" as const, text: message, at: asked, edited: true },
+              ...said,
+            ];
+          }
+          // Try again: the answer shown goes among the others, and the new one is shown last.
+          const shownBefore = t.lines
+            .slice(redo + 1)
+            .filter((l): l is Extract<TalkLine, { who: "character" }> => l.who === "character");
+          const others = [...(asker.others ?? [])];
+          if (shownBefore.length > 0) {
+            others.splice(Math.min(asker.shown ?? others.length, others.length), 0, shownBefore);
+          }
+          return [...t.lines.slice(0, redo), { ...asker, others, shown: others.length }, ...said];
+        })(),
       }),
     );
     return { talk, lines };
@@ -122,10 +187,17 @@ export function characterRoutes(app: RouteApp, s: Services): void {
 
   /** Things the author could say next, for a new conversation (no talk) or after the last answer. */
   app.post("/api/characters/ideas", async (request) => {
-    const { path, talk: id } = Path.extend({ talk: TalkId.nullish() }).parse(request.body);
+    const {
+      path,
+      talk: id,
+      avoid,
+    } = Path.extend({
+      talk: TalkId.nullish(),
+      avoid: z.array(z.string().max(300)).max(12).default([]),
+    }).parse(request.body);
     const before = id ? await s.talks.get(personOf(request).id, id) : null;
     const history = (before?.lines ?? []).map((l) => ({ who: l.who, text: l.text }));
-    return { ideas: await s.characters.ideas(path, history) };
+    return { ideas: await s.characters.ideas(path, history, avoid) };
   });
 
   /** The answers being written, by run, so the author can stop one. */

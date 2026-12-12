@@ -18,6 +18,22 @@ import { ApiError } from "../errors.js";
 import type { StateFiles } from "../state/files.js";
 
 const Quote = z.object({ path: z.string(), text: z.string() });
+const CharacterLine = z.object({
+  who: z.literal("character"),
+  text: z.string(),
+  sources: z.array(z.string()),
+  quotes: z.array(Quote),
+  improvised: z.boolean(),
+  at: z.string().optional(),
+  /** Set once the author added the line to the character's entry. */
+  kept: z.boolean().default(false),
+  /** Stage 66: said out loud in a voice call. */
+  voice: z.boolean().optional(),
+  /** Stage 66: the author spoke over it and the character stopped. */
+  cut: z.boolean().optional(),
+  /** Stage 66: a spoken line that could not be checked against the entries. */
+  unchecked: z.boolean().optional(),
+});
 export const TalkLine = z.discriminatedUnion("who", [
   z.object({
     who: z.literal("author"),
@@ -26,23 +42,16 @@ export const TalkLine = z.discriminatedUnion("who", [
     at: z.string().optional(),
     /** Stage 66: said out loud in a voice call (or typed during one). */
     voice: z.boolean().optional(),
+    /** Stage 68: changed after it was said, and answered again. */
+    edited: z.boolean().optional(),
+    /**
+     * Stage 68: the character's other answers to this, from Try again, in order without the one
+     * shown (the lines that follow this one). `shown` is where the one shown sits among them all.
+     */
+    others: z.array(z.array(CharacterLine)).optional(),
+    shown: z.number().int().min(0).optional(),
   }),
-  z.object({
-    who: z.literal("character"),
-    text: z.string(),
-    sources: z.array(z.string()),
-    quotes: z.array(Quote),
-    improvised: z.boolean(),
-    at: z.string().optional(),
-    /** Set once the author added the line to the character's entry. */
-    kept: z.boolean().default(false),
-    /** Stage 66: said out loud in a voice call. */
-    voice: z.boolean().optional(),
-    /** Stage 66: the author spoke over it and the character stopped. */
-    cut: z.boolean().optional(),
-    /** Stage 66: a spoken line that could not be checked against the entries. */
-    unchecked: z.boolean().optional(),
-  }),
+  CharacterLine,
 ]);
 export type TalkLine = z.infer<typeof TalkLine>;
 

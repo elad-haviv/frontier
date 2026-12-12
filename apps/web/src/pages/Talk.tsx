@@ -1,7 +1,12 @@
 import {
   ArrowLeft,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
+  Pencil,
+  RotateCw,
   MessageSquare,
   Mic,
   Phone,
@@ -9,6 +14,7 @@ import {
   Square,
   Trash2,
   X,
+  RefreshCw,
 } from "lucide-react";
 import {
   Fragment,
@@ -29,6 +35,7 @@ import {
   type CharacterTalk,
   entryUrl,
   imageUrl,
+  type CharacterReplyLine,
   type TalkLine,
   type TalkSummary,
   type Trait,
@@ -37,6 +44,7 @@ import { useRefresh } from "../components/Shell.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
 import { ActionButton } from "../components/ui/ActionButton.tsx";
 import { IconButton } from "../components/ui/IconButton.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
 import { downloadTalk, momentText } from "../talkExport.ts";
 import { CallButton, callClock, roughCost, VoiceBar } from "../voice/VoiceBar.tsx";
 import { VoiceChoice } from "../voice/VoiceChoice.tsx";
@@ -523,7 +531,57 @@ interface Pending {
   written: string[];
   state: "working" | "stopping" | "stopped" | "failed";
   error?: string;
+  /** Stage 68: said in place of the author's line `from` (an edit), or asked again there. */
+  redo?: { from: number; again?: boolean };
 }
+
+/**
+ * Stage 68: the conversation with another of the answers to the author's line `at` shown in place
+ * of the one shown now. The one shown goes back among the others where it was.
+ */
+export function showVersion(lines: TalkLine[], at: number, to: number): TalkLine[] {
+  const asker = lines[at];
+  if (asker?.who !== "author" || !asker.others?.length) return lines;
+  let endAt = at + 1;
+  while (lines[endAt]?.who === "character") endAt++;
+  const shown = lines.slice(at + 1, endAt) as CharacterReplyLine[];
+  const all = [...asker.others];
+  const here = Math.min(asker.shown ?? all.length, all.length);
+  all.splice(here, 0, shown);
+  const next = Math.max(0, Math.min(to, all.length - 1));
+  const others = all.filter((_, k) => k !== next);
+  return [
+    ...lines.slice(0, at),
+    { ...asker, others, shown: next },
+    ...all[next]!,
+    ...lines.slice(endAt),
+  ];
+}
+
+/**
+ * Stage 68: the conversation without the character's reply that starts at `from`. When the author's
+ * line before it has other answers, the nearest one is shown in its place.
+ */
+export function withoutReply(lines: TalkLine[], from: number): TalkLine[] {
+  let endAt = from;
+  while (lines[endAt]?.who === "character") endAt++;
+  const asker = lines[from - 1];
+  if (asker?.who === "author" && asker.others?.length) {
+    const others = [...asker.others];
+    const next = Math.min(asker.shown ?? others.length, others.length - 1);
+    const [instead] = others.splice(next, 1);
+    return [
+      ...lines.slice(0, from - 1),
+      { ...asker, others, shown: next },
+      ...instead!,
+      ...lines.slice(endAt),
+    ];
+  }
+  return [...lines.slice(0, from), ...lines.slice(endAt)];
+}
+
+/** How long a finger rests on a message before its menu opens (stage 68). */
+const HOLD_MS = 450;
 
 /** The character's answer being waited for: dots, then the words as they come, and a clock. */
 function Waiting(p: { name: string; avatar: string | null; pending: Pending }) {
@@ -604,8 +662,20 @@ export function TalkPage() {
   const [tapped, setTapped] = useState<number | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   // Things to say next, from the Proposing fields model, for the conversation as it stands.
-  const [ideas, setIdeas] = useState<{ at: string; list: string[] } | null>(null);
+  const [ideas, setIdeas] = useState<{ at: string; n: number; list: string[] } | null>(null);
+  // Asking for other suggestions: each press is a new round, avoiding what was shown.
+  const [round, setRound] = useState<{ at: string; n: number; avoid: string[] }>({
+    at: "",
+    n: 0,
+    avoid: [],
+  });
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  /** Stage 68: the author's line being edited in place, and its words so far. */
+  const [rewriting, setRewriting] = useState<{ at: number; text: string } | null>(null);
+  /** Stage 68: the menu a long press opened on a phone, for the turn starting at `at`. */
+  const [menu, setMenu] = useState<{ at: number; x: number; y: number; up: boolean } | null>(null);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
   const reading = useRef<AbortController | null>(null);
@@ -679,15 +749,28 @@ export function TalkPage() {
   useEffect(() => {
     if (!wantIdeas) return;
     let live = true;
-    api.characterIdeas(path, talk?.id ?? null).then(
-      (r) => live && setIdeas({ at: ideasAt, list: r.ideas }),
-      () => live && setIdeas({ at: ideasAt, list: [] }),
+    const again = round.at === ideasAt;
+    api.characterIdeas(path, talk?.id ?? null, again ? round.avoid : []).then(
+      (r) => live && setIdeas({ at: ideasAt, n: round.n, list: r.ideas }),
+      // A failed refresh keeps what was shown.
+      () =>
+        live &&
+        setIdeas((i) =>
+          again && i ? { ...i, n: round.n } : { at: ideasAt, n: round.n, list: [] },
+        ),
     );
     return () => {
       live = false;
     };
     // The talk's id and length are in ideasAt.
-  }, [ideasAt, wantIdeas]);
+  }, [ideasAt, wantIdeas, round]);
+  // Stage 68: Escape closes a long-press menu.
+  useEffect(() => {
+    if (!menu) return;
+    const esc = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [menu]);
   // Leaving the page stops reading the answer; the server still saves it.
   useEffect(() => () => reading.current?.abort(), []);
 
@@ -709,12 +792,23 @@ export function TalkPage() {
     }
   }
 
-  async function say(text: string, into: string | null) {
+  async function say(text: string, into: string | null, redo?: Pending["redo"]) {
     const started = Date.now();
     const run = new AbortController();
     reading.current = run;
     setError(null);
-    setPending({ text, talk: into, started, run: null, written: [], state: "working" });
+    setRewriting(null);
+    setMenu(null);
+    const before = redo ? talk?.lines : undefined;
+    setPending({
+      text,
+      talk: into,
+      started,
+      run: null,
+      written: [],
+      state: "working",
+      ...(redo ? { redo } : {}),
+    });
     const update = (change: Partial<Pending>) =>
       setPending((p) => (p && p.started === started ? { ...p, ...change } : p));
     try {
@@ -727,11 +821,21 @@ export function TalkPage() {
           else update({ written: e.lines });
         },
         run.signal,
+        redo,
       );
       if (run.signal.aborted) return;
       setTalk(said.talk);
       setPending(null);
       void relist();
+      if (before && said.talk) {
+        offerUndo(
+          said.talk.id,
+          before,
+          redo?.again
+            ? `${name} answered again.`
+            : `Your message was changed and ${name} answered again.`,
+        );
+      }
     } catch (err) {
       if (run.signal.aborted) return;
       const stopped = err instanceof ApiFailure && err.code === "ai_stopped";
@@ -772,6 +876,105 @@ export function TalkPage() {
     setPending(null);
     box.current?.focus();
   }
+
+  /** Saves the conversation's lines as left, and offers to put back what was there. */
+  async function relines(next: TalkLine[], said: string) {
+    if (!talk) return;
+    const before = talk.lines;
+    setMenu(null);
+    setTalk({ ...talk, lines: next });
+    try {
+      const saved = await api.saveTalkLines(talk.id, next);
+      setTalk(saved.talk);
+      if (said) offerUndo(talk.id, before, said);
+    } catch (err) {
+      setTalk({ ...talk, lines: before });
+      setError(failed(err, "The conversation could not be changed."));
+    }
+  }
+
+  function offerUndo(id: string, before: TalkLine[], said: string) {
+    toast({
+      message: said,
+      action: {
+        label: "Undo",
+        run: () =>
+          void api.saveTalkLines(id, before).then(
+            (r) => setTalk((t) => (t?.id === id ? r.talk : t)),
+            (err: unknown) => setError(failed(err, "That could not be undone.")),
+          ),
+      },
+    });
+  }
+
+  function copy(text: string) {
+    setMenu(null);
+    void navigator.clipboard?.writeText(text).then(
+      () => toast({ message: "Copied." }),
+      () => undefined,
+    );
+  }
+
+  /** Asks the character again for its answer to the author's line `at`, keeping the one before. */
+  function askAgain(at: number) {
+    const asker = lines[at];
+    if (!talk || asker?.who !== "author" || busy) return;
+    void say(asker.text, talk.id, { from: at, again: true });
+  }
+
+  function saveRewrite() {
+    if (!rewriting || !talk) return;
+    const text = rewriting.text.trim();
+    if (!text) return;
+    void say(text, talk.id, { from: rewriting.at });
+  }
+
+  /** On a phone, a finger resting on a message opens its menu. */
+  const holdable = (at: number) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== "touch" || busy || calling || rewriting) return;
+      if ((e.target as HTMLElement).closest("a, button, textarea")) return;
+      const el = e.currentTarget;
+      const x = e.clientX;
+      const y = e.clientY;
+      hold.current = {
+        x,
+        y,
+        timer: window.setTimeout(() => {
+          hold.current = null;
+          const box = el.getBoundingClientRect();
+          const up = box.bottom > window.innerHeight * 0.6;
+          setTapped(null);
+          setMenu({
+            at,
+            x: Math.min(x, window.innerWidth - 220),
+            y: up ? box.top : box.bottom,
+            up,
+          });
+          navigator.vibrate?.(10);
+        }, HOLD_MS),
+      };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const h = hold.current;
+      if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) {
+        clearTimeout(h.timer);
+        hold.current = null;
+      }
+    },
+    onPointerUp: () => {
+      if (hold.current) clearTimeout(hold.current.timer);
+      hold.current = null;
+    },
+    onPointerCancel: () => {
+      if (hold.current) clearTimeout(hold.current.timer);
+      hold.current = null;
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      // A long press on a phone opens the browser's menu too: ours is the one wanted.
+      if (window.matchMedia?.("(pointer: coarse)").matches) e.preventDefault();
+    },
+  });
 
   async function keep(i: number) {
     const line = lines[i];
@@ -827,6 +1030,15 @@ export function TalkPage() {
   const talking = profile !== null && editing === null;
   const unknown = profile?.traits.filter((t) => t.kind === "unknown") ?? [];
   const suggested = ideas?.at === ideasAt ? ideas.list : [];
+  // Stage 68: what can be done to what was said, while nothing else is under way.
+  const tools = Boolean(talk) && !busy && !calling && rewriting === null;
+  const dimmed = (at: number) => (rewriting && at > rewriting.at ? " is-dimmed" : "");
+  /** The author's line a reply answers, when it is the last answer and can be asked again. */
+  const againAt = (turn: Extract<Turn, { who: "character" }>): number | null => {
+    const endAt = turn.lines.at(-1)!.i;
+    return endAt === lines.length - 1 && lines[turn.at - 1]?.who === "author" ? turn.at - 1 : null;
+  };
+  const refreshing = ideas?.at === ideasAt && round.at === ideasAt && ideas.n !== round.n;
 
   return (
     <article className={`entry wide talk${talking ? " is-talking" : ""}`}>
@@ -975,7 +1187,11 @@ export function TalkPage() {
                   </div>
                 )}
                 <ol className="talk-lines" aria-live="polite" aria-relevant="additions">
-                  {turnsOf(lines).map((turn, k, all) => {
+                  {turnsOf(
+                    pending?.redo
+                      ? lines.slice(0, pending.redo.from + (pending.redo.again ? 1 : 0))
+                      : lines,
+                  ).map((turn, k, all) => {
                     const at = turn.who === "author" ? turn.line.at : turn.lines[0]!.line.at;
                     const before = all[k - 1];
                     const beforeAt =
@@ -1003,18 +1219,90 @@ export function TalkPage() {
                             {clock(at) ? ` · ${clock(at)}` : ""}
                           </li>
                         )}
-                        {turn.who === "author" ? (
-                          <li className="talk-turn talk-me">
+                        {turn.who === "author" && rewriting?.at === turn.at ? (
+                          <li className="talk-turn talk-me talk-rewrite">
+                            <GrowingText
+                              aria-label="Edit what you said"
+                              value={rewriting.text}
+                              autoFocus
+                              onChange={(e) => setRewriting({ ...rewriting, text: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setRewriting(null);
+                                if (
+                                  e.key === "Enter" &&
+                                  !e.shiftKey &&
+                                  !e.nativeEvent.isComposing
+                                ) {
+                                  e.preventDefault();
+                                  saveRewrite();
+                                }
+                              }}
+                            />
+                            <span className="talk-stamp">
+                              {turn.at < lines.length - 1
+                                ? `${name} answers again from here. What came after this is replaced.`
+                                : `${name} answers again.`}
+                            </span>
+                            <span className="talk-rewrite-actions">
+                              <button
+                                type="button"
+                                className="talk-pill"
+                                onClick={() => setRewriting(null)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="talk-pill is-main"
+                                disabled={!rewriting.text.trim()}
+                                onClick={saveRewrite}
+                              >
+                                Save and ask again
+                              </button>
+                            </span>
+                          </li>
+                        ) : turn.who === "author" ? (
+                          <li
+                            className={`talk-turn talk-me${dimmed(turn.at)}${menu?.at === turn.at ? " is-held" : ""}`}
+                            {...holdable(turn.at)}
+                          >
+                            {tools && (
+                              <span className="talk-hover-tools">
+                                <IconButton
+                                  label="Copy"
+                                  icon={Copy}
+                                  size="sm"
+                                  onClick={() => copy(turn.line.text)}
+                                />
+                                <IconButton
+                                  label="Edit"
+                                  icon={Pencil}
+                                  size="sm"
+                                  onClick={() =>
+                                    setRewriting({ at: turn.at, text: turn.line.text })
+                                  }
+                                />
+                              </span>
+                            )}
                             <p className="talk-author">{turn.line.text}</p>
-                            {clock(at) && (
+                            {(clock(at) || turn.line.edited) && (
                               <span className="talk-stamp">
                                 {mark}
                                 {clock(at)}
+                                {turn.line.edited && (
+                                  <>
+                                    {clock(at) ? " · " : ""}
+                                    <em>edited</em>
+                                  </>
+                                )}
                               </span>
                             )}
                           </li>
                         ) : (
-                          <li className="talk-turn talk-them">
+                          <li
+                            className={`talk-turn talk-them${dimmed(turn.at)}${menu?.at === turn.at ? " is-held" : ""}`}
+                            {...holdable(turn.at)}
+                          >
                             <Avatar name={name} src={avatar} size="sm" />
                             <div>
                               <p className="talk-who">
@@ -1100,8 +1388,77 @@ export function TalkPage() {
                                     )}
                                   </div>
                                 ))}
+                                {(() => {
+                                  const asker = lines[turn.at - 1];
+                                  if (asker?.who !== "author" || !asker.others?.length) return null;
+                                  const count = asker.others.length + 1;
+                                  const here = Math.min(asker.shown ?? count - 1, count - 1);
+                                  return (
+                                    <p className="talk-versions">
+                                      <IconButton
+                                        label="The answer before"
+                                        icon={ChevronLeft}
+                                        size="sm"
+                                        disabled={!tools || here === 0}
+                                        onClick={() =>
+                                          void relines(
+                                            showVersion(lines, turn.at - 1, here - 1),
+                                            "",
+                                          )
+                                        }
+                                      />
+                                      <span>
+                                        {here + 1} / {count}
+                                      </span>
+                                      <IconButton
+                                        label="The answer after"
+                                        icon={ChevronRight}
+                                        size="sm"
+                                        disabled={!tools || here === count - 1}
+                                        onClick={() =>
+                                          void relines(
+                                            showVersion(lines, turn.at - 1, here + 1),
+                                            "",
+                                          )
+                                        }
+                                      />
+                                    </p>
+                                  );
+                                })()}
                               </div>
                             </div>
+                            {tools && (
+                              <span className="talk-hover-tools is-side">
+                                <IconButton
+                                  label="Copy"
+                                  icon={Copy}
+                                  size="sm"
+                                  onClick={() =>
+                                    copy(turn.lines.map((l) => l.line.text).join("\n"))
+                                  }
+                                />
+                                {againAt(turn) !== null && (
+                                  <IconButton
+                                    label="Try again"
+                                    icon={RotateCw}
+                                    size="sm"
+                                    onClick={() => askAgain(againAt(turn)!)}
+                                  />
+                                )}
+                                <IconButton
+                                  label="Delete"
+                                  icon={Trash2}
+                                  size="sm"
+                                  className="is-danger"
+                                  onClick={() =>
+                                    void relines(
+                                      withoutReply(lines, turn.at),
+                                      `${name}'s reply was deleted.`,
+                                    )
+                                  }
+                                />
+                              </span>
+                            )}
                           </li>
                         )}
                       </Fragment>
@@ -1185,7 +1542,7 @@ export function TalkPage() {
                       · {roughCost(call.state.ended.usd)}
                     </li>
                   )}
-                  {pending && (
+                  {pending && !pending.redo?.again && (
                     <li className="talk-turn talk-me">
                       <p className={`talk-author${busy ? "" : " is-unanswered"}`}>{pending.text}</p>
                       <span className="talk-stamp">
@@ -1214,7 +1571,7 @@ export function TalkPage() {
                           <ActionButton
                             type="button"
                             className="talk-pill is-main"
-                            onClick={() => void say(pending.text, pending.talk)}
+                            onClick={() => void say(pending.text, pending.talk, pending.redo)}
                           >
                             Try again
                           </ActionButton>
@@ -1262,6 +1619,26 @@ export function TalkPage() {
                               </button>
                             ))}
                           </>
+                        )}
+                        {suggested.length > 0 && (
+                          <button
+                            type="button"
+                            className={`talk-starters-more${refreshing ? " is-busy" : ""}`}
+                            disabled={refreshing}
+                            aria-label="Suggest other things to say"
+                            title="Suggest other things to say"
+                            onClick={() =>
+                              setRound((r) => ({
+                                at: ideasAt,
+                                n: r.n + 1,
+                                avoid: [...(r.at === ideasAt ? r.avoid : []), ...suggested].slice(
+                                  -12,
+                                ),
+                              }))
+                            }
+                          >
+                            <RefreshCw size={14} aria-hidden="true" />
+                          </button>
                         )}
                       </p>
                     )}
@@ -1416,6 +1793,59 @@ export function TalkPage() {
           )}
         </div>
       )}
+      {menu &&
+        (() => {
+          const turn = turnsOf(lines).find((t) => t.at === menu.at);
+          if (!turn) return null;
+          const text =
+            turn.who === "author" ? turn.line.text : turn.lines.map((l) => l.line.text).join("\n");
+          const again = turn.who === "character" ? againAt(turn) : null;
+          return (
+            <>
+              <div className="talk-menu-back" aria-hidden="true" onClick={() => setMenu(null)} />
+              <div
+                className={`talk-menu${menu.up ? " is-up" : ""}`}
+                role="menu"
+                style={{ left: Math.max(12, menu.x - 40), top: menu.y }}
+              >
+                <button type="button" role="menuitem" onClick={() => copy(text)}>
+                  <Copy size={17} aria-hidden="true" /> Copy
+                </button>
+                {turn.who === "author" ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null);
+                      setRewriting({ at: turn.at, text });
+                    }}
+                  >
+                    <Pencil size={17} aria-hidden="true" /> Edit
+                  </button>
+                ) : (
+                  <>
+                    {again !== null && (
+                      <button type="button" role="menuitem" onClick={() => askAgain(again)}>
+                        <RotateCw size={17} aria-hidden="true" /> Try again
+                      </button>
+                    )}
+                    <hr />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="is-danger"
+                      onClick={() =>
+                        void relines(withoutReply(lines, turn.at), `${name}'s reply was deleted.`)
+                      }
+                    >
+                      <Trash2 size={17} aria-hidden="true" /> Delete reply
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          );
+        })()}
     </article>
   );
 }

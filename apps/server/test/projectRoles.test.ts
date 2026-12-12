@@ -99,6 +99,7 @@ describe("the role table", () => {
         "DELETE /characters/talks/:id",
         "POST /characters/say",
         "POST /characters/ideas",
+        "PUT /characters/talks/:id",
         "POST /characters/say/stream",
         "POST /characters/runs/:run/stop",
         // Stage 66: talking out loud, with their own key; each exchange is saved to their own talk.
