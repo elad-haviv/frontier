@@ -729,6 +729,9 @@ export function TalkPage() {
   const [talks, setTalks] = useState<TalkSummary[]>([]);
   /** The open conversation; null until the first thing is said in a new one. */
   const [talk, setTalk] = useState<CharacterTalk | null>(null);
+  // Stage 70: free to improvise beyond the entries, kept per conversation; a new one starts in canon.
+  const [freshFree, setFreshFree] = useState(false);
+  const free = talk ? (talk.free ?? false) : freshFree;
   const [listing, setListing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [message, setMessage] = useState("");
@@ -760,6 +763,7 @@ export function TalkPage() {
   const call = useVoiceCall({
     path,
     talk,
+    free,
     onSaved: (t) => {
       setTalk(t);
       void api.talks(path).then(
@@ -922,6 +926,7 @@ export function TalkPage() {
           },
           run.signal,
           redo,
+          free,
         )
         .catch((err: unknown) => {
           // Stage 69: the stream was cut (the phone was locked), but the server goes on and
@@ -1153,7 +1158,22 @@ export function TalkPage() {
     reading.current?.abort();
     setPending(null);
     setTalk(null);
+    setFreshFree(false);
     setListing(false);
+  };
+
+  /** Stage 70: flips free to improvise for the open conversation, and remembers it. */
+  const setFree = (on: boolean) => {
+    if (!talk) {
+      setFreshFree(on);
+      return;
+    }
+    const id = talk.id;
+    setTalk({ ...talk, free: on });
+    api.saveTalkFree(id, on).catch((e: unknown) => {
+      setTalk((t) => (t?.id === id ? { ...t, free: !on } : t));
+      setError(failed(e, "That could not be changed."));
+    });
   };
 
   const ask = (text: string) => {
@@ -1317,11 +1337,26 @@ export function TalkPage() {
                     <Avatar name={name} src={avatar} size="lg" />
                     <h2>{name} is listening</h2>
                     <p className="muted">
-                      {name} answers from the profile and the entries, in their own voice. A line
-                      the entries don't back is marked{" "}
-                      <span className="talk-chip is-improvised">Improvised</span>.
+                      {name} answers from the profile and the entries, in their own voice.{" "}
+                      {free ? (
+                        <>
+                          Free to improvise, {name} may invent what the entries don't say. Invented
+                          lines are marked <span className="talk-chip is-invented">Invented</span>.
+                        </>
+                      ) : (
+                        <>
+                          A line the entries don't back is marked{" "}
+                          <span className="talk-chip is-improvised">Improvised</span>.
+                        </>
+                      )}
                     </p>
                   </div>
+                )}
+                {free && (lines.length > 0 || pending) && (
+                  <p className="talk-free-note">
+                    Free to improvise: {name} may invent beyond the entries. Invented lines are
+                    marked.
+                  </p>
                 )}
                 <ol className="talk-lines" aria-live="polite" aria-relevant="additions">
                   {turnsOf(
@@ -1457,7 +1492,11 @@ export function TalkPage() {
                                     key={i}
                                     className={
                                       "talk-character" +
-                                      (l.improvised ? " is-improvised" : "") +
+                                      (l.improvised
+                                        ? l.free
+                                          ? " is-invented"
+                                          : " is-improvised"
+                                        : "") +
                                       (tapped === i ? " is-tapped" : "")
                                     }
                                     onClick={(e) => {
@@ -1473,6 +1512,16 @@ export function TalkPage() {
                                           title="No text model could check this against the entries."
                                         >
                                           Not checked
+                                        </span>
+                                      ) : l.improvised && l.free ? (
+                                        <span
+                                          className="talk-chip is-invented"
+                                          title="Invented while free to improvise: the entries don't say this."
+                                        >
+                                          Invented
+                                          <span className="sr-only">
+                                            : the entries don't say this.
+                                          </span>
                                         </span>
                                       ) : l.improvised ? (
                                         <span
@@ -1834,6 +1883,16 @@ export function TalkPage() {
                       </p>
                     )}
                     <p className="muted talk-hint">
+                      <label className={`talk-mode${free ? " is-free" : ""}`}>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={free}
+                          onChange={(e) => setFree(e.target.checked)}
+                        />
+                        <span className="talk-switch" aria-hidden="true" />
+                        {free ? "Free to improvise" : "Stay in canon"}
+                      </label>
                       <span className="talk-keys">
                         <kbd>Enter</kbd> to say it · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new
                         line

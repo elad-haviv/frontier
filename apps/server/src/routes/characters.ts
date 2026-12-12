@@ -28,6 +28,8 @@ const Say = Path.extend({
    */
   from: z.number().int().min(0).nullish(),
   again: z.boolean().optional(),
+  /** Stage 70: kept to canon (the default), or free to improvise beyond the entries. */
+  free: z.boolean().default(false),
 });
 const Line = Path.extend({
   text: z.string().trim().min(1).max(4000),
@@ -103,7 +105,9 @@ export function characterRoutes(app: RouteApp, s: Services): void {
    */
   app.put("/api/characters/talks/:id", async (request) => {
     const { id } = z.object({ id: TalkId }).parse(request.params);
-    const { lines } = z.object({ lines: z.array(TalkLine).max(4000) }).parse(request.body);
+    const { lines, free } = z
+      .object({ lines: z.array(TalkLine).max(4000).optional(), free: z.boolean().optional() })
+      .parse(request.body);
     const me = personOf(request).id;
     const before = await s.talks.get(me, id);
     if (!before) throw new ApiError("not_found", "That conversation is not there any more.");
@@ -111,7 +115,11 @@ export function characterRoutes(app: RouteApp, s: Services): void {
       me,
       id,
       { entry: before.entry, moment: before.moment },
-      (t) => ({ ...t, lines, updatedAt: new Date().toISOString() }),
+      (t) => ({
+        ...t,
+        ...(lines ? { lines, updatedAt: new Date().toISOString() } : {}),
+        ...(free === undefined ? {} : { free }),
+      }),
     );
     return { talk };
   });
@@ -131,7 +139,7 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     me: string,
     o: Parameters<Services["characters"]["say"]>[3] = {},
   ) => {
-    const { path, message, talk: id, from, again } = Say.parse(request.body);
+    const { path, message, talk: id, from, again, free } = Say.parse(request.body);
     const profile = await s.characters.profile(path);
     if (!profile) throw new ApiError("invalid", "Approve a profile for this character first.");
     const before = id ? await s.talks.get(me, id) : null;
@@ -153,7 +161,7 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     const kept = redo === null ? (before?.lines ?? []) : before!.lines.slice(0, redo);
     const history = kept.map((l) => ({ who: l.who, text: l.text }));
     const asked = new Date().toISOString();
-    const lines = await s.characters.say(path, history, message, o);
+    const lines = await s.characters.say(path, history, message, { ...o, free });
     const answered = new Date().toISOString();
     const talk = await s.talks.change(
       me,
@@ -163,12 +171,14 @@ export function characterRoutes(app: RouteApp, s: Services): void {
         ...t,
         updatedAt: answered,
         moment: profile.moment,
+        free,
         lines: (() => {
           const said = lines.map((l) => ({
             who: "character" as const,
             ...l,
             at: answered,
             kept: false,
+            ...(free ? { free: true as const } : {}),
           }));
           if (redo === null) {
             return [...t.lines, { who: "author" as const, text: message, at: asked }, ...said];

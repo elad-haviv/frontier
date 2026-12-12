@@ -64,6 +64,8 @@ export function useVoiceCall(o: {
   path: string;
   talk: CharacterTalk | null;
   onSaved: (talk: CharacterTalk) => void;
+  /** Stage 70: kept to canon (the default), or free to improvise beyond the entries. */
+  free?: boolean;
 }) {
   const [state, setState] = useState<CallState>(OFF);
   /** The state as last drawn, for timers and events that read it. */
@@ -74,6 +76,8 @@ export function useVoiceCall(o: {
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const keyCount = useRef(0);
   const onSaved = useRef(o.onSaved);
+  const free = useRef(o.free ?? false);
+  free.current = o.free ?? false;
   onSaved.current = o.onSaved;
   const started = useRef<{ at: number; session: VoiceSession } | null>(null);
 
@@ -96,7 +100,15 @@ export function useVoiceCall(o: {
       }));
       saving.current = saving.current.then(async () => {
         try {
-          const r = await api.voiceTurn(o.path, talkId.current, ex.said, ex.answer, ex.cut, ex.at);
+          const r = await api.voiceTurn(
+            o.path,
+            talkId.current,
+            ex.said,
+            ex.answer,
+            ex.cut,
+            ex.at,
+            free.current,
+          );
           talkId.current = r.talk.id;
           onSaved.current(r.talk);
           change((s) => ({ ...s, exchanges: s.exchanges.filter((x) => x.key !== ex.key) }));
@@ -254,7 +266,7 @@ export function useVoiceCall(o: {
     setState({ ...OFF, phase: "connecting" });
     let session: VoiceSession;
     try {
-      session = await api.voiceSession(o.path);
+      session = await api.voiceSession(o.path, undefined, free.current);
     } catch (err) {
       const key = err instanceof ApiFailure && /ai_key/.test(err.code);
       setState({

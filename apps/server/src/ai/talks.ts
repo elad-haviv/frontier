@@ -33,6 +33,8 @@ const CharacterLine = z.object({
   cut: z.boolean().optional(),
   /** Stage 66: a spoken line that could not be checked against the entries. */
   unchecked: z.boolean().optional(),
+  /** Stage 70: said while free to improvise, so a line without sources was invented. */
+  free: z.boolean().optional(),
 });
 export const TalkLine = z.discriminatedUnion("who", [
   z.object({
@@ -64,6 +66,8 @@ export const Talk = z.object({
   /** The moment the character last spoke from in this conversation. */
   moment: z.object({ words: z.string(), year: z.number().nullable() }),
   lines: z.array(TalkLine),
+  /** Stage 70: whether the character may improvise beyond the entries; absent means kept to canon. */
+  free: z.boolean().optional(),
 });
 export type Talk = z.infer<typeof Talk>;
 

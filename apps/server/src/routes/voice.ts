@@ -24,8 +24,8 @@ const WithPath = <T extends z.ZodRawShape>(schema: z.ZodObject<T>) =>
 
 export function voiceRoutes(app: RouteApp, s: Services): void {
   app.post("/api/characters/voice/session", async (request) => {
-    const { path, sample } = WithPath(VoiceSessionRequest).parse(request.body);
-    return s.voice.session(path, sample?.voice);
+    const { path, sample, free } = WithPath(VoiceSessionRequest).parse(request.body);
+    return s.voice.session(path, sample?.voice, free ?? false);
   });
 
   app.get("/api/characters/voices", async (request) => {
@@ -51,6 +51,7 @@ export function voiceRoutes(app: RouteApp, s: Services): void {
       answer,
       cut,
       at,
+      free = false,
     } = WithPath(VoiceTurnRequest).parse(request.body);
     const me = personOf(request).id;
     const profile = await s.characters.profile(path);
@@ -73,6 +74,7 @@ export function voiceRoutes(app: RouteApp, s: Services): void {
         ...t,
         updatedAt: answered,
         moment: profile.moment,
+        free,
         lines: [
           ...t.lines,
           ...(heard === ""
@@ -84,6 +86,7 @@ export function voiceRoutes(app: RouteApp, s: Services): void {
             at: answered,
             kept: false,
             voice: true as const,
+            ...(free ? { free: true as const } : {}),
             ...(cut && i === lines.length - 1 ? { cut: true as const } : {}),
           })),
         ],
