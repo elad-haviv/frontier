@@ -35,6 +35,7 @@ import { LibraryPane } from "./shell/LibraryPane.tsx";
 import { useLibraryFloating } from "./shell/libraryState.ts";
 import { Rail } from "./shell/Rail.tsx";
 import { PhoneBar } from "./shell/PhoneBar.tsx";
+import { useDrawerSwipe } from "./shell/useDrawerSwipe.ts";
 import { BottomSheet, RightBar } from "./shell/RightBar.tsx";
 import {
   kindOf,
@@ -155,19 +156,31 @@ const LIBRARY_MARK = "frontierLibrary";
 function Drawer({
   onClose,
   onEscape,
+  pulled,
   children,
 }: {
   onClose: () => void;
   /** What Escape does: close the library panel back to the menu, or the drawer itself. */
   onEscape: () => void;
+  /** A finger is pulling the drawer out: it follows the finger instead of sliding in. */
+  pulled: boolean;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // Opened by a finger, it never plays its slide-in, even after the finger lets go.
+  const [byFinger] = useState(pulled);
   useFocusTrap(box, true, onEscape);
+  const kind = `${byFinger ? " by-finger" : ""}${pulled ? " is-pulled" : ""}`;
   return (
     <>
-      <div className="scrim" aria-hidden="true" onClick={onClose} />
-      <div ref={box} className="drawer" role="dialog" aria-modal="true" aria-label="Side bar">
+      <div className={`scrim${kind}`} aria-hidden="true" onClick={onClose} />
+      <div
+        ref={box}
+        className={`drawer${kind}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Side bar"
+      >
         {children}
       </div>
     </>
@@ -465,6 +478,13 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!phone && drawer) closeDrawer();
   }, [phone, drawer, closeDrawer]);
+  // On a phone the drawer follows a finger: swipe right to pull it out, left to put it away.
+  const pulling = useDrawerSwipe({
+    enabled: phone,
+    open: drawer,
+    onOpen: () => setDrawer(true),
+    onClose: closeDrawer,
+  });
   // A page asked to see a folder in the tree: the library pane opens, or on a phone the drawer
   // does; the tree then opens the folder (Tree).
   const reveal = store.reveal?.n;
@@ -665,7 +685,11 @@ export function Shell({ children }: { children: ReactNode }) {
                 )}
               </Group>
               {phone && drawer && (
-                <Drawer onClose={closeDrawer} onEscape={library ? closeLibrary : closeDrawer}>
+                <Drawer
+                  onClose={closeDrawer}
+                  onEscape={library ? closeLibrary : closeDrawer}
+                  pulled={pulling}
+                >
                   <LeftBar
                     tree={tree}
                     current={current}
