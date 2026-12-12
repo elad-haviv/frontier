@@ -60,7 +60,7 @@ test("the menu: a rail on a wide screen, a list to drill into on a phone, and de
   await expect(page.getByRole("combobox")).toHaveCount(0);
   // An unknown section goes back to Settings.
   await page.goto(proj("/settings/nowhere"));
-  await expect(page).toHaveURL(/\/settings(\/you\/ai-models)?$/);
+  await expect(page).toHaveURL(/\/settings(\/ai\/models)?$/);
 });
 
 test("the old addresses of the AI sections lead to where they are now", async ({ page }) => {
