@@ -390,8 +390,10 @@ describe("errors", () => {
     expect(statusOf("ai_key_rejected")).toBe(409);
     // The web app asks the person to log in again for this one.
     expect(statusOf("recent_login_needed")).toBe(403);
-    // 30 before stage 31c, which added seven (below), 31d one more, and stage 32 four.
-    expect(Object.keys(ERROR_STATUS)).toHaveLength(42);
+    // 30 before stage 31c, which added seven (below), 31d one more, stage 32 four, and stage 69
+    // one (a test notification the push service did not take).
+    expect(Object.keys(ERROR_STATUS)).toHaveLength(43);
+    expect(statusOf("notify_failed")).toBe(502);
     // Stage 31b: a project that is not there for the person, a role too low, an address taken.
     expect(statusOf("no_project")).toBe(403);
     expect(statusOf("role_too_low")).toBe(403);
