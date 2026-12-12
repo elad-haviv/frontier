@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setCurrentProject } from "../project.ts";
 import { ALPHA } from "../testing/switchProject.ts";
 import { answer, type Mounted, mount, projectInfo, stubServer } from "../testing/mount.ts";
-import { TalkPage } from "./Talk.tsx";
+import { showVersion, TalkPage, withoutReply } from "./Talk.tsx";
 
 vi.mock("../components/Shell.tsx", () => ({ useRefresh: () => () => undefined }));
 
@@ -120,5 +120,37 @@ describe("talking with a character, by role", () => {
   it("offers a writer to draft the profile", async () => {
     const { m } = await open("writer", null);
     expect(m.withText("button", "Draft a profile")).not.toBeNull();
+  });
+});
+
+describe("the answers to a message, and deleting one (stage 68)", () => {
+  const me = (text: string, more: object = {}) => ({ who: "author" as const, text, ...more });
+  const them = (text: string) => ({
+    who: "character" as const,
+    text,
+    sources: [],
+    quotes: [],
+    improvised: true,
+    kept: false,
+  });
+  it("shows another answer in place of the one shown, and back", () => {
+    const lines = [me("Hi", { others: [[them("One")], [them("Two")]], shown: 2 }), them("Three")];
+    const first = showVersion(lines, 0, 0);
+    expect(first.map((l) => l.text)).toEqual(["Hi", "One"]);
+    expect(first[0]).toMatchObject({ shown: 0 });
+    const back = showVersion(first, 0, 2);
+    expect(back.map((l) => l.text)).toEqual(["Hi", "Three"]);
+    expect((back[0] as { others: { text: string }[][] }).others.map((o) => o[0]!.text)).toEqual([
+      "One",
+      "Two",
+    ]);
+  });
+  it("deletes a reply, showing another answer in its place when there is one", () => {
+    expect(withoutReply([me("Hi"), them("A"), them("B"), me("So?")], 1).map((l) => l.text)).toEqual(
+      ["Hi", "So?"],
+    );
+    const kept = withoutReply([me("Hi", { others: [[them("One")]], shown: 1 }), them("Two")], 1);
+    expect(kept.map((l) => l.text)).toEqual(["Hi", "One"]);
+    expect(kept[0]).toMatchObject({ others: [], shown: 0 });
   });
 });

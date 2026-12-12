@@ -1611,6 +1611,66 @@ describe("talking with a character, as it is written (stage 65)", () => {
     ).toHaveLength(1);
   });
 
+  it("answers again keeping the answer before as a version, edits from a message, and saves lines as left (stage 68)", async () => {
+    const answer = (text: string) => ({
+      answer: { lines: [{ text, sources: [], quotes: [] }] },
+    });
+    const p = await startStreaming([
+      answer("First answer."),
+      answer("Second answer."),
+      answer("Third answer."),
+      answer("After the edit."),
+    ]);
+    const approved = await t.post("/api/characters/approve", {
+      path: NIRANI,
+      traits: [{ kind: "voice", text: "Speaks slowly.", sources: [], quotes: [] }],
+      moment: { words: "", year: null },
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    const said = await t.post("/api/characters/say", { path: NIRANI, message: "How?" });
+    expect(said.statusCode, said.body).toBe(200);
+    const talk = said.json().talk.id as string;
+    const again = () =>
+      t.post("/api/characters/say", { path: NIRANI, message: "How?", talk, from: 0, again: true });
+    await again();
+    const twice = (await again()).json().talk;
+    expect(twice.lines.map((l: { text: string }) => l.text)).toEqual(["How?", "Third answer."]);
+    expect(twice.lines[0].others.map((o: { text: string }[]) => o[0]!.text)).toEqual([
+      "First answer.",
+      "Second answer.",
+    ]);
+    expect(twice.lines[0].shown).toBe(2);
+    // Asked again from the same history: what the character said before is not given to it.
+    expect(p.calls.at(-1)!.user).not.toContain("Second answer.");
+
+    // Editing the message replaces what came after it.
+    const edited = await t.post("/api/characters/say", {
+      path: NIRANI,
+      message: "How, truly?",
+      talk,
+      from: 0,
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().talk.lines).toMatchObject([
+      { who: "author", text: "How, truly?", edited: true },
+      { who: "character", text: "After the edit." },
+    ]);
+    // Only the last answer can be asked again, and only from a message of the author's.
+    expect(
+      (await t.post("/api/characters/say", { path: NIRANI, message: "x", talk, from: 1 }))
+        .statusCode,
+    ).toBe(400);
+
+    // The lines as the person left them: a reply deleted, then put back.
+    const removed = await t.put(`/api/characters/talks/${talk}`, {
+      lines: [twice.lines[0]],
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().talk.lines).toHaveLength(1);
+    const back = await t.put(`/api/characters/talks/${talk}`, { lines: twice.lines });
+    expect(back.json().talk.lines).toHaveLength(2);
+  });
+
   it("suggests what to say next with the Proposing fields model, and nothing when it is off", async () => {
     const p = await startStreaming([
       { answer: { ideas: ['"Who taught you to count?"', "What do you fear?", ""] } },

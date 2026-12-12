@@ -1253,14 +1253,19 @@ function projectCalls(slugOf: () => string) {
       talk: string | null,
       onEvent: (event: SayEvent) => void,
       signal?: AbortSignal,
+      /** Stage 68: say it in place of the author's line `from`; with `again`, ask it again. */
+      redo?: { from: number; again?: boolean },
     ) =>
       streamed<{ talk: CharacterTalk; lines: CharacterLine[] }>(
         "/characters/say/stream",
-        { path, message, talk },
+        { path, message, talk, ...redo },
         (type, data) => onEvent({ ...(data as object), type } as SayEvent),
         signal,
       ),
     stopSaying: (run: string) => post<{ ok: true }>(`/characters/runs/${run}/stop`),
+    /** Stage 68: a conversation's lines as left: a reply deleted, a version shown, a change undone. */
+    saveTalkLines: (id: string, lines: TalkLine[]) =>
+      send<{ talk: CharacterTalk }>("PUT", `/characters/talks/${id}`, { lines }),
     /** Stage 66: starts a voice call with the character: a token for the provider, and more. */
     voiceSession: (path: string, sample?: { voice: string }) =>
       post<VoiceSession>("/characters/voice/session", { path, ...(sample ? { sample } : {}) }),
@@ -1727,14 +1732,26 @@ export interface CharacterLine {
   unchecked?: boolean;
 }
 export type TalkLine =
-  | { who: "author"; text: string; at?: string; voice?: boolean }
-  | ({
-      who: "character";
-      kept: boolean;
+  | {
+      who: "author";
+      text: string;
       at?: string;
       voice?: boolean;
-      cut?: boolean;
-    } & CharacterLine);
+      /** Stage 68: changed after it was said, and answered again. */
+      edited?: boolean;
+      /** Stage 68: the character's other answers to this, without the one shown. */
+      others?: CharacterReplyLine[][];
+      /** Where the answer shown sits among all of them. */
+      shown?: number;
+    }
+  | CharacterReplyLine;
+export type CharacterReplyLine = {
+  who: "character";
+  kept: boolean;
+  at?: string;
+  voice?: boolean;
+  cut?: boolean;
+} & CharacterLine;
 /** What the character has said so far, while an answer is written (stage 65). */
 export type SayEvent = { type: "run"; run: string } | { type: "text"; lines: string[] };
 /** A saved conversation with a character (stage 27). */
