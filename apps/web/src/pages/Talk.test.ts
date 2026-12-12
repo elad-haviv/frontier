@@ -93,6 +93,17 @@ describe("talking with a character, by role", () => {
     expect(m.withText("button", "Who taught you to count?")).not.toBeNull();
   });
 
+  it("asks for other suggestions, saying which were shown", async () => {
+    const { m, calls } = await open("reader", PROFILE);
+    const more = m.host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Suggest other things to say"]',
+    )!;
+    await m.click(more);
+    await m.settle();
+    const asked = calls.filter((c) => c.url.includes("/characters/ideas"));
+    expect(asked.at(-1)!.body).toMatchObject({ avoid: ["Who taught you to count?"] });
+  });
+
   it("offers a writer to add a line to the entry and to edit the profile", async () => {
     const { m } = await open("writer", PROFILE);
     expect(m.withText("button", "Add to Shade")).not.toBeNull();

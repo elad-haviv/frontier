@@ -4989,16 +4989,35 @@ a.talk-chip:hover {
   max-width: 100%;
   padding: 0.28rem 0.8rem;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: 1.1rem;
   background: var(--paper-raised);
   color: var(--ink-soft);
   font-size: 0.85rem;
   text-align: left;
+  overflow-wrap: anywhere;
 }
 .talk-starters button:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
+.talk-starters .talk-starters-more {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ink-faint);
+}
+.talk-starters-more.is-busy svg {
+  animation: talk-spin 0.9s linear infinite;
+}
+@keyframes talk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .talk-hint {
   display: flex;
   flex-wrap: wrap;
@@ -5199,16 +5218,16 @@ a.talk-chip:hover {
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
   }
+  /* Suggestions are whole sentences: one to a row, each wrapping inside the width, never cut off. */
   .talk-starters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
   }
   .talk-starters button {
-    white-space: nowrap;
-  }
-  .talk-starters-label {
-    display: none;
+    padding: 0.4rem 0.85rem;
+    border-radius: 1.1rem;
+    line-height: 1.3;
   }
   .talk-composer {
     padding-bottom: max(0.7rem, env(safe-area-inset-bottom));

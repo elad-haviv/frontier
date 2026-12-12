@@ -122,10 +122,17 @@ export function characterRoutes(app: RouteApp, s: Services): void {
 
   /** Things the author could say next, for a new conversation (no talk) or after the last answer. */
   app.post("/api/characters/ideas", async (request) => {
-    const { path, talk: id } = Path.extend({ talk: TalkId.nullish() }).parse(request.body);
+    const {
+      path,
+      talk: id,
+      avoid,
+    } = Path.extend({
+      talk: TalkId.nullish(),
+      avoid: z.array(z.string().max(300)).max(12).default([]),
+    }).parse(request.body);
     const before = id ? await s.talks.get(personOf(request).id, id) : null;
     const history = (before?.lines ?? []).map((l) => ({ who: l.who, text: l.text }));
-    return { ideas: await s.characters.ideas(path, history) };
+    return { ideas: await s.characters.ideas(path, history, avoid) };
   });
 
   /** The answers being written, by run, so the author can stop one. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLine, writtenLines } from "../src/ai/characters.js";
+import { cleanIdeas, cleanLine, writtenLines } from "../src/ai/characters.js";
 
 describe("cleanLine", () => {
   it("takes citations out of what the character says, and keeps their paths", () => {
@@ -55,5 +55,19 @@ describe("writtenLines", () => {
     expect(writtenLines("")).toEqual([]);
     for (let n = 0; n <= whole.length; n++)
       expect(() => writtenLines(whole.slice(0, n))).not.toThrow();
+  });
+});
+
+describe("things to say, as a model suggested them", () => {
+  it("drops markup and leftovers with no words, and takes off numbering and quotes", () => {
+    expect(
+      cleanIdeas([
+        "<![CDATA[What do you fear?",
+        "]]>",
+        '1. "Who taught you to count?"',
+        "<idea>Tell me about Mira.</idea>",
+        "Why?",
+      ]),
+    ).toEqual(["What do you fear?", "Who taught you to count?", "Tell me about Mira."]);
   });
 });

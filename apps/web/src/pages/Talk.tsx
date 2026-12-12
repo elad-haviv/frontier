@@ -9,6 +9,7 @@ import {
   Square,
   Trash2,
   X,
+  RefreshCw,
 } from "lucide-react";
 import {
   Fragment,
@@ -604,7 +605,13 @@ export function TalkPage() {
   const [tapped, setTapped] = useState<number | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   // Things to say next, from the Proposing fields model, for the conversation as it stands.
-  const [ideas, setIdeas] = useState<{ at: string; list: string[] } | null>(null);
+  const [ideas, setIdeas] = useState<{ at: string; n: number; list: string[] } | null>(null);
+  // Asking for other suggestions: each press is a new round, avoiding what was shown.
+  const [round, setRound] = useState<{ at: string; n: number; avoid: string[] }>({
+    at: "",
+    n: 0,
+    avoid: [],
+  });
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
@@ -679,15 +686,21 @@ export function TalkPage() {
   useEffect(() => {
     if (!wantIdeas) return;
     let live = true;
-    api.characterIdeas(path, talk?.id ?? null).then(
-      (r) => live && setIdeas({ at: ideasAt, list: r.ideas }),
-      () => live && setIdeas({ at: ideasAt, list: [] }),
+    const again = round.at === ideasAt;
+    api.characterIdeas(path, talk?.id ?? null, again ? round.avoid : []).then(
+      (r) => live && setIdeas({ at: ideasAt, n: round.n, list: r.ideas }),
+      // A failed refresh keeps what was shown.
+      () =>
+        live &&
+        setIdeas((i) =>
+          again && i ? { ...i, n: round.n } : { at: ideasAt, n: round.n, list: [] },
+        ),
     );
     return () => {
       live = false;
     };
     // The talk's id and length are in ideasAt.
-  }, [ideasAt, wantIdeas]);
+  }, [ideasAt, wantIdeas, round]);
   // Leaving the page stops reading the answer; the server still saves it.
   useEffect(() => () => reading.current?.abort(), []);
 
@@ -827,6 +840,7 @@ export function TalkPage() {
   const talking = profile !== null && editing === null;
   const unknown = profile?.traits.filter((t) => t.kind === "unknown") ?? [];
   const suggested = ideas?.at === ideasAt ? ideas.list : [];
+  const refreshing = ideas?.at === ideasAt && round.at === ideasAt && ideas.n !== round.n;
 
   return (
     <article className={`entry wide talk${talking ? " is-talking" : ""}`}>
@@ -1262,6 +1276,26 @@ export function TalkPage() {
                               </button>
                             ))}
                           </>
+                        )}
+                        {suggested.length > 0 && (
+                          <button
+                            type="button"
+                            className={`talk-starters-more${refreshing ? " is-busy" : ""}`}
+                            disabled={refreshing}
+                            aria-label="Suggest other things to say"
+                            title="Suggest other things to say"
+                            onClick={() =>
+                              setRound((r) => ({
+                                at: ideasAt,
+                                n: r.n + 1,
+                                avoid: [...(r.at === ideasAt ? r.avoid : []), ...suggested].slice(
+                                  -12,
+                                ),
+                              }))
+                            }
+                          >
+                            <RefreshCw size={14} aria-hidden="true" />
+                          </button>
                         )}
                       </p>
                     )}
