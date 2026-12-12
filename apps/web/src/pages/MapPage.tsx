@@ -24,6 +24,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Telescope,
+  X,
 } from "lucide-react";
 import {
   allBiomes,
@@ -122,6 +123,7 @@ import { TurnPanel } from "../components/MapTurn.tsx";
 import { foldSidebar, openKeySheet, useRefresh } from "../components/Shell.tsx";
 import { useFocusMode, useFocusTopRow } from "../map/focusMode.ts";
 import { usePageTitle, usePanel, useRightBar, useSheetFloor } from "../components/shell/panels.tsx";
+import { IconButton } from "../components/ui/IconButton.tsx";
 import { Tip } from "../components/ui/Tip.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { focusIsFree, shortcutText, useShortcut } from "../keys.ts";
@@ -234,6 +236,19 @@ export function MapPage() {
   const toast = useToast();
 
   const [notice, setNotice] = useState<string | null>(null);
+  // How tall the notice at the map's foot is, so the hints that also sit there stand above it.
+  const noticeObserver = useRef<ResizeObserver | null>(null);
+  const noticeRoom = useCallback((el: HTMLDivElement | null) => {
+    noticeObserver.current?.disconnect();
+    noticeObserver.current = null;
+    if (!el) return;
+    const frameEl = el.parentElement;
+    const observer = new ResizeObserver(() =>
+      frameEl?.style.setProperty("--map-notice-room", `${el.offsetHeight}px`),
+    );
+    observer.observe(el);
+    noticeObserver.current = observer;
+  }, []);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [shownImages, setShownImages] = useState<Set<string>>(new Set());
   // Editing is for writers: a reader opening `?edit=1` simply reads (stage 31c).
@@ -2178,15 +2193,6 @@ export function MapPage() {
       )}
 
       <OfflineCopy at={file.offlineAt} className="map-offline" />
-      {notice && (
-        <p className="banner map-notice" role="status">
-          {notice}{" "}
-          <button type="button" className="plain" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
-        </p>
-      )}
-
       {/* The frame takes the focus when the map is pressed, so the map's keys act on it. */}
       <div
         className="map-frame"
@@ -2568,6 +2574,19 @@ export function MapPage() {
           <p className="map-hint map-said" role="status">
             {said}
           </p>
+        )}
+        {/* A balloon at the foot of the map, so it takes no room from the map */}
+        {notice && (
+          <div className="map-notice" role="status" ref={noticeRoom}>
+            <span className="map-notice-message">{notice}</span>
+            <IconButton
+              label="Dismiss"
+              icon={X}
+              size="sm"
+              className="map-notice-close"
+              onClick={() => setNotice(null)}
+            />
+          </div>
         )}
 
         {editing && tool === "find" && hasPicture && (

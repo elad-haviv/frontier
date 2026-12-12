@@ -4,7 +4,7 @@ import { chooseView } from "./mapTools.ts";
 
 /**
  * The map editor of stages 50 to 53: focus mode, turning a projected globe by dragging, shapes
- * from an SVG file, and the Styles pane's list and style page.
+ * from an SVG file, the Styles pane's list and style page, and the notice at the map's foot.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -154,6 +154,47 @@ test("brings an SVG file's shapes in as zones and paths, in a new layer named af
         .sort();
     })
     .toEqual(["path the road", "zone north isle"]);
+  await cleanUp(page, [id]);
+});
+
+test("a notice floats at the foot of the map, clear of the tools, and × dismisses it", async ({
+  page,
+}) => {
+  await page.goto(proj("/maps"));
+  const id = await makeMap(page, `Notice ${Date.now().toString(36)}`, "flat");
+  await page.goto(proj(`/map/${id}?edit=1`));
+  await expect(page.locator(".map-top")).toBeVisible();
+  const frame = page.locator(".map-frame");
+  const before = (await frame.boundingBox())!;
+
+  // A file with nothing but text in it: the map says so, in a balloon over the map.
+  await page.locator(".map-frame input[type=file]").setInputFiles({
+    name: "Words.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><text>only words</text></svg>`),
+  });
+  const notice = page.locator(".map-frame > .map-notice");
+  await expect(notice).toContainText("This file has no shapes Frontier can use");
+
+  // It takes no room: the map keeps its size, and the balloon sits inside it, at its foot.
+  const after = (await frame.boundingBox())!;
+  expect(after.y).toBe(before.y);
+  expect(after.height).toBe(before.height);
+  const box = (await notice.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(after.y + after.height);
+  expect(box.y + box.height).toBeGreaterThan(after.y + after.height - 40);
+  expect(Math.abs(box.x + box.width / 2 - (after.x + after.width / 2))).toBeLessThan(2);
+  // The first-time hint (at the foot on a phone, at the top on a desktop) stays clear of it.
+  const hint = (await page.locator(".map-first-hint").boundingBox())!;
+  expect(hint.y + hint.height <= box.y || hint.y >= box.y + box.height).toBe(true);
+  // On a phone the tools at the foot of the screen stay clear.
+  const tools = page.locator(".map-tools.is-phone");
+  if (await tools.count()) {
+    expect(box.y + box.height).toBeLessThanOrEqual((await tools.boundingBox())!.y);
+  }
+
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
   await cleanUp(page, [id]);
 });
 

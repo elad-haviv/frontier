@@ -2327,9 +2327,47 @@ input.map-title {
   background: var(--paper-raised);
 }
 
+/* What the map has to say that stays until dismissed (a merge from another device, an import):
+   a balloon at the foot of the map, over the map, so it takes no room from it. On a phone the
+   tools are below the map's frame, so the balloon never covers them. */
 .map-notice {
-  margin: 0;
-  border-radius: 0;
+  position: absolute;
+  left: 50%;
+  bottom: 0.9rem;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: max-content;
+  /* Clear of the zoom buttons at the bottom right. */
+  max-width: min(36rem, calc(100% - 7.5rem));
+  padding: 0.2rem 0.2rem 0.2rem 0.9rem;
+  transform: translateX(-50%);
+  /* A pill in the colours of the hint at the top of the map. */
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.88rem;
+  /* A close shadow: the map's frame clips a wide one into a grey box under the pill. */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.map-notice-message {
+  flex: 1;
+}
+.map-notice .map-notice-close {
+  flex: none;
+  border-radius: 999px;
+}
+/* The words that also sit at the map's foot stand above the balloon rather than under it: a
+   passing word anywhere, and on a phone the first-time hint and the drawing hint. */
+.map-frame:has(> .map-notice) > .map-said {
+  bottom: calc(var(--map-notice-room, 2.5rem) + 1.5rem);
+}
+@media (max-width: 47.99rem) {
+  .map-frame:has(> .map-notice) > :is(.map-first-hint, .map-hint.map-draw-hint) {
+    bottom: calc(var(--map-notice-room, 2.5rem) + 1.5rem);
+  }
 }
 .map-frame {
   position: relative;
@@ -2761,6 +2799,9 @@ input.map-title {
   .map-zoom {
     top: 0.6rem;
     bottom: auto;
+  }
+  .map-notice {
+    max-width: calc(100% - 1.2rem);
   }
   .map-actions button {
     padding: 0.35rem 0.5rem;
@@ -5853,9 +5894,6 @@ button[data-offline] {
   }
   .map-page > .map-bar {
     grid-row: 1;
-  }
-  .map-page > .map-notice {
-    grid-row: 2;
   }
   .map-page > .map-frame {
     grid-row: 3;
