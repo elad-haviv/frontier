@@ -605,7 +605,7 @@ export function TalkPage() {
     // The character's face: the first picture in their entry.
     api.entry(path).then(
       (e) => {
-        const pic = e.links.find((l) => l.kind === "image" && l.target);
+        const pic = e.links?.find((l) => l.kind === "image" && l.target);
         if (live && pic?.target) setAvatar(imageUrl(pic.target, 320));
       },
       () => undefined,
