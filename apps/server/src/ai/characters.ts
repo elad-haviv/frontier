@@ -689,6 +689,8 @@ export class CharacterTalk {
   async ideas(
     path: string,
     history: readonly { who: "author" | "character"; text: string }[],
+    /** Suggestions already shown, when the author asks for others. */
+    avoid: readonly string[] = [],
   ): Promise<string[]> {
     if (!(await this.d.provider.modelChosen("extraction"))) return [];
     const model = await this.d.provider.chosenModel("extraction", "proposing fields");
@@ -715,6 +717,9 @@ export class CharacterTalk {
           .map((h) =>
             h.who === "author" ? `Author: ${h.text}` : `${name}: ${cleanLine(h.text).text}`,
           ),
+        ...(avoid.length > 0
+          ? ["", "Already suggested (suggest different things):", ...avoid.map((a) => `- ${a}`)]
+          : []),
       ].join("\n"),
       schema: IDEAS_SCHEMA,
       maxTokens: 400,
