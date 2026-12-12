@@ -2327,9 +2327,38 @@ input.map-title {
   background: var(--paper-raised);
 }
 
+/* What the map has to say that stays until dismissed (a merge from another device, an import):
+   a balloon at the foot of the map, over the map, so it takes no room from it. On a phone the
+   tools are below the map's frame, so the balloon never covers them. */
 .map-notice {
-  margin: 0;
-  border-radius: 0;
+  position: absolute;
+  left: 50%;
+  bottom: 0.9rem;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: max-content;
+  /* Clear of the zoom buttons at the bottom right. */
+  max-width: min(36rem, calc(100% - 7.5rem));
+  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.92rem;
+  box-shadow: var(--shadow);
+}
+.map-notice-message {
+  flex: 1;
+}
+.map-notice .map-notice-close {
+  flex: none;
+  color: var(--paper);
+}
+/* A passing word moves up over the balloon rather than under it. */
+.map-frame:has(> .map-notice) > .map-said {
+  bottom: 4rem;
 }
 .map-frame {
   position: relative;
@@ -2761,6 +2790,9 @@ input.map-title {
   .map-zoom {
     top: 0.6rem;
     bottom: auto;
+  }
+  .map-notice {
+    max-width: calc(100% - 1.2rem);
   }
   .map-actions button {
     padding: 0.35rem 0.5rem;
@@ -5853,9 +5885,6 @@ button[data-offline] {
   }
   .map-page > .map-bar {
     grid-row: 1;
-  }
-  .map-page > .map-notice {
-    grid-row: 2;
   }
   .map-page > .map-frame {
     grid-row: 3;
