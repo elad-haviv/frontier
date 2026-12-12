@@ -1,4 +1,4 @@
-import { Download, MessageSquare, Plus, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, Download, MessageSquare, Plus, Square, Trash2, X } from "lucide-react";
 import {
   Fragment,
   type FormEvent,
@@ -378,16 +378,14 @@ function TalkList(p: {
 
   return (
     <section className="talk-list" aria-label={`Conversations with ${p.name}`}>
+      <button type="button" className="talk-pill talk-back" onClick={p.onBack}>
+        <ArrowLeft size={15} aria-hidden="true" /> Back to the conversation
+      </button>
       <div className="talk-list-head">
         <h2>Conversations with {p.name}</h2>
-        <span>
-          <button type="button" className="quiet" onClick={p.onNew}>
-            New conversation
-          </button>{" "}
-          <button type="button" className="quiet" onClick={p.onBack}>
-            Back
-          </button>
-        </span>
+        <button type="button" className="talk-pill is-main" onClick={p.onNew}>
+          <Plus size={15} aria-hidden="true" /> New conversation
+        </button>
       </div>
       {error && (
         <p className="error" role="alert">
@@ -795,9 +793,11 @@ export function TalkPage() {
         </div>
         {talking && (
           <div className="talk-head-actions">
-            <button type="button" className="talk-pill talk-desk" onClick={newTalk}>
-              New conversation
-            </button>
+            {!listing && (
+              <button type="button" className="talk-pill is-main talk-desk" onClick={newTalk}>
+                <Plus size={15} aria-hidden="true" /> New conversation
+              </button>
+            )}
             <button
               type="button"
               className="talk-pill"

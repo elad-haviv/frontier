@@ -5048,6 +5048,14 @@ a.talk-chip:hover {
 }
 
 /* The saved conversations */
+.talk-back {
+  margin: 0 0 0.75rem -0.25rem;
+  padding-left: 0.6rem;
+  border-color: transparent;
+}
+.talk-back:hover {
+  border-color: var(--rule);
+}
 .talk-list-head {
   display: flex;
   flex-wrap: wrap;
