@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { resetAccess } from "./access.ts";
 import { api } from "./api.ts";
 import { keysOwner } from "./aiKeys.ts";
@@ -299,6 +299,21 @@ export function App() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   const [ready, setReady] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+
+  // Stage 69: a notification tapped while Frontier is open: the worker asks this window to show
+  // its page (a conversation whose character answered).
+  useEffect(() => {
+    const sw = "serviceWorker" in navigator ? navigator.serviceWorker : null;
+    if (!sw) return;
+    const open = (e: MessageEvent) => {
+      const said = e.data as { type?: string; url?: unknown } | null;
+      if (said?.type !== "OPEN" || typeof said.url !== "string") return;
+      if (said.url.startsWith("/") && !said.url.startsWith("//")) navigate(said.url);
+    };
+    sw.addEventListener("message", open);
+    return () => sw.removeEventListener("message", open);
+  }, [navigate]);
 
   // Signed in, signed in with the server out of reach, or the login page (`offline/start.ts`).
   const check = useCallback(() => {

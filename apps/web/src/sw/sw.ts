@@ -13,6 +13,7 @@ import {
 } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
 import { StaleWhileRevalidate } from "workbox-strategies";
+import { shownOf, windowFor } from "./notify.ts";
 import { IMAGES, imagePath, routeOf, type SwRoute } from "./routes.ts";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -56,4 +57,38 @@ registerRoute(is("image"), async (options) => {
 
 self.addEventListener("message", (event) => {
   if ((event.data as { type?: string } | null)?.type === "SKIP_WAITING") void self.skipWaiting();
+});
+
+// Stage 69: notifications, such as a character's answer. A push always shows one (browsers stop
+// sending to a worker that shows nothing); the server sends only when the author is not looking.
+self.addEventListener("push", (event) => {
+  const shown = shownOf(event.data?.text() ?? null);
+  event.waitUntil(
+    self.registration.showNotification(shown.title, {
+      body: shown.body,
+      tag: shown.tag,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: shown.url },
+    }),
+  );
+});
+
+// Tapping one opens its page: in a Frontier window already open, or a new one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data as { url?: string } | null)?.url ?? "/";
+  event.waitUntil(
+    (async () => {
+      const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windowFor(all, self.location.origin);
+      if (open) {
+        await open.focus();
+        // The app takes the address and opens the page without loading again.
+        open.postMessage({ type: "OPEN", url });
+        return;
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
 });

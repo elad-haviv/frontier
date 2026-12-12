@@ -539,8 +539,32 @@ const basePost = <T>(url: string, body?: unknown, signal?: AbortSignal) =>
 /** `?m=<proof>` for the calls of an emailed invitation; nothing for a link copied by hand. */
 const proof = (m: string | null | undefined): string => (m ? `?m=${encodeURIComponent(m)}` : "");
 
+/** A device that gets notifications (stage 69), as its owner sees it. */
+export interface PushDevice {
+  id: string;
+  label: string;
+  addedAt: string;
+  replies: boolean;
+  showText: boolean;
+}
+
 const serverApi = {
   session: () => baseCall<SessionResponse>("/api/session"),
+  // ---- Notifications (stage 69) ---------------------------------------------------------------
+  /** The key a browser subscribes with, and the person's devices with notifications on. */
+  push: () => baseCall<{ key: string; devices: PushDevice[] }>("/api/push"),
+  addPushDevice: (sub: PushSubscriptionJSON, label: string) =>
+    basePost<{ device: PushDevice }>("/api/push/devices", { ...sub, label }),
+  updatePushDevice: (id: string, change: { replies?: boolean; showText?: boolean }) =>
+    baseSend<{ device: PushDevice }>(
+      "PATCH",
+      `/api/push/devices/${encodeURIComponent(id)}`,
+      change,
+    ),
+  removePushDevice: (id: string) =>
+    baseSend<{ ok: true }>("DELETE", `/api/push/devices/${encodeURIComponent(id)}`),
+  testPushDevice: (id: string) =>
+    basePost<{ ok: true }>(`/api/push/devices/${encodeURIComponent(id)}/test`),
   /** The person logged in, with the ways their account signs in. */
   me: () => baseCall<MeResponse>("/api/me"),
   saveProfile: (profile: { name: string; email: string }) =>
@@ -1265,6 +1289,22 @@ function projectCalls(slugOf: () => string) {
         signal,
       ),
     stopSaying: (run: string) => post<{ ok: true }>(`/characters/runs/${run}/stop`),
+    /** Stage 69: tells the server whether the author is looking while an answer is written. */
+    seenSaying: (run: string, away: boolean) =>
+      call<{ ok: true }>(`/characters/runs/${run}/seen`, {
+        method: "POST",
+        // Sent even as the page is put away or closed.
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ away }),
+      }).catch(() => undefined),
+    /** Stage 69: an answer whose stream was cut: still being written, or how it ended. */
+    sayingRun: (run: string) =>
+      call<
+        | { event: "working"; data: null }
+        | { event: "done"; data: { talk: CharacterTalk; lines: CharacterLine[] } }
+        | { event: "error"; data: { code?: string; message?: string } }
+      >(`/characters/runs/${run}`),
     /** Stage 68: a conversation's lines as left: a reply deleted, a version shown, a change undone. */
     saveTalkLines: (id: string, lines: TalkLine[]) =>
       send<{ talk: CharacterTalk }>("PUT", `/characters/talks/${id}`, { lines }),

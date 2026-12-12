@@ -95,6 +95,8 @@ export interface Config {
    * environment although they are no longer read. The owner is told once, to remove them.
    */
   unusedKeyVars: string[];
+  /** Stage 69: the keys notifications are signed with, when set; otherwise the server makes its own. */
+  vapid: { publicKey: string; privateKey: string } | null;
   /**
    * Lets an image be taken from a web address on this machine's loopback addresses, on any port,
    * so the tests can serve one. Off by default, and refused in production.
@@ -330,6 +332,7 @@ export function loadConfig(env: Env = process.env): Config {
     sessionKey,
     loginAttempts,
     unusedKeyVars,
+    vapid: vapidOf(optional("VAPID_PUBLIC_KEY"), optional("VAPID_PRIVATE_KEY")),
     library:
       optional("FRONTIER_LIBRARY") === "sample"
         ? "sample"
@@ -355,4 +358,16 @@ export function loadConfig(env: Env = process.env): Config {
     commitBot,
     backup,
   };
+}
+
+/** Both VAPID keys, or none: one alone is a mistake the server would not notice until it sends. */
+function vapidOf(
+  publicKey: string | null,
+  privateKey: string | null,
+): { publicKey: string; privateKey: string } | null {
+  if (publicKey === null && privateKey === null) return null;
+  if (publicKey === null || privateKey === null) {
+    throw new Error("Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither.");
+  }
+  return { publicKey, privateKey };
 }

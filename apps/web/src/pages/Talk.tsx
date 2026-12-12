@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -49,6 +50,7 @@ import { downloadTalk, momentText } from "../talkExport.ts";
 import { CallButton, callClock, roughCost, VoiceBar } from "../voice/VoiceBar.tsx";
 import { VoiceChoice } from "../voice/VoiceChoice.tsx";
 import { useVoiceCall } from "../voice/useVoiceCall.ts";
+import { type Offer, useNotificationOffer } from "../notifications.ts";
 
 const KINDS: [Trait["kind"], string][] = [
   ["voice", "How they speak"],
@@ -584,7 +586,12 @@ export function withoutReply(lines: TalkLine[], from: number): TalkLine[] {
 const HOLD_MS = 450;
 
 /** The character's answer being waited for: dots, then the words as they come, and a clock. */
-function Waiting(p: { name: string; avatar: string | null; pending: Pending }) {
+function Waiting(p: {
+  name: string;
+  avatar: string | null;
+  pending: Pending;
+  offer?: ReturnType<typeof useNotificationOffer>;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -630,15 +637,85 @@ function Waiting(p: { name: string; avatar: string | null; pending: Pending }) {
           <span className="talk-wait-clock">{ticks(waited)}</span>
           {slow && !writing && <span className="talk-wait-slow"> · Taking longer than usual</span>}
         </p>
+        {p.offer && <NotifyOffer name={p.name} {...p.offer} />}
       </div>
     </li>
   );
 }
 
+/**
+ * Stage 69: the offer of a notification when the character answers, under the dots, the first
+ * time on a device. In a Safari tab on an iPhone it says how to add Frontier to the Home Screen.
+ */
+function NotifyOffer(p: { name: string; offer: Offer; accept: () => void; dismiss: () => void }) {
+  const { offer } = p;
+  if (offer.kind === "none") return null;
+  if (offer.kind === "on") {
+    return (
+      <p className="talk-notify-on" role="status">
+        <Bell size={14} aria-hidden="true" /> On. You'll get a notification here when {p.name}{" "}
+        answers.
+      </p>
+    );
+  }
+  return (
+    <div className="talk-notify" role="group" aria-label="Notifications">
+      <Bell size={18} aria-hidden="true" className="talk-notify-icon" />
+      <div>
+        {offer.kind === "home-screen" ? (
+          <>
+            <p>
+              <strong>Want a notification when {p.name} answers?</strong>
+            </p>
+            <p className="talk-notify-small">
+              On iPhone and iPad, notifications only work in Frontier from your Home Screen.
+            </p>
+            <ol>
+              <li>
+                Tap Share in Safari, then <strong>Add to Home Screen</strong>.
+              </li>
+              <li>Open Frontier from the new icon and sign in.</li>
+              <li>Your next message will offer notifications.</li>
+            </ol>
+          </>
+        ) : (
+          <p>
+            <strong>Get a notification when {p.name} answers?</strong>
+            <br />
+            Then you can leave this page and come back when the reply is ready.
+          </p>
+        )}
+        {offer.kind === "failed" && (
+          <p className="talk-notify-error" role="alert">
+            {offer.message}
+          </p>
+        )}
+        <div className="talk-notify-acts">
+          {(offer.kind === "ask" || offer.kind === "working" || offer.kind === "failed") && (
+            <button
+              type="button"
+              className="primary"
+              onClick={p.accept}
+              disabled={offer.kind === "working"}
+            >
+              {offer.kind === "working" ? "Turning on…" : "Turn on"}
+            </button>
+          )}
+          <button type="button" onClick={p.dismiss}>
+            Not now
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Talking with a character, in their voice, from their moment. */
 export function TalkPage() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const path = decodeURIComponent(pathname.replace(/^\/talk\//, ""));
+  // Stage 69: a notification opens the conversation it is about.
+  const asked = new URLSearchParams(search).get("talk");
   const name = titleOf(path);
   const refresh = useRefresh();
   // A reader talks with a character that has a profile, and keeps their own conversations; making
@@ -697,6 +774,22 @@ export function TalkPage() {
   });
   const calling = call.state.phase !== "off";
   const liveWords = call.state.exchanges.map((x) => x.said.length + x.answer.length).join();
+  // Stage 69: a notification when the character answers, offered while waiting.
+  const notify = useNotificationOffer();
+  // While an answer is written, the server is told whether the author is looking, so it sends a
+  // notification only to an author who went away.
+  const watching = pending?.state === "working" ? pending.run : null;
+  useEffect(() => {
+    if (!watching) return;
+    const seen = () => void api.seenSaying(watching, document.visibilityState === "hidden");
+    const gone = () => void api.seenSaying(watching, true);
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("pagehide", gone);
+    };
+  }, [watching]);
 
   useEffect(() => {
     let live = true;
@@ -720,15 +813,16 @@ export function TalkPage() {
         (r) => r.profile,
         () => null,
       );
-      // The page opens on the conversation last spoken in.
+      // The page opens on the conversation last spoken in, or the one a notification is about.
       const saved = found
         ? await api.talks(path).then(
             (r) => r.talks,
             () => [],
           )
         : [];
-      const latest = saved[0]
-        ? await api.talk(saved[0].id).then(
+      const open = saved.find((t) => t.id === asked) ?? saved[0];
+      const latest = open
+        ? await api.talk(open.id).then(
             (r) => r.talk,
             () => null,
           )
@@ -741,7 +835,7 @@ export function TalkPage() {
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, asked]);
 
   const lines = talk?.lines ?? [];
   const writtenSoFar = pending?.written.join("").length ?? 0;
@@ -815,19 +909,33 @@ export function TalkPage() {
     });
     const update = (change: Partial<Pending>) =>
       setPending((p) => (p && p.started === started ? { ...p, ...change } : p));
+    let id: string | null = null;
     try {
-      const said = await api.sayStreamed(
-        path,
-        text,
-        into,
-        (e) => {
-          if (e.type === "run") update({ run: e.run });
-          else update({ written: e.lines });
-        },
-        run.signal,
-        redo,
-        free,
-      );
+      const said = await api
+        .sayStreamed(
+          path,
+          text,
+          into,
+          (e) => {
+            if (e.type === "run") {
+              id = e.run;
+              update({ run: e.run });
+              // Stage 69: the page was hidden before the answer began (sent, then switched away).
+              if (document.visibilityState === "hidden") void api.seenSaying(e.run, true);
+            } else update({ written: e.lines });
+          },
+          run.signal,
+          redo,
+          free,
+        )
+        .catch((err: unknown) => {
+          // Stage 69: the stream was cut (the phone was locked), but the server goes on and
+          // saves the answer: it is read by its run once the page can reach the server.
+          if (id && err instanceof ApiFailure && err.code === "offline" && !run.signal.aborted) {
+            return answerOf(id, run.signal);
+          }
+          throw err;
+        });
       if (run.signal.aborted) return;
       setTalk(said.talk);
       setPending(null);
@@ -851,6 +959,35 @@ export function TalkPage() {
       });
     } finally {
       if (reading.current === run) reading.current = null;
+    }
+  }
+
+  /**
+   * Stage 69: the answer of a run whose stream was cut. Asked again every few seconds while the
+   * page is shown, until the answer is saved, the run ends otherwise, or ten minutes pass.
+   */
+  async function answerOf(id: string, signal: AbortSignal) {
+    const until = Date.now() + 10 * 60_000;
+    for (;;) {
+      if (signal.aborted) throw new ApiFailure(0, "stopped", "Stopped.");
+      if (document.visibilityState === "visible") {
+        const now = await api.sayingRun(id).catch((err: unknown) => {
+          if (err instanceof ApiFailure && err.code === "offline") return null;
+          throw err;
+        });
+        if (now?.event === "done") return now.data;
+        if (now?.event === "error") {
+          throw new ApiFailure(
+            200,
+            now.data.code ?? "unknown",
+            now.data.message ?? `${name} did not answer.`,
+          );
+        }
+      }
+      if (Date.now() > until) {
+        throw new ApiFailure(0, "offline", "The connection was lost before the answer came.");
+      }
+      await new Promise((r) => setTimeout(r, 2000));
     }
   }
 
@@ -1603,7 +1740,9 @@ export function TalkPage() {
                       </span>
                     </li>
                   )}
-                  {pending && busy && <Waiting name={name} avatar={avatar} pending={pending} />}
+                  {pending && busy && (
+                    <Waiting name={name} avatar={avatar} pending={pending} offer={notify} />
+                  )}
                   {pending && !busy && (
                     <li className="talk-turn talk-them talk-failed" role="alert">
                       <Avatar name={name} src={avatar} size="sm" />

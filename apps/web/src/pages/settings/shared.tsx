@@ -54,6 +54,7 @@ export const SECTIONS: Section[] = [
   { path: "ai/apps", title: "AI apps", group: "AI", offline: false },
   { path: "ai/spending", title: "Spending", group: "AI", offline: false },
   { path: "device/offline", title: "Offline copy", group: "This device", offline: true },
+  { path: "device/notifications", title: "Notifications", group: "This device", offline: false },
 ];
 
 /**
