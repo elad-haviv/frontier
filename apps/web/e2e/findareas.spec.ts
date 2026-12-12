@@ -83,13 +83,13 @@ async function open(page: Page, id: string) {
 
 /** Chooses Find areas and waits until the picture has been looked at. */
 async function findAreas(page: Page, areas: number) {
-  await pickTool(page, "Find areas");
-  const bar = page.getByRole("group", { name: "Find areas" });
+  await pickTool(page, "Magic wand");
+  const bar = page.getByRole("group", { name: "Magic wand" });
   await expect(bar).toHaveAttribute("data-areas", String(areas));
   return bar;
 }
 
-const status = (page: Page) => page.getByRole("group", { name: "Find areas" }).getByRole("status");
+const status = (page: Page) => page.getByRole("group", { name: "Magic wand" }).getByRole("status");
 
 test.describe.configure({ mode: "serial" });
 
@@ -137,7 +137,7 @@ test("chooses two areas, takes one back with Alt-click, and makes a zone of the 
   expect(Math.min(...ys)).toBeLessThan(65);
   // The zone is selected and its tab is open; the tool stays on, with nothing chosen.
   await expect(page.locator(".feature-editor")).toBeVisible();
-  await expect(await toolButton(page, "Find areas")).toHaveAttribute("aria-pressed", "true");
+  await expect(await toolButton(page, "Zone")).toHaveAttribute("aria-pressed", "true");
   await expect(status(page)).toHaveText("5 areas found · click one to start");
   // Undo takes the zone back.
   await page.getByRole("button", { name: "Undo" }).click();
@@ -152,7 +152,7 @@ test("makes a zone beside another that shares its border points", async ({ page 
   await findAreas(page, 5);
   const se = await onMap(page, SOUTH_EAST);
   await page.mouse.click(se.x, se.y);
-  await expect(page.getByRole("group", { name: "Find areas" })).toHaveAttribute(
+  await expect(page.getByRole("group", { name: "Magic wand" })).toHaveAttribute(
     "data-ready",
     "true",
   );
@@ -160,7 +160,7 @@ test("makes a zone beside another that shares its border points", async ({ page 
   await saved(page);
   const ne = await onMap(page, NORTH_EAST);
   await page.mouse.click(ne.x, ne.y);
-  await expect(page.getByRole("group", { name: "Find areas" })).toHaveAttribute(
+  await expect(page.getByRole("group", { name: "Magic wand" })).toHaveAttribute(
     "data-ready",
     "true",
   );
@@ -182,7 +182,7 @@ test("adds areas to the selected zone, and an island apart becomes a zone beside
   const id = await makeMap(page, "Added realm", "find-areas-flat.png", "flat");
   await open(page, id);
   await findAreas(page, 5);
-  const bar = page.getByRole("group", { name: "Find areas" });
+  const bar = page.getByRole("group", { name: "Magic wand" });
   const west = await onMap(page, WEST);
   await page.mouse.click(west.x, west.y);
   await expect(bar).toHaveAttribute("data-ready", "true");

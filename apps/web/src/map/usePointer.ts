@@ -59,8 +59,11 @@ import {
   type Step,
   tapSelect,
   type Tool,
+  traceLine,
   traceZone,
 } from "./tools.ts";
+import type { DrawWay } from "./drawBy.ts";
+import { MagneticTrace, type TracePicture } from "./magneticTrace.ts";
 import { focusIsFree } from "../keys.ts";
 import { SNAP_REACH, type Snapped, snapAt, type SnapTargets } from "./snap.ts";
 import { pointOn } from "./useMapView.ts";
@@ -188,8 +191,17 @@ export function usePointer(p: {
   enterPoints?: (feature: string) => void;
   /** The frame's pivot (stage 58): where it is, and a drag on the map moves it. */
   pivot?: { at: () => Position | null; set: (at: Position) => void } | null;
-  /** The Zone tool draws freehand (stage 58): a drag traces a loop that becomes a zone. */
-  freehand?: boolean;
+  /**
+   * How the Path or Zone tool draws (stage 71): Points, Freehand (a drag traces the line or loop)
+   * or Magnetic (the line sticks to the edges in the pictures).
+   */
+  way?: DrawWay;
+  /** The pictures shown, topmost last, which the magnetic lasso reads (stage 71). */
+  tracePictures?: readonly TracePicture[];
+  /** How far from the pointer, in screen pixels, the magnetic lasso looks for an edge. */
+  reach?: number;
+  /** Finishes the path or zone being drawn (Enter, a double-click, the first point tapped). */
+  finishDraw?: () => void;
 }) {
   /** The last tap with the Select tool, for a double tap. */
   const lastTap = useRef<{ at: Point; time: number; feature: string } | null>(null);
@@ -226,6 +238,31 @@ export function usePointer(p: {
   /** Where the point being placed or dragged snaps to now, marked on the live canvas. */
   const snapMark = useRef<Snapped | null>(null);
   const { size, editing, tool, selected, focusing } = p;
+  /** How the tool draws now: only Path and Zone have ways (stage 71). */
+  const way: DrawWay =
+    editing && (tool === "path" || tool === "zone") ? (p.way ?? "points") : "points";
+  /** The sketch as it is now, ahead of the page's next render when the lasso adds to it. */
+  const sketchNow = useRef(p.sketch);
+  sketchNow.current = p.sketch;
+  /** The magnetic lasso (stage 71), made once. */
+  const traceRef = useRef<MagneticTrace | null>(null);
+  /** This render's live painter and sketch adder, for the lasso's answers that come later. */
+  const latest = useRef<{ paint: () => void; add: (points: Position[]) => void }>({
+    paint: () => undefined,
+    add: () => undefined,
+  });
+  latest.current = { paint: () => paintLive(), add: (points) => add(points) };
+  traceRef.current ??= new MagneticTrace(() => latest.current.paint(), {
+    now: () => sketchNow.current,
+    add: (points) => latest.current.add(points),
+  });
+  const trace = traceRef.current;
+  /** The finger over the map while tracing magnetically, for the loupe. */
+  const loupeAt = useRef<Point | null>(null);
+  /** The last click with the magnetic lasso, for a double-click. */
+  const lastMagnetic = useRef<{ at: Point; time: number } | null>(null);
+  /** A line being started (the press waits for its edge). */
+  const starting = useRef(false);
   /** Space is held: a drag pans, even over the selected zone. */
   const spaceHeld = useRef(false);
   /** The shape on screen of what is dragged, as it was when the drag began. */
@@ -273,9 +310,23 @@ export function usePointer(p: {
   function bandFor(at: Point | null): NonNullable<LiveInput["band"]> | null {
     const view = viewNow();
     const s = space();
-    const position = at && view ? (snapFor(at, null)?.at ?? view.unproject(at.x, at.y)) : null;
-    if (!position || !view || !s || !drawing()) return null;
-    const points = [...p.sketch, position];
+    const magnetic = way === "magnetic";
+    const position =
+      at && view
+        ? magnetic
+          ? (view.unproject(at.x, at.y) ?? null)
+          : (snapFor(at, null)?.at ?? view.unproject(at.x, at.y))
+        : null;
+    if (!view || !s || !drawing()) return null;
+    if (!position && !magnetic) return null;
+    // The magnetic lasso's band is its live line, wherever the pointer stuck (stage 71).
+    const sketch = sketchNow.current;
+    const points = magnetic
+      ? [...sketch, ...trace.wire]
+      : position
+        ? [...sketch, position]
+        : sketch;
+    if (points.length < 2) return null;
     const curve = tool !== "measure" && tool !== "place" && tool !== "split" && p.curve;
     if (tool !== "zone" && tool !== "place") {
       return {
@@ -414,7 +465,36 @@ export function usePointer(p: {
       snap: snapMark.current,
       marquee: marquee.current,
       preview: preview.current,
+      magnetic: magneticLive(),
+      loupe: loupeLive(),
     });
+  }
+  /** The magnetic lasso's points and reach ring, on the live canvas (stage 71). */
+  function magneticLive(): NonNullable<LiveInput["magnetic"]> | null {
+    const view = viewNow();
+    if (way !== "magnetic" || !view) return null;
+    const sketch = sketchNow.current;
+    const anchors: Point2[] = [];
+    for (const n of [1, ...trace.anchors]) {
+      const at = sketch[n - 1];
+      const q = at ? view.project(at) : null;
+      if (q && !anchors.some((a) => a[0] === q[0] && a[1] === q[1])) anchors.push(q);
+    }
+    const at = bandAt.current;
+    return {
+      anchors,
+      reach: at && !loupeAt.current ? { at: [at.x, at.y], r: p.reach ?? 12 } : null,
+    };
+  }
+  /** The loupe over the finger while tracing on a touch screen (stage 71). */
+  function loupeLive(): NonNullable<LiveInput["loupe"]> | null {
+    const view = viewNow();
+    const at = loupeAt.current;
+    if (!view || !at) return null;
+    const r = 56;
+    const zoom = 2;
+    const part = trace.loupe(view, at, r, zoom);
+    return part ? { at: [at.x, at.y], r, zoom, ...part } : null;
   }
   function litShapes() {
     if (lit.current.length === 0) return [];
@@ -423,6 +503,17 @@ export function usePointer(p: {
   }
   // A point added, or taken back, moves the band with it.
   useEffect(() => paintLive(), [p.sketch, p.curve]);
+  // The magnetic lasso reads the pictures shown, and starts again with each line (stage 71).
+  const sphere = p.map?.space.kind === "sphere";
+  useEffect(() => {
+    if (way === "magnetic") trace.setPictures(p.tracePictures ?? [], sphere);
+  }, [way, p.tracePictures, sphere]);
+  useEffect(() => {
+    if (p.sketch.length === 0) {
+      trace.reset();
+      paintLive();
+    }
+  }, [p.sketch.length === 0, way, tool]);
 
   /** Sets what is hovered, when it changed: the halo and the name follow. */
   function hover(hit: Target | null, at: Point) {
@@ -523,8 +614,9 @@ export function usePointer(p: {
       return;
     }
     if (editing && (tool === "path" || tool === "zone" || tool === "measure" || tool === "place")) {
-      // Freehand, a zone is traced, not tapped (stage 58).
-      if (!p.map || (tool === "zone" && p.freehand)) return;
+      // Freehand, a path or zone is traced, not tapped (stages 58, 71).
+      if (!p.map || way === "freehand") return;
+      if (way === "magnetic") return void magneticTap({ x, y });
       const snapped = snapFor({ x, y }, null);
       const step = addSketchPoint(
         p.map,
@@ -634,10 +726,97 @@ export function usePointer(p: {
     p.pickTap(step.selected, { add: editing && addHeld.current, kind, piece });
   }
 
+  /** Adds points to the sketch now, ahead of the page's next render. */
+  function add(points: Position[]) {
+    if (points.length === 0) return;
+    const next = [...sketchNow.current, ...points];
+    sketchNow.current = next;
+    p.apply({ sketch: next });
+  }
+
+  /** Starts a magnetic line on the edge within reach of a point of the screen (stage 71). */
+  async function magneticStart(at: Point) {
+    const view = viewNow();
+    if (!view || starting.current) return;
+    starting.current = true;
+    try {
+      const first = await trace.start(view, at, p.reach ?? 12);
+      if (!first || sketchNow.current.length > 0) return;
+      trace.anchors = [1];
+      add([first]);
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  /**
+   * A click or tap with the magnetic lasso (stage 71): the first starts the line; then each lays a
+   * point down at the edge near it, the line between following the edges. A double-click, or a tap
+   * on the first point of a zone or the last point of a path, finishes.
+   */
+  async function magneticTap(at: Point) {
+    const view = viewNow();
+    if (!view) return;
+    const sketch = sketchNow.current;
+    const was = lastMagnetic.current;
+    const now = performance.now();
+    lastMagnetic.current = { at, time: now };
+    if (sketch.length === 0) return magneticStart(at);
+    const near = (q: Position | undefined, r: number) => {
+      const s = q ? view.project(q) : null;
+      return !!s && Math.hypot(s[0] - at.x, s[1] - at.y) < r;
+    };
+    const double =
+      was && now - was.time < DOUBLE_TAP.ms && Math.hypot(was.at.x - at.x, was.at.y - at.y) < 8;
+    if (
+      double ||
+      (tool === "zone" && sketch.length >= 3 && near(sketch[0], 12)) ||
+      (sketch.length >= 2 && near(sketch[sketch.length - 1], 8))
+    ) {
+      lastMagnetic.current = null;
+      trace.settle();
+      p.finishDraw?.();
+      return;
+    }
+    const line = await trace.lineTo(view, at, p.reach ?? 12, altHeld.current);
+    if (line.length === 0) return;
+    trace.anchors.push(sketchNow.current.length + line.length);
+    add(line);
+    paintLive();
+  }
+
+  /** A drag with the magnetic lasso, as a finger traces an edge (stage 71). */
+  function magneticDrag(points: Point[] | null, touch: boolean) {
+    const view = viewNow();
+    if (!points || !view) {
+      loupeAt.current = null;
+      paintLive();
+      return;
+    }
+    const at = points[points.length - 1]!;
+    if (touch) loupeAt.current = at;
+    bandAt.current = at;
+    if (sketchNow.current.length === 0) {
+      void magneticStart(points[0]!);
+    } else trace.follow(view, at, p.reach ?? 12, altHeld.current);
+    paintLive();
+  }
+
   function carryOut(effect: Effect, e: GestureEvent) {
     const state = p.viewRef.current;
     switch (effect.type) {
       case "hover":
+        if (way === "magnetic") {
+          // The live line follows the pointer along the edges (stage 71).
+          bandAt.current = effect.at;
+          const view = viewNow();
+          if (view && sketchNow.current.length > 0) {
+            trace.follow(view, effect.at, p.reach ?? 12, altHeld.current);
+          }
+          paintLive();
+          hover(null, effect.at);
+          return;
+        }
         if (drawing() || bandAt.current || snapMark.current) {
           bandAt.current = drawing() ? effect.at : null;
           snapMark.current = drawing() ? snapFor(effect.at, null) : null;
@@ -664,13 +843,56 @@ export function usePointer(p: {
         setBox(effect.rect);
         return;
       case "marquee":
+        if (way === "magnetic") {
+          magneticDrag(effect.points, e.kind === "touch");
+          return;
+        }
         marquee.current = effect.points
-          ? { shape: effect.shape, points: effect.points.map((q) => [q.x, q.y]) }
+          ? {
+              shape: effect.shape,
+              points: effect.points.map((q) => [q.x, q.y]),
+              // A freehand path is a line, not a loop (stage 71).
+              ...(way === "freehand" && tool === "path" ? { open: true } : {}),
+            }
           : null;
         paintLive();
         return;
       case "marqueeDone": {
-        if (editing && tool === "zone" && p.freehand) {
+        if (way === "magnetic") {
+          // The finger lifted: the line traced so far settles (stage 71).
+          loupeAt.current = null;
+          const settled = trace.settle();
+          if (settled.length > 0) {
+            trace.anchors.push(sketchNow.current.length + settled.length);
+            add(settled);
+          }
+          paintLive();
+          return;
+        }
+        if (editing && tool === "path" && way === "freehand") {
+          // A line traced with the Path tool becomes a path (stage 71).
+          const view = viewNow();
+          const line =
+            view &&
+            traceLine(
+              view,
+              effect.points.map((q): Point2 => [q.x, q.y]),
+            );
+          if (line && p.map) {
+            p.apply(
+              finishSketch(
+                p.map,
+                "path",
+                line,
+                p.activeLayer,
+                p.curve,
+                p.snap && p.snapTargets?.paths !== false,
+              ),
+            );
+          }
+          return;
+        }
+        if (editing && tool === "zone" && way === "freehand") {
           // A loop traced with the Zone tool becomes a zone (stage 58).
           const view = viewNow();
           const loop =
@@ -1009,7 +1231,11 @@ export function usePointer(p: {
     focusing,
     // Picking by area: in Box or Lasso, any drag on nothing; in Click, a drag with Shift.
     marquee:
-      editing && tool === "zone" && p.freehand && !focusing && p.sketch.length === 0
+      editing &&
+      (tool === "zone" || tool === "path") &&
+      !focusing &&
+      way !== "points" &&
+      (way === "magnetic" || p.sketch.length === 0)
         ? "lasso"
         : editing && tool === "select" && !focusing
           ? p.pickMode && p.pickMode !== "click"
@@ -1118,6 +1344,8 @@ export function usePointer(p: {
   }
 
   return {
+    /** The magnetic lasso (stage 71): its line closed back along the edges, and Backspace. */
+    magnetic: trace,
     box,
     setBox,
     hovered,

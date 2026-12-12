@@ -27,7 +27,102 @@ export interface LiveInput {
    */
   preview?: { rings: Point[][]; lines: Point[][]; gone: Point[][] } | null;
   /** The box or loop being drawn to pick by (stage 54): a box's two corners, or a loop's points. */
-  marquee?: { shape: "box" | "lasso"; points: Point[] } | null;
+  marquee?: { shape: "box" | "lasso"; points: Point[]; open?: boolean } | null;
+  /**
+   * The magnetic lasso (stage 71): the points laid down (small squares), and on a desktop the ring
+   * round the pointer within which it looks for an edge.
+   */
+  magnetic?: { anchors: Point[]; reach: { at: Point; r: number } | null } | null;
+  /**
+   * The loupe over a finger (stage 71, phone): the picture under the finger, larger, with the line
+   * drawn over it, in a circle above the finger so the finger does not hide it.
+   */
+  loupe?: {
+    at: Point;
+    image: CanvasImageSource;
+    sx: number;
+    sy: number;
+    sw: number;
+    sh: number;
+    r: number;
+    zoom: number;
+  } | null;
+}
+
+/** The magnetic lasso's points and reach ring (stage 71). */
+function drawMagnetic(ctx: CanvasRenderingContext2D, m: NonNullable<LiveInput["magnetic"]>): void {
+  ctx.save();
+  if (m.reach) {
+    ctx.beginPath();
+    ctx.arc(m.reach.at[0], m.reach.at[1], m.reach.r, 0, Math.PI * 2);
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const [x, y] of m.anchors) {
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(x - 4.5, y - 4.5, 9, 9);
+    ctx.fillStyle = INK;
+    ctx.fillRect(x - 3, y - 3, 6, 6);
+  }
+  ctx.restore();
+}
+
+/** Where the loupe's circle sits: above the finger, or below it near the top. */
+export function loupeCentre(at: Point, r: number, width: number): Point {
+  const x = Math.max(r + 6, Math.min(width - r - 6, at[0]));
+  const y = at[1] - 2 * r - 10 < 6 ? at[1] + 2 * r + 10 : at[1] - 2 * r - 10;
+  return [x, y];
+}
+
+/** The loupe: the picture under the finger, larger, with the band over it (stage 71). */
+function drawLoupe(
+  ctx: CanvasRenderingContext2D,
+  l: NonNullable<LiveInput["loupe"]>,
+  band: LiveInput["band"],
+  width: number,
+): void {
+  const [cx, cy] = loupeCentre(l.at, l.r, width);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, l.r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.fillStyle = PAPER;
+  ctx.fill();
+  ctx.clip();
+  try {
+    ctx.drawImage(l.image, l.sx, l.sy, l.sw, l.sh, cx - l.r, cy - l.r, 2 * l.r, 2 * l.r);
+  } catch {
+    // An image that cannot be drawn leaves the loupe plain.
+  }
+  if (band) {
+    const near = (lines: Point[][]) =>
+      lines.map((line) =>
+        line.map(([x, y]): Point => [cx + (x - l.at[0]) * l.zoom, cy + (y - l.at[1]) * l.zoom]),
+      );
+    drawBand(ctx, near(band.line), 0.9);
+  }
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(cx, cy, l.r, 0, Math.PI * 2);
+  ctx.strokeStyle = PAPER;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - 6, cy);
+  ctx.lineTo(cx + 6, cy);
+  ctx.moveTo(cx, cy - 6);
+  ctx.lineTo(cx, cy + 6);
+  ctx.strokeStyle = INK;
+  ctx.stroke();
 }
 
 /** A zone tool's result: what goes greyed, the new shape dashed in the selection's colour. */
@@ -83,6 +178,11 @@ function drawMarquee(ctx: CanvasRenderingContext2D, m: NonNullable<LiveInput["ma
       : m.points;
   if (ring.length < 2) return;
   trace(ctx, ring);
+  if (m.open) {
+    // A freehand path (stage 71) is a line, not a loop.
+    drawBand(ctx, [ring], 0.85);
+    return;
+  }
   ctx.closePath();
   const colour = selectColour();
   ctx.save();
@@ -162,6 +262,8 @@ export function drawLive(ctx: CanvasRenderingContext2D, input: LiveInput): void 
   }
   if (input.snap) drawSnap(ctx, input.snap);
   if (input.marquee) drawMarquee(ctx, input.marquee);
+  if (input.magnetic) drawMagnetic(ctx, input.magnetic);
+  if (input.loupe) drawLoupe(ctx, input.loupe, input.band, input.width);
   if (input.preview) drawPreview(ctx, input.preview);
   if (input.shapes.length === 0 && !input.corner) return;
   const colour = selectColour();

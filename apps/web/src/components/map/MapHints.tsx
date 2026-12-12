@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import { shortcutText } from "../../keys.ts";
 import { lengthText } from "../../map/lengthText.ts";
 import { canFinish, FEWEST_POINTS, type Tool } from "../../map/tools.ts";
+import { LassoSelect, Pentagon, PencilLine, Spline } from "lucide-react";
 import { Tip } from "../ui/Tip.tsx";
+import type { DrawWay } from "../../map/drawBy.ts";
+import { REACH_RANGE } from "../../map/magneticTrace.ts";
 
 /** Whether the pointer can hover, as a mouse can: the hint's words follow it. */
 const canHover = () =>
@@ -16,8 +19,11 @@ export function MapHints({
   measured,
   sphere,
   curve,
-  freehand = false,
-  onFreehand,
+  way = "points",
+  onWay,
+  magneticReason = null,
+  reach = 12,
+  onReach,
   layer,
   onCurve,
   onFinish,
@@ -40,9 +46,14 @@ export function MapHints({
   sphere: boolean;
   /** New paths and zones are curved. */
   curve: boolean;
-  /** The Zone tool draws freehand: a drag traces the zone (stage 58). */
-  freehand?: boolean;
-  onFreehand?: (on: boolean) => void;
+  /** How the Path or Zone tool draws (stages 58, 71): points, freehand or magnetic. */
+  way?: DrawWay;
+  onWay?: (way: DrawWay) => void;
+  /** Why the magnetic lasso cannot be used, or null when it can. */
+  magneticReason?: string | null;
+  /** How far the magnetic lasso looks for an edge, in screen pixels. */
+  reach?: number;
+  onReach?: (reach: number) => void;
   /** The name of the layer new features go into. */
   layer: string;
   onCurve: (curved: boolean) => void;
@@ -57,7 +68,11 @@ export function MapHints({
   if (tool === "path" || tool === "zone") {
     const ready = canFinish(tool, sketch);
     const finish = tool === "zone" ? "Finish zone" : "Finish path";
-    const tracing = tool === "zone" && freehand && sketch.length === 0;
+    const tracing = way === "freehand" && sketch.length === 0;
+    const magnetic = way === "magnetic";
+    // On a phone, Freehand and Magnetic keep the bar to one short row over the map (stage 71):
+    // the look, the layer and snapping are as they were, set while drawing by Points.
+    const compact = !hover && way !== "points";
     return (
       <div
         className="map-hint map-options map-draw-hint"
@@ -66,59 +81,114 @@ export function MapHints({
       >
         <span className="map-options-caption">
           {tracing
-            ? hover
-              ? "Hold and trace round the area · Let go to make the zone"
-              : "Trace round the area with a finger. Let go to make the zone."
-            : hover
-              ? "Click to add points · Double-click or Enter to finish · Esc to cancel"
-              : "Tap to add points. Tap the last point again to finish."}
+            ? tool === "zone"
+              ? hover
+                ? "Hold and trace round the area · Let go to make the zone"
+                : "Trace round the area with a finger. Let go to make the zone."
+              : hover
+                ? "Hold and trace the line · Let go to make the path"
+                : "Trace the line with a finger. Let go to make the path."
+            : magnetic
+              ? sketch.length === 0
+                ? hover
+                  ? "Click on an edge in the picture to start"
+                  : "Drag a finger along an edge in the picture."
+                : hover
+                  ? `Move along the edge · Click to add a point · Alt for a straight line · ${tool === "zone" ? "Click the first point" : "Double-click"} or Enter to finish`
+                  : "Drag along the edge; tap to add a point. Tap the last point to finish."
+              : hover
+                ? "Click to add points · Double-click or Enter to finish · Esc to cancel"
+                : "Tap to add points. Tap the last point again to finish."}
           {into}
         </span>{" "}
-        {/* A phone's bar stays short, over a short map: there the Zone button, held, offers
-            Freehand, and the bar shows the choice only while Freehand is on. */}
-        {tool === "zone" && onFreehand && (hover || freehand) && (
+        {/* A phone's bar stays short, over a short map: there the button, held, offers the
+            ways, and the bar shows the choice only while it is not Points. */}
+        {onWay && (hover || way !== "points") && (
           <span className="map-curve" role="group" aria-label="Draw by">
-            {([false, true] as const).map((on) => (
+            {(["points", "freehand", "magnetic"] as const).map((w) => (
               <Tip
-                key={String(on)}
-                label={on ? "Freehand: hold and trace the zone" : "Points: click each corner"}
+                key={w}
+                label={
+                  w === "freehand"
+                    ? `Freehand: hold and trace the ${tool}`
+                    : w === "magnetic"
+                      ? "Magnetic: the line sticks to the edges in the picture"
+                      : "Points: click each corner"
+                }
+                {...(w === "magnetic" && magneticReason ? { note: magneticReason } : {})}
               >
                 <button
                   type="button"
-                  className={freehand === on ? "is-on" : ""}
-                  aria-pressed={freehand === on}
-                  onClick={() => onFreehand(on)}
+                  className={way === w ? "is-on" : ""}
+                  aria-pressed={way === w}
+                  aria-label={
+                    w === "freehand" ? "Freehand" : w === "magnetic" ? "Magnetic" : "Points"
+                  }
+                  aria-disabled={(w === "magnetic" && !!magneticReason) || undefined}
+                  onClick={() => !(w === "magnetic" && magneticReason) && onWay(w)}
                 >
-                  {on ? "Freehand" : "Points"}
+                  {(() => {
+                    const Icon =
+                      w === "freehand"
+                        ? PencilLine
+                        : w === "magnetic"
+                          ? LassoSelect
+                          : tool === "zone"
+                            ? Pentagon
+                            : Spline;
+                    return <Icon size={16} aria-hidden="true" />;
+                  })()}
                 </button>
               </Tip>
             ))}
           </span>
         )}{" "}
-        {tool === "zone" && biome}{" "}
-        <span className="map-curve" role="group" aria-label="Straight or curved">
-          {([false, true] as const).map((on) => (
-            <Tip
-              key={String(on)}
-              label={
-                on ? "Curved: a smooth line through the points" : "Straight from point to point"
-              }
-              keys={shortcutText("map.curve")}
-            >
-              <button
-                type="button"
-                className={curve === on ? "is-on" : ""}
-                aria-pressed={curve === on}
-                onClick={() => onCurve(on)}
+        {magnetic && hover && onReach && (
+          <Tip
+            label="Reach: how far from the pointer it looks for an edge"
+            keys={`${shortcutText("map.reachLess")} ${shortcutText("map.reachMore")}`}
+          >
+            <label className="map-reach">
+              <span>Reach</span>
+              <input
+                type="range"
+                min={REACH_RANGE[0]}
+                max={REACH_RANGE[1]}
+                step={1}
+                value={reach}
+                aria-label="Reach"
+                onChange={(e) => onReach(Number(e.target.value))}
+              />
+              <span className="map-reach-value">{reach} px</span>
+            </label>
+          </Tip>
+        )}{" "}
+        {tool === "zone" && !compact && biome}{" "}
+        {!compact && (
+          <span className="map-curve" role="group" aria-label="Straight or curved">
+            {([false, true] as const).map((on) => (
+              <Tip
+                key={String(on)}
+                label={
+                  on ? "Curved: a smooth line through the points" : "Straight from point to point"
+                }
+                keys={shortcutText("map.curve")}
               >
-                {on ? "Curved" : "Straight"}
-              </button>
-            </Tip>
-          ))}
-        </span>{" "}
-        {snap}
-        {layerPicker}
-        {!tracing && (
+                <button
+                  type="button"
+                  className={curve === on ? "is-on" : ""}
+                  aria-pressed={curve === on}
+                  onClick={() => onCurve(on)}
+                >
+                  {on ? "Curved" : "Straight"}
+                </button>
+              </Tip>
+            ))}
+          </span>
+        )}{" "}
+        {!compact && snap}
+        {!compact && layerPicker}
+        {!tracing && !(magnetic && sketch.length === 0) && (
           <Tip
             label={finish}
             keys={shortcutText("map.finish")}

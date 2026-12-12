@@ -5928,6 +5928,33 @@ button[data-offline] {
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+.map-draw-hint .map-curve,
+.map-draw-hint .primary {
+  flex: none;
+  white-space: nowrap;
+}
+.map-curve button svg {
+  display: block;
+}
+.map-curve button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* The magnetic lasso's Reach (stage 71). */
+.map-reach {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-soft);
+}
+.map-reach input {
+  width: 5.5rem;
+  accent-color: var(--accent);
+}
+.map-reach-value {
+  min-width: 2.6rem;
+  font-variant-numeric: tabular-nums;
+}
 .map-draw-hint {
   display: flex;
   flex-wrap: wrap;

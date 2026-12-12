@@ -1,5 +1,6 @@
 /**
- * Find areas: the tool that makes zones from the map's own picture. Point at the map and the area
+ * The Magic wand (stage 71; Find areas until then): the tool that makes zones from the map's own
+ * pictures. Reached from the Zone button's list. Point at the map and the area
  * under the pointer lights up; click to choose areas, Alt-click to remove one; Make zone turns
  * the chosen areas into zones in the current layer, or Add to merges them into the selected zone.
  * The picture is looked at in a worker (findAreas/worker.ts); this is the page's side: its bar,
@@ -551,7 +552,7 @@ export default function FindAreas(p: {
   const findingAgain = statuses.some((l) => l?.status === "ready" && l.areasFor !== optionsKey);
   const click = phone ? "tap" : "click";
   let status: string;
-  if (pictures.length === 0) status = "Find areas needs a map image.";
+  if (pictures.length === 0) status = "The magic wand needs an image on the map.";
   else if (failed) status = "The picture could not be looked at.";
   else if (lookingNow || areaCount === 0) status = "Looking at the picture…";
   else if (chosen.size === 0) status = `${plural(areaCount, "area")} found · ${click} one to start`;
@@ -636,8 +637,10 @@ export default function FindAreas(p: {
       </button>
     </Tip>
   );
-  const options_ = (
-    <div className="find-options">
+  // How alike, and Stop at lines: the two settings used most, kept on the bar's one row on a
+  // desktop (stage 71); the rest wait under More.
+  const mainOptions = (
+    <>
       <label className="find-range">
         How alike
         <small>strict</small>
@@ -660,6 +663,11 @@ export default function FindAreas(p: {
           Stop at lines
         </button>
       </Tip>
+    </>
+  );
+  const options_ = (
+    <div className="find-options">
+      {phone && mainOptions}
       <Tip label="Letters, mountains, trees and other small marks are looked past">
         <button
           type="button"
@@ -705,7 +713,7 @@ export default function FindAreas(p: {
             ))}
           </select>
         </label>
-        {phone && biomePicker}
+        {biomePicker}
         <select aria-label="Zone style" value={style} onChange={(e) => setStyle(e.target.value)}>
           <option value="">{biome ? "The biome's usual look" : "The layer's look"}</option>
           {zoneStyles.map((s) => (
@@ -746,22 +754,22 @@ export default function FindAreas(p: {
       <div
         className={`find-bar${open ? " is-open" : ""}`}
         role="group"
-        aria-label="Find areas"
+        aria-label="Magic wand"
         data-areas={areaCount}
         data-chosen={chosen.size}
         data-ready={ready || undefined}
       >
-        {(!phone || open) && options_}
+        {open && options_}
         <div className="find-main">
           {modeSwitch}
-          {!phone && biomePicker}
+          {!phone && mainOptions}
           <span className="find-status" role="status">
             {status}
           </span>
           {(findingAgain || busy || making) && chosen.size > 0 && (
             <span className="find-busy" aria-hidden="true" />
           )}
-          {phone && (
+          <Tip label="More: marks, points, layer, look and biome, Add to selected zone">
             <button
               type="button"
               className="find-more"
@@ -770,8 +778,9 @@ export default function FindAreas(p: {
               onClick={() => setOpen(!open)}
             >
               <SlidersHorizontal size={16} aria-hidden />
+              {!phone && <span>More</span>}
             </button>
-          )}
+          </Tip>
           {!phone && clearButton}
           {!phone && addToButton}
           <Tip

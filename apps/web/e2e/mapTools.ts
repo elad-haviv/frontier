@@ -7,9 +7,19 @@ import { expect, type Locator, type Page } from "@playwright/test";
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Map tools" });
 const lists = /^(Find & suggest|More tools)$/;
 
+/** Tools held in a drawing button's list (stage 71): the Magic wand is in Zone's. */
+const HELD: Record<string, string> = { "Magic wand": "Zone" };
+
 /** Picks a map tool (or Redo, or Select several) wherever it is: on the bar, or in its list. */
 export async function pickTool(page: Page, name: string): Promise<void> {
   await expect(bar(page)).toBeVisible();
+  const holder = HELD[name];
+  if (holder) {
+    // A right-click opens a held button's list, as holding it does.
+    await bar(page).getByRole("button", { name: holder, exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+    return;
+  }
   const direct = bar(page).getByRole("button", { name, exact: true });
   if (await direct.isVisible()) return direct.click();
   await bar(page).getByRole("button", { name: lists }).click();

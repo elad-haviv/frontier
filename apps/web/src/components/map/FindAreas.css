@@ -226,3 +226,10 @@
     bottom: auto;
   }
 }
+
+/* Desktop (stage 71): More opens the rest of the settings above the one row. */
+.find-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
