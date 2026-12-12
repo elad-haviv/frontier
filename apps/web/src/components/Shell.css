@@ -118,6 +118,16 @@
     transform: translateX(-100%);
   }
 }
+/* Pulled out by a finger, the drawer follows it from shut, and does not slide in on its own. */
+.drawer.by-finger {
+  animation: none;
+}
+.drawer.is-pulled {
+  transform: translateX(-100%);
+}
+.scrim.is-pulled {
+  opacity: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   .drawer {
     animation: none;
