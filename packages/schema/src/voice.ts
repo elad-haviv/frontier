@@ -251,6 +251,8 @@ export const VoiceSessionRequest = z.object({
   path: z.string().min(1),
   /** A short call to hear a voice: the character says one line in it, then it ends. */
   sample: z.object({ voice: z.string().min(1).max(200) }).optional(),
+  /** Stage 70: kept to canon (the default), or free to invent what the entries leave open. */
+  free: z.boolean().optional(),
 });
 
 /** The line a voice's sample says, in the character's own words where the profile has some. */
@@ -298,6 +300,8 @@ export const VoiceTurnRequest = z.object({
   /** The person spoke over the character, who stopped. */
   cut: z.boolean().default(false),
   at: z.string().datetime().optional(),
+  /** Stage 70: the call was free to improvise. */
+  free: z.boolean().optional(),
 });
 
 /** `POST /api/characters/voice/end`: how long the call lasted, for the cost log. */

@@ -215,9 +215,9 @@ export class CharacterVoice {
    * A call with a character: the model and voice, the instructions, and a token that can start
    * it once, for a short while. Refused when the character has no profile, or no key can do it.
    */
-  async session(path: string, sample?: string): Promise<VoiceSession> {
+  async session(path: string, sample?: string, free = false): Promise<VoiceSession> {
     const { info, provider } = await this.model();
-    const full = await this.d.characters.voiceBrief(path);
+    const full = await this.d.characters.voiceBrief(path, free);
     const { voices } = await this.voices(info.provider);
     const voice = sample
       ? (voices.find((v) => v.id === sample) ?? {

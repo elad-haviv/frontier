@@ -275,6 +275,48 @@ describe("talks belong to the person who had them", () => {
   });
 });
 
+describe("free to improvise (stage 70)", () => {
+  it("keeps to canon by default, improvises only when asked, and is remembered per conversation", async () => {
+    sent.length = 0;
+    const canon = await as(writer, "POST", `${base}/characters/say`, {
+      path: NIRANI,
+      message: "What did you do as a child?",
+    });
+    expect(canon.statusCode, canon.body).toBe(200);
+    expect(sent.at(-1)!.text).toContain("Stay in canon");
+    expect(sent.at(-1)!.text).not.toContain("You are free to improvise");
+    const talk = canon.json().talk;
+    expect(talk.free).toBe(false);
+    expect(talk.lines[1].free).toBeUndefined();
+
+    sent.length = 0;
+    const free = await as(writer, "POST", `${base}/characters/say`, {
+      path: NIRANI,
+      message: "Make something up.",
+      talk: talk.id,
+      free: true,
+    });
+    expect(free.statusCode, free.body).toBe(200);
+    expect(sent.at(-1)!.text).toContain("You are free to improvise");
+    const kept = free.json().talk;
+    expect(kept.free).toBe(true);
+    expect(kept.lines[3].free).toBe(true);
+    // The first answer keeps its mark: it was written in canon.
+    expect(kept.lines[1].free).toBeUndefined();
+
+    // Flipping the switch alone is remembered, and leaves the lines as they were.
+    const flipped = await as(writer, "PUT", `${base}/characters/talks/${talk.id}`, { free: false });
+    expect(flipped.statusCode, flipped.body).toBe(200);
+    expect(flipped.json().talk.free).toBe(false);
+    expect(flipped.json().talk.lines).toHaveLength(4);
+    // Someone else cannot flip it.
+    expect(
+      (await as(otherWriter, "PUT", `${base}/characters/talks/${talk.id}`, { free: false }))
+        .statusCode,
+    ).toBe(404);
+  });
+});
+
 describe("a reader never gets someone's unsaved text", () => {
   it("leaves it out of relations, and out of what a character is given to read", async () => {
     const writers = JSON.stringify((await as(writer, "GET", `${base}/relations`)).json());
