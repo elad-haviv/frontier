@@ -40,6 +40,7 @@ describe("AI settings", () => {
     expect(read.models).toEqual({
       extraction: "openrouter:test/model",
       conversation: null,
+      characters: null,
       art: null,
     });
     expect(AiSettings.parse(read)).toEqual(read);

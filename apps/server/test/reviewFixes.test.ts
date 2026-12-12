@@ -197,7 +197,12 @@ describe("AI choices and Keep going rules belong to each person", () => {
 
     // The other person sees the defaults, and their own changes do not touch the first person's.
     const theirs = await settings(other);
-    expect(theirs.ai.models).toEqual({ extraction: null, conversation: null, art: null });
+    expect(theirs.ai.models).toEqual({
+      extraction: null,
+      conversation: null,
+      characters: null,
+      art: null,
+    });
     expect(theirs.ai.artStyle).toContain("Pencil and ink");
     expect(theirs.ai.proposeOnPublish).toBe(false);
     expect(theirs.ai.modelPrices).toEqual({});
