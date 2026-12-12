@@ -358,6 +358,26 @@ const IDEAS_INSTRUCTIONS = [
   "No numbering, no quotes.",
 ].join("\n");
 
+/**
+ * What a model suggested, as things a person could say: markup some models wrap answers in
+ * (CDATA, tags), numbering and quotes are taken off, and what is left without words is dropped.
+ */
+export function cleanIdeas(ideas: readonly string[]): string[] {
+  return ideas
+    .flatMap((i) => i.split(/\n+/))
+    .map((i) =>
+      i
+        .replace(/<!\[CDATA\[|\]\]>/g, "")
+        .replace(/<\/?[a-z][^>]*>/gi, "")
+        .trim()
+        .replace(/^(?:[-*•]|\d+[.)])\s*/, "")
+        .replace(/^["“'‘]+|["”'’]+$/g, "")
+        .trim(),
+    )
+    .filter((i) => i.length <= 160 && (i.match(/\p{L}+/gu) ?? []).length >= 2)
+    .slice(0, 3);
+}
+
 export class CharacterTalk {
   constructor(private readonly d: CharacterDeps) {}
 
@@ -702,10 +722,7 @@ export class CharacterTalk {
       timeoutMs: 45_000,
       retryOnTimeout: false,
     });
-    return answer.ideas
-      .map((i) => i.trim().replace(/^["“]|["”]$/g, ""))
-      .filter((i) => i !== "" && i.length <= 160)
-      .slice(0, 3);
+    return cleanIdeas(answer.ideas);
   }
 
   /** The character's next lines, given what was said so far. */
