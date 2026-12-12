@@ -2349,7 +2349,8 @@ input.map-title {
   background: var(--paper);
   color: var(--ink);
   font-size: 0.88rem;
-  box-shadow: var(--shadow);
+  /* A close shadow: the map's frame clips a wide one into a grey box under the pill. */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 .map-notice-message {
   flex: 1;
@@ -2358,9 +2359,15 @@ input.map-title {
   flex: none;
   border-radius: 999px;
 }
-/* A passing word moves up over the balloon rather than under it. */
+/* The words that also sit at the map's foot stand above the balloon rather than under it: a
+   passing word anywhere, and on a phone the first-time hint and the drawing hint. */
 .map-frame:has(> .map-notice) > .map-said {
-  bottom: 4rem;
+  bottom: calc(var(--map-notice-room, 2.5rem) + 1.5rem);
+}
+@media (max-width: 47.99rem) {
+  .map-frame:has(> .map-notice) > :is(.map-first-hint, .map-hint.map-draw-hint) {
+    bottom: calc(var(--map-notice-room, 2.5rem) + 1.5rem);
+  }
 }
 .map-frame {
   position: relative;

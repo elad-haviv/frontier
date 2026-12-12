@@ -184,6 +184,9 @@ test("a notice floats at the foot of the map, clear of the tools, and × dismiss
   expect(box.y + box.height).toBeLessThanOrEqual(after.y + after.height);
   expect(box.y + box.height).toBeGreaterThan(after.y + after.height - 40);
   expect(Math.abs(box.x + box.width / 2 - (after.x + after.width / 2))).toBeLessThan(2);
+  // The first-time hint (at the foot on a phone, at the top on a desktop) stays clear of it.
+  const hint = (await page.locator(".map-first-hint").boundingBox())!;
+  expect(hint.y + hint.height <= box.y || hint.y >= box.y + box.height).toBe(true);
   // On a phone the tools at the foot of the screen stay clear.
   const tools = page.locator(".map-tools.is-phone");
   if (await tools.count()) {
