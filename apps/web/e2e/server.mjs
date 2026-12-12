@@ -485,9 +485,12 @@ const ai = createServer((req, res) => {
               : user.startsWith("A thin entry:")
                 ? // The question of the day, named for the thin entry.
                   { question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?` }
-                : user.startsWith("Entries:")
-                  ? lore(user)
-                  : { reply: "ok" };
+                : asked.messages[0].content.includes("made up against the entries")
+                  ? // Stage 70: nothing a character makes up goes against the lore here.
+                    { conflicts: [] }
+                  : user.startsWith("Entries:")
+                    ? lore(user)
+                    : { reply: "ok" };
     if (asked.stream) {
       void streamAnswer(req, res, JSON.stringify(answer), user);
       return;

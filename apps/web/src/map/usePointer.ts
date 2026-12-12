@@ -494,6 +494,11 @@ export function usePointer(p: {
   useEffect(() => endHover(), [p.viewRef.current, p.map, size]);
 
   function tap(x: number, y: number, kind: PointerKind) {
+    // Only two taps in a row on the same piece make a double tap: any tap between them, on a
+    // corner or elsewhere, starts again (else picking a corner, Esc, Esc and a quick tap on the
+    // zone went into its points instead of selecting it).
+    const last = lastTap.current;
+    lastTap.current = null;
     const v = viewNow();
     const now = p.mapRef.current;
     if (!v || !now) return;
@@ -613,7 +618,6 @@ export function usePointer(p: {
     // A second tap on the same path or zone goes into its points (stage 58); with its group
     // selected, the second tap goes inside the group first, as ever.
     if (editing && tool === "select" && p.enterPoints && piece && !pts && !p.group) {
-      const last = lastTap.current;
       const t = performance.now();
       const lined = now.features.some(
         (f) => f.id === piece && (f.kind === "path" || f.kind === "zone"),
@@ -625,7 +629,6 @@ export function usePointer(p: {
         t - last.time < DOUBLE_TAP.ms &&
         Math.hypot(last.at.x - x, last.at.y - y) < DOUBLE_TAP.px
       ) {
-        lastTap.current = null;
         p.enterPoints(piece);
         return;
       }
