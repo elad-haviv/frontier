@@ -2,6 +2,7 @@
 import type { Position } from "@frontier/geo";
 import type { ImageFrame } from "./frame.ts";
 import type { FoundPiece } from "./outline.ts";
+import type { Px } from "./contour.ts";
 import type { AreaOptions } from "./segment.ts";
 
 export type Request =
@@ -21,7 +22,13 @@ export type Request =
       targets: Position[][];
       /** Add to: the zone whose outline the areas are added to. */
       addTo: Position[] | null;
-    };
+    }
+  /**
+   * The magnetic lasso (stage 71): the line from `from` that sticks to the picture's edges, to the
+   * edge within `reach` of `to` (or to `to` itself, straight, with `straight`). In the working
+   * copy's pixels; the line has fewer points, none more than `eps` off.
+   */
+  | { type: "wire"; url: string; from: Px; to: Px; reach: number; straight: boolean; eps: number };
 
 export interface Opened {
   /** The working copy's size: the clicks are kept in its pixels. */
@@ -48,3 +55,9 @@ export interface Outlined {
 }
 
 export type Reply = { id: number } & ({ ok: true; value: unknown } | { ok: false; error: string });
+
+/** The magnetic lasso's line (stage 71): its points, first `from`, last where the pointer stuck. */
+export interface Wired {
+  points: Px[];
+  to: Px;
+}

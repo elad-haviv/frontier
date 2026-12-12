@@ -7,7 +7,15 @@ import { findInk, type Ink } from "./ink.ts";
 import { type LabPicture, toLab } from "./lab.ts";
 import { areaMask, withPolygon } from "./masks.ts";
 import { outlineMask } from "./outline.ts";
-import type { AreaRings, FoundAreas, Opened, Outlined, Reply, Request } from "./protocol.ts";
+import type { AreaRings, FoundAreas, Opened, Outlined, Reply, Request, Wired } from "./protocol.ts";
+import {
+  cheapestWay,
+  type EdgeGrid,
+  edgeGrid,
+  simplifyLine,
+  straightPx,
+  strongestNear,
+} from "../magnetic.ts";
 import type { FullPicture } from "./refine.ts";
 import { type AreaOptions, type Areas, findAreas } from "./segment.ts";
 import { goesRound, shiftNear } from "./frame.ts";
@@ -42,6 +50,8 @@ interface Looked {
   optionsKey: string;
   /** Find paths' engine for this picture, made when that tool first asks. */
   paths?: Engine;
+  /** The magnetic lasso's edges (stage 71), made when it first asks. */
+  edges?: EdgeGrid;
 }
 
 const pictures = new Map<string, Promise<Looked>>();
@@ -148,6 +158,14 @@ async function answer(req: Request): Promise<{ value: unknown; transfer?: Transf
     return { value };
   }
   const looked = await known(req.url);
+  if (req.type === "wire") {
+    looked.edges ??= edgeGrid(looked.pic);
+    const g = looked.edges;
+    const to = req.straight ? req.to : strongestNear(g, req.to, req.reach);
+    const line = req.straight ? straightPx(req.from, to) : cheapestWay(g, req.from, to);
+    const value: Wired = { points: simplifyLine(line, req.eps), to: line[line.length - 1] ?? to };
+    return { value };
+  }
   if (req.type === "areas") {
     const areas = areasFor(looked, req.options);
     const labels = areas.labels.slice();

@@ -4,7 +4,7 @@
  */
 import type { PathsRequest } from "../findPaths/protocol.ts";
 import type { HintsRequest } from "../terrainHints/protocol.ts";
-import type { AreaRings, FoundAreas, Opened, Outlined, Reply, Request } from "./protocol.ts";
+import type { AreaRings, FoundAreas, Opened, Outlined, Reply, Request, Wired } from "./protocol.ts";
 
 let worker: Worker | null = null;
 let next = 1;
@@ -43,3 +43,4 @@ export const openPicture = (req: Extract<Request, { type: "open" }>) => ask<Open
 export const findAreasIn = (req: Extract<Request, { type: "areas" }>) => ask<FoundAreas>(req);
 export const areaOutline = (req: Extract<Request, { type: "area" }>) => ask<AreaRings>(req);
 export const outlineAreas = (req: Extract<Request, { type: "outline" }>) => ask<Outlined>(req);
+export const wireTo = (req: Extract<Request, { type: "wire" }>) => ask<Wired>(req);

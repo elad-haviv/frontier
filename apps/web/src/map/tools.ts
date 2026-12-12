@@ -16,6 +16,7 @@ import { type MapTime, orbitAt, type Resolved, turnAbout, writeShape } from "./t
 import { joinNewPath } from "./joins.ts";
 import { newItemId } from "./viewUrl.ts";
 import { simplifyRing } from "./findAreas/simplify.ts";
+import { simplifyLine } from "./magnetic.ts";
 
 /**
  * `label` writes words on the map; `place` marks a spot or an area to place features with AI;
@@ -157,6 +158,30 @@ export function traceZone(
     out.push(at);
   }
   return out;
+}
+
+/**
+ * A freehand path (stage 71): the line traced on the screen, fewer points kept (Douglas–Peucker),
+ * then each put on the map. Null when the line is too short to be a path or leaves the map.
+ */
+export function traceLine(
+  view: View,
+  stroke: readonly [number, number][],
+  eps = TRACE_EPS,
+): Position[] | null {
+  let length = 0;
+  for (let i = 1; i < stroke.length; i++) {
+    length += Math.hypot(stroke[i]![0] - stroke[i - 1]![0], stroke[i]![1] - stroke[i - 1]![1]);
+  }
+  if (stroke.length < 2 || length < 12) return null;
+  const line = simplifyLine(stroke, eps);
+  const out: Position[] = [];
+  for (const [x, y] of line) {
+    const at = view.unproject(x, y);
+    if (!at) return null;
+    out.push(at);
+  }
+  return out.length >= 2 ? out : null;
 }
 
 /**

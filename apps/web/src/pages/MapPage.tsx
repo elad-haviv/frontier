@@ -61,7 +61,7 @@ import {
 } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Link, useNavigate } from "../nav.tsx";
-import { api, entryUrl, mapUrl } from "../api.ts";
+import { api, entryUrl, mapImageUrl, mapUrl } from "../api.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { OfflineCopy } from "../components/OfflineCopy.tsx";
 import { DiscoveryPins, OpenDiscovery } from "../components/map/DiscoveryPins.tsx";
@@ -92,7 +92,9 @@ import { HEIGHT_BLANK, heightItem, linkTerrain, paintedTerrain } from "../map/he
 import { SvgImport, type SvgImporting } from "../components/map/SvgImport.tsx";
 import { fitBox, importShapes, layerNameOf, seenThrough } from "../map/svgImport.ts";
 import { readSvgShapes } from "../map/svgShapes.ts";
-import { coversWhole, imageAt } from "../map/imageLayers.ts";
+import { coversWhole, drawnImages, imageAt } from "../map/imageLayers.ts";
+import { nextWay, useDrawBy } from "../map/drawBy.ts";
+import { DEFAULT_REACH, REACH_RANGE } from "../map/magneticTrace.ts";
 import { Legend } from "../components/map/Legend.tsx";
 import { BiomeKeyList, BiomeLegendCard, BiomeViewOptions } from "../components/map/BiomeLegend.tsx";
 import { NamesSection } from "../components/map/NamesSection.tsx";
@@ -453,8 +455,24 @@ export function MapPage() {
   useEffect(() => {
     if (phone && shapeEdit.inPoints) hideSheet();
   }, [phone, shapeEdit.inPoints, hideSheet]);
-  /** The Zone tool draws freehand: a drag traces the zone (stage 58). */
-  const [freehand, setFreehand] = useState(false);
+  /** How Path and Zone draw (stages 58, 71): Points, Freehand or Magnetic, each its own. */
+  const [drawBy, setDrawBy] = useDrawBy();
+  const way = tool === "path" || tool === "zone" ? drawBy[tool] : "points";
+  /** How far the magnetic lasso looks for an edge, in screen pixels (stage 71). */
+  const [reach, setReach] = useState(DEFAULT_REACH);
+  /** The pictures shown, topmost last: what the magnetic lasso reads (stage 71). */
+  const tracePictures = useMemo(
+    () =>
+      map
+        ? drawnImages(map, shownImages, hiddenNow)
+            .map((d) => d.image)
+            .filter((i) => i.paint === undefined && i.heat === undefined)
+            .map((image) => ({ image, url: mapImageUrl(image.path, 4096) }))
+        : [],
+    [map?.images, map?.layers, shownImages, hiddenNow],
+  );
+  const magneticReason = tracePictures.length > 0 ? null : "Needs an image on the map";
+  const finishDrawRef = useRef<() => void>(() => undefined);
   const pointsDraw = useMemo(
     () =>
       shapeEdit.pointsOf
@@ -609,7 +627,10 @@ export function MapPage() {
     enterPoints: (id) => shapeEdit.enterPoints([id]),
     // The frame's pivot is dragged through the map, so a tap on it still reaches the map.
     pivot: shapeEdit.canFrame() ? { at: () => shapeEdit.pivotAt(), set: shapeEdit.setPivot } : null,
-    freehand,
+    way,
+    tracePictures,
+    reach,
+    finishDraw: () => finishDrawRef.current(),
     pickTap: groups.pickTap,
     haloIds: groups.haloIds,
     find: tool === "paths" ? pathsRef : tool === "biomes" ? suggestRef : findRef,
@@ -916,8 +937,18 @@ export function MapPage() {
   const finish = () => {
     if (tool === "split") return finishSplit();
     if (!map || !canFinish(tool, sketch)) return false;
+    if (way === "magnetic" && tool === "zone") {
+      // A magnetic zone closes back to its first point along the edges too (stage 71).
+      const drawn = sketch;
+      void pointer.magnetic.between(drawn[drawn.length - 1]!, drawn[0]!).then((back) => {
+        const now = file.mapRef.current;
+        if (now) apply(finishSketch(now, "zone", [...drawn, ...back], activeLayer, curve));
+      });
+      return;
+    }
     apply(finishSketch(map, tool, sketch, activeLayer, curve, joinPaths));
   };
+  finishDrawRef.current = finish;
   /** Curved or straight: the next path or zone while drawing, else the selected one. */
   const toggleCurve = () => {
     if (tool === "path" || tool === "zone" || tool === "paths") return setCurveOn(!curve);
@@ -1082,6 +1113,22 @@ export function MapPage() {
     setPathNames(!pathNames);
     say(pathNames ? "Names of paths and zones hidden" : "Names of paths and zones shown");
   });
+  // Shift-P and Shift-Z: the tool, in its next way of drawing (stage 71).
+  const wayKey = (t: "path" | "zone") => () => {
+    if (!editing) return false;
+    const next = tool === t ? nextWay(drawBy[t]) : drawBy[t];
+    chooseTool(t);
+    setDrawBy(t, next);
+    if (next === "magnetic" && magneticReason) say(`Magnetic: ${magneticReason.toLowerCase()}`);
+  };
+  useShortcut("map.pathWay", wayKey("path"));
+  useShortcut("map.zoneWay", wayKey("zone"));
+  const reachBy = (d: number) => () => {
+    if (!editing || way !== "magnetic") return false;
+    setReach(Math.max(REACH_RANGE[0], Math.min(REACH_RANGE[1], reach + d)));
+  };
+  useShortcut("map.reachLess", reachBy(-2));
+  useShortcut("map.reachMore", reachBy(2));
   useShortcut("map.relief", () => {
     if (!map?.terrain && tool !== "paths") return false;
     setRelief(!relief);
@@ -1108,7 +1155,8 @@ export function MapPage() {
     },
     drawing,
     cancelDrawing: () => setSketch([]),
-    takeBack: () => setSketch(takeBackPoint(sketch)),
+    takeBack: () =>
+      setSketch(way === "magnetic" ? pointer.magnetic.takeBack(sketch) : takeBackPoint(sketch)),
     finish,
     toggleCurve,
     tool,
@@ -2179,8 +2227,12 @@ export function MapPage() {
           picking={groups.picking}
           pickMode={groups.pickMode}
           onPickMode={groups.setPickMode}
-          freehand={freehand}
-          onFreehand={setFreehand}
+          drawBy={drawBy}
+          onDrawBy={(t, w) => {
+            chooseTool(t);
+            setDrawBy(t, w);
+          }}
+          magneticReason={magneticReason}
           onSelectAll={() => groups.selectAll()}
           onPicking={(on) => {
             if (!on) return groups.clearPicks();
@@ -2754,8 +2806,11 @@ export function MapPage() {
             measured={measured}
             sphere={sphere}
             curve={curve}
-            freehand={freehand}
-            onFreehand={setFreehand}
+            way={way}
+            onWay={(w) => (tool === "path" || tool === "zone") && setDrawBy(tool, w)}
+            magneticReason={magneticReason}
+            reach={reach}
+            onReach={setReach}
             layer={
               tool === "zone" && biomeById(zoneBiome, custom)
                 ? "Biomes"

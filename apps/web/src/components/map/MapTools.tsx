@@ -6,6 +6,7 @@ import {
   Image,
   LayoutGrid,
   Leaf,
+  LassoSelect,
   Map as MapIcon,
   MapPin,
   MousePointer2,
@@ -28,6 +29,7 @@ import {
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import { shortcutText } from "../../keys.ts";
 import type { Tool } from "../../map/tools.ts";
+import type { DrawBy, DrawWay } from "../../map/drawBy.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { HoldMenu } from "../ui/HoldMenu.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
@@ -68,13 +70,6 @@ const MEASURE: ToolInfo = {
 /** The tools that read the picture or ask the AI: one button, and a list (stage 49). */
 const FIND: ToolInfo[] = [
   {
-    tool: "find",
-    label: "Find areas",
-    icon: WandSparkles,
-    shortcut: "map.find",
-    about: "Pick out land, sea or forest in the picture and make it a zone",
-  },
-  {
     tool: "paths",
     label: "Find paths",
     icon: Route,
@@ -97,6 +92,17 @@ const FIND: ToolInfo[] = [
   },
 ];
 const FIND_TOOLS = new Set<Tool>(FIND.map((t) => t.tool));
+/**
+ * The Magic wand (stage 71): the Find areas tool, moved from Find & suggest into the Zone
+ * button's list, since what it makes is a zone.
+ */
+const WAND: ToolInfo = {
+  tool: "find",
+  label: "Magic wand",
+  icon: WandSparkles,
+  shortcut: "map.find",
+  about: "Click an area of like colour in the picture to make it a zone",
+};
 
 /** Ways out for a tool that cannot be used now, shown under the list. */
 export interface ToolWaysOut {
@@ -134,8 +140,9 @@ export function MapTools({
   pickMode = "click",
   onPickMode,
   onSelectAll,
-  freehand = false,
-  onFreehand,
+  drawBy,
+  onDrawBy,
+  magneticReason = null,
 }: {
   tool: Tool;
   phone: boolean;
@@ -165,9 +172,14 @@ export function MapTools({
   pickMode?: PickMode;
   onPickMode?: (mode: PickMode) => void;
   onSelectAll?: () => void;
-  /** The Zone tool draws freehand (stage 58): held down, the Zone button offers it. */
-  freehand?: boolean;
-  onFreehand?: (on: boolean) => void;
+  /**
+   * How Path and Zone draw (stages 58, 71): held down, each button lists Points, Freehand and
+   * Magnetic; Zone's list also holds the Magic wand.
+   */
+  drawBy?: DrawBy;
+  onDrawBy?: (tool: "path" | "zone", way: DrawWay) => void;
+  /** Why the magnetic lasso cannot be used, or null when it can. */
+  magneticReason?: string | null;
 }) {
   const reasons: Partial<Record<Tool, string | null>> = {
     find: findReason,
@@ -188,21 +200,21 @@ export function MapTools({
       onClick={() => onTool(t.tool)}
     />
   );
-  /** The Zone button: held down, it lists Points and Freehand (stage 58). */
-  const zoneButton = (t: ToolInfo, showLabel: boolean) =>
-    onFreehand ? (
-      <ZoneButton
+  /** The Path and Zone buttons: held down, each lists its ways of drawing (stages 58, 71). */
+  const drawButton = (t: ToolInfo, showLabel: boolean) =>
+    drawBy && onDrawBy && (t.tool === "path" || t.tool === "zone") ? (
+      <DrawButton
         key={t.tool}
         info={t}
+        kind={t.tool}
         phone={phone}
         showLabel={showLabel}
-        pressed={tool === t.tool}
-        freehand={freehand}
-        onZone={() => onTool("zone")}
-        onFreehand={(on) => {
-          onTool("zone");
-          onFreehand(on);
-        }}
+        tool={tool}
+        way={drawBy[t.tool]}
+        magneticReason={magneticReason}
+        wandReason={findReason}
+        onTool={onTool}
+        onWay={(w) => onDrawBy(t.tool as "path" | "zone", w)}
       />
     ) : (
       toolButton(t, showLabel)
@@ -227,7 +239,7 @@ export function MapTools({
           </MenuItem>
         );
       })}
-      {(findReason || pathsReason) && waysOut.onAddPicture && (
+      {pathsReason && waysOut.onAddPicture && (
         <MenuItem icon={Image} onSelect={waysOut.onAddPicture}>
           Add a map picture in Layers
         </MenuItem>
@@ -255,7 +267,7 @@ export function MapTools({
     return (
       <div className="map-tools is-phone" role="toolbar" aria-label="Map tools">
         {DRAW.filter((t) => t.tool !== "label").map((t) =>
-          t.tool === "zone" ? zoneButton(t, true) : toolButton(t, true),
+          t.tool === "zone" || t.tool === "path" ? drawButton(t, true) : toolButton(t, true),
         )}
         <ToolList
           label="More tools"
@@ -319,8 +331,8 @@ export function MapTools({
             }}
             onSelectAll={onSelectAll}
           />
-        ) : t.tool === "zone" ? (
-          zoneButton(t, false)
+        ) : t.tool === "zone" || t.tool === "path" ? (
+          drawButton(t, false)
         ) : (
           toolButton(t, false)
         ),
@@ -522,62 +534,120 @@ function SelectButton({
   );
 }
 
+/** The ways of drawing a path or zone (stages 58, 71), each with its icon and line. */
+const WAYS: { way: DrawWay; label: string; icon: LucideIcon; path: string; zone: string }[] = [
+  {
+    way: "points",
+    label: "Points",
+    icon: Pentagon,
+    path: "Click each point; double-click to finish",
+    zone: "Click each corner; double-click to finish",
+  },
+  {
+    way: "freehand",
+    label: "Freehand",
+    icon: PencilLine,
+    path: "Hold and trace the line",
+    zone: "Hold and trace round the area",
+  },
+  {
+    way: "magnetic",
+    label: "Magnetic",
+    icon: LassoSelect,
+    path: "Move along an edge in the picture; the line sticks to it",
+    zone: "Move round an edge in the picture; the line sticks to it",
+  },
+];
+
 /**
- * The Zone button (stage 58): a click picks the tool; held down (or right-clicked, or ArrowDown)
- * it lists the ways a zone is drawn: corner by corner, or traced freehand.
+ * The Path or Zone button (stages 58, 71): a click picks the tool, drawing the way last chosen;
+ * held down (or right-clicked, or ArrowDown) it lists the ways: Points, Freehand and Magnetic,
+ * and for a zone the Magic wand. The button wears the icon of the way in use.
  */
-function ZoneButton({
+function DrawButton({
   info,
+  kind,
   phone,
   showLabel,
-  pressed,
-  freehand,
-  onZone,
-  onFreehand,
+  tool,
+  way,
+  magneticReason,
+  wandReason,
+  onTool,
+  onWay,
 }: {
   info: ToolInfo;
+  kind: "path" | "zone";
   phone: boolean;
   showLabel: boolean;
-  pressed: boolean;
-  freehand: boolean;
-  onZone: () => void;
-  onFreehand: (on: boolean) => void;
+  tool: Tool;
+  way: DrawWay;
+  magneticReason: string | null;
+  wandReason: string | null;
+  onTool: (tool: Tool) => void;
+  onWay: (way: DrawWay) => void;
 }) {
-  const ways: [boolean, string, string, LucideIcon][] = [
-    [false, "Points", "Click each corner; double-click to finish", Pentagon],
-    [true, "Freehand", "Hold and trace round the area", PencilLine],
-  ];
+  const wand = kind === "zone" && tool === "find";
+  const icon = wand
+    ? WandSparkles
+    : way === "points"
+      ? info.icon
+      : (WAYS.find((w) => w.way === way)?.icon ?? info.icon);
   return (
     <HoldMenu
-      onPress={onZone}
+      onPress={() => onTool(kind)}
       side={phone ? "top" : "right"}
       items={
         <>
           <MenuHeading>Draw by</MenuHeading>
-          {ways.map(([on, label, about, icon]) => (
+          {WAYS.map((w) => {
+            const why = w.way === "magnetic" ? magneticReason : null;
+            return (
+              <MenuItem
+                key={w.way}
+                icon={w.icon}
+                disabled={why !== null}
+                checked={tool === kind && w.way === way}
+                textValue={w.label}
+                onSelect={() => {
+                  onTool(kind);
+                  onWay(w.way);
+                }}
+              >
+                <span className="map-find-name">{w.label}</span>
+                <span className="map-find-about">{why ?? w[kind]}</span>
+              </MenuItem>
+            );
+          })}
+          {kind === "zone" && (
             <MenuItem
-              key={label}
-              icon={icon}
-              checked={on === freehand}
-              textValue={label}
-              onSelect={() => onFreehand(on)}
+              icon={WAND.icon}
+              disabled={wandReason !== null}
+              checked={wand}
+              textValue={WAND.label}
+              keys={shortcutText(WAND.shortcut)}
+              onSelect={() => onTool("find")}
             >
-              <span className="map-find-name">{label}</span>
-              <span className="map-find-about">{about}</span>
+              <span className="map-find-name">{WAND.label}</span>
+              <span className="map-find-about">{wandReason ?? WAND.about}</span>
             </MenuItem>
-          ))}
+          )}
         </>
       }
     >
       <IconButton
         label={info.label}
-        icon={freehand ? PencilLine : info.icon}
+        icon={icon}
         shortcut={info.shortcut}
         showLabel={showLabel}
-        note="Hold for Freehand"
+        note={
+          kind === "zone"
+            ? "Hold for Freehand, Magnetic or Magic wand"
+            : "Hold for Freehand or Magnetic"
+        }
         tipSide={phone ? "top" : "right"}
         className="has-more"
-        aria-pressed={pressed}
+        aria-pressed={tool === kind || wand}
       />
     </HoldMenu>
   );
