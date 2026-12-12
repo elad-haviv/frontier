@@ -69,6 +69,7 @@ describe("state files", () => {
         artStyles: null,
         usualArtStyle: null,
         proposeOnPublish: false,
+        voiceModel: null,
         keysRemoved: null,
         envKeysNoticed: false,
       },

@@ -120,6 +120,12 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /characters/say": "reader",
   "POST /characters/say/stream": "reader",
   "POST /characters/runs/:run/stop": "reader",
+  // Stage 66: talking out loud, with the person's own key; the call goes straight to the provider.
+  "POST /characters/voice/session": "reader",
+  "GET /characters/voices": "reader",
+  "POST /characters/voice/look-up": "reader",
+  "POST /characters/voice/turn": "reader",
+  "POST /characters/voice/end": "reader",
 
   // Keep going: a person's own pins and question, and what is read from the library
   "GET /keep-going/queue": "reader",
@@ -187,6 +193,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /characters/propose": "writer",
   "POST /characters/approve": "writer",
   "POST /characters/line": "writer",
+  // Stage 66: the character's voice is part of their profile.
+  "PUT /characters/voice": "writer",
   // Relations change an entry (stage 30), pictures make an image to keep in the library (stage 29):
   // both are writers'. The pictures list and the tries are the writer's own.
   // Stage 63: taking the old relations lists out of entries.

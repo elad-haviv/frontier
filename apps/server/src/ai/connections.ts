@@ -37,6 +37,11 @@ export class Connections {
     this.fetch = d.fetch ?? fetch;
   }
 
+  /** The fetch calls go through (a stand-in in tests). */
+  get http(): typeof fetch {
+    return this.fetch;
+  }
+
   /** Whether `id` is a provider Frontier can call. */
   known(id: string): id is AiProviderKind {
     return AiProviderKind.safeParse(id).success;

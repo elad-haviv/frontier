@@ -109,6 +109,7 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
       ai: {
         modelPrices: settings.ai.modelPrices,
         models: settings.ai.models,
+        voiceModel: settings.ai.voiceModel,
         artStyle: library.styles.find((x) => x.id === library.usual)!.text,
         artStyles: library.styles,
         usualArtStyle: library.usual,
@@ -168,6 +169,7 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
         ...(input.proposeOnPublish === undefined
           ? {}
           : { proposeOnPublish: input.proposeOnPublish }),
+        ...(input.voiceModel === undefined ? {} : { voiceModel: input.voiceModel }),
       },
     }));
     // The art styles are a library (stage 34): these two change its usual style.

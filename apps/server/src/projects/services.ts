@@ -54,6 +54,7 @@ import { PrivateNoteStore } from "../notes/store.js";
 import { ConsultStore } from "../consults/store.js";
 import { Discoverer } from "../ai/discover.js";
 import { CharacterTalk } from "../ai/characters.js";
+import { CharacterVoice } from "../ai/voice.js";
 import { WritingHelper } from "../ai/writing.js";
 import { EditReviewer } from "../ai/review.js";
 import { Backup } from "../backup/backup.js";
@@ -120,6 +121,8 @@ export interface Services {
   writing: WritingHelper;
   review: EditReviewer;
   characters: CharacterTalk;
+  /** Stage 66: talking out loud with characters (`ai/voice.ts`). */
+  voice: CharacterVoice;
   discoverer: Discoverer;
   conversations: Conversations;
   /** Each person's conversations with characters (stage 27, see `ai/talks.ts`). */
@@ -384,6 +387,7 @@ export async function buildServices(
     chronicles,
     mayRead: (path) => quarantine.aiMayRead(path) === null,
   });
+  const voice = new CharacterVoice({ connections: ai.connections, settings, characters });
   const maps = new MapStore({
     vaultDir,
     iconFolder: config.iconFolder,
@@ -630,6 +634,7 @@ export async function buildServices(
     writing,
     review,
     characters,
+    voice,
     discoverer,
     conversations,
     talks,
