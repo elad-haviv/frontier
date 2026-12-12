@@ -42,6 +42,15 @@ interface Call {
   body: { model: string; messages: { role: string; content: string }[]; prompt?: string };
 }
 
+/** Stage 70: a check of a character's made-up lines against the lore, which finds nothing here. */
+const loreCheck = (body: string): Response | null =>
+  body.includes("made up against the entries")
+    ? Response.json({
+        choices: [{ message: { content: JSON.stringify({ conflicts: [] }) } }],
+        usage: { prompt_tokens: 100, completion_tokens: 10, cost: 0.001 },
+      })
+    : null;
+
 /** Stands in for OpenRouter. Each answer is used once, the last one for every later call. */
 function provider(answers: object[]) {
   const calls: Call[] = [];
@@ -54,6 +63,8 @@ function provider(answers: object[]) {
         usage: { cost: 0.04 },
       });
     }
+    const checking = loreCheck(String(init?.body));
+    if (checking) return checking;
     calls.push({ body: JSON.parse(String(init?.body)) });
     const answer = answers[Math.min(calls.length - 1, answers.length - 1)]!;
     // A whole answer of the provider's own, such as one cut off at the token limit.
@@ -214,6 +225,8 @@ function streamingProvider(replies: StreamReply[] | ((n: number) => StreamReply)
   const calls: { model: string; stream?: boolean; reasoning?: unknown; user: string }[] = [];
   const fake: typeof fetch = async (input, init) => {
     if (String(input).endsWith("/models")) return Response.json({ data: [] });
+    const checking = loreCheck(String(init?.body));
+    if (checking) return checking;
     const body = JSON.parse(String(init?.body));
     calls.push({
       model: body.model,
