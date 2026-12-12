@@ -1,4 +1,15 @@
-import { ArrowLeft, Download, MessageSquare, Plus, Square, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Download,
+  MessageSquare,
+  Mic,
+  Phone,
+  Plus,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   Fragment,
   type FormEvent,
@@ -27,6 +38,9 @@ import { useCanWrite } from "../components/projectContext.ts";
 import { ActionButton } from "../components/ui/ActionButton.tsx";
 import { IconButton } from "../components/ui/IconButton.tsx";
 import { downloadTalk, momentText } from "../talkExport.ts";
+import { CallButton, callClock, roughCost, VoiceBar } from "../voice/VoiceBar.tsx";
+import { VoiceChoice } from "../voice/VoiceChoice.tsx";
+import { useVoiceCall } from "../voice/useVoiceCall.ts";
 
 const KINDS: [Trait["kind"], string][] = [
   ["voice", "How they speak"],
@@ -495,6 +509,9 @@ function turnsOf(lines: TalkLine[]): Turn[] {
   return turns;
 }
 
+/** Whether the conversation ends with something said aloud (stage 66). */
+const spokenLast = (lines: TalkLine[]) => lines.at(-1)?.voice === true;
+
 /** An answer on its way, or one that did not come. */
 interface Pending {
   text: string;
@@ -592,6 +609,20 @@ export function TalkPage() {
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
   const reading = useRef<AbortController | null>(null);
+  // Stage 66: talking out loud. Each exchange is saved into the open conversation as it ends.
+  const call = useVoiceCall({
+    path,
+    talk,
+    onSaved: (t) => {
+      setTalk(t);
+      void api.talks(path).then(
+        (r) => setTalks(r.talks),
+        () => undefined,
+      );
+    },
+  });
+  const calling = call.state.phase !== "off";
+  const liveWords = call.state.exchanges.map((x) => x.said.length + x.answer.length).join();
 
   useEffect(() => {
     let live = true;
@@ -642,9 +673,9 @@ export function TalkPage() {
   const writtenSoFar = pending?.written.join("").length ?? 0;
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [lines.length, pending?.state, writtenSoFar]);
+  }, [lines.length, pending?.state, writtenSoFar, liveWords, call.state.remembering]);
   const ideasAt = `${path}|${talk?.id ?? ""}|${lines.length}`;
-  const wantIdeas = Boolean(profile) && editing === null && !pending && !listing;
+  const wantIdeas = Boolean(profile) && editing === null && !pending && !listing && !calling;
   useEffect(() => {
     if (!wantIdeas) return;
     let live = true;
@@ -763,6 +794,7 @@ export function TalkPage() {
   }
 
   async function open(id: string) {
+    if (calling) call.end();
     setError(null);
     try {
       setTalk((await api.talk(id)).talk);
@@ -777,6 +809,7 @@ export function TalkPage() {
 
   /** Leaves the open conversation for a new one; an answer on its way is still saved. */
   const newTalk = () => {
+    if (calling) call.end();
     reading.current?.abort();
     setPending(null);
     setTalk(null);
@@ -930,7 +963,7 @@ export function TalkPage() {
               />
             ) : (
               <>
-                {lines.length === 0 && !pending && (
+                {lines.length === 0 && !pending && !calling && (
                   <div className="talk-hello">
                     <Avatar name={name} src={avatar} size="lg" />
                     <h2>{name} is listening</h2>
@@ -948,6 +981,15 @@ export function TalkPage() {
                     const beforeAt =
                       before?.who === "author" ? before.line.at : before?.lines[0]!.line.at;
                     const newDay = at && (!beforeAt || dayOf(beforeAt) !== dayOf(at));
+                    // Stage 66: a voice call begins where spoken lines follow typed ones.
+                    const spoken = (t: Turn | undefined) =>
+                      t
+                        ? (t.who === "author" ? t.line.voice : t.lines[0]!.line.voice) === true
+                        : false;
+                    const callBegins = spoken(turn) && !spoken(before);
+                    const mark = spoken(turn) ? (
+                      <Mic size={11} className="voice-mark" aria-label="Said aloud" />
+                    ) : null;
                     return (
                       <Fragment key={turn.at}>
                         {newDay && (
@@ -955,10 +997,21 @@ export function TalkPage() {
                             {dayName(at)}
                           </li>
                         )}
+                        {callBegins && (
+                          <li className="talk-call-divider">
+                            <Phone size={12} aria-hidden="true" /> Voice call
+                            {clock(at) ? ` · ${clock(at)}` : ""}
+                          </li>
+                        )}
                         {turn.who === "author" ? (
                           <li className="talk-turn talk-me">
                             <p className="talk-author">{turn.line.text}</p>
-                            {clock(at) && <span className="talk-stamp">{clock(at)}</span>}
+                            {clock(at) && (
+                              <span className="talk-stamp">
+                                {mark}
+                                {clock(at)}
+                              </span>
+                            )}
                           </li>
                         ) : (
                           <li className="talk-turn talk-them">
@@ -966,7 +1019,12 @@ export function TalkPage() {
                             <div>
                               <p className="talk-who">
                                 {name}
-                                {clock(at) && <span className="talk-stamp">{clock(at)}</span>}
+                                {clock(at) && (
+                                  <span className="talk-stamp">
+                                    {mark}
+                                    {clock(at)}
+                                  </span>
+                                )}
                               </p>
                               <div className="talk-card">
                                 {turn.lines.map(({ i, line: l }) => (
@@ -984,7 +1042,14 @@ export function TalkPage() {
                                   >
                                     <p className="talk-said">
                                       {l.text}{" "}
-                                      {l.improvised ? (
+                                      {l.unchecked ? (
+                                        <span
+                                          className="talk-chip is-unchecked"
+                                          title="No text model could check this against the entries."
+                                        >
+                                          Not checked
+                                        </span>
+                                      ) : l.improvised ? (
                                         <span
                                           className="talk-chip is-improvised"
                                           title="Nothing in the entries says this."
@@ -1006,6 +1071,14 @@ export function TalkPage() {
                                             {titleOf(src)}
                                           </Link>
                                         ))
+                                      )}
+                                      {l.cut && (
+                                        <span
+                                          className="talk-chip is-cut"
+                                          title="You spoke over this, and it stopped."
+                                        >
+                                          cut off
+                                        </span>
                                       )}
                                       {l.kept && (
                                         <span className="talk-chip is-kept">
@@ -1034,6 +1107,84 @@ export function TalkPage() {
                       </Fragment>
                     );
                   })}
+                  {calling && !spokenLast(lines) && call.state.phase !== "failed" && (
+                    <li className="talk-call-divider">
+                      <Phone size={12} aria-hidden="true" /> Voice call
+                    </li>
+                  )}
+                  {call.state.exchanges.map((x, k, all) => {
+                    const isLive = x.state === "live" && k === all.length - 1;
+                    return (
+                      <Fragment key={x.key}>
+                        {x.said !== "" && (
+                          <li className="talk-turn talk-me">
+                            <p
+                              className={`talk-author${isLive && call.state.who === "you" ? " is-hearing" : ""}`}
+                            >
+                              {x.said}
+                            </p>
+                            <span className="talk-stamp">
+                              <Mic size={11} className="voice-mark" aria-hidden="true" />
+                              {isLive && call.state.who === "you" ? "Hearing you…" : clock(x.at)}
+                            </span>
+                          </li>
+                        )}
+                        {x.answer !== "" ? (
+                          <li className="talk-turn talk-them">
+                            <Avatar name={name} src={avatar} size="sm" />
+                            <div>
+                              <p className="talk-who">
+                                {name}
+                                <span className="talk-stamp">
+                                  <Mic size={11} className="voice-mark" aria-hidden="true" />
+                                  {clock(x.at)}
+                                </span>
+                              </p>
+                              <div className="talk-card">
+                                <p className="talk-said">
+                                  {x.answer}
+                                  {isLive && <span className="talk-caret" />}
+                                </p>
+                                {x.state === "checking" && (
+                                  <p className="talk-wait">Checking against the entries…</p>
+                                )}
+                                {x.state === "unsaved" && (
+                                  <p className="talk-wait">
+                                    Not saved: the server could not be reached.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </li>
+                        ) : (
+                          isLive &&
+                          call.state.remembering && (
+                            <li className="talk-turn talk-them">
+                              <Avatar name={name} src={avatar} size="sm" />
+                              <div>
+                                <p className="talk-who">{name}</p>
+                                <p className="talk-remembering">
+                                  <BookOpen size={14} aria-hidden="true" /> {name} is remembering…{" "}
+                                  <span className="muted">
+                                    looking up “{call.state.remembering}”
+                                  </span>
+                                </p>
+                              </div>
+                            </li>
+                          )
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                  {!calling && call.state.ended && spokenLast(lines) && (
+                    <li className="talk-call-divider">
+                      <Phone size={12} aria-hidden="true" /> Voice call ended ·{" "}
+                      {call.state.ended.seconds < 60
+                        ? callClock(call.state.ended.seconds)
+                        : `${Math.round(call.state.ended.seconds / 60)} min`}{" "}
+                      · {roughCost(call.state.ended.usd)}
+                    </li>
+                  )}
                   {pending && (
                     <li className="talk-turn talk-me">
                       <p className={`talk-author${busy ? "" : " is-unanswered"}`}>{pending.text}</p>
@@ -1076,93 +1227,111 @@ export function TalkPage() {
                   )}
                   <li ref={end} aria-hidden="true" />
                 </ol>
-                <form className="talk-composer" onSubmit={send}>
-                  {!pending && message === "" && (suggested.length > 0 || lines.length === 0) && (
-                    <p className="talk-starters">
-                      <span className="talk-starters-label">
-                        {lines.length === 0 ? "Try asking" : "You could say"}
-                      </span>
-                      {suggested.length > 0 ? (
-                        suggested.map((i) => (
-                          <button key={i} type="button" onClick={() => ask(i)}>
-                            {i}
-                          </button>
-                        ))
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => ask("What do you want most, right now?")}
-                          >
-                            What do you want most, right now?
-                          </button>
-                          {unknown.slice(0, 2).map((t) => (
-                            <button
-                              key={t.text}
-                              type="button"
-                              onClick={() => ask(`Tell me about this: ${t.text}`)}
-                            >
-                              Ask: {t.text}
-                            </button>
-                          ))}
-                        </>
-                      )}
-                    </p>
-                  )}
-                  <div className="talk-composer-row">
-                    <GrowingText
-                      aria-label={`Say something to ${name}`}
-                      placeholder={`Say something to ${name}…`}
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape" && busy) {
-                          e.preventDefault();
-                          stop();
-                        } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          send();
-                        }
-                      }}
-                      box={box}
-                    />
-                    {busy ? (
-                      <button
-                        type="button"
-                        className="talk-send is-stop"
-                        disabled={!pending?.run || pending.state === "stopping"}
-                        onClick={stop}
-                      >
-                        <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
-                      </button>
-                    ) : (
-                      <ActionButton
-                        type="submit"
-                        className={`talk-send${message.trim() ? "" : " is-idle"}`}
-                        aria-disabled={!message.trim() || undefined}
-                      >
-                        Say it
-                      </ActionButton>
-                    )}
+                {calling ? (
+                  <div className="talk-composer">
+                    <VoiceBar name={name} avatar={avatar} call={call} />
                   </div>
-                  {error && (
-                    <p className="error" role="alert">
-                      {error}
-                    </p>
-                  )}
-                  <p className="muted talk-hint">
-                    <span className="talk-keys">
-                      <kbd>Enter</kbd> to say it · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-                      {busy && (
-                        <>
-                          {" "}
-                          · <kbd>Esc</kbd> to stop
-                        </>
+                ) : (
+                  <form className="talk-composer" onSubmit={send}>
+                    {!pending && message === "" && (suggested.length > 0 || lines.length === 0) && (
+                      <p className="talk-starters">
+                        <span className="talk-starters-label">
+                          {lines.length === 0 ? "Try asking" : "You could say"}
+                        </span>
+                        {suggested.length > 0 ? (
+                          suggested.map((i) => (
+                            <button key={i} type="button" onClick={() => ask(i)}>
+                              {i}
+                            </button>
+                          ))
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => ask("What do you want most, right now?")}
+                            >
+                              What do you want most, right now?
+                            </button>
+                            {unknown.slice(0, 2).map((t) => (
+                              <button
+                                key={t.text}
+                                type="button"
+                                onClick={() => ask(`Tell me about this: ${t.text}`)}
+                              >
+                                Ask: {t.text}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </p>
+                    )}
+                    <div className="talk-composer-row">
+                      <GrowingText
+                        aria-label={`Say something to ${name}`}
+                        placeholder={`Say something to ${name}…`}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape" && busy) {
+                            e.preventDefault();
+                            stop();
+                          } else if (
+                            e.key === "Enter" &&
+                            !e.shiftKey &&
+                            !e.nativeEvent.isComposing
+                          ) {
+                            e.preventDefault();
+                            send();
+                          }
+                        }}
+                        box={box}
+                      />
+                      <CallButton
+                        name={name}
+                        onCall={() => void call.start()}
+                        {...(busy
+                          ? { disabled: `Wait for ${name} to answer, then talk out loud` }
+                          : {})}
+                      />
+                      {busy ? (
+                        <button
+                          type="button"
+                          className="talk-send is-stop"
+                          disabled={!pending?.run || pending.state === "stopping"}
+                          onClick={stop}
+                        >
+                          <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
+                        </button>
+                      ) : (
+                        <ActionButton
+                          type="submit"
+                          className={`talk-send${message.trim() ? "" : " is-idle"}`}
+                          aria-disabled={!message.trim() || undefined}
+                        >
+                          Say it
+                        </ActionButton>
                       )}
-                    </span>
-                    <span>Saved as you talk</span>
-                  </p>
-                </form>
+                    </div>
+                    {error && (
+                      <p className="error" role="alert">
+                        {error}
+                      </p>
+                    )}
+                    <p className="muted talk-hint">
+                      <span className="talk-keys">
+                        <kbd>Enter</kbd> to say it · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new
+                        line
+                        {busy && (
+                          <>
+                            {" "}
+                            · <kbd>Esc</kbd> to stop
+                          </>
+                        )}
+                      </span>
+                      <span>Saved as you talk</span>
+                    </p>
+                  </form>
+                )}
               </>
             )}
           </div>
@@ -1199,6 +1368,16 @@ export function TalkPage() {
               Speaks from
               <strong>{momentText(profile.moment)}</strong>
             </p>
+            <VoiceChoice
+              path={path}
+              name={name}
+              profile={profile}
+              canWrite={canWrite}
+              onChosen={(p) => {
+                setProfile(p);
+                refresh();
+              }}
+            />
             {KINDS.map(([kind, label]) => {
               const mine = profile.traits.filter((t) => t.kind === kind);
               if (mine.length === 0 && (kind === "believes" || kind === "unknown")) return null;

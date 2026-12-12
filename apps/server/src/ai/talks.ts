@@ -24,6 +24,8 @@ export const TalkLine = z.discriminatedUnion("who", [
     text: z.string(),
     /** When it was said (stage 65); absent from lines said before. */
     at: z.string().optional(),
+    /** Stage 66: said out loud in a voice call (or typed during one). */
+    voice: z.boolean().optional(),
   }),
   z.object({
     who: z.literal("character"),
@@ -34,6 +36,12 @@ export const TalkLine = z.discriminatedUnion("who", [
     at: z.string().optional(),
     /** Set once the author added the line to the character's entry. */
     kept: z.boolean().default(false),
+    /** Stage 66: said out loud in a voice call. */
+    voice: z.boolean().optional(),
+    /** Stage 66: the author spoke over it and the character stopped. */
+    cut: z.boolean().optional(),
+    /** Stage 66: a spoken line that could not be checked against the entries. */
+    unchecked: z.boolean().optional(),
   }),
 ]);
 export type TalkLine = z.infer<typeof TalkLine>;

@@ -101,6 +101,11 @@ describe("the role table", () => {
         "POST /characters/ideas",
         "POST /characters/say/stream",
         "POST /characters/runs/:run/stop",
+        // Stage 66: talking out loud, with their own key; each exchange is saved to their own talk.
+        "POST /characters/voice/end",
+        "POST /characters/voice/look-up",
+        "POST /characters/voice/session",
+        "POST /characters/voice/turn",
         "POST /export/docx",
         "POST /export/json",
         "POST /export/markdown",

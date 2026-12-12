@@ -45,6 +45,7 @@ const TALK = {
 async function open(role: "owner" | "writer" | "reader", profile: unknown) {
   const calls = stubServer((url) => {
     if (url.includes("/characters/profile")) return answer({ profile });
+    if (url.endsWith("/settings")) return answer({ ai: { voiceModel: null } });
     if (url.includes("/characters/ideas")) return answer({ ideas: ["Who taught you to count?"] });
     if (url.includes("/characters/talks/")) return answer({ talk: TALK });
     if (url.includes("/characters/talks")) {

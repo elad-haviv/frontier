@@ -197,6 +197,33 @@ export class AiProvider {
     this.warnLog?.warn({ task, model, entry: entry ?? null, error }, "AI call failed");
   }
 
+  /**
+   * Stage 66: writes a live voice call to the cost log. The browser talks to the provider itself,
+   * so the cost is estimated from the call's length and the model's price a minute.
+   */
+  async logVoiceCall(call: {
+    model: string;
+    provider: string;
+    usd: number;
+    seconds: number;
+    entry: string;
+  }): Promise<void> {
+    const person = requestPerson();
+    await this.d.log.append({
+      at: this.now().toISOString(),
+      task: "voice",
+      model: call.model,
+      provider: call.provider,
+      ...(person ? { person } : {}),
+      promptTokens: 0,
+      completionTokens: 0,
+      costUsd: Math.round(call.usd * 1e6) / 1e6,
+      costKind: "estimated",
+      entry: call.entry,
+      ok: true,
+    });
+  }
+
   /** Lets the catalogue, made after the provider, lend its prices. */
   useCatalog(catalog: ModelCatalogue): void {
     this.catalog = catalog;

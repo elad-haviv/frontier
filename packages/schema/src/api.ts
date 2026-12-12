@@ -932,6 +932,8 @@ export const SettingsResponse = z.object({
       characters: z.string().nullable().optional(),
       art: z.string().nullable(),
     }),
+    /** Stage 66: the live voice model for talking out loud with characters. */
+    voiceModel: z.string().nullable(),
     /** What the usual art style says; devices on an earlier build read only this. */
     artStyle: z.string(),
     /** Stage 34: the person's art styles, and the id of the usual one. */
@@ -964,6 +966,8 @@ export const AiSettingsRequest = z.object({
       art: z.string().min(1).nullable().optional(),
     })
     .optional(),
+  /** Stage 66: the live voice model; null goes back to Frontier's suggestion. */
+  voiceModel: z.string().min(1).max(200).nullable().optional(),
   /** Changes what the usual art style says. */
   artStyle: z.string().trim().min(1).max(600).optional(),
   /** Makes another style of the library the usual one. */

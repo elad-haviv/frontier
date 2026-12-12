@@ -10,6 +10,7 @@ import { AI_KEYS_HEADER } from "@frontier/schema";
 import { readKeysHeader } from "./ai/keyring.js";
 import { FolderTarget, S3Target } from "./backup/targets.js";
 import type { Config } from "./config.js";
+import { DEFAULT_BASE_URL } from "./ai/providers/index.js";
 import { ApiError, settingsLink } from "./errors.js";
 import { GitError } from "./git/gateway.js";
 import type { FetchLimits, Resolve } from "./images/fromUrl.js";
@@ -22,6 +23,7 @@ import { ProjectRegistry } from "./projects/registry.js";
 import { buildServices, type Services } from "./projects/services.js";
 import { authRoutes } from "./routes/auth.js";
 import { characterRoutes } from "./routes/characters.js";
+import { voiceRoutes } from "./routes/voice.js";
 import { chronicleRoutes } from "./routes/chronicles.js";
 import { commentRoutes } from "./routes/comments.js";
 import { noteRoutes } from "./routes/notes.js";
@@ -398,12 +400,18 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   const build = readBuild(options.webDir);
   app.log.info({ build: build.build }, "Serving build");
 
+  // Stage 66: a voice call goes from the browser straight to the provider (WebRTC's offer to
+  // OpenAI, a WebSocket to Google and xAI), so their addresses may be reached; nothing else may.
+  const voiceHosts = (["google", "openai", "xai"] as const)
+    .map((kind) => new URL(config.providerUrls[kind] ?? DEFAULT_BASE_URL[kind]))
+    .flatMap((u) => [u.origin, `${u.protocol === "http:" ? "ws:" : "wss:"}//${u.host}`])
+    .join(" ");
   app.addHook("onSend", async (request, reply) => {
     reply.header(
       "content-security-policy",
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-        "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; " +
-        "base-uri 'self'; form-action 'self'",
+        `media-src 'self' blob:; connect-src 'self' ${voiceHosts}; worker-src 'self'; manifest-src 'self'; ` +
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     if (isApiRequest(request)) reply.header("frontier-build", build.build);
     reply.header("x-content-type-options", "nosniff");
@@ -502,6 +510,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   commentRoutes(forProject, s);
   noteRoutes(forProject, s);
   characterRoutes(forProject, s);
+  voiceRoutes(forProject, s);
   discoverRoutes(forProject, s);
   exportRoutes(forProject, s);
   importRoutes(forProject, s);

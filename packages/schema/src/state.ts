@@ -239,6 +239,11 @@ export const AiSettings = z.object({
       art: ModelChoice,
     })
     .default({}),
+  /**
+   * Stage 66: the live voice model for talking out loud with characters ("google:gemini-4-live").
+   * Null until chosen; Frontier then suggests one from a provider this device has a key for.
+   */
+  voiceModel: ModelChoice,
   /** Prices the author entered for models whose provider does not publish them, by model id. */
   modelPrices: z.record(z.string(), ModelPrice).default({}),
   /**
@@ -322,6 +327,7 @@ export const PersonSettings = z.object({
     artStyles: true,
     usualArtStyle: true,
     proposeOnPublish: true,
+    voiceModel: true,
   }).default({}),
   keepGoing: KeepGoingSettings.default({}),
 });

@@ -5,7 +5,13 @@
  * this device has a key for.
  */
 import type { AiProviderKind, AiTaskName, CatalogModel, ModelsResponse } from "@frontier/schema";
-import { splitModelId } from "@frontier/schema";
+import {
+  splitModelId,
+  VOICE_MODELS,
+  VoiceProvider,
+  voiceModel,
+  voiceModelFor,
+} from "@frontier/schema";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "../../nav.tsx";
 import { api } from "../../api.ts";
@@ -290,6 +296,131 @@ function TaskRow({
   );
 }
 
+const VOICE_PROVIDERS: Record<VoiceProvider, string> = {
+  google: "Google",
+  openai: "OpenAI",
+  xai: "xAI",
+};
+const perMinute = (usd: number) => `about ${Math.round(usd * 100)}¢ a minute`;
+
+/**
+ * Stage 66: the live voice model for talking out loud with characters. Only Google, OpenAI and xAI
+ * have one, so it is a short list of its own, not the model picker; with no choice, Frontier uses
+ * the suggestion for a provider this device has a key for.
+ */
+function VoiceRow() {
+  const { settings, reload } = useSettingsData();
+  const { keys } = useDeviceKeys();
+  const saving = useAutoSave();
+  const [open, setOpen] = useState(false);
+  if (!settings) return null;
+  const chosen = voiceModel(settings.ai.voiceModel);
+  const inUse = voiceModelFor(settings.ai.voiceModel, (k) => Boolean(keys[k]));
+  const anyVoiceKey = VoiceProvider.options.some((k) => keys[k]);
+
+  async function choose(id: string | null) {
+    setOpen(false);
+    if (await saving.run(() => api.saveAi({ voiceModel: id }))) await reload();
+  }
+
+  return (
+    <li className="task-row" id="task-voice">
+      <div className="task-label">
+        <strong>Voice conversations</strong>
+        <small>Talking out loud with a character. Needs a live voice model.</small>
+      </div>
+      <div className="task-choice">
+        {inUse ? (
+          <button
+            type="button"
+            className="model-chip-button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            aria-label={`Model for voice conversations: ${inUse.name}. Change`}
+          >
+            <span className="model-chip">
+              <ProviderMark kind={inUse.provider} size="sm" />
+              <span className="model-chip-name">{inUse.name}</span>
+              <span className="muted small">{VOICE_PROVIDERS[inUse.provider]}</span>
+              <span className="model-chip-right">
+                {chosen
+                  ? perMinute(inUse.usdPerMinute)
+                  : `Suggested · ${perMinute(inUse.usdPerMinute)}`}
+              </span>
+            </span>
+          </button>
+        ) : (
+          <p className="muted">
+            Needs a Google, OpenAI or xAI key. OpenRouter can&apos;t do live voice.{" "}
+            <Link to="/settings/device/ai-keys">Add a key</Link>
+          </p>
+        )}
+        {chosen && !keys[chosen.provider] && (
+          <p className="field-warn">
+            There is no key on this device for {VOICE_PROVIDERS[chosen.provider]}, so calls use{" "}
+            {inUse ? inUse.name : "nothing"} here.{" "}
+            <Link to="/settings/device/ai-keys">Add one</Link> or choose another model.
+          </p>
+        )}
+        {saving.error && <p className="field-error">{saving.error}</p>}
+        <p className="task-actions">
+          <Saved at={saving.savedAt} />
+          {anyVoiceKey && (
+            <button type="button" className="plain" onClick={() => setOpen(!open)}>
+              {open ? "Close" : "Change"}
+            </button>
+          )}
+          {chosen && (
+            <button type="button" className="plain" onClick={() => void choose(null)}>
+              Use the suggestion
+            </button>
+          )}
+        </p>
+        {open && (
+          <ul className="voice-models" role="listbox" aria-label="Voice model">
+            {VoiceProvider.options.map((kind) => (
+              <li key={kind} role="presentation">
+                <p className="voice-models-group">{VOICE_PROVIDERS[kind]}</p>
+                <ul role="presentation">
+                  {VOICE_MODELS.filter((m) => m.provider === kind).map((m) => (
+                    <li key={m.id} role="presentation">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={inUse?.id === m.id}
+                        disabled={!keys[kind]}
+                        onClick={() => void choose(m.id)}
+                      >
+                        <span>
+                          {m.name}
+                          <small>{m.note}</small>
+                        </span>
+                        <em>
+                          {keys[kind]
+                            ? perMinute(m.usdPerMinute)
+                            : `add a ${VOICE_PROVIDERS[kind]} key`}
+                        </em>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+            <li role="presentation">
+              <p className="voice-models-group">OpenRouter</p>
+              <p className="muted small voice-models-none">No live voice models</p>
+            </li>
+          </ul>
+        )}
+        <p className="muted small">
+          Costs are estimates from each provider&apos;s published prices. Your voice goes straight
+          from this browser to the provider, never through Frontier.
+        </p>
+      </div>
+    </li>
+  );
+}
+
 export function Models() {
   const { settings } = useSettingsData();
   const { pathname } = useLocation();
@@ -352,6 +483,7 @@ export function Models() {
             onClose={() => navigate("/settings/you/ai-models", { replace: true })}
           />
         ))}
+        <VoiceRow />
       </ul>
     </section>
   );

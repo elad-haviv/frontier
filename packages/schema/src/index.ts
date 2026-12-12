@@ -25,3 +25,4 @@ export * from "./entryTypes.js";
 export * from "./typeTable.js";
 export * from "./notes.js";
 export * from "./aiApps.js";
+export * from "./voice.js";
