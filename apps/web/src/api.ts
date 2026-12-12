@@ -1255,10 +1255,12 @@ function projectCalls(slugOf: () => string) {
       signal?: AbortSignal,
       /** Stage 68: say it in place of the author's line `from`; with `again`, ask it again. */
       redo?: { from: number; again?: boolean },
+      /** Stage 70: kept to canon (the default), or free to improvise beyond the entries. */
+      free = false,
     ) =>
       streamed<{ talk: CharacterTalk; lines: CharacterLine[] }>(
         "/characters/say/stream",
-        { path, message, talk, ...redo },
+        { path, message, talk, ...redo, free },
         (type, data) => onEvent({ ...(data as object), type } as SayEvent),
         signal,
       ),
@@ -1266,9 +1268,16 @@ function projectCalls(slugOf: () => string) {
     /** Stage 68: a conversation's lines as left: a reply deleted, a version shown, a change undone. */
     saveTalkLines: (id: string, lines: TalkLine[]) =>
       send<{ talk: CharacterTalk }>("PUT", `/characters/talks/${id}`, { lines }),
+    /** Stage 70: remembers whether a conversation is free to improvise or kept to canon. */
+    saveTalkFree: (id: string, free: boolean) =>
+      send<{ talk: CharacterTalk }>("PUT", `/characters/talks/${id}`, { free }),
     /** Stage 66: starts a voice call with the character: a token for the provider, and more. */
-    voiceSession: (path: string, sample?: { voice: string }) =>
-      post<VoiceSession>("/characters/voice/session", { path, ...(sample ? { sample } : {}) }),
+    voiceSession: (path: string, sample?: { voice: string }, free = false) =>
+      post<VoiceSession>("/characters/voice/session", {
+        path,
+        free,
+        ...(sample ? { sample } : {}),
+      }),
     voices: (provider: VoiceProvider) =>
       call<VoicesResponse>(`/characters/voices?provider=${provider}`),
     voiceLookUp: (path: string, topic: string) =>
@@ -1281,6 +1290,7 @@ function projectCalls(slugOf: () => string) {
       answer: string,
       cut: boolean,
       at: string,
+      free = false,
     ) =>
       post<{ talk: CharacterTalk; lines: CharacterLine[] }>("/characters/voice/turn", {
         path,
@@ -1289,6 +1299,7 @@ function projectCalls(slugOf: () => string) {
         answer,
         cut,
         at,
+        free,
       }),
     voiceEnd: (path: string, call: string, model: string, seconds: number) =>
       post<{ ok: true; usd: number }>("/characters/voice/end", { path, call, model, seconds }),
@@ -1730,6 +1741,8 @@ export interface CharacterLine {
   improvised: boolean;
   /** Stage 66: a spoken line that could not be checked against the entries. */
   unchecked?: boolean;
+  /** Stage 70: said while free to improvise, so without sources it was invented. */
+  free?: boolean;
 }
 export type TalkLine =
   | {
@@ -1762,6 +1775,8 @@ export interface CharacterTalk {
   updatedAt: string;
   moment: { words: string; year: number | null };
   lines: TalkLine[];
+  /** Stage 70: free to improvise beyond the entries; absent means kept to canon. */
+  free?: boolean;
 }
 export interface TalkSummary {
   id: string;
