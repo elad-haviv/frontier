@@ -24,8 +24,8 @@ const WithPath = <T extends z.ZodRawShape>(schema: z.ZodObject<T>) =>
 
 export function voiceRoutes(app: RouteApp, s: Services): void {
   app.post("/api/characters/voice/session", async (request) => {
-    const { path } = WithPath(VoiceSessionRequest).parse(request.body);
-    return s.voice.session(path);
+    const { path, sample } = WithPath(VoiceSessionRequest).parse(request.body);
+    return s.voice.session(path, sample?.voice);
   });
 
   app.get("/api/characters/voices", async (request) => {

@@ -155,6 +155,77 @@ export const BUILT_IN_VOICES: Record<VoiceProvider, Voice[]> = {
   ],
 };
 
+/** What of a character's profile picks their voice. */
+export interface VoiceProfile {
+  traits: { kind: string; text: string }[];
+  voices?: Partial<Record<string, string>> | undefined;
+}
+
+/** The voice a character speaks in with a provider: theirs, or a suggestion from their profile. */
+export function voiceFor(profile: VoiceProfile, provider: VoiceProvider, voices: Voice[]): Voice {
+  const chosen = profile.voices?.[provider];
+  const found = chosen ? voices.find((v) => v.id === chosen) : undefined;
+  if (found) return found;
+  if (chosen) return { id: chosen, name: chosen, note: "", custom: false };
+  return suggestVoice(profile, provider, voices);
+}
+
+/**
+ * A first voice from how the profile says the character speaks: a few words of the "voice" traits
+ * matched against the notes. Frontier's notes are short, so this is only a start; the author
+ * changes it on the profile.
+ */
+export function suggestVoice(
+  profile: VoiceProfile,
+  provider: VoiceProvider,
+  voices: Voice[],
+): Voice {
+  const list = voices.length > 0 ? voices : BUILT_IN_VOICES[provider];
+  const speech = profile.traits
+    .filter((t) => t.kind === "voice")
+    .map((t) => t.text.toLowerCase())
+    .join(" ");
+  const cues: [RegExp, string[]][] = [
+    [/\b(old|elder|aged|weary|tired|grey|gray)\b/, ["older", "mature", "low", "gravelly"]],
+    [/\b(young|child|boy|girl|youth)\b/, ["young", "light", "bright", "lively"]],
+    [/\b(rough|harsh|gruff|growl)/, ["rough", "gravelly", "firm"]],
+    [/\b(soft|quiet|gentle|whisper|hush)/, ["soft", "gentle", "breathy", "airy"]],
+    [/\b(warm|kind|friendly)/, ["warm", "friendly"]],
+    [/\b(cold|curt|terse|few words|clipped|blunt)/, ["firm", "direct", "even", "low"]],
+    [/\b(cheer|merry|laugh|playful|quick)/, ["upbeat", "lively", "light", "excitable"]],
+    [/\b(formal|learned|scholar|wise|precise)/, ["knowing", "informative", "clear", "thoughtful"]],
+  ];
+  let best = list.find((v) => !v.custom) ?? list[0]!;
+  let score = 0;
+  for (const v of list) {
+    if (v.custom) continue;
+    const said = new Set(v.note.toLowerCase().split(/[^a-z-]+/));
+    let s = 0;
+    for (const [cue, words] of cues) {
+      if (cue.test(speech)) s += words.filter((w) => said.has(w)).length;
+    }
+    if (s > score) {
+      best = v;
+      score = s;
+    }
+  }
+  return best;
+}
+
+/**
+ * The live voice model a device uses: the person's choice when the device has its key, else the
+ * suggestion for the first provider it has a key for (Google first, as the cheapest).
+ */
+export function voiceModelFor(
+  chosen: string | null | undefined,
+  hasKey: (provider: VoiceProvider) => boolean,
+): VoiceModelInfo | null {
+  const picked = voiceModel(chosen);
+  if (picked) return hasKey(picked.provider) ? picked : null;
+  const kind = VoiceProvider.options.find(hasKey);
+  return kind ? voiceModel(SUGGESTED_VOICE_MODEL[kind]) : null;
+}
+
 /** `GET /api/characters/voices?provider=` */
 export interface VoicesResponse {
   provider: VoiceProvider;
@@ -178,7 +249,12 @@ export const LOOK_UP_TOOL = {
 /** `POST /api/characters/voice/session` */
 export const VoiceSessionRequest = z.object({
   path: z.string().min(1),
+  /** A short call to hear a voice: the character says one line in it, then it ends. */
+  sample: z.object({ voice: z.string().min(1).max(200) }).optional(),
 });
+
+/** The line a voice's sample says, in the character's own words where the profile has some. */
+export const SAMPLE_LINE = "I remember the bells. Nobody rang them in time.";
 
 /** What the browser needs to open the call with the provider. */
 export interface VoiceSession {
@@ -198,6 +274,8 @@ export interface VoiceSession {
   usdPerMinute: number;
   /** For the log of the call. */
   call: string;
+  /** For a sample: the line to say. */
+  line?: string;
 }
 
 /** `POST /api/characters/voice/look-up` */

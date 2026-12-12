@@ -13,6 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   BUILT_IN_VOICES,
   LOOK_UP_TOOL,
+  SAMPLE_LINE,
   SUGGESTED_VOICE_MODEL,
   VOICE_MODELS,
   type Voice,
@@ -21,6 +22,7 @@ import {
   type VoiceSession,
   type VoicesResponse,
   splitModelId,
+  voiceFor,
   voiceModel,
 } from "@frontier/schema";
 import { ApiError } from "../errors.js";
@@ -74,52 +76,22 @@ const saidIn = (b: Record<string, unknown>): string | null => {
 const origin = (baseUrl: string) => new URL(baseUrl).origin;
 const wss = (url: string) => url.replace(/^http/, "ws");
 
-/** The voice a character speaks in with a provider: theirs, or a suggestion from their profile. */
-export function voiceFor(profile: Profile, provider: VoiceProvider, voices: Voice[]): Voice {
-  const chosen = profile.voices?.[provider];
-  const found = chosen ? voices.find((v) => v.id === chosen) : undefined;
-  if (found) return found;
-  if (chosen) return { id: chosen, name: chosen, note: "", custom: false };
-  return suggestVoice(profile, provider, voices);
+/** The line a sample says: the shortest whole sentence of how the profile says they speak, quoted. */
+export function sampleLine(profile: Profile): string {
+  const quoted = profile.traits
+    .filter((t) => t.kind === "voice")
+    .flatMap((t) => t.quotes.map((q) => q.text))
+    .flatMap((q) => [...q.matchAll(/[“"]([^”"]{8,120})[”"]/g)].map((m) => m[1]!.trim()));
+  return quoted.sort((a, b) => a.length - b.length)[0] ?? SAMPLE_LINE;
 }
 
-/**
- * A first voice from how the profile says the character speaks: a few words of the "voice" traits
- * matched against the notes. Frontier's notes are short, so this is only a start; the author
- * changes it on the profile.
- */
-export function suggestVoice(profile: Profile, provider: VoiceProvider, voices: Voice[]): Voice {
-  const list = voices.length > 0 ? voices : BUILT_IN_VOICES[provider];
-  const speech = profile.traits
-    .filter((t) => t.kind === "voice")
-    .map((t) => t.text.toLowerCase())
-    .join(" ");
-  const cues: [RegExp, string[]][] = [
-    [/\b(old|elder|aged|weary|tired|grey|gray)\b/, ["older", "mature", "low", "gravelly"]],
-    [/\b(young|child|boy|girl|youth)\b/, ["young", "light", "bright", "lively"]],
-    [/\b(rough|harsh|gruff|growl)/, ["rough", "gravelly", "firm"]],
-    [/\b(soft|quiet|gentle|whisper|hush)/, ["soft", "gentle", "breathy", "airy"]],
-    [/\b(warm|kind|friendly)/, ["warm", "friendly"]],
-    [/\b(cold|curt|terse|few words|clipped|blunt)/, ["firm", "direct", "even", "low"]],
-    [/\b(cheer|merry|laugh|playful|quick)/, ["upbeat", "lively", "light", "excitable"]],
-    [/\b(formal|learned|scholar|wise|precise)/, ["knowing", "informative", "clear", "thoughtful"]],
-  ];
-  let best = list.find((v) => !v.custom) ?? list[0]!;
-  let score = 0;
-  for (const v of list) {
-    if (v.custom) continue;
-    const said = new Set(v.note.toLowerCase().split(/[^a-z-]+/));
-    let s = 0;
-    for (const [cue, words] of cues) {
-      if (cue.test(speech)) s += words.filter((w) => said.has(w)).length;
-    }
-    if (s > score) {
-      best = v;
-      score = s;
-    }
-  }
-  return best;
-}
+const sampleInstructions = (name: string, profile: Profile) =>
+  [
+    `You are the voice of ${name}, a character of a fictional world. Say the line you are given`,
+    "aloud, exactly as written, the way this character would say it, and nothing else.",
+    "How they speak:",
+    ...profile.traits.filter((t) => t.kind === "voice").map((t) => `- ${t.text}`),
+  ].join("\n");
 
 export class CharacterVoice {
   private readonly now: () => Date;
@@ -243,11 +215,23 @@ export class CharacterVoice {
    * A call with a character: the model and voice, the instructions, and a token that can start
    * it once, for a short while. Refused when the character has no profile, or no key can do it.
    */
-  async session(path: string): Promise<VoiceSession> {
+  async session(path: string, sample?: string): Promise<VoiceSession> {
     const { info, provider } = await this.model();
-    const brief = await this.d.characters.voiceBrief(path);
+    const full = await this.d.characters.voiceBrief(path);
     const { voices } = await this.voices(info.provider);
-    const voice = voiceFor(brief.profile, info.provider, voices);
+    const voice = sample
+      ? (voices.find((v) => v.id === sample) ?? {
+          id: sample,
+          name: sample,
+          note: "",
+          custom: false,
+        })
+      : voiceFor(full.profile, info.provider, voices);
+    const line = sample ? sampleLine(full.profile) : undefined;
+    // A sample is a short read of one line, so it is told little.
+    const brief = line
+      ? { ...full, instructions: sampleInstructions(full.name, full.profile) }
+      : full;
     const minted =
       info.provider === "google"
         ? await this.googleToken(provider)
@@ -272,6 +256,7 @@ export class CharacterVoice {
       url,
       usdPerMinute: info.usdPerMinute,
       call: randomBytes(8).toString("hex"),
+      ...(line ? { line } : {}),
     };
   }
 

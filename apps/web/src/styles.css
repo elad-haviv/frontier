@@ -6006,3 +6006,68 @@ button[data-offline] {
   color: var(--ink-soft, inherit);
   white-space: nowrap;
 }
+
+/* Stage 66: the live voice models, under Settings › You › AI models. */
+.voice-models {
+  margin: 0.5rem 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  list-style: none;
+}
+.voice-models ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-models-group {
+  margin: 0;
+  padding: 0.5rem 0.8rem 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.voice-models-none {
+  margin: 0;
+  padding: 0.3rem 0.8rem 0.6rem;
+}
+.voice-models button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.voice-models button small {
+  display: block;
+  color: var(--ink-faint);
+  font-size: 0.76rem;
+}
+.voice-models button em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.voice-models button[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.voice-models button:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.voice-models button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}

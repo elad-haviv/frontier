@@ -48,6 +48,9 @@ import type {
   KeyCheckResponse,
   SettingsResponse,
   SessionResponse,
+  VoiceProvider,
+  VoiceSession,
+  VoicesResponse,
   MeResponse,
   InboxResponse,
   KeepGoingSettings,
@@ -655,6 +658,8 @@ const serverApi = {
     artStyle?: string;
     usualArtStyle?: string;
     proposeOnPublish?: boolean;
+    /** Stage 66: the live voice model; null goes back to Frontier's suggestion. */
+    voiceModel?: string | null;
   }) => baseSend<{ ok: true }>("PUT", "/api/settings/ai", body),
   /** Stage 34: the person's library of art styles. Every change answers the library as it then is. */
   addArtStyle: (style: {
@@ -1256,6 +1261,38 @@ function projectCalls(slugOf: () => string) {
         signal,
       ),
     stopSaying: (run: string) => post<{ ok: true }>(`/characters/runs/${run}/stop`),
+    /** Stage 66: starts a voice call with the character: a token for the provider, and more. */
+    voiceSession: (path: string, sample?: { voice: string }) =>
+      post<VoiceSession>("/characters/voice/session", { path, ...(sample ? { sample } : {}) }),
+    voices: (provider: VoiceProvider) =>
+      call<VoicesResponse>(`/characters/voices?provider=${provider}`),
+    voiceLookUp: (path: string, topic: string) =>
+      post<{ found: string[]; text: string }>("/characters/voice/look-up", { path, topic }),
+    /** One exchange of a voice call, saved into the conversation with the lines checked. */
+    voiceTurn: (
+      path: string,
+      talk: string | null,
+      said: string,
+      answer: string,
+      cut: boolean,
+      at: string,
+    ) =>
+      post<{ talk: CharacterTalk; lines: CharacterLine[] }>("/characters/voice/turn", {
+        path,
+        talk,
+        said,
+        answer,
+        cut,
+        at,
+      }),
+    voiceEnd: (path: string, call: string, model: string, seconds: number) =>
+      post<{ ok: true; usd: number }>("/characters/voice/end", { path, call, model, seconds }),
+    chooseVoice: (path: string, provider: VoiceProvider, voice: string) =>
+      send<{ profile: CharacterProfile; draft: string }>("PUT", "/characters/voice", {
+        path,
+        provider,
+        voice,
+      }),
     keepLine: (path: string, text: string, talk: string | null, line: number) =>
       post<{ draft: string | null; talk: CharacterTalk | null }>("/characters/line", {
         path,
@@ -1675,16 +1712,26 @@ export interface CharacterProfile {
   traits: Trait[];
   moment: { words: string; year: number | null };
   approvedAt: string;
+  /** Stage 66: the voice the character speaks in, by provider. */
+  voices?: Partial<Record<VoiceProvider, string>>;
 }
 export interface CharacterLine {
   text: string;
   sources: string[];
   quotes: { path: string; text: string }[];
   improvised: boolean;
+  /** Stage 66: a spoken line that could not be checked against the entries. */
+  unchecked?: boolean;
 }
 export type TalkLine =
-  | { who: "author"; text: string; at?: string }
-  | ({ who: "character"; kept: boolean; at?: string } & CharacterLine);
+  | { who: "author"; text: string; at?: string; voice?: boolean }
+  | ({
+      who: "character";
+      kept: boolean;
+      at?: string;
+      voice?: boolean;
+      cut?: boolean;
+    } & CharacterLine);
 /** What the character has said so far, while an answer is written (stage 65). */
 export type SayEvent = { type: "run"; run: string } | { type: "text"; lines: string[] };
 /** A saved conversation with a character (stage 27). */
