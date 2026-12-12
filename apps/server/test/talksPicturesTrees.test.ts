@@ -313,8 +313,8 @@ describe("every AI call uses the key of the person asking", () => {
     ]);
     const log = await t.server.aiLog.calls(new Date().toISOString().slice(0, 7));
     expect(log.at(-1)).toMatchObject({ task: "art", person: otherWriter.client.id, ok: true });
-    expect(log.at(-2)).toMatchObject({ task: "conversation", person: writer.client.id });
-    expect(log.at(-3)).toMatchObject({ task: "conversation", person: reader.client.id });
+    expect(log.at(-2)).toMatchObject({ task: "characters", person: writer.client.id });
+    expect(log.at(-3)).toMatchObject({ task: "characters", person: reader.client.id });
   });
 
   it("asks for a key when the device has none, and says when the provider turns one away", async () => {

@@ -72,7 +72,7 @@ export function movedSection(rest: string): string | null {
   if (rest === "library/types") return "types";
   if (rest === "library/backups") return "backups";
   if (rest === "library/keep-going") return "you/keep-going";
-  const models = /^ai\/models(\/(?:extraction|conversation|art))?$/.exec(rest);
+  const models = /^ai\/models(\/(?:extraction|conversation|characters|art))?$/.exec(rest);
   if (models) return `you/ai-models${models[1] ?? ""}`;
   return null;
 }
@@ -86,7 +86,13 @@ export const TASKS: { task: AiTaskName; title: string; about: string }[] = [
   {
     task: "conversation",
     title: "Lore conversations",
-    about: "Ask, writing help, talking to characters, exploring a map, and comments.",
+    about: "Ask, writing help, exploring a map, and comments.",
+  },
+  {
+    task: "characters",
+    title: "Character chats",
+    about:
+      "Talking with characters and drafting their profiles. Uses the Lore conversations model until you choose one.",
   },
   {
     task: "art",

@@ -176,7 +176,8 @@ export const ModelPrice = z.object({
 });
 export type ModelPrice = z.infer<typeof ModelPrice>;
 
-export const AiTaskName = z.enum(["extraction", "conversation", "art"]);
+/** "characters" (stage 65b) falls back to the "conversation" model when none is chosen for it. */
+export const AiTaskName = z.enum(["extraction", "conversation", "characters", "art"]);
 export type AiTaskName = z.infer<typeof AiTaskName>;
 
 /** Yes, no, or not known: some providers do not say what a model can do. */
@@ -222,7 +223,7 @@ export const CatalogModel = z.object({
   /** Whether each call's cost is told by the provider, rather than estimated from prices. */
   costReported: z.boolean(),
   abilities: ModelAbilities,
-  suits: z.object({ extraction: Suits, conversation: Suits, art: Suits }),
+  suits: z.object({ extraction: Suits, conversation: Suits, characters: Suits, art: Suits }),
   /** The tasks this is Frontier's pick for. */
   recommendedFor: z.array(AiTaskName),
 });

@@ -118,6 +118,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /characters/talks/:id": "reader",
   "DELETE /characters/talks/:id": "reader",
   "POST /characters/say": "reader",
+  "POST /characters/ideas": "reader",
   "POST /characters/say/stream": "reader",
   "POST /characters/runs/:run/stop": "reader",
 

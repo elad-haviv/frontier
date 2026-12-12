@@ -105,7 +105,7 @@ export function whyNot(task: AiTaskName, m: CatalogModel): string | null {
   if (m.suits[task] !== "no") return null;
   return task === "art"
     ? "makes no pictures, which concept art needs"
-    : `can't give fixed-form answers, which ${task === "extraction" ? "proposing fields" : "lore conversations"} need`;
+    : `can't give fixed-form answers, which ${task === "extraction" ? "proposing fields" : task === "characters" ? "character chats" : "lore conversations"} need`;
 }
 
 /** Whether choosing it needs a price typed first: its cost is neither reported nor priced. */
@@ -115,6 +115,7 @@ export const needsPrice = (m: CatalogModel) =>
 const TASK_WORDS: Record<AiTaskName, string> = {
   extraction: "proposing fields",
   conversation: "a typical lore question",
+  characters: "a typical answer from a character",
   art: "a picture",
 };
 

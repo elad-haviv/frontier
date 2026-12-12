@@ -38,6 +38,7 @@ const Reply = z.object({ reply: z.string() });
 const TYPICAL: ModelsResponse["typical"] = {
   extraction: { promptTokens: 3000, completionTokens: 400 },
   conversation: { promptTokens: 14000, completionTokens: 1200 },
+  characters: { promptTokens: 9000, completionTokens: 500 },
   art: { promptTokens: 0, completionTokens: 0 },
 };
 
@@ -161,6 +162,10 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
                   input.models.conversation === undefined
                     ? now.ai.models.conversation
                     : input.models.conversation,
+                characters:
+                  input.models.characters === undefined
+                    ? now.ai.models.characters
+                    : input.models.characters,
                 art: input.models.art === undefined ? now.ai.models.art : input.models.art,
               },
             }
@@ -278,7 +283,7 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
     });
     const calls = await s.aiLog.callsOf(monthOf(new Date()), viewerOf(request));
     const typical = { ...TYPICAL };
-    for (const task of ["extraction", "conversation"] as const) {
+    for (const task of ["extraction", "conversation", "characters"] as const) {
       const done = calls.filter((c) => c.task === task && c.ok);
       if (done.length >= 3) {
         typical[task] = {
