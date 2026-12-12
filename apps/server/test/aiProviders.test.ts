@@ -188,6 +188,7 @@ describe("keys an earlier version stored on the server", () => {
     expect(now.ai.models).toEqual({
       extraction: "openrouter:test/model",
       conversation: null,
+      characters: null,
       art: null,
     });
     expect(now.ai.keysRemoved.providers).toEqual(["OpenRouter", "Anthropic", "Home server"]);
@@ -264,8 +265,8 @@ describe("the catalogue and costs across providers", () => {
       checked: true,
       costReported: false,
       abilities: { structuredOutput: true, imagesIn: true, imageOut: false, reasoning: true },
-      suits: { extraction: "yes", conversation: "yes", art: "no" },
-      recommendedFor: ["conversation"],
+      suits: { extraction: "yes", conversation: "yes", characters: "yes", art: "no" },
+      recommendedFor: ["conversation", "characters"],
     });
     const unlisted = all.models.find((m) => m.id === "openai:gpt-unlisted-9")!;
     expect(unlisted).toMatchObject({ promptPrice: null, priceFrom: null, checked: false });

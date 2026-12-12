@@ -92,7 +92,9 @@ function TaskRow({
   const publishSave = useAutoSave();
   if (!settings) return null;
   const ai = settings.ai;
-  const id = ai.models[task];
+  const id = ai.models[task] ?? null;
+  // Character chats borrow the Lore conversations model until one is chosen for them.
+  const borrows = task === "characters";
   const chosen = id ? catalog?.models.find((m) => m.id === id) : undefined;
   const { keys } = useDeviceKeys();
   const providerId = id ? splitModelId(id).provider : null;
@@ -115,7 +117,9 @@ function TaskRow({
       toast({
         message: next
           ? `${title} now uses ${catalog?.models.find((m) => m.id === next)?.name ?? next}.`
-          : `${title} is off.`,
+          : borrows
+            ? `${title} use the Lore conversations model.`
+            : `${title} is off.`,
         action: {
           label: "Undo",
           run: () => void choose(before, false),
@@ -168,7 +172,7 @@ function TaskRow({
           </p>
         ) : (
           <div className="task-off">
-            <span>Off</span>
+            <span>{borrows ? "Uses the Lore conversations model" : "Off"}</span>
             {recommended && (
               <button type="button" className="quiet" onClick={() => void choose(recommended.id)}>
                 Use {recommended.name}, recommended
@@ -219,7 +223,7 @@ function TaskRow({
                 {trying.busy ? "Trying…" : "Try it"}
               </ActionButton>
               <button type="button" className="plain danger" onClick={() => void choose(null)}>
-                Turn off
+                {borrows ? "Use Lore conversations" : "Turn off"}
               </button>
             </>
           )}
@@ -421,8 +425,9 @@ export function Models() {
   const { settings } = useSettingsData();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const asked = /\/settings\/you\/ai-models\/(extraction|conversation|art)$/.exec(pathname)?.[1] as
-    AiTaskName | undefined;
+  const asked = /\/settings\/you\/ai-models\/(extraction|conversation|characters|art)$/.exec(
+    pathname,
+  )?.[1] as AiTaskName | undefined;
   const [catalog, setCatalog] = useState<ModelsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

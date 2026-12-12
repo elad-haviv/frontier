@@ -928,6 +928,8 @@ export const SettingsResponse = z.object({
     models: z.object({
       extraction: z.string().nullable(),
       conversation: z.string().nullable(),
+      /** Null: character chats use the conversation model. Absent from a server before stage 65b. */
+      characters: z.string().nullable().optional(),
       art: z.string().nullable(),
     }),
     /** Stage 66: the live voice model for talking out loud with characters. */
@@ -960,6 +962,7 @@ export const AiSettingsRequest = z.object({
     .object({
       extraction: z.string().min(1).nullable().optional(),
       conversation: z.string().min(1).nullable().optional(),
+      characters: z.string().min(1).nullable().optional(),
       art: z.string().min(1).nullable().optional(),
     })
     .optional(),

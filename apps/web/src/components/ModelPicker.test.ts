@@ -25,7 +25,7 @@ const model = (over: Partial<CatalogModel> = {}): CatalogModel => ({
     reasoning: true,
     tools: true,
   },
-  suits: { extraction: "yes", conversation: "yes", art: "no" },
+  suits: { extraction: "yes", conversation: "yes", characters: "yes", art: "no" },
   recommendedFor: [],
   ...over,
 });
@@ -49,7 +49,10 @@ describe("the model picker's search", () => {
     expect(whyNot("conversation", model())).toBeNull();
     expect(whyNot("art", model())).toBe("makes no pictures, which concept art needs");
     expect(
-      whyNot("extraction", model({ suits: { extraction: "no", conversation: "no", art: "no" } })),
+      whyNot(
+        "extraction",
+        model({ suits: { extraction: "no", conversation: "no", characters: "no", art: "no" } }),
+      ),
     ).toMatch(/fixed-form answers/);
     expect(needsPrice(model())).toBe(false);
     expect(needsPrice(model({ promptPrice: null, completionPrice: null }))).toBe(true);

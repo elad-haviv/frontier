@@ -45,6 +45,7 @@ const TALK = {
 async function open(role: "owner" | "writer" | "reader", profile: unknown) {
   const calls = stubServer((url) => {
     if (url.includes("/characters/profile")) return answer({ profile });
+    if (url.includes("/characters/ideas")) return answer({ ideas: ["Who taught you to count?"] });
     if (url.includes("/characters/talks/")) return answer({ talk: TALK });
     if (url.includes("/characters/talks")) {
       return answer({
@@ -86,6 +87,9 @@ describe("talking with a character, by role", () => {
     // No adding a line to the entry, no editing the profile.
     expect(m.withText("button", "Add to Shade")).toBeNull();
     expect(m.withText("button", "Edit")).toBeNull();
+    // Something to say next, after the last answer.
+    expect(m.host.querySelector(".talk-starters")?.textContent).toContain("You could say");
+    expect(m.withText("button", "Who taught you to count?")).not.toBeNull();
   });
 
   it("offers a writer to add a line to the entry and to edit the profile", async () => {

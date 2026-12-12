@@ -1293,6 +1293,9 @@ function projectCalls(slugOf: () => string) {
         provider,
         voice,
       }),
+    /** Things the author could say next: starters with no talk, replies after its last answer. */
+    characterIdeas: (path: string, talk: string | null) =>
+      post<{ ideas: string[] }>("/characters/ideas", { path, talk }),
     keepLine: (path: string, text: string, talk: string | null, line: number) =>
       post<{ draft: string | null; talk: CharacterTalk | null }>("/characters/line", {
         path,

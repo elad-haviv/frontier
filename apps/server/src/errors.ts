@@ -15,7 +15,9 @@ export function settingsLink(error: ApiError): { href?: string } {
       ? "extraction"
       : what.includes("art")
         ? "art"
-        : "conversation";
+        : what.includes("character")
+          ? "characters"
+          : "conversation";
   return { href: `/settings/you/ai-models/${task}` };
 }
 

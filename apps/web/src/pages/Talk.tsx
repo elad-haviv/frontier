@@ -603,6 +603,8 @@ export function TalkPage() {
   /** The line whose tools are shown on a phone, where nothing hovers. */
   const [tapped, setTapped] = useState<number | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
+  // Things to say next, from the Proposing fields model, for the conversation as it stands.
+  const [ideas, setIdeas] = useState<{ at: string; list: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
@@ -672,6 +674,20 @@ export function TalkPage() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [lines.length, pending?.state, writtenSoFar, liveWords, call.state.remembering]);
+  const ideasAt = `${path}|${talk?.id ?? ""}|${lines.length}`;
+  const wantIdeas = Boolean(profile) && editing === null && !pending && !listing && !calling;
+  useEffect(() => {
+    if (!wantIdeas) return;
+    let live = true;
+    api.characterIdeas(path, talk?.id ?? null).then(
+      (r) => live && setIdeas({ at: ideasAt, list: r.ideas }),
+      () => live && setIdeas({ at: ideasAt, list: [] }),
+    );
+    return () => {
+      live = false;
+    };
+    // The talk's id and length are in ideasAt.
+  }, [ideasAt, wantIdeas]);
   // Leaving the page stops reading the answer; the server still saves it.
   useEffect(() => () => reading.current?.abort(), []);
 
@@ -810,6 +826,7 @@ export function TalkPage() {
   if (profile === undefined) return <p className="center muted">Opening…</p>;
   const talking = profile !== null && editing === null;
   const unknown = profile?.traits.filter((t) => t.kind === "unknown") ?? [];
+  const suggested = ideas?.at === ideasAt ? ideas.list : [];
 
   return (
     <article className={`entry wide talk${talking ? " is-talking" : ""}`}>
@@ -1216,24 +1233,36 @@ export function TalkPage() {
                   </div>
                 ) : (
                   <form className="talk-composer" onSubmit={send}>
-                    {lines.length === 0 && !pending && (
+                    {!pending && message === "" && (suggested.length > 0 || lines.length === 0) && (
                       <p className="talk-starters">
-                        <span className="talk-starters-label">Try asking</span>
-                        <button
-                          type="button"
-                          onClick={() => ask("What do you want most, right now?")}
-                        >
-                          What do you want most, right now?
-                        </button>
-                        {unknown.slice(0, 2).map((t) => (
-                          <button
-                            key={t.text}
-                            type="button"
-                            onClick={() => ask(`Tell me about this: ${t.text}`)}
-                          >
-                            Ask: {t.text}
-                          </button>
-                        ))}
+                        <span className="talk-starters-label">
+                          {lines.length === 0 ? "Try asking" : "You could say"}
+                        </span>
+                        {suggested.length > 0 ? (
+                          suggested.map((i) => (
+                            <button key={i} type="button" onClick={() => ask(i)}>
+                              {i}
+                            </button>
+                          ))
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => ask("What do you want most, right now?")}
+                            >
+                              What do you want most, right now?
+                            </button>
+                            {unknown.slice(0, 2).map((t) => (
+                              <button
+                                key={t.text}
+                                type="button"
+                                onClick={() => ask(`Tell me about this: ${t.text}`)}
+                              >
+                                Ask: {t.text}
+                              </button>
+                            ))}
+                          </>
+                        )}
                       </p>
                     )}
                     <div className="talk-composer-row">

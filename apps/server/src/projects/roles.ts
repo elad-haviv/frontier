@@ -118,6 +118,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /characters/talks/:id": "reader",
   "DELETE /characters/talks/:id": "reader",
   "POST /characters/say": "reader",
+  "POST /characters/ideas": "reader",
   "POST /characters/say/stream": "reader",
   "POST /characters/runs/:run/stop": "reader",
   // Stage 66: talking out loud, with the person's own key; the call goes straight to the provider.
