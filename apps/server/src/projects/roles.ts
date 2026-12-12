@@ -118,6 +118,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /characters/talks/:id": "reader",
   "DELETE /characters/talks/:id": "reader",
   "POST /characters/say": "reader",
+  "POST /characters/say/stream": "reader",
+  "POST /characters/runs/:run/stop": "reader",
 
   // Keep going: a person's own pins and question, and what is read from the library
   "GET /keep-going/queue": "reader",

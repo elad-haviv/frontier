@@ -1,5 +1,6 @@
-import { Download, Plus, Trash2, X } from "lucide-react";
+import { Download, MessageSquare, Plus, Square, Trash2, X } from "lucide-react";
 import {
+  Fragment,
   type FormEvent,
   type RefObject,
   type KeyboardEvent,
@@ -16,6 +17,8 @@ import {
   type CharacterProfile,
   type CharacterTalk,
   entryUrl,
+  imageUrl,
+  type TalkLine,
   type TalkSummary,
   type Trait,
 } from "../api.ts";
@@ -446,6 +449,119 @@ function TalkList(p: {
   );
 }
 
+/** The character's face: the first picture in their entry, or their initial. */
+function Avatar(p: { name: string; src: string | null; size?: "sm" | "lg"; live?: boolean }) {
+  return (
+    <span
+      className={`talk-avatar${p.size ? ` is-${p.size}` : ""}${p.live ? " is-live" : ""}`}
+      aria-hidden="true"
+    >
+      {p.src ? <img src={p.src} alt="" /> : (p.name.trim()[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}
+
+const clock = (at: string | undefined) =>
+  at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : null;
+const dayOf = (at: string) => new Date(at).toDateString();
+const dayName = (at: string) => {
+  const d = new Date(at);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86_400_000);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return day(at);
+};
+/** Seconds as the waiting clock shows them: 0:07, 1:24. */
+const ticks = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** A turn of the conversation: what the author said, or the character's lines one after another. */
+type Turn =
+  | { who: "author"; at: number; line: Extract<TalkLine, { who: "author" }> }
+  | {
+      who: "character";
+      at: number;
+      lines: { i: number; line: Extract<TalkLine, { who: "character" }> }[];
+    };
+function turnsOf(lines: TalkLine[]): Turn[] {
+  const turns: Turn[] = [];
+  lines.forEach((line, i) => {
+    const last = turns.at(-1);
+    if (line.who === "author") turns.push({ who: "author", at: i, line });
+    else if (last?.who === "character") last.lines.push({ i, line });
+    else turns.push({ who: "character", at: i, lines: [{ i, line }] });
+  });
+  return turns;
+}
+
+/** An answer on its way, or one that did not come. */
+interface Pending {
+  text: string;
+  /** The conversation it goes into; null starts a new one. */
+  talk: string | null;
+  started: number;
+  run: string | null;
+  /** The character's lines as far as they are written. */
+  written: string[];
+  state: "working" | "stopping" | "stopped" | "failed";
+  error?: string;
+}
+
+/** The character's answer being waited for: dots, then the words as they come, and a clock. */
+function Waiting(p: { name: string; avatar: string | null; pending: Pending }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const waited = now - p.pending.started;
+  const slow = waited >= 20_000;
+  const writing = p.pending.written.length > 0;
+  const label =
+    p.pending.state === "stopping"
+      ? "Stopping"
+      : writing
+        ? "Writing"
+        : slow
+          ? "Still thinking"
+          : "Thinking";
+  return (
+    <li className="talk-turn talk-them is-waiting">
+      <Avatar name={p.name} src={p.avatar} size="sm" live />
+      <div>
+        <p className="talk-who">{p.name}</p>
+        <span className="sr-only" role="status">
+          {p.name} is answering
+        </span>
+        {writing ? (
+          <div className="talk-card" aria-hidden="true">
+            {p.pending.written.map((t, i) => (
+              <p key={i} className="talk-said">
+                {t}
+                {i === p.pending.written.length - 1 && <span className="talk-caret" />}
+              </p>
+            ))}
+          </div>
+        ) : (
+          <div className="talk-typing" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
+        <p className="talk-wait" aria-hidden="true">
+          <span className="talk-wait-what">{label}</span> ·{" "}
+          <span className="talk-wait-clock">{ticks(waited)}</span>
+          {slow && !writing && <span className="talk-wait-slow"> · Taking longer than usual</span>}
+        </p>
+      </div>
+    </li>
+  );
+}
+
 /** Talking with a character, in their voice, from their moment. */
 export function TalkPage() {
   const { pathname } = useLocation();
@@ -466,10 +582,16 @@ export function TalkPage() {
   const [listing, setListing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  /** The answer on its way, or the one that did not come. */
+  const [pending, setPending] = useState<Pending | null>(null);
+  const busy = pending?.state === "working" || pending?.state === "stopping";
+  /** The line whose tools are shown on a phone, where nothing hovers. */
+  const [tapped, setTapped] = useState<number | null>(null);
+  const [avatar, setAvatar] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
+  const reading = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -478,6 +600,16 @@ export function TalkPage() {
     setTalks([]);
     setEditing(null);
     setListing(false);
+    setPending(null);
+    setAvatar(null);
+    // The character's face: the first picture in their entry.
+    api.entry(path).then(
+      (e) => {
+        const pic = e.links?.find((l) => l.kind === "image" && l.target);
+        if (live && pic?.target) setAvatar(imageUrl(pic.target, 320));
+      },
+      () => undefined,
+    );
     void (async () => {
       const found = await api.characterProfile(path).then(
         (r) => r.profile,
@@ -507,9 +639,12 @@ export function TalkPage() {
   }, [path]);
 
   const lines = talk?.lines ?? [];
+  const writtenSoFar = pending?.written.join("").length ?? 0;
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [lines.length, busy]);
+  }, [lines.length, pending?.state, writtenSoFar]);
+  // Leaving the page stops reading the answer; the server still saves it.
+  useEffect(() => () => reading.current?.abort(), []);
 
   const relist = () =>
     api.talks(path).then(
@@ -529,23 +664,68 @@ export function TalkPage() {
     }
   }
 
-  async function send(e?: FormEvent) {
+  async function say(text: string, into: string | null) {
+    const started = Date.now();
+    const run = new AbortController();
+    reading.current = run;
+    setError(null);
+    setPending({ text, talk: into, started, run: null, written: [], state: "working" });
+    const update = (change: Partial<Pending>) =>
+      setPending((p) => (p && p.started === started ? { ...p, ...change } : p));
+    try {
+      const said = await api.sayStreamed(
+        path,
+        text,
+        into,
+        (e) => {
+          if (e.type === "run") update({ run: e.run });
+          else update({ written: e.lines });
+        },
+        run.signal,
+      );
+      if (run.signal.aborted) return;
+      setTalk(said.talk);
+      setPending(null);
+      void relist();
+    } catch (err) {
+      if (run.signal.aborted) return;
+      const stopped = err instanceof ApiFailure && err.code === "ai_stopped";
+      update({
+        state: stopped ? "stopped" : "failed",
+        written: [],
+        error: failed(err, `${name} did not answer.`),
+      });
+    } finally {
+      if (reading.current === run) reading.current = null;
+    }
+  }
+
+  function send(e?: FormEvent) {
     e?.preventDefault();
     const text = message.trim();
     if (!text || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const said = await api.say(path, text, talk?.id ?? null);
-      setTalk(said.talk);
-      setMessage("");
-      void relist();
-    } catch (err) {
-      setError(failed(err, "The character did not answer."));
-    } finally {
-      setBusy(false);
-      box.current?.focus();
-    }
+    setMessage("");
+    setTapped(null);
+    void say(text, talk?.id ?? null);
+    box.current?.focus();
+  }
+
+  function stop() {
+    const run = pending?.run;
+    if (!run || pending.state !== "working") return;
+    setPending({ ...pending, state: "stopping" });
+    api.stopSaying(run).catch(() => {
+      // The stop could not reach the server: stop waiting for the answer at least.
+      reading.current?.abort();
+      setPending((p) => (p ? { ...p, state: "stopped", written: [] } : p));
+    });
+  }
+
+  function editAgain() {
+    if (!pending) return;
+    setMessage(pending.text);
+    setPending(null);
+    box.current?.focus();
   }
 
   async function keep(i: number) {
@@ -572,12 +752,22 @@ export function TalkPage() {
     setError(null);
     try {
       setTalk((await api.talk(id)).talk);
+      reading.current?.abort();
+      setPending(null);
       setListing(false);
     } catch (err) {
       setError(failed(err, "The conversation could not be opened."));
       void relist();
     }
   }
+
+  /** Leaves the open conversation for a new one; an answer on its way is still saved. */
+  const newTalk = () => {
+    reading.current?.abort();
+    setPending(null);
+    setTalk(null);
+    setListing(false);
+  };
 
   const ask = (text: string) => {
     setSheet(false);
@@ -592,25 +782,37 @@ export function TalkPage() {
 
   return (
     <article className={`entry wide talk${talking ? " is-talking" : ""}`}>
-      <header className="entry-head">
-        <p className="muted">
-          <Link to={entryUrl(path)}>{name}</Link>
-        </p>
-        <h1>Talk with {name}</h1>
-        {talking && (
-          <p className="muted lede">
-            Speaking from {momentText(profile.moment)} ·{" "}
-            <button type="button" className="plain" onClick={() => setListing(!listing)}>
-              Conversations ({talks.length})
-            </button>
-            <span className="talk-phone">
-              {" "}
-              ·{" "}
-              <button type="button" className="plain" onClick={() => setSheet(true)}>
-                Profile
-              </button>
-            </span>
+      <header className={talking ? "talk-head" : "entry-head"}>
+        {talking && <Avatar name={name} src={avatar} size="lg" />}
+        <div className="talk-head-who">
+          <p className="muted talk-crumb">
+            <Link to={entryUrl(path)}>{name}</Link>
           </p>
+          <h1>Talk with {name}</h1>
+          {talking && (
+            <p className="muted lede talk-moment">Speaking from {momentText(profile.moment)}</p>
+          )}
+        </div>
+        {talking && (
+          <div className="talk-head-actions">
+            <button type="button" className="talk-pill talk-desk" onClick={newTalk}>
+              New conversation
+            </button>
+            <button
+              type="button"
+              className="talk-pill"
+              aria-label={`Conversations (${talks.length})`}
+              aria-pressed={listing}
+              onClick={() => setListing(!listing)}
+            >
+              <span className="talk-desk">Conversations</span>
+              <MessageSquare className="talk-phone-icon" size={16} aria-hidden="true" />
+              <span className="talk-count">{talks.length}</span>
+            </button>
+            <button type="button" className="talk-pill talk-phone" onClick={() => setSheet(true)}>
+              Profile
+            </button>
+          </div>
         )}
       </header>
 
@@ -703,10 +905,7 @@ export function TalkPage() {
                 open={talk?.id ?? null}
                 onOpen={(id) => void open(id)}
                 onBack={() => setListing(false)}
-                onNew={() => {
-                  setTalk(null);
-                  setListing(false);
-                }}
+                onNew={newTalk}
                 onDeleted={(id) => {
                   if (talk?.id === id) setTalk(null);
                   void relist();
@@ -714,56 +913,156 @@ export function TalkPage() {
               />
             ) : (
               <>
-                <ol className="talk-lines">
-                  {lines.map((l, i) =>
-                    l.who === "author" ? (
-                      <li key={i} className="talk-author">
-                        {l.text}
-                      </li>
-                    ) : (
-                      <li
-                        key={i}
-                        className={"talk-character" + (l.improvised ? " is-improvised" : "")}
-                      >
-                        <p className="talk-said">{l.text}</p>
-                        <p className="talk-meta">
-                          {l.improvised ? (
-                            <>
-                              <span className="talk-tag">Improvised</span>
-                              <span>Nothing in the entries says this.</span>
-                            </>
-                          ) : (
-                            <span className="sources">
-                              <Sources paths={l.sources} />
-                            </span>
-                          )}
-                          {l.kept ? (
-                            <span>Added to {name}'s entry as an unsaved change.</span>
-                          ) : (
-                            canWrite && (
-                              <ActionButton
-                                type="button"
-                                className="plain"
-                                onClick={() => void keep(i)}
-                              >
-                                Add to {name}'s entry
-                              </ActionButton>
-                            )
-                          )}
-                        </p>
-                      </li>
-                    ),
+                {lines.length === 0 && !pending && (
+                  <div className="talk-hello">
+                    <Avatar name={name} src={avatar} size="lg" />
+                    <h2>{name} is listening</h2>
+                    <p className="muted">
+                      {name} answers from the profile and the entries, in their own voice. A line
+                      the entries don't back is marked{" "}
+                      <span className="talk-chip is-improvised">Improvised</span>.
+                    </p>
+                  </div>
+                )}
+                <ol className="talk-lines" aria-live="polite" aria-relevant="additions">
+                  {turnsOf(lines).map((turn, k, all) => {
+                    const at = turn.who === "author" ? turn.line.at : turn.lines[0]!.line.at;
+                    const before = all[k - 1];
+                    const beforeAt =
+                      before?.who === "author" ? before.line.at : before?.lines[0]!.line.at;
+                    const newDay = at && (!beforeAt || dayOf(beforeAt) !== dayOf(at));
+                    return (
+                      <Fragment key={turn.at}>
+                        {newDay && (
+                          <li className="talk-day" aria-hidden="true">
+                            {dayName(at)}
+                          </li>
+                        )}
+                        {turn.who === "author" ? (
+                          <li className="talk-turn talk-me">
+                            <p className="talk-author">{turn.line.text}</p>
+                            {clock(at) && <span className="talk-stamp">{clock(at)}</span>}
+                          </li>
+                        ) : (
+                          <li className="talk-turn talk-them">
+                            <Avatar name={name} src={avatar} size="sm" />
+                            <div>
+                              <p className="talk-who">
+                                {name}
+                                {clock(at) && <span className="talk-stamp">{clock(at)}</span>}
+                              </p>
+                              <div className="talk-card">
+                                {turn.lines.map(({ i, line: l }) => (
+                                  <div
+                                    key={i}
+                                    className={
+                                      "talk-character" +
+                                      (l.improvised ? " is-improvised" : "") +
+                                      (tapped === i ? " is-tapped" : "")
+                                    }
+                                    onClick={(e) => {
+                                      if ((e.target as HTMLElement).closest("a, button")) return;
+                                      setTapped(tapped === i ? null : i);
+                                    }}
+                                  >
+                                    <p className="talk-said">
+                                      {l.text}{" "}
+                                      {l.improvised ? (
+                                        <span
+                                          className="talk-chip is-improvised"
+                                          title="Nothing in the entries says this."
+                                        >
+                                          Improvised
+                                          <span className="sr-only">
+                                            : nothing in the entries says this.
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        l.sources.map((src) => (
+                                          <Link
+                                            key={src}
+                                            className="talk-chip sources"
+                                            to={entryUrl(src)}
+                                            title={`From ${titleOf(src)}`}
+                                          >
+                                            <span className="sr-only">From </span>
+                                            {titleOf(src)}
+                                          </Link>
+                                        ))
+                                      )}
+                                      {l.kept && (
+                                        <span className="talk-chip is-kept">
+                                          ✓ Added to {name}'s entry
+                                        </span>
+                                      )}
+                                    </p>
+                                    {!l.kept && canWrite && (
+                                      <span className="talk-line-tools">
+                                        <ActionButton
+                                          type="button"
+                                          className="talk-mini"
+                                          onClick={() => void keep(i)}
+                                        >
+                                          <Plus size={12} aria-hidden="true" /> Add to {name}'s
+                                          entry
+                                        </ActionButton>
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </li>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                  {pending && (
+                    <li className="talk-turn talk-me">
+                      <p className={`talk-author${busy ? "" : " is-unanswered"}`}>{pending.text}</p>
+                      <span className="talk-stamp">
+                        {pending.state === "stopped"
+                          ? "Stopped · not answered"
+                          : pending.state === "failed"
+                            ? "Not answered"
+                            : clock(new Date(pending.started).toISOString())}
+                      </span>
+                    </li>
                   )}
-                  {busy && (
-                    <li className="talk-character muted" role="status">
-                      {name} is thinking…
+                  {pending && busy && <Waiting name={name} avatar={avatar} pending={pending} />}
+                  {pending && !busy && (
+                    <li className="talk-turn talk-them talk-failed" role="alert">
+                      <Avatar name={name} src={avatar} size="sm" />
+                      <div className="talk-failed-box">
+                        <p>
+                          <strong>
+                            {pending.state === "stopped"
+                              ? `You stopped ${name}'s answer.`
+                              : `${name} didn't answer.`}
+                          </strong>
+                        </p>
+                        {pending.state === "failed" && <p>{pending.error}</p>}
+                        <p className="talk-failed-actions">
+                          <ActionButton
+                            type="button"
+                            className="talk-pill is-main"
+                            onClick={() => void say(pending.text, pending.talk)}
+                          >
+                            Try again
+                          </ActionButton>
+                          <button type="button" className="talk-pill" onClick={editAgain}>
+                            Edit what you said
+                          </button>
+                        </p>
+                      </div>
                     </li>
                   )}
                   <li ref={end} aria-hidden="true" />
                 </ol>
-                <form className="talk-composer" onSubmit={(e) => void send(e)}>
-                  {lines.length === 0 && (
+                <form className="talk-composer" onSubmit={send}>
+                  {lines.length === 0 && !pending && (
                     <p className="talk-starters">
+                      <span className="talk-starters-label">Try asking</span>
                       <button
                         type="button"
                         onClick={() => ask("What do you want most, right now?")}
@@ -786,23 +1085,36 @@ export function TalkPage() {
                       aria-label={`Say something to ${name}`}
                       placeholder={`Say something to ${name}…`}
                       value={message}
-                      disabled={busy}
                       onChange={(e) => setMessage(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        if (e.key === "Escape" && busy) {
                           e.preventDefault();
-                          void send();
+                          stop();
+                        } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          send();
                         }
                       }}
                       box={box}
                     />
-                    <ActionButton
-                      type="submit"
-                      className="primary"
-                      disabled={busy || !message.trim()}
-                    >
-                      Say it
-                    </ActionButton>
+                    {busy ? (
+                      <button
+                        type="button"
+                        className="talk-send is-stop"
+                        disabled={!pending?.run || pending.state === "stopping"}
+                        onClick={stop}
+                      >
+                        <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
+                      </button>
+                    ) : (
+                      <ActionButton
+                        type="submit"
+                        className={`talk-send${message.trim() ? "" : " is-idle"}`}
+                        aria-disabled={!message.trim() || undefined}
+                      >
+                        Say it
+                      </ActionButton>
+                    )}
                   </div>
                   {error && (
                     <p className="error" role="alert">
@@ -810,18 +1122,16 @@ export function TalkPage() {
                     </p>
                   )}
                   <p className="muted talk-hint">
-                    <span className="talk-keys">Enter to say it · Shift+Enter for a new line</span>
-                    <span>
-                      Saved as you talk
-                      {lines.length > 0 && (
+                    <span className="talk-keys">
+                      <kbd>Enter</kbd> to say it · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+                      {busy && (
                         <>
-                          {" · "}
-                          <button type="button" className="plain" onClick={() => setTalk(null)}>
-                            New conversation
-                          </button>
+                          {" "}
+                          · <kbd>Esc</kbd> to stop
                         </>
                       )}
                     </span>
+                    <span>Saved as you talk</span>
                   </p>
                 </form>
               </>
@@ -837,7 +1147,7 @@ export function TalkPage() {
                 {canWrite && (
                   <button
                     type="button"
-                    className="quiet"
+                    className="talk-pill"
                     onClick={() => {
                       setSheet(false);
                       setEditing([]);
@@ -856,12 +1166,23 @@ export function TalkPage() {
                 </span>
               </span>
             </div>
+            <p className="talk-moment-card">
+              Speaks from
+              <strong>{momentText(profile.moment)}</strong>
+            </p>
             {KINDS.map(([kind, label]) => {
               const mine = profile.traits.filter((t) => t.kind === kind);
-              if (mine.length === 0) return null;
+              if (mine.length === 0 && (kind === "believes" || kind === "unknown")) return null;
               return (
                 <section key={kind}>
-                  <h3>{label}</h3>
+                  <h3>
+                    {label} <span className="talk-count">{mine.length}</span>
+                  </h3>
+                  {mine.length === 0 && (
+                    <p className="muted talk-none">
+                      Nothing yet.{canWrite && " Edit to add what the entries give them."}
+                    </p>
+                  )}
                   <ul>
                     {mine.map((t, i) => (
                       <li key={i}>
@@ -881,8 +1202,10 @@ export function TalkPage() {
                 </section>
               );
             })}
-            {profile.traits.length === 0 && <p className="muted">The profile has no traits.</p>}
           </aside>
+          {sheet && (
+            <div className="talk-sheet-back" aria-hidden="true" onClick={() => setSheet(false)} />
+          )}
         </div>
       )}
     </article>

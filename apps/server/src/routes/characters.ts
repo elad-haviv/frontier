@@ -1,4 +1,6 @@
+import { randomBytes } from "node:crypto";
 import type { RouteApp } from "../projects/facade.js";
+import { perProject } from "../projects/context.js";
 import { VaultPath } from "@frontier/schema";
 import { z } from "zod";
 import { Trait } from "../ai/characters.js";
@@ -77,34 +79,137 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     return { ok: true };
   });
 
-  /** Says something to the character. The author's words and the answer are saved together. */
-  app.post("/api/characters/say", async (request) => {
+  /**
+   * Says something to the character and saves the author's words and the answer together. Nothing
+   * is saved when the character does not answer.
+   */
+  const say = async (
+    request: { body: unknown },
+    me: string,
+    o: Parameters<Services["characters"]["say"]>[3] = {},
+  ) => {
     const { path, message, talk: id } = Say.parse(request.body);
     const profile = await s.characters.profile(path);
     if (!profile) throw new ApiError("invalid", "Approve a profile for this character first.");
-    const me = personOf(request).id;
     const before = id ? await s.talks.get(me, id) : null;
     if (id && (!before || before.entry !== profile.entry)) {
       throw new ApiError("not_found", "That conversation is not there any more.");
     }
     const history = (before?.lines ?? []).map((l) => ({ who: l.who, text: l.text }));
-    const lines = await s.characters.say(path, history, message);
+    const asked = new Date().toISOString();
+    const lines = await s.characters.say(path, history, message, o);
+    const answered = new Date().toISOString();
     const talk = await s.talks.change(
       me,
       id ?? null,
       { entry: profile.entry, moment: profile.moment },
       (t) => ({
         ...t,
-        updatedAt: new Date().toISOString(),
+        updatedAt: answered,
         moment: profile.moment,
         lines: [
           ...t.lines,
-          { who: "author" as const, text: message },
-          ...lines.map((l) => ({ who: "character" as const, ...l, kept: false })),
+          { who: "author" as const, text: message, at: asked },
+          ...lines.map((l) => ({ who: "character" as const, ...l, at: answered, kept: false })),
         ],
       }),
     );
     return { talk, lines };
+  };
+
+  app.post("/api/characters/say", async (request) => say(request, personOf(request).id));
+
+  /** The answers being written, by run, so the author can stop one. */
+  const held = perProject(() => ({ runs: new Map<string, AbortController>() }));
+
+  /**
+   * Says something as `POST /api/characters/say` does, but answers as server-sent events while the
+   * character speaks: `run` first, then `text` with the lines as far as they are written, each
+   * time more comes, and last `done` with what `POST /api/characters/say` answers, or `error`.
+   * `POST /api/characters/runs/:run/stop` stops it; a stopped answer saves nothing.
+   */
+  app.post("/api/characters/say/stream", async (request, reply) => {
+    const { path } = Say.parse(request.body);
+    // Refused as a plain error while it still can be, before the stream starts.
+    if (!(await s.characters.profile(path))) {
+      throw new ApiError("invalid", "Approve a profile for this character first.");
+    }
+    await s.characters.ready();
+    const me = personOf(request).id;
+
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      // No proxy may hold the events back to compress or gather them (nginx reads the last one).
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+      "x-content-type-options": "nosniff",
+    });
+    let open = true;
+    const write = (text: string) => {
+      if (open) res.write(text);
+    };
+    const send = (event: string, data: unknown) =>
+      write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    // Some proxies hold back the first few kilobytes; a comment that long gets the events moving.
+    write(`: ${" ".repeat(2048)}\n\n`);
+    const beat = setInterval(() => write(": keep-alive\n\n"), 15_000);
+    res.on("close", () => {
+      open = false;
+      clearInterval(beat);
+    });
+
+    const run = randomBytes(16).toString("hex");
+    const stop = new AbortController();
+    const { runs } = held();
+    runs.set(run, stop);
+    send("run", { run });
+    // At most one `text` event every 80 ms; the last of a burst is sent when the burst ends.
+    let last = 0;
+    let waiting: string[] | null = null;
+    let timer: NodeJS.Timeout | null = null;
+    const flush = () => {
+      timer = null;
+      if (waiting) send("text", { lines: waiting });
+      waiting = null;
+      last = Date.now();
+    };
+    try {
+      const done = await say(request, me, {
+        signal: stop.signal,
+        onText: (lines) => {
+          waiting = lines;
+          if (timer) return;
+          const wait = 80 - (Date.now() - last);
+          if (wait <= 0) flush();
+          else timer = setTimeout(flush, wait);
+        },
+      });
+      if (timer) {
+        clearTimeout(timer);
+        flush();
+      }
+      send("done", done);
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      if (err instanceof ApiError) {
+        send("error", { code: err.code, message: err.message, ...err.extra });
+      } else {
+        app.log.error(err);
+        send("error", { code: "merge_failed", message: "The server hit an unexpected error." });
+      }
+    } finally {
+      runs.delete(run);
+      clearInterval(beat);
+      if (open) res.end();
+    }
+  });
+
+  app.post("/api/characters/runs/:run/stop", async (request) => {
+    const { run } = z.object({ run: z.string().regex(/^[a-f0-9]{32}$/) }).parse(request.params);
+    held().runs.get(run)?.abort();
+    return { ok: true as const };
   });
 
   /**

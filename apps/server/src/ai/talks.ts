@@ -19,13 +19,19 @@ import type { StateFiles } from "../state/files.js";
 
 const Quote = z.object({ path: z.string(), text: z.string() });
 export const TalkLine = z.discriminatedUnion("who", [
-  z.object({ who: z.literal("author"), text: z.string() }),
+  z.object({
+    who: z.literal("author"),
+    text: z.string(),
+    /** When it was said (stage 65); absent from lines said before. */
+    at: z.string().optional(),
+  }),
   z.object({
     who: z.literal("character"),
     text: z.string(),
     sources: z.array(z.string()),
     quotes: z.array(Quote),
     improvised: z.boolean(),
+    at: z.string().optional(),
     /** Set once the author added the line to the character's entry. */
     kept: z.boolean().default(false),
   }),

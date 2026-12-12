@@ -98,6 +98,8 @@ describe("the role table", () => {
         // is a writer's).
         "DELETE /characters/talks/:id",
         "POST /characters/say",
+        "POST /characters/say/stream",
+        "POST /characters/runs/:run/stop",
         "POST /export/docx",
         "POST /export/json",
         "POST /export/markdown",

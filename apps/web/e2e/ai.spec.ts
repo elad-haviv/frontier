@@ -387,18 +387,37 @@ test("CUJ 12: drafts a character's profile, approves it, talks, and adds a line 
   await page.getByLabel("Speaks from").fill("The night of the harbor fire");
   await page.getByRole("button", { name: "Approve and start talking" }).click();
   await expect(page.locator(".lede")).toContainText("Speaking from The night of the harbor fire");
-  await expect(page.locator(".lede")).toContainText("Conversations (0)");
+  await expect(page.getByRole("button", { name: "Conversations (0)" })).toBeVisible();
+  await expect(page.locator(".talk-hello")).toContainText("Shade is listening");
 
   // What the entries leave open is offered as something to ask; Enter says it.
   await expect(page.locator(".talk-starters")).toContainText("Where Shade was born is not told.");
   await page.getByLabel("Say something to Shade").fill("Who are your friends?");
+  // While Shade answers, the words are shown said, with dots and a clock, and Stop in the box.
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((go) => (answer = go));
+  await page.route("**/characters/say/stream", async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.getByLabel("Say something to Shade").press("Enter");
+  await expect(page.locator(".talk-author")).toHaveText("Who are your friends?");
+  await expect(page.locator(".talk-typing")).toBeVisible();
+  await expect(page.locator(".talk-wait")).toContainText(/Thinking · 0:0\d/);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  answer();
   const lines = page.locator(".talk-character");
   await expect(lines).toHaveCount(2);
-  await expect(lines.first()).toContainText("A quiet figure. Friend of [[Mira]].");
+  await page.unroute("**/characters/say/stream");
+  // One answer is one card, beneath Shade's name.
+  await expect(page.locator(".talk-card")).toHaveCount(1);
+  await expect(page.locator(".talk-typing")).toHaveCount(0);
+  await expect(lines.first()).toContainText("A quiet figure. Friend of Mira.");
   await expect(lines.first().locator(".sources")).toContainText("Shade");
   await expect(lines.nth(1)).toHaveClass(/is-improvised/);
   await expect(lines.nth(1)).toContainText("Improvised");
+  // Adding a line to the entry is offered for the line tapped.
+  await lines.nth(1).locator(".talk-said").click();
   await lines.nth(1).getByRole("button", { name: "Add to Shade's entry" }).click();
   await expect(lines.nth(1)).toContainText("Added to Shade's entry");
 
