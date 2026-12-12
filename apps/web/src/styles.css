@@ -2341,12 +2341,14 @@ input.map-title {
   width: max-content;
   /* Clear of the zoom buttons at the bottom right. */
   max-width: min(36rem, calc(100% - 7.5rem));
-  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  padding: 0.2rem 0.2rem 0.2rem 0.9rem;
   transform: translateX(-50%);
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 0.92rem;
+  /* A pill in the colours of the hint at the top of the map. */
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.88rem;
   box-shadow: var(--shadow);
 }
 .map-notice-message {
@@ -2354,7 +2356,7 @@ input.map-title {
 }
 .map-notice .map-notice-close {
   flex: none;
-  color: var(--paper);
+  border-radius: 999px;
 }
 /* A passing word moves up over the balloon rather than under it. */
 .map-frame:has(> .map-notice) > .map-said {
