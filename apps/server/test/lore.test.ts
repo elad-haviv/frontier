@@ -1610,4 +1610,25 @@ describe("talking with a character, as it is written (stage 65)", () => {
       (await t.get(`/api/characters/talks?path=${encodeURIComponent(NIRANI)}`)).json().talks,
     ).toHaveLength(1);
   });
+
+  it("suggests what to say next with the Proposing fields model, and nothing when it is off", async () => {
+    const p = await startStreaming([
+      { answer: { ideas: ['"Who taught you to count?"', "What do you fear?", ""] } },
+    ]);
+    const approved = await t.post("/api/characters/approve", {
+      path: NIRANI,
+      traits: [{ kind: "voice", text: "Speaks slowly.", sources: [], quotes: [] }],
+      moment: { words: "", year: null },
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    const off = await t.post("/api/characters/ideas", { path: NIRANI });
+    expect(off.json()).toEqual({ ideas: [] });
+    expect(p.calls).toHaveLength(0);
+    await t.put("/api/settings/ai", { models: { extraction: "openrouter:quick/model" } });
+    const on = await t.post("/api/characters/ideas", { path: NIRANI });
+    expect(on.statusCode, on.body).toBe(200);
+    expect(on.json()).toEqual({ ideas: ["Who taught you to count?", "What do you fear?"] });
+    expect(p.calls.at(-1)).toMatchObject({ model: "quick/model" });
+    expect(p.calls.at(-1)!.user).toContain("Nothing was said yet.");
+  });
 });

@@ -276,14 +276,38 @@ function checked<T extends { sources: string[]; quotes: { path: string; text: st
   return { ...item, sources, quotes, supported: quotes.length > 0 };
 }
 
+const Ideas = z.object({ ideas: z.array(z.string()) });
+const IDEAS_SCHEMA: AnswerSchema<z.infer<typeof Ideas>> = {
+  name: "things_to_say",
+  check: Ideas,
+  json: {
+    type: "object",
+    additionalProperties: false,
+    required: ["ideas"],
+    properties: {
+      ideas: {
+        type: "array",
+        items: { type: "string", description: "One thing the author could say, in their words." },
+      },
+    },
+  },
+};
+
+const IDEAS_INSTRUCTIONS = [
+  "An author is talking with one of their characters to learn who the character is.",
+  "Suggest three short things the author could say next (each under 12 words): questions or",
+  "replies that would draw out something the entries leave open, or follow what the character",
+  "just said. Write them as the author would say them, addressing the character as you.",
+  "Vary them: one about feelings or wants, one about a person or place in the entries, one that",
+  "follows up the last answer (or, when nothing was said yet, one about their daily life).",
+  "No numbering, no quotes.",
+].join("\n");
+
 export class CharacterTalk {
   constructor(private readonly d: CharacterDeps) {}
 
   private async model(): Promise<string> {
-    const model = await this.d.provider.chosenModel(
-      "conversation",
-      "lore conversations and characters",
-    );
+    const model = await this.d.provider.chosenModel("characters", "character chats");
     return model;
   }
 
@@ -382,7 +406,7 @@ export class CharacterTalk {
     const model = await this.model();
     const given = this.entriesOf(path);
     const answer = await this.d.provider.complete({
-      task: "conversation",
+      task: "characters",
       model,
       system: PROFILE_INSTRUCTIONS,
       user: [
@@ -441,6 +465,52 @@ export class CharacterTalk {
     return { profile, draft: record.id };
   }
 
+  /**
+   * Things the author could say next: starters for a new conversation, or replies to the last
+   * answer. They are quick and cheap, so they use the Proposing fields model; none come when it is off.
+   */
+  async ideas(
+    path: string,
+    history: readonly { who: "author" | "character"; text: string }[],
+  ): Promise<string[]> {
+    if (!(await this.d.provider.modelChosen("extraction"))) return [];
+    const model = await this.d.provider.chosenModel("extraction", "proposing fields");
+    const profile = await this.profile(path);
+    if (!profile) return [];
+    const name = profile.name || stem(path);
+    const own = this.d.index.note(path);
+    const answer = await this.d.provider.complete({
+      task: "extraction",
+      model,
+      system: IDEAS_INSTRUCTIONS,
+      user: [
+        `The character: ${name}`,
+        `Speaking from: ${profile.moment.words || "a moment the author did not name"}`,
+        "Profile:",
+        ...profile.traits.map((t) => `- ${t.kind}: ${t.text}`),
+        "",
+        "Their entry:",
+        own ? splitFrontmatter(own.text).body.trim().slice(0, 6000) : "",
+        "",
+        history.length === 0 ? "Nothing was said yet." : "The conversation so far:",
+        ...history
+          .slice(-8)
+          .map((h) =>
+            h.who === "author" ? `Author: ${h.text}` : `${name}: ${cleanLine(h.text).text}`,
+          ),
+      ].join("\n"),
+      schema: IDEAS_SCHEMA,
+      maxTokens: 400,
+      entry: path,
+      timeoutMs: 45_000,
+      retryOnTimeout: false,
+    });
+    return answer.ideas
+      .map((i) => i.trim().replace(/^["“]|["”]$/g, ""))
+      .filter((i) => i !== "" && i.length <= 160)
+      .slice(0, 3);
+  }
+
   /** The character's next lines, given what was said so far. */
   async say(
     path: string,
@@ -460,7 +530,7 @@ export class CharacterTalk {
     const name = profile.name || stem(path);
     let written = "";
     const answer = await this.d.provider.complete({
-      task: "conversation",
+      task: "characters",
       model,
       system: CHAT_INSTRUCTIONS,
       user: [

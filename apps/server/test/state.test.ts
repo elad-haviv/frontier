@@ -63,7 +63,7 @@ describe("state files", () => {
     expect(await store.read()).toEqual({
       passwordHash: "$argon2id$x",
       ai: {
-        models: { extraction: null, conversation: null, art: null },
+        models: { extraction: null, conversation: null, characters: null, art: null },
         modelPrices: {},
         artStyle: expect.stringContaining("Pencil and ink"),
         artStyles: null,

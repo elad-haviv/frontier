@@ -30,7 +30,19 @@ import {
 
 export type { Reasoning, StreamEvent, ToolSpec, ChatMessage } from "./providers/index.js";
 
-export type AiTask = "extraction" | "conversation" | "art";
+export type AiTask = "extraction" | "conversation" | "characters" | "art";
+
+/** The model a task uses: its own, or for character chats the conversation model when none. */
+export const modelFor = (
+  models: {
+    extraction: string | null;
+    conversation: string | null;
+    characters?: string | null;
+    art: string | null;
+  },
+  task: AiTask,
+): string | null =>
+  task === "characters" ? (models.characters ?? models.conversation) : models[task];
 
 export interface AnswerSchema<T> {
   name: string;
@@ -203,7 +215,7 @@ export class AiProvider {
 
   /** The prices of the model chosen for a task, to estimate a call before it is made. */
   async priceForTask(task: AiTask): Promise<ModelPrice | null> {
-    const chosen = (await this.d.settings.current()).ai.models[task];
+    const chosen = modelFor((await this.d.settings.current()).ai.models, task);
     if (!chosen) return null;
     const { provider, model } = splitModelId(chosen);
     return this.priceOf(`${provider}:${model}`);
@@ -211,7 +223,7 @@ export class AiProvider {
 
   /** Whether a model is chosen for a task. Whether this device has the key for it shows on use. */
   async modelChosen(task: AiTask): Promise<boolean> {
-    return Boolean((await this.d.settings.current()).ai.models[task]);
+    return Boolean(modelFor((await this.d.settings.current()).ai.models, task));
   }
 
   /**
@@ -219,7 +231,7 @@ export class AiProvider {
    * the list does not say, or no model is chosen.
    */
   async readsPictures(task: AiTask): Promise<boolean | null> {
-    const chosen = (await this.d.settings.current()).ai.models[task];
+    const chosen = modelFor((await this.d.settings.current()).ai.models, task);
     if (!chosen) return null;
     const { provider, model } = splitModelId(chosen);
     const listed = await this.catalog?.find(`${provider}:${model}`);
@@ -236,7 +248,7 @@ export class AiProvider {
    * about keys first, with the field to add one, since a model cannot be tried without one.
    */
   async chosenModel(task: AiTask, what: string): Promise<string> {
-    const chosen = (await this.d.settings.current()).ai.models[task];
+    const chosen = modelFor((await this.d.settings.current()).ai.models, task);
     if (chosen) return chosen;
     if (this.connections.list().length === 0) throw keyMissing("openrouter");
     throw new ApiError(

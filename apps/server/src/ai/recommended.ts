@@ -28,6 +28,16 @@ export const RECOMMENDED: Record<AiTaskName, string[]> = {
     "openrouter:openai/gpt-5",
     "xai:grok-4",
   ],
+  // Character chats: a voice kept across a conversation, from a profile and the entries.
+  characters: [
+    "anthropic:claude-sonnet-5-5",
+    "openrouter:anthropic/claude-sonnet-5.5",
+    "google:gemini-2.5-pro",
+    "openrouter:google/gemini-2.5-pro",
+    "openai:gpt-5",
+    "openrouter:openai/gpt-5",
+    "xai:grok-4",
+  ],
   art: [
     "openrouter:google/gemini-2.5-flash-image",
     "google:gemini-2.5-flash-image",
@@ -39,5 +49,10 @@ export const RECOMMENDED: Record<AiTaskName, string[]> = {
 /** The recommended id for each task among the ids available, if any. */
 export function recommendedAmong(ids: Set<string>): Record<AiTaskName, string | null> {
   const pick = (task: AiTaskName) => RECOMMENDED[task].find((id) => ids.has(id)) ?? null;
-  return { extraction: pick("extraction"), conversation: pick("conversation"), art: pick("art") };
+  return {
+    extraction: pick("extraction"),
+    conversation: pick("conversation"),
+    characters: pick("characters"),
+    art: pick("art"),
+  };
 }

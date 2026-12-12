@@ -202,13 +202,13 @@ export class ModelCatalogue {
           checked: twin !== undefined || m.abilities.structuredOutput !== null,
           costReported: reports,
           abilities,
-          suits: { extraction: text, conversation: text, art },
+          suits: { extraction: text, conversation: text, characters: text, art },
           recommendedFor: [],
         });
       }
     });
     const picks = recommendedAmong(new Set(models.map((m) => m.id)));
-    for (const task of ["extraction", "conversation", "art"] as const) {
+    for (const task of ["extraction", "conversation", "characters", "art"] as const) {
       const m = models.find((x) => x.id === picks[task]);
       if (m) m.recommendedFor.push(task);
     }

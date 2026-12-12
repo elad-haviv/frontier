@@ -234,6 +234,8 @@ export const AiSettings = z.object({
     .object({
       extraction: ModelChoice,
       conversation: ModelChoice,
+      /** Talking with characters; null uses the conversation model. */
+      characters: ModelChoice,
       art: ModelChoice,
     })
     .default({}),

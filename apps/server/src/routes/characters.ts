@@ -4,6 +4,7 @@ import { perProject } from "../projects/context.js";
 import { VaultPath } from "@frontier/schema";
 import { z } from "zod";
 import { Trait } from "../ai/characters.js";
+import { modelFor } from "../ai/provider.js";
 import { summaryOf } from "../ai/talks.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
@@ -119,6 +120,14 @@ export function characterRoutes(app: RouteApp, s: Services): void {
 
   app.post("/api/characters/say", async (request) => say(request, personOf(request).id));
 
+  /** Things the author could say next, for a new conversation (no talk) or after the last answer. */
+  app.post("/api/characters/ideas", async (request) => {
+    const { path, talk: id } = Path.extend({ talk: TalkId.nullish() }).parse(request.body);
+    const before = id ? await s.talks.get(personOf(request).id, id) : null;
+    const history = (before?.lines ?? []).map((l) => ({ who: l.who, text: l.text }));
+    return { ideas: await s.characters.ideas(path, history) };
+  });
+
   /** The answers being written, by run, so the author can stop one. */
   const held = perProject(() => ({ runs: new Map<string, AbortController>() }));
 
@@ -218,7 +227,7 @@ export function characterRoutes(app: RouteApp, s: Services): void {
    */
   app.post("/api/characters/line", async (request) => {
     const { path, text, talk: id, line } = Line.parse(request.body);
-    const model = (await s.settings.current()).ai.models.conversation ?? "unknown";
+    const model = modelFor((await s.settings.current()).ai.models, "characters") ?? "unknown";
     const draft = await s.changer.apply(path, (now) => `${now.replace(/\s*$/, "")}\n\n${text}\n`, {
       kind: "lore",
       ref: `character:${path}`,

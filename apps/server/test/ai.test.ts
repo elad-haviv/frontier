@@ -9,6 +9,7 @@ import {
   SettingsResponse,
   UnpublishedResponse,
 } from "@frontier/schema";
+import { modelFor } from "../src/ai/provider.js";
 import { makeTestApp, type TestApp } from "./helpers/app.js";
 
 let t: TestApp;
@@ -197,7 +198,7 @@ describe("settings and the device's key", () => {
         name: "No structure",
         promptPrice: null,
         // The stand-in list says nothing of pictures.
-        suits: { extraction: "no", conversation: "no", art: "unknown" },
+        suits: { extraction: "no", conversation: "no", characters: "no", art: "unknown" },
       }),
       expect.objectContaining({
         id: QMODEL,
@@ -208,7 +209,7 @@ describe("settings and the device's key", () => {
         completionPrice: 2,
         priceFrom: "provider",
         costReported: true,
-        suits: { extraction: "yes", conversation: "yes", art: "unknown" },
+        suits: { extraction: "yes", conversation: "yes", characters: "yes", art: "unknown" },
       }),
     ]);
     expect(listed.providers).toEqual([
@@ -685,5 +686,23 @@ describe("entry ids", () => {
     expect(un.drafts[0]!.text).toBe(`---\nid: ${id}\n---\n${BODY}`);
     expect(un.drafts[0]!.origins).toEqual([]);
     expect(t.repo.remoteFile(VEL)).toBe(BODY);
+  });
+});
+
+describe("a model of their own for character chats", () => {
+  it("borrows the Lore conversations model until one is chosen, and keeps its own after", async () => {
+    const models = { extraction: null, conversation: "openrouter:a/talk", art: null };
+    expect(modelFor({ ...models, characters: null }, "characters")).toBe("openrouter:a/talk");
+    expect(modelFor({ ...models, characters: "x:b" }, "characters")).toBe("x:b");
+    expect(
+      modelFor({ ...models, conversation: null, characters: "x:b" }, "conversation"),
+    ).toBeNull();
+    await start([]);
+    let res = await t.put("/api/settings/ai", { models: { characters: "openrouter:a/voice" } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await settings()).models.characters).toBe("openrouter:a/voice");
+    res = await t.put("/api/settings/ai", { models: { characters: null } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await settings()).models.characters ?? null).toBeNull();
   });
 });
