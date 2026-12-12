@@ -77,7 +77,7 @@ export async function readLettering(ai: AiProvider, picture: Buffer): Promise<Le
     throw new ApiError(
       "ai_off",
       "The model chosen for reading does not read pictures. Choose one that does in Settings › AI.",
-      { href: "/settings/you/ai-models/extraction" },
+      { href: "/settings/ai/models/extraction" },
     );
   }
   const jpeg = await sharp(picture)

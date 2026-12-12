@@ -155,7 +155,7 @@ function failure(e: ProviderError, t: { provider: ResolvedProvider }): ApiError 
     return new ApiError(
       "ai_key_rejected",
       `${t.provider.name} did not accept the key on this device. Add a working key under AI keys.`,
-      { provider: t.provider.kind, href: "/settings/device/ai-keys" },
+      { provider: t.provider.kind, href: "/settings/ai/keys" },
     );
   }
   return new ApiError("ai_failed", e.message);
@@ -169,7 +169,7 @@ export function keyMissing(kind: string): ApiError {
     `No key on this device for ${label}. Add one under AI keys.`,
     {
       provider: kind,
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     },
   );
 }
@@ -255,7 +255,7 @@ export class AiProvider {
       "ai_off",
       `No model is chosen for ${what}. Choose one on the settings page.`,
       {
-        href: `/settings/you/ai-models/${task}`,
+        href: `/settings/ai/models/${task}`,
       },
     );
   }
@@ -270,7 +270,7 @@ export class AiProvider {
       throw new ApiError(
         "ai_off",
         `The model chosen for ${what} is from ${id}, which Frontier cannot call. Choose another model on the settings page.`,
-        { href: `/settings/you/ai-models/${task}` },
+        { href: `/settings/ai/models/${task}` },
       );
     }
     return {

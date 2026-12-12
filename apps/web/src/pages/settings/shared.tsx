@@ -22,7 +22,7 @@ import { Icon } from "../../components/ui/Icon.tsx";
 export interface Section {
   path: string;
   title: string;
-  group: "This project" | "You" | "This device";
+  group: "This project" | "You" | "AI" | "This device";
   /** Whether it shows with no connection. */
   offline: boolean;
 }
@@ -33,6 +33,10 @@ export interface Section {
  * yours (the profile, how you sign in, which models you use, what you spent) is under "You";
  * and what only this device holds (the keys, the offline copy) is under "This device". "You" and
  * "This device" open with or without a project, at `/settings/...` and at `/p/<slug>/settings/...`.
+ *
+ * Stage 67: everything about AI is under "AI", in the order it is set up: the key (still kept on
+ * this device, and still open with no connection), the model for each task, the art styles,
+ * proposing fields, the apps that reach Frontier, and what it cost. It opens like "You".
  */
 export const SECTIONS: Section[] = [
   { path: "members", title: "Members", group: "This project", offline: false },
@@ -42,29 +46,32 @@ export const SECTIONS: Section[] = [
   { path: "backups", title: "Backups and export", group: "This project", offline: false },
   { path: "profile", title: "Profile", group: "You", offline: false },
   { path: "account", title: "Signing in", group: "You", offline: false },
-  { path: "you/ai-models", title: "AI models", group: "You", offline: false },
-  { path: "you/ai-spending", title: "Your AI spending", group: "You", offline: false },
-  { path: "you/folder-run", title: "Propose for a folder", group: "You", offline: false },
-  { path: "you/ai-apps", title: "AI apps", group: "You", offline: false },
   { path: "you/keep-going", title: "Keep going", group: "You", offline: false },
-  { path: "device/ai-keys", title: "AI keys", group: "This device", offline: true },
+  { path: "ai/keys", title: "AI keys", group: "AI", offline: true },
+  { path: "ai/models", title: "Models", group: "AI", offline: false },
+  { path: "ai/art-styles", title: "Art styles", group: "AI", offline: false },
+  { path: "ai/proposing", title: "Proposing fields", group: "AI", offline: false },
+  { path: "ai/apps", title: "AI apps", group: "AI", offline: false },
+  { path: "ai/spending", title: "Spending", group: "AI", offline: false },
   { path: "device/offline", title: "Offline copy", group: "This device", offline: true },
 ];
 
 /**
- * The sections that can open: those of the project only where a project is open, and not the one
- * that asks the AI to propose fields for a folder (it changes the project) for a reader.
+ * The sections that can open: those of the project only where a project is open, and not
+ * Proposing fields (it proposes changes to the project, on publish or for a folder) for a reader.
  */
 export const sectionsFor = (inProject: boolean, canWrite = true): Section[] =>
   SECTIONS.filter(
-    (s) => (inProject || s.group !== "This project") && (canWrite || s.path !== "you/folder-run"),
+    (s) => (inProject || s.group !== "This project") && (canWrite || s.path !== "ai/proposing"),
   );
 
 /** Addresses of sections that moved, to where they are now (old bookmarks and links still work). */
 export function movedSection(rest: string): string | null {
-  if (rest === "ai/providers") return "device/ai-keys";
-  if (rest === "ai/spending") return "you/ai-spending";
-  if (rest === "ai/folder-run") return "you/folder-run";
+  // Stage 67: the AI sections moved under "AI".
+  if (rest === "ai/providers" || rest === "device/ai-keys") return "ai/keys";
+  if (rest === "you/ai-spending") return "ai/spending";
+  if (rest === "ai/folder-run" || rest === "you/folder-run") return "ai/proposing";
+  if (rest === "you/ai-apps") return "ai/apps";
   if (rest === "device") return "device/offline";
   // The server's own address for this section, where its Google trips come back (stage 31c).
   if (rest === "you/signing-in") return "account";
@@ -72,8 +79,8 @@ export function movedSection(rest: string): string | null {
   if (rest === "library/types") return "types";
   if (rest === "library/backups") return "backups";
   if (rest === "library/keep-going") return "you/keep-going";
-  const models = /^ai\/models(\/(?:extraction|conversation|characters|art))?$/.exec(rest);
-  if (models) return `you/ai-models${models[1] ?? ""}`;
+  const models = /^you\/ai-models(\/(?:extraction|conversation|characters|art))?$/.exec(rest);
+  if (models) return `ai/models${models[1] ?? ""}`;
   return null;
 }
 

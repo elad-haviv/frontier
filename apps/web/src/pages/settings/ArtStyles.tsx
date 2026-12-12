@@ -1,10 +1,12 @@
 /**
- * You › AI models › Concept art: the person's library of art styles (stage 34). A card for each
+ * AI › Art styles: the person's library of art styles (stage 34; its own section since stage 67,
+ * before it sat under the Concept art model). A card for each
  * style; the one chosen is the usual style, which discoveries are drawn in and the picture dialog
  * starts on. Edit opens the style's dialog; a deleted style can be put back.
  */
 import { ART_STYLES_MAX, type ArtStyle, type ArtStylesResponse } from "@frontier/schema";
 import { useState } from "react";
+import { Link } from "../../nav.tsx";
 import { api } from "../../api.ts";
 import { ArtStyleEditor, type ArtStyleEvent } from "../../components/images/ArtStyleEditor.tsx";
 import { StyleSample } from "../../components/images/StyleSample.tsx";
@@ -75,19 +77,15 @@ export function ArtStyles() {
   }
 
   return (
-    <div className="task-styles">
-      <div className="art-styles-head">
-        <h4 id="art-styles-title">
-          Your art styles <Saved at={saving.savedAt} />
-        </h4>
-        <span className="muted small">
-          The usual one is used unless you pick another when making a picture.
-        </span>
-      </div>
+    <section className="settings-block art-styles">
+      <p className="muted">
+        Pictures are drawn in the usual style unless you pick another when making one. They use the{" "}
+        <Link to="/settings/ai/models/art">Concept art model</Link>. <Saved at={saving.savedAt} />
+      </p>
       <div
         className="art-style-grid"
         role="radiogroup"
-        aria-labelledby="art-styles-title"
+        aria-label="Your art styles"
         onKeyDown={onKey}
       >
         {styles.map((s) => (
@@ -158,6 +156,6 @@ export function ArtStyles() {
           onClose={() => setEditing(null)}
         />
       )}
-    </div>
+    </section>
   );
 }

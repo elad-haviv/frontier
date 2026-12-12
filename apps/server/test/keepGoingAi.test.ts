@@ -174,7 +174,7 @@ describe("What's missing here?", () => {
     expect(res.json().error).toMatchObject({
       code: "ai_key_missing",
       provider: "openrouter",
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     });
     expect(p.calls).toHaveLength(0);
     const question = await t.post("/api/keep-going/question", {});

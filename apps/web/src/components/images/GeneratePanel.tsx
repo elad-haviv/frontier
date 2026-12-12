@@ -263,7 +263,7 @@ export function GeneratePanel({
             <span className="generate-label" id={`${ids.style}-title`}>
               Style
             </span>
-            <Link to="/settings/you/ai-models">Edit styles</Link>
+            <Link to="/settings/ai/art-styles">Edit styles</Link>
           </div>
           <div
             className="generate-styles"

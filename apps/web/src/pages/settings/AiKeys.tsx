@@ -98,7 +98,7 @@ function KeyRow({ kind, tasks }: { kind: AiProviderKind; tasks: string[] }) {
             {tasks.map((t, i) => (
               <span key={t}>
                 {i > 0 && ", "}
-                <Link to="/settings/you/ai-models">{t}</Link>
+                <Link to="/settings/ai/models">{t}</Link>
               </span>
             ))}
           </p>

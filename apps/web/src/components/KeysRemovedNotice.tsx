@@ -32,7 +32,7 @@ export function KeysRemovedNotice() {
     <DialogFrame
       title="Revoke the AI keys Frontier used to keep"
       onCancel={() => setLater(true)}
-      onSubmit={() => act("/settings/device/ai-keys")}
+      onSubmit={() => act("/settings/ai/keys")}
     >
       <p className="dialog-body">
         {notice.providers.length > 0

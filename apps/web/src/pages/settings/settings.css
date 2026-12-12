@@ -126,6 +126,16 @@
 .settings-list .settings-link-text {
   flex: 1;
 }
+.settings-tag {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--ink-faint);
+  vertical-align: 1px;
+}
 .settings-chevron {
   color: var(--ink-faint);
 }

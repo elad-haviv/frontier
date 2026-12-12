@@ -157,8 +157,8 @@ export function TreesPage() {
         )
       ) : (
         <p className="tr-muted tr-ai-note">
-          <Link to="/settings/you/ai-models/extraction">Choose a model for proposing fields</Link>{" "}
-          to have relations proposed from your entries.
+          <Link to="/settings/ai/models/extraction">Choose a model for proposing fields</Link> to
+          have relations proposed from your entries.
         </p>
       )}
       {finding && (

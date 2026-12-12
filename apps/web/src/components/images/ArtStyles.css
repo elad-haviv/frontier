@@ -28,32 +28,8 @@
 }
 
 /* The settings: a card for each style. */
-.task-styles {
-  grid-column: 1 / -1;
+.art-styles {
   min-width: 0;
-  padding-top: 0.9rem;
-  border-top: 1px dashed var(--rule);
-}
-.art-styles-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.3rem 1rem;
-  margin-bottom: 0.7rem;
-}
-.art-styles-head h4 {
-  margin: 0;
-  font-family: var(--sans);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-.art-styles-head h4 .saved-mark {
-  letter-spacing: 0;
-  text-transform: none;
 }
 .art-style-grid {
   display: grid;
@@ -139,7 +115,7 @@ button.art-style-pick:focus-visible {
   font-weight: 600;
   color: var(--accent);
 }
-.task-styles button.plain,
+.art-styles button.plain,
 .art-style-actions button.plain,
 .generate-panel button.plain {
   color: var(--accent);

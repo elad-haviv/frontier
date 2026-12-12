@@ -83,7 +83,7 @@ export const ErrorBody = z.object({
     message: z.string(),
     /** Present with `stale_revision`: the id of the draft the server holds for that path. */
     id: z.string().optional(),
-    /** Where in the app the problem is put right, such as "/settings/device/ai-keys". */
+    /** Where in the app the problem is put right, such as "/settings/ai/keys". */
     href: z.string().optional(),
     /** With `ai_key_missing`: the provider kind whose key this device lacks. */
     provider: z.string().optional(),

@@ -104,7 +104,7 @@ export function ConnectPage() {
             <p className="error" role="alert">
               {PROBLEMS[problem ?? ""] ?? "Start from the app you are connecting to Frontier."}
             </p>
-            <Link to="/settings/you/ai-apps">How to connect an AI app</Link>
+            <Link to="/settings/ai/apps">How to connect an AI app</Link>
           </>
         ) : !view && !error ? (
           <Progress label="Opening the request" />

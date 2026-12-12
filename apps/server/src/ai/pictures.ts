@@ -114,8 +114,8 @@ export class EntryPictures {
     if (!chosen) {
       return {
         message:
-          "Pictures need a picture model. Choose one in Settings › AI models, under Concept art.",
-        href: "/settings/you/ai-models/art",
+          "Pictures need a picture model. Choose one in Settings › AI › Models, under Concept art.",
+        href: "/settings/ai/models/art",
       };
     }
     const kind = splitModelId(chosen).provider;
@@ -123,7 +123,7 @@ export class EntryPictures {
       return {
         message:
           "There is no key on this device for the picture model's provider. Add one under AI keys.",
-        href: "/settings/device/ai-keys",
+        href: "/settings/ai/keys",
       };
     }
     return null;

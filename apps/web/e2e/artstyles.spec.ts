@@ -9,7 +9,7 @@ test("CUJ 34: keeps a library of art styles and picks one for a picture", async 
 }, info) => {
   test.skip(info.project.name !== "desktop", "The art styles are the person's: one library here.");
   await setUpAi(page, { art: "sample/painter" });
-  await page.goto(proj("/settings/you/ai-models"));
+  await page.goto(proj("/settings/ai/art-styles"));
 
   // The library starts as the starter styles, the field notebook the usual one.
   const cards = page.getByRole("radiogroup", { name: /Your art styles/ });

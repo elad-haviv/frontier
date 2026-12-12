@@ -134,8 +134,8 @@ function Fill({ type }: { type: TypeLine }) {
       <h4>Fill from the text</h4>
       {!proposer.model ? (
         <p className="muted">
-          <Link to="/settings/you/ai-models/extraction">Set up AI in Settings</Link> to fill these
-          from your entries.
+          <Link to="/settings/ai/models/extraction">Set up AI in Settings</Link> to fill these from
+          your entries.
         </p>
       ) : shown ? (
         <>
@@ -155,7 +155,7 @@ function Fill({ type }: { type: TypeLine }) {
               : shown.end === "stopped"
                 ? `Stopped after ${shown.done} of ${shown.total}: ${shown.why ?? "the run stopped"}.`
                 : shown.end === "cancelled"
-                  ? `Stopped after ${shown.done} of ${shown.total}. What is left can be continued in Settings › Propose for a folder.`
+                  ? `Stopped after ${shown.done} of ${shown.total}. What is left can be continued in Settings › AI › Proposing fields.`
                   : shown.values === 0
                     ? `Nothing in the text for ${list(unread.asked)} in ${plural(shown.total, "entry", "entries")}.`
                     : `${plural(shown.values, "value", "values")} proposed for ${plural(shown.entries, "entry", "entries")}.`}{" "}
