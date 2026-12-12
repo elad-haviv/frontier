@@ -193,9 +193,11 @@ test("the entry's actions are icons at the top right, with Edit a pencil", async
 }) => {
   await page.goto(entry("01 Places/Harbor/Harbor.md"));
   await expect(page.locator(".entry h1").first()).toHaveText("Harbor");
-  // Nothing beside the title now: the actions moved to the top of the page.
-  await expect(page.locator(".title-row").getByRole("button")).toHaveCount(0);
-  await expect(page.locator(".title-row").getByRole("link")).toHaveCount(0);
+  // Beside the title only the AI pills, Talk with and Propose fields (PR 59): the entry's
+  // actions moved to the top of the page.
+  const pills = { hasNotText: /^(Talk with .+|Propose fields)$/ };
+  await expect(page.locator(".title-row").getByRole("button").filter(pills)).toHaveCount(0);
+  await expect(page.locator(".title-row").getByRole("link").filter(pills)).toHaveCount(0);
 
   if (isMobile) {
     // On a phone: Edit and "⋯" in the top line, beside the title.
