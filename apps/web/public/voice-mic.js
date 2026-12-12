@@ -1,3 +1,4 @@
+/* global AudioWorkletProcessor, sampleRate, registerProcessor */
 /**
  * Stage 66: the microphone's sound for a voice call, as 16-bit PCM at the rate the provider wants
  * (`processorOptions.rate`), posted every ~40 ms with how loud it was. Runs in the audio thread.
