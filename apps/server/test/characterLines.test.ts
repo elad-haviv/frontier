@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLine } from "../src/ai/characters.js";
+import { cleanLine, writtenLines } from "../src/ai/characters.js";
 
 describe("cleanLine", () => {
   it("takes citations out of what the character says, and keeps their paths", () => {
@@ -28,5 +28,32 @@ describe("cleanLine", () => {
       text: 'She said "go" (quietly), and I went.',
       cited: [],
     });
+  });
+});
+
+describe("writtenLines", () => {
+  const whole = JSON.stringify({
+    lines: [
+      {
+        text: 'I wait, "always".',
+        sources: ["a.md"],
+        quotes: [{ path: "a.md", text: "not this" }],
+      },
+      { text: "Then I\nleave.", sources: [], quotes: [] },
+    ],
+  });
+  it("reads each line's text and leaves the quotes out", () => {
+    expect(writtenLines(whole)).toEqual(['I wait, "always".', "Then I\nleave."]);
+  });
+  it("reads an answer cut off anywhere", () => {
+    expect(writtenLines('{"lines":[{"text":"I wa')).toEqual(["I wa"]);
+    expect(writtenLines('{"lines":[{"text":"I wait, \\"alw')).toEqual(['I wait, "alw']);
+    expect(
+      writtenLines('{"lines":[{"text":"I wait.","sources":["a.md"],"quotes":[{"path":"a.md","te'),
+    ).toEqual(["I wait."]);
+    expect(writtenLines('{"lines":[{"te')).toEqual([]);
+    expect(writtenLines("")).toEqual([]);
+    for (let n = 0; n <= whole.length; n++)
+      expect(() => writtenLines(whole.slice(0, n))).not.toThrow();
   });
 });

@@ -197,6 +197,70 @@ export function cleanLine(text: string): { text: string; cited: string[] } {
   return { text: t, cited };
 }
 
+/**
+ * The lines' text in an answer that is still being written: the `text` of each item of `lines`, as
+ * far as it has come, read from JSON that may stop anywhere. The quotes' own `text` is left out.
+ */
+export function writtenLines(json: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let key: string | null = null;
+  let i = 0;
+  const readString = (): { value: string; closed: boolean } => {
+    let value = "";
+    i++;
+    while (i < json.length) {
+      const c = json[i]!;
+      if (c === '"') {
+        i++;
+        return { value, closed: true };
+      }
+      if (c === "\\") {
+        const n = json[i + 1];
+        if (n === undefined) break;
+        if (n === "u") {
+          const hex = json.slice(i + 2, i + 6);
+          if (hex.length < 4) break;
+          value += String.fromCharCode(parseInt(hex, 16));
+          i += 6;
+          continue;
+        }
+        value += ({ n: "\n", t: "\t", r: "", b: "", f: "" } as Record<string, string>)[n] ?? n;
+        i += 2;
+        continue;
+      }
+      value += c;
+      i++;
+    }
+    return { value, closed: false };
+  };
+  while (i < json.length) {
+    const c = json[i]!;
+    if (c === '"') {
+      const atKey = key === null;
+      const { value } = readString();
+      if (atKey) {
+        let j = i;
+        while (json[j] === " " || json[j] === "\n") j++;
+        if (json[j] === ":") {
+          key = value;
+          i = j + 1;
+          continue;
+        }
+      } else if (key === "text" && depth === 3) out.push(value);
+      key = null;
+      continue;
+    }
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    if (c !== " " && c !== "\n" && c !== "\t" && c !== "\r") {
+      if (c === "{" || c === "[" || c === "}" || c === "]" || c === ",") key = null;
+    }
+    i++;
+  }
+  return out;
+}
+
 /** Checks traits or lines like a lore answer: a quote must be found in one of its own sources. */
 function checked<T extends { sources: string[]; quotes: { path: string; text: string }[] }>(
   item: T,
@@ -221,6 +285,11 @@ export class CharacterTalk {
       "lore conversations and characters",
     );
     return model;
+  }
+
+  /** Refuses as `say` would when no model can be used for conversations, before any work starts. */
+  async ready(): Promise<void> {
+    await this.model();
   }
 
   /** The character's own entry, and the entries that link to it or that it links to. */
@@ -377,12 +446,19 @@ export class CharacterTalk {
     path: string,
     history: readonly { who: "author" | "character"; text: string }[],
     message: string,
+    o: {
+      /** Stops the call, as the author's Stop does. */
+      signal?: AbortSignal;
+      /** What the character has said so far, line by line, each time more of it is written. */
+      onText?: (lines: string[]) => void;
+    } = {},
   ): Promise<Line[]> {
     const model = await this.model();
     const profile = await this.profile(path);
     if (!profile) throw new ApiError("invalid", "Approve a profile for this character first.");
     const given = await this.beforeMoment(this.entriesOf(path, message), profile.moment.year);
     const name = profile.name || stem(path);
+    let written = "";
     const answer = await this.d.provider.complete({
       task: "conversation",
       model,
@@ -409,6 +485,34 @@ export class CharacterTalk {
       entry: path,
       timeoutMs: 120_000,
       retryOnTimeout: false,
+      ...(o.signal ? { signal: o.signal } : {}),
+      ...(o.onText
+        ? {
+            onStream: (piece: { content?: string }) => {
+              if (!piece.content) return;
+              written += piece.content;
+              const lines = writtenLines(written)
+                // What is in brackets shows once they close: a citation being written is never seen.
+                .map((t) => cleanLine(t.replace(/\s*[[(][^\])]*$/, "")).text)
+                .filter((t) => t !== "");
+              if (lines.length > 0) o.onText!(lines);
+            },
+          }
+        : {}),
+      ...(o.signal ? { signal: o.signal } : {}),
+      ...(o.onText
+        ? {
+            onStream: (piece: { content?: string }) => {
+              if (!piece.content) return;
+              written += piece.content;
+              const lines = writtenLines(written)
+                // What is in brackets shows once they close: a citation being written is never seen.
+                .map((t) => cleanLine(t.replace(/\s*[[(][^\])]*$/, "")).text)
+                .filter((t) => t !== "");
+              if (lines.length > 0) o.onText!(lines);
+            },
+          }
+        : {}),
     });
     const byPath = new Map(given.map((g) => [g.path, plainForQuotes(g.body)]));
     return answer.lines

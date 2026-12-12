@@ -1235,6 +1235,24 @@ function projectCalls(slugOf: () => string) {
         message,
         talk,
       }),
+    /**
+     * Says something as `say` does, telling the character's lines as they are written. Stopping
+     * the reading does not stop the answer: `stopSaying` does.
+     */
+    sayStreamed: (
+      path: string,
+      message: string,
+      talk: string | null,
+      onEvent: (event: SayEvent) => void,
+      signal?: AbortSignal,
+    ) =>
+      streamed<{ talk: CharacterTalk; lines: CharacterLine[] }>(
+        "/characters/say/stream",
+        { path, message, talk },
+        (type, data) => onEvent({ ...(data as object), type } as SayEvent),
+        signal,
+      ),
+    stopSaying: (run: string) => post<{ ok: true }>(`/characters/runs/${run}/stop`),
     keepLine: (path: string, text: string, talk: string | null, line: number) =>
       post<{ draft: string | null; talk: CharacterTalk | null }>("/characters/line", {
         path,
@@ -1662,7 +1680,10 @@ export interface CharacterLine {
   improvised: boolean;
 }
 export type TalkLine =
-  { who: "author"; text: string } | ({ who: "character"; kept: boolean } & CharacterLine);
+  | { who: "author"; text: string; at?: string }
+  | ({ who: "character"; kept: boolean; at?: string } & CharacterLine);
+/** What the character has said so far, while an answer is written (stage 65). */
+export type SayEvent = { type: "run"; run: string } | { type: "text"; lines: string[] };
 /** A saved conversation with a character (stage 27). */
 export interface CharacterTalk {
   id: string;

@@ -1562,3 +1562,52 @@ describe("drafting an entry from what the author said", () => {
     expect((await keep({})).statusCode).toBe(403);
   });
 });
+
+describe("talking with a character, as it is written (stage 65)", () => {
+  it("streams the lines as they are written, then the checked lines, and saves them", async () => {
+    const p = await startStreaming([
+      {
+        answer: {
+          lines: [
+            {
+              text: '"They have no written calendar." [Entry: 04 Inhabitants/Nirani.md]',
+              sources: [],
+              quotes: [],
+            },
+            { text: "I have never seen a calendar.", sources: [], quotes: [] },
+          ],
+        },
+      },
+    ]);
+    const approved = await t.post("/api/characters/approve", {
+      path: NIRANI,
+      traits: [{ kind: "voice", text: "Speaks slowly.", sources: [], quotes: [] }],
+      moment: { words: "", year: null },
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+
+    const res = await t.post("/api/characters/say/stream", { path: NIRANI, message: "How?" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/event-stream");
+    const events = eventsOf(res.payload);
+    expect(events[0]!.event).toBe("run");
+    const texts = events.filter((e) => e.event === "text").map((e) => e.data.lines as string[]);
+    expect(texts.length).toBeGreaterThan(0);
+    // The citation and the quotation marks are taken out of what is said.
+    expect(texts.at(-1)).toEqual([
+      "They have no written calendar.",
+      "I have never seen a calendar.",
+    ]);
+    expect(texts.flat().some((x) => x.includes("[") || x.includes("Entry"))).toBe(false);
+    const done = events.at(-1)!;
+    expect(done.event).toBe("done");
+    expect(done.data.lines[0]).toMatchObject({ sources: [NIRANI], improvised: false });
+    expect(done.data.lines[1]).toMatchObject({ improvised: true });
+    expect(done.data.talk.lines).toHaveLength(3);
+    // The character is told to speak as itself.
+    expect(p.calls.at(-1)!.user).toContain("Author: How?");
+    expect(
+      (await t.get(`/api/characters/talks?path=${encodeURIComponent(NIRANI)}`)).json().talks,
+    ).toHaveLength(1);
+  });
+});
