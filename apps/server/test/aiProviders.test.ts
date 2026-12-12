@@ -357,13 +357,13 @@ describe("calls", () => {
     expect((await propose()).error).toMatchObject({
       code: "ai_key_missing",
       provider: "openrouter",
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     });
     t.keys = { openrouter: GOOD_OR };
     await t.put("/api/settings/ai", { models: { extraction: null } });
     expect((await propose()).error).toMatchObject({
       code: "ai_off",
-      href: "/settings/you/ai-models/extraction",
+      href: "/settings/ai/models/extraction",
     });
   });
 

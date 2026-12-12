@@ -8,7 +8,7 @@ const isPhone = (name: string) => name === "phone";
 
 /** Takes the Anthropic key off this device, if it holds one. */
 async function removeAnthropic(page: Page) {
-  await page.goto(proj("/settings/device/ai-keys"));
+  await page.goto(proj("/settings/ai/keys"));
   const row = page.locator(".provider-row", { hasText: "Anthropic" });
   // The row is always listed; wait for it before looking for what it offers.
   await expect(row).toBeVisible();
@@ -31,17 +31,17 @@ test("the menu: a rail on a wide screen, a list to drill into on a phone, and de
     await expect(menu.getByRole("link", { name: /AI keys/ })).toContainText(
       "1 key in this browser",
     );
-    await menu.getByRole("link", { name: /Your AI spending/ }).click();
-    await expect(page).toHaveURL(/\/settings\/you\/ai-spending$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your AI spending");
+    await menu.getByRole("link", { name: /^Spending/ }).click();
+    await expect(page).toHaveURL(/\/settings\/ai\/spending$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Spending");
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/settings\/you\/ai-spending$/);
+    await expect(page).toHaveURL(/\/settings\/ai\/spending$/);
     await noSidewaysScroll(page);
   } else {
     // `/settings` opens a section; the rail marks it.
-    await expect(page).toHaveURL(/\/settings\/you\/ai-models$/);
+    await expect(page).toHaveURL(/\/settings\/ai\/models$/);
     await menu.getByRole("link", { name: "Signing in" }).click();
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(menu.getByRole("link", { name: "Signing in" })).toHaveAttribute(
@@ -51,30 +51,67 @@ test("the menu: a rail on a wide screen, a list to drill into on a phone, and de
     await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
   }
   // A deep link to a task opens its picker.
-  await page.goto(proj("/settings/you/ai-models/conversation"));
+  await page.goto(proj("/settings/ai/models/conversation"));
   await expect(
     page.getByRole("combobox", { name: "Find a model for Lore conversations" }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/\/settings\/you\/ai-models$/);
+  await expect(page).toHaveURL(/\/settings\/ai\/models$/);
   await expect(page.getByRole("combobox")).toHaveCount(0);
   // An unknown section goes back to Settings.
   await page.goto(proj("/settings/nowhere"));
-  await expect(page).toHaveURL(/\/settings(\/you\/ai-models)?$/);
+  await expect(page).toHaveURL(/\/settings(\/ai\/models)?$/);
 });
 
 test("the old addresses of the AI sections lead to where they are now", async ({ page }) => {
   for (const [old, now] of [
-    ["/settings/ai/providers", "/settings/device/ai-keys"],
-    ["/settings/ai/models", "/settings/you/ai-models"],
-    ["/settings/ai/models/extraction", "/settings/you/ai-models/extraction"],
-    ["/settings/ai/spending", "/settings/you/ai-spending"],
-    ["/settings/ai/folder-run", "/settings/you/folder-run"],
+    ["/settings/ai/providers", "/settings/ai/keys"],
+    ["/settings/device/ai-keys", "/settings/ai/keys"],
+    ["/settings/you/ai-models", "/settings/ai/models"],
+    ["/settings/you/ai-models/extraction", "/settings/ai/models/extraction"],
+    ["/settings/you/ai-spending", "/settings/ai/spending"],
+    ["/settings/ai/folder-run", "/settings/ai/proposing"],
+    ["/settings/you/folder-run", "/settings/ai/proposing"],
+    ["/settings/you/ai-apps", "/settings/ai/apps"],
     ["/settings/device", "/settings/device/offline"],
   ] as const) {
     await page.goto(old);
     await expect(page, old).toHaveURL(new RegExp(`${now}$`));
   }
+});
+
+test("everything about AI is in one group, and Proposing fields holds the publish switch", async ({
+  page,
+}, info) => {
+  test.skip(isPhone(info.project.name), "The person's settings: one run is enough.");
+  await setUpAi(page, { extraction: "sample/reader" });
+  await page.goto(proj("/settings/ai/proposing"));
+  const menu = page.getByRole("navigation", { name: "Settings" });
+  const ai = menu.locator(".settings-group", { has: page.getByRole("heading", { name: "AI" }) });
+  await expect(ai.getByRole("link")).toHaveText([
+    /AI keys/,
+    "Models",
+    "Art styles",
+    "Proposing fields",
+    "AI apps",
+    "Spending",
+  ]);
+  await expect(page.getByRole("heading", { level: 1, name: "Proposing fields" })).toBeVisible();
+  // The switch that sat under the model's row, and the folder run, are here.
+  const each = page.getByRole("checkbox", { name: /entries of each publish/ });
+  await expect(each).not.toBeChecked();
+  await each.check();
+  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "For a whole folder" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Estimate" })).toBeEnabled();
+  // The model's row says how it is set, and leads here.
+  await page.goto(proj("/settings/ai/models"));
+  const row = page.locator("#task-extraction");
+  await expect(row).toContainText("On each publish: on");
+  await row.getByRole("link", { name: "Proposing fields settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/ai\/proposing$/);
+  await page.getByRole("checkbox", { name: /entries of each publish/ }).uncheck();
+  await expect(page.getByText("Saved")).toBeVisible();
 });
 
 test("adds a key: a refused key is said under the field, a good one is tested and kept on this device", async ({
@@ -83,7 +120,7 @@ test("adds a key: a refused key is said under the field, a good one is tested an
   test.skip(isPhone(info.project.name), "One server: the phone runs the picker test instead.");
   await setUpAi(page, { conversation: "sample/reader" });
   await removeAnthropic(page);
-  await page.goto(proj("/settings/device/ai-keys"));
+  await page.goto(proj("/settings/ai/keys"));
   const row = page.locator(".provider-row", { hasText: "Anthropic" });
   await expect(row).toContainText("No key on this device");
   await row.getByRole("button", { name: "Add a key" }).click();
@@ -116,7 +153,7 @@ test("adds a key: a refused key is said under the field, a good one is tested an
   );
 
   // Its model is listed, priced from OpenRouter's list, and can be chosen.
-  await page.goto(proj("/settings/you/ai-models/extraction"));
+  await page.goto(proj("/settings/ai/models/extraction"));
   const search = page.getByRole("combobox", { name: "Find a model for Proposing fields" });
   await search.fill("claude");
   // Listed twice: directly, and through OpenRouter under its own name.
@@ -128,7 +165,7 @@ test("adds a key: a refused key is said under the field, a good one is tested an
 
   // Removed from this device, it is gone from the list of models too.
   await removeAnthropic(page);
-  await page.goto(proj("/settings/you/ai-models/extraction"));
+  await page.goto(proj("/settings/ai/models/extraction"));
   await page.getByRole("combobox", { name: "Find a model for Proposing fields" }).fill("claude");
   await expect(page.getByRole("option", { name: /^Claude Sample 1/ })).toHaveCount(0);
 });
@@ -139,7 +176,7 @@ test("keys stay on the device: another device has none, and a key removed is gon
 }, info) => {
   test.skip(isPhone(info.project.name), "One server: the phone runs the picker test instead.");
   await setUpAi(page, { conversation: "sample/reader" });
-  await page.goto(proj("/settings/device/ai-keys"));
+  await page.goto(proj("/settings/ai/keys"));
   await expect(page.getByRole("note")).toContainText("Your keys stay in this browser.");
   await expect(page.getByRole("note")).toContainText(
     "The server never saves them and other members never see them.",
@@ -166,7 +203,7 @@ test("keys stay on the device: another device has none, and a key removed is gon
     baseURL: `http://localhost:${process.env.E2E_PORT ?? 3987}`,
   });
   const second = await other.newPage();
-  await second.goto(proj("/settings/device/ai-keys"));
+  await second.goto(proj("/settings/ai/keys"));
   await expect(second.locator(".provider-row", { hasText: "OpenRouter" })).toContainText(
     "No key on this device",
   );
@@ -198,11 +235,11 @@ test("chooses a model through the picker with search, keys and details, then und
   page,
 }, info) => {
   await setUpAi(page, { conversation: "sample/reader" });
-  await page.goto(proj("/settings/you/ai-models"));
+  await page.goto(proj("/settings/ai/models"));
   const row = page.locator("#task-conversation");
   await expect(row.locator(".model-chip")).toContainText("Sample reader");
   await row.getByRole("button", { name: "Change", exact: true }).click();
-  await expect(page).toHaveURL(/\/settings\/you\/ai-models\/conversation$/);
+  await expect(page).toHaveURL(/\/settings\/ai\/models\/conversation$/);
   const search = page.getByRole("combobox", { name: "Find a model for Lore conversations" });
   // A missing letter is forgiven.
   await search.fill("wrter");

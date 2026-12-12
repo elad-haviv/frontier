@@ -668,7 +668,7 @@ test("Offline copy shows in Settings with no connection, and the rest say they n
   await page.goto(proj("/settings"));
   // Every section is listed; those that need the server say so.
   const list = page.getByRole("navigation", { name: "Settings" });
-  await expect(list.getByRole("link", { name: /AI models/ })).toContainText("Needs a connection");
+  await expect(list.getByRole("link", { name: /^Models/ })).toContainText("Needs a connection");
   await expect(list.getByRole("link", { name: /Offline copy/ })).not.toContainText(
     "Needs a connection",
   );
@@ -684,7 +684,7 @@ test("Offline copy shows in Settings with no connection, and the rest say they n
   await expect(key.getByRole("button", { name: "Test and keep on this device" })).toBeDisabled();
   await page.goBack();
   // Opening one that needs the server says why it is empty.
-  await list.getByRole("link", { name: /AI models/ }).click();
+  await list.getByRole("link", { name: /^Models/ }).click();
   await expect(page.locator(".settings-offline-card")).toContainText("Needs a connection");
   await page.locator(".settings-offline-card").getByRole("link", { name: "Offline copy" }).click();
   const block = page.locator(".on-this-device");

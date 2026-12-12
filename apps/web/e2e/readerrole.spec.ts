@@ -154,7 +154,7 @@ test("a reader's shell has no control that changes anything, and calls nothing o
   await r.goto(proj("/settings/general"));
   await expect(r.getByText("Only an owner of the project can change these.")).toBeVisible();
   await expect(r.getByRole("button", { name: "Delete this project" })).toHaveCount(0);
-  await r.goto(proj("/settings/device/ai-keys"));
+  await r.goto(proj("/settings/ai/keys"));
   await expect(r.getByRole("heading", { name: "AI keys", level: 1 })).toBeVisible();
   await r.goto(proj("/settings/account"));
   await expect(r.getByRole("heading", { name: "Passkeys" })).toBeVisible();

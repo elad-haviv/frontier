@@ -13,7 +13,7 @@ type Shown = RunProgress & { end: "running" | "done" | "cancelled" | "stopped"; 
 
 /**
  * Find relations (stage 33): has the AI read a folder (or the whole library) for relations, with
- * the number of entries and the cost said first. It is the run of Settings › Propose for a folder
+ * the number of entries and the cost said first. It is the run of Settings › AI › Proposing fields
  * (stage 31f), done by this browser one entry at a time with this device's key, so dates and types
  * are proposed too, and it goes on only while the dialog is open. What is left is kept on this
  * device and can be continued in Settings.
@@ -169,11 +169,11 @@ export function FindRelations({ onClose, unread }: { onClose: () => void; unread
           </div>
           <p className="tr-muted" role="status">
             {running
-              ? `${shown.done} of ${shown.total} · ${shown.made} proposals so far. Keep this open while it reads; if you close it, what is left can be continued in Settings › Propose for a folder.`
+              ? `${shown.done} of ${shown.total} · ${shown.made} proposals so far. Keep this open while it reads; if you close it, what is left can be continued in Settings › AI › Proposing fields.`
               : shown.end === "stopped"
                 ? `Stopped after ${shown.done} of ${shown.total}: ${shown.why ?? "the run stopped"}.`
                 : shown.end === "cancelled"
-                  ? `Stopped after ${shown.done} of ${shown.total}. What is left can be continued in Settings › Propose for a folder.`
+                  ? `Stopped after ${shown.done} of ${shown.total}. What is left can be continued in Settings › AI › Proposing fields.`
                   : shown.made === 0
                     ? `No relations or dates found in ${shown.total} entries.`
                     : `Found ${shown.made} proposals in ${shown.total} entries. They wait in the inbox, and show in your trees with a ? until you decide.`}

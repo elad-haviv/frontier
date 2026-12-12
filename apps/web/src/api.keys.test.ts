@@ -16,7 +16,7 @@ const missing = (provider = "openrouter") =>
       code: "ai_key_missing",
       message: "No key on this device for OpenRouter. Add one under AI keys.",
       provider,
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     },
   });
 
@@ -146,7 +146,7 @@ describe("a request that finds no key on this device", () => {
     expect(refused).toMatchObject({
       code: "ai_key_missing",
       provider: "openrouter",
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     });
     setKeyPrompt(null);
     const alone = await api.proposeFields("a.md").catch((e: unknown) => e as ApiFailure);
@@ -187,7 +187,7 @@ const rejected = (provider = "openrouter") =>
       code: "ai_key_rejected",
       message: "OpenRouter did not accept the key on this device. Add a working key under AI keys.",
       provider,
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     },
   });
 

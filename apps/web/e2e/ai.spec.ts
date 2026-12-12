@@ -53,8 +53,8 @@ test("CUJ 5: sets up the AI, asks for fields, corrects one and accepts it into a
   // It carried on with what was asked. No model is chosen yet, so it says so.
   await expect(page.locator(".propose .error")).toContainText("No model is chosen");
 
-  // Settings › AI keys: the key is on this device, tested for real, and shown only masked.
-  await page.goto(proj("/settings/device/ai-keys"));
+  // Settings › AI › AI keys: the key is on this device, tested for real, and shown only masked.
+  await page.goto(proj("/settings/ai/keys"));
   await expect(page.getByRole("note")).toContainText("Your keys stay in this browser.");
   const row = page.locator(".provider-row", { hasText: "OpenRouter" });
   await expect(row).toContainText("Working");
@@ -65,8 +65,8 @@ test("CUJ 5: sets up the AI, asks for fields, corrects one and accepts it into a
   expect(await page.content()).not.toContain(DEVICE_KEY);
   expect(await (await page.request.get("/api/settings")).text()).not.toContain(DEVICE_KEY);
 
-  // Settings › AI models: the picker, as a sheet on the phone.
-  await page.goto(proj("/settings/you/ai-models/extraction"));
+  // Settings › AI › Models: the picker, as a sheet on the phone.
+  await page.goto(proj("/settings/ai/models/extraction"));
   const sheet = page.getByRole("dialog", { name: "Model for Proposing fields" });
   await sheet.getByRole("combobox", { name: /Find a model/ }).fill("reader");
   await sheet.getByRole("option", { name: /Sample reader/ }).click();
@@ -76,8 +76,8 @@ test("CUJ 5: sets up the AI, asks for fields, corrects one and accepts it into a
   await task.getByRole("button", { name: "Try it" }).click();
   await expect(task.locator(".field-ok")).toContainText('The model answered "ok"');
 
-  // Settings › Your AI spending: what was spent, and no cap.
-  await page.goto(proj("/settings/you/ai-spending"));
+  // Settings › AI › Spending: what was spent, and no cap.
+  await page.goto(proj("/settings/ai/spending"));
   await expect(page.locator(".spend-line")).toContainText("spent this month");
   await expect(page.getByLabel("Monthly cap in US dollars")).toHaveCount(0);
   await expect(page.getByText(/\bcap\b/i)).toHaveCount(0);
@@ -104,7 +104,7 @@ test("CUJ 5: sets up the AI, asks for fields, corrects one and accepts it into a
   expect(onMain(note)).toContain('when: "in the year of the long tide"');
   expect(lastBody()).toContain("Frontier-Model: openrouter:sample/reader");
 
-  await page.goto(proj("/settings/you/ai-spending"));
+  await page.goto(proj("/settings/ai/spending"));
   await expect(page.locator(".call-log")).toContainText("sample/reader");
   await expect(page.locator(".call-log")).toContainText("Proposed fields");
 });

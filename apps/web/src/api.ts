@@ -115,7 +115,7 @@ export class ApiFailure extends Error {
 
   /** With `stale_revision`: the id of the draft the server holds for the file. */
   draftId?: string;
-  /** Where in the app the problem is put right, such as "/settings/device/ai-keys". */
+  /** Where in the app the problem is put right, such as "/settings/ai/keys". */
   href?: string;
   /** With `ai_key_missing`: the provider whose key this device lacks. */
   provider?: AiProviderKind;

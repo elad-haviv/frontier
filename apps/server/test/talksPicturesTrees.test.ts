@@ -330,7 +330,7 @@ describe("every AI call uses the key of the person asking", () => {
     expect(picture.json().error).toMatchObject({ code: "ai_key_missing", provider: "openrouter" });
     // The pictures dialog says so before anything is asked.
     const status = (await as(keyless, "GET", `${base}/pictures?entry=${q(NIRANI)}`)).json();
-    expect(status.off).toMatchObject({ href: "/settings/device/ai-keys" });
+    expect(status.off).toMatchObject({ href: "/settings/ai/keys" });
     expect(sent).toEqual([]);
 
     const wrong = { ...writer, keys: { openrouter: "sk-or-WRONG-key-0000" } };

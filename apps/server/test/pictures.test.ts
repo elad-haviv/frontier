@@ -47,8 +47,8 @@ describe("pictures for entries", () => {
     await start({ model: false });
     const s = await status();
     expect(s.off).toEqual({
-      message: expect.stringContaining("Choose one in Settings › AI models"),
-      href: "/settings/you/ai-models/art",
+      message: expect.stringContaining("Choose one in Settings › AI › Models"),
+      href: "/settings/ai/models/art",
     });
     expect(s.style).toBe("Ink and watercolour.");
     expect(s.tries).toEqual([]);

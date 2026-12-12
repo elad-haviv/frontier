@@ -17,15 +17,16 @@ import { missing, useMe } from "../../me.ts";
 import { Account } from "./Account.tsx";
 import { AiKeys } from "./AiKeys.tsx";
 import { AiApps } from "./AiApps.tsx";
+import { ArtStyles } from "./ArtStyles.tsx";
 import { Backups } from "./Backups.tsx";
 import { General } from "./General.tsx";
 import { useCanWriteOrNot, useProjectOrNull } from "../../components/projectContext.ts";
 import { Device } from "./Device.tsx";
-import { FolderRun } from "./FolderRun.tsx";
 import { KeepGoing } from "./KeepGoing.tsx";
 import { Members } from "./Members.tsx";
 import { Models } from "./Models.tsx";
 import { Profile } from "./Profile.tsx";
+import { Proposing } from "./Proposing.tsx";
 import {
   movedSection,
   NeedsConnection,
@@ -58,7 +59,7 @@ function stateOf(
     return people === null ? null : { text: people === 1 ? "Only you" : `${people} people` };
   }
   // The AI keys are read from the device, so they have a state with no connection too.
-  if (section.path === "device/ai-keys") {
+  if (section.path === "ai/keys") {
     if (keys.failing > 0) {
       return { text: keys.failing === 1 ? "1 problem" : `${keys.failing} problems`, problem: true };
     }
@@ -71,11 +72,21 @@ function stateOf(
   if (!settings) return null;
   const ai = settings.ai;
   switch (section.path) {
-    case "you/ai-models": {
-      const off = Object.values(ai.models).filter((m) => m === null).length;
+    case "ai/models": {
+      // Character chats borrow the Lore conversations model when they have none: not off.
+      const off = [ai.models.extraction, ai.models.conversation, ai.models.art].filter(
+        (m) => m === null,
+      ).length;
       return off === 3 ? { text: "off" } : off > 0 ? { text: `${off} off` } : { text: "All set" };
     }
-    case "you/ai-spending":
+    case "ai/art-styles": {
+      const n = ai.artStyles.length;
+      return { text: n === 1 ? "1 style" : `${n} styles` };
+    }
+    case "ai/proposing":
+      if (ai.models.extraction === null) return { text: "Needs a model" };
+      return { text: ai.proposeOnPublish ? "On each publish" : "When you ask" };
+    case "ai/spending":
       return { text: `$${ai.spentUsd.toFixed(2)} this month` };
     default:
       return null;
@@ -110,8 +121,8 @@ function firstSection(
 ): string {
   // Logging in needs the email, and saved versions the name: asking comes first.
   if (me?.needsProfile) return "profile";
-  if (keys.count === 0 || keys.failing > 0) return "device/ai-keys";
-  return "you/ai-models";
+  if (keys.count === 0 || keys.failing > 0) return "ai/keys";
+  return "ai/models";
 }
 
 function Menu({
@@ -157,7 +168,13 @@ function Menu({
                       aria-current={on ? "page" : undefined}
                     >
                       <span className="settings-link-text">
-                        <span>{s.title}</span>
+                        <span>
+                          {s.title}
+                          {/* Keys stay in the browser, though they are filed under AI (stage 67). */}
+                          {s.path === "ai/keys" && (
+                            <span className="settings-tag">this device</span>
+                          )}
+                        </span>
                         {state && (list || state.problem) && (
                           <small className={state.problem ? "problem" : undefined}>
                             {state.text}
@@ -178,16 +195,18 @@ function Menu({
 
 function Open({ section }: { section: Section }) {
   switch (section.path) {
-    case "you/ai-models":
-      return <Models />;
-    case "you/ai-spending":
-      return <Spending />;
-    case "you/folder-run":
-      return <FolderRun />;
-    case "you/ai-apps":
-      return <AiApps />;
-    case "device/ai-keys":
+    case "ai/keys":
       return <AiKeys />;
+    case "ai/models":
+      return <Models />;
+    case "ai/art-styles":
+      return <ArtStyles />;
+    case "ai/proposing":
+      return <Proposing />;
+    case "ai/apps":
+      return <AiApps />;
+    case "ai/spending":
+      return <Spending />;
     case "general":
       return <General />;
     case "members":
@@ -261,8 +280,8 @@ export function SettingsPage() {
     <Open section={section} />
   ) : error && (offline || error.status === 0) ? (
     <NeedsConnection>
-      AI models and library settings live on your server. They open when you're connected.{" "}
-      <Link to="/settings/device/ai-keys">AI keys</Link> and{" "}
+      AI models and project settings live on your server. They open when you're connected.{" "}
+      <Link to="/settings/ai/keys">AI keys</Link> and{" "}
       <Link to="/settings/device/offline">Offline copy</Link> work now.
     </NeedsConnection>
   ) : error ? (

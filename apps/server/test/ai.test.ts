@@ -231,14 +231,14 @@ describe("calling the provider", () => {
       code: "ai_key_missing",
       provider: "openrouter",
       message: "No key on this device for OpenRouter. Add one under AI keys.",
-      href: "/settings/device/ai-keys",
+      href: "/settings/ai/keys",
     });
     // A key but no model: the model is what is missing.
     t.keys = { openrouter: KEY };
     res = await propose();
     expect(res.json().error).toMatchObject({
       code: "ai_off",
-      href: "/settings/you/ai-models/extraction",
+      href: "/settings/ai/models/extraction",
     });
     // A model from a provider this device has no key for.
     await t.put("/api/settings/ai", { models: { extraction: "anthropic:claude-x" } });

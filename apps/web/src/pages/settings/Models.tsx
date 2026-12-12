@@ -1,6 +1,6 @@
 /**
- * You › AI models: one model per task, chosen through the model picker. A choice saves as it is
- * made, with "✓ Saved" and Undo. `/settings/you/ai-models/:task` opens that task's picker. The
+ * AI › Models: one model per task, chosen through the model picker. A choice saves as it is
+ * made, with "✓ Saved" and Undo. `/settings/ai/models/:task` opens that task's picker. The
  * choice is kept on the server and holds no secret; the models listed are those of the providers
  * this device has a key for.
  */
@@ -21,7 +21,6 @@ import { useDialogs } from "../../components/Dialogs.tsx";
 import { useRefresh } from "../../components/Shell.tsx";
 import { ActionButton } from "../../components/ui/ActionButton.tsx";
 import { useToast } from "../../components/ui/Toast.tsx";
-import { ArtStyles } from "./ArtStyles.tsx";
 import {
   message,
   kindLabel,
@@ -89,7 +88,6 @@ function TaskRow({
   const saving = useAutoSave();
   const trying = useAutoSave();
   const [tried, setTried] = useState<{ ok: boolean; text: string; image?: string } | null>(null);
-  const publishSave = useAutoSave();
   if (!settings) return null;
   const ai = settings.ai;
   const id = ai.models[task] ?? null;
@@ -168,7 +166,7 @@ function TaskRow({
           </button>
         ) : !anyKey ? (
           <p className="muted">
-            <Link to="/settings/device/ai-keys">Add an AI key to this device first.</Link>
+            <Link to="/settings/ai/keys">Add an AI key to this device first.</Link>
           </p>
         ) : (
           <div className="task-off">
@@ -197,13 +195,13 @@ function TaskRow({
         {id && lacksKey && (
           <p className="field-warn">
             There is no key on this device for {kindLabel(providerId as AiProviderKind)}.{" "}
-            <Link to="/settings/device/ai-keys">Add one</Link> or choose another model.
+            <Link to="/settings/ai/keys">Add one</Link> or choose another model.
           </p>
         )}
         {id && !lacksKey && listed && !listed.ok && (
           <p className="field-warn">
             {listed.name} did not answer with the key on this device:{" "}
-            <Link to="/settings/device/ai-keys">check it in AI keys</Link>.
+            <Link to="/settings/ai/keys">check it in AI keys</Link>.
           </p>
         )}
         {saving.error && <p className="field-error">{saving.error}</p>}
@@ -238,24 +236,18 @@ function TaskRow({
           </div>
         )}
         {task === "extraction" && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={ai.proposeOnPublish}
-              onChange={(e) =>
-                void publishSave
-                  .run(() => api.saveAi({ proposeOnPublish: e.target.checked }))
-                  .then(() => reload())
-              }
-            />
-            <span>
-              Propose fields for the entries of each publish <Saved at={publishSave.savedAt} />
-            </span>
-          </label>
+          <p className="task-more muted small">
+            On each publish: {ai.proposeOnPublish ? "on" : "off"} ·{" "}
+            <Link to="/settings/ai/proposing">Proposing fields settings</Link>
+          </p>
         )}
-        {publishSave.error && <p className="field-error">{publishSave.error}</p>}
+        {task === "art" && (
+          <p className="task-more muted small">
+            Usual style: {ai.artStyles.find((s) => s.id === ai.usualArtStyle)?.name ?? "none"} ·{" "}
+            <Link to="/settings/ai/art-styles">Art styles</Link>
+          </p>
+        )}
       </div>
-      {task === "art" && <ArtStyles />}
       {open && (
         <div className="task-picker">
           <ModelPicker
@@ -425,7 +417,7 @@ export function Models() {
   const { settings } = useSettingsData();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const asked = /\/settings\/you\/ai-models\/(extraction|conversation|characters|art)$/.exec(
+  const asked = /\/settings\/ai\/models\/(extraction|conversation|characters|art)$/.exec(
     pathname,
   )?.[1] as AiTaskName | undefined;
   const [catalog, setCatalog] = useState<ModelsResponse | null>(null);
@@ -478,9 +470,9 @@ export function Models() {
             catalogState={{ loading, error, retry: () => setTick((n) => n + 1) }}
             open={asked === t.task}
             onOpen={() =>
-              navigate(`/settings/you/ai-models/${t.task}`, { replace: asked !== undefined })
+              navigate(`/settings/ai/models/${t.task}`, { replace: asked !== undefined })
             }
-            onClose={() => navigate("/settings/you/ai-models", { replace: true })}
+            onClose={() => navigate("/settings/ai/models", { replace: true })}
           />
         ))}
         <VoiceRow />

@@ -233,7 +233,7 @@ export function MapTools({
         </MenuItem>
       )}
       {placeReason && (
-        <MenuLink to="/settings/you/ai-models" icon={Settings}>
+        <MenuLink to="/settings/ai/models" icon={Settings}>
           Choose an AI model in Settings
         </MenuLink>
       )}

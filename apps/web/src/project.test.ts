@@ -19,9 +19,7 @@ describe("addresses in a project", () => {
   it("puts the project in front of an address written as if there were one library", () => {
     expect(inProject("/e/Places/Harbor.md", avalymia)).toBe("/p/avalymia/e/Places/Harbor.md");
     expect(inProject("/maps", avalymia)).toBe("/p/avalymia/maps");
-    expect(inProject("/settings/you/ai-models", avalymia)).toBe(
-      "/p/avalymia/settings/you/ai-models",
-    );
+    expect(inProject("/settings/ai/models", avalymia)).toBe("/p/avalymia/settings/ai/models");
     // Query and hash stay where they were.
     expect(inProject("/edit/A.md?new=1#top", avalymia)).toBe("/p/avalymia/edit/A.md?new=1#top");
   });

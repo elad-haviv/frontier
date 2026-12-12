@@ -75,7 +75,7 @@ function Box({
       {need && (
         <p className="ai-key-hint">
           The model chosen for this needs a {labelOf(need)} key.{" "}
-          <Link to="/settings/you/ai-models" onClick={() => done(null)}>
+          <Link to="/settings/ai/models" onClick={() => done(null)}>
             Change the model
           </Link>
         </p>
