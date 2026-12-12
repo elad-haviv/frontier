@@ -9,6 +9,7 @@ import { summaryOf, TalkLine } from "../ai/talks.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
+import { preview } from "../push/push.js";
 
 const Path = z.object({ path: VaultPath });
 const TalkId = z.string().regex(/^[a-z0-9]{12}$/);
@@ -41,6 +42,21 @@ const Moment = Path.extend({
     .transform((y) => (y === undefined || y.trim() === "" ? null : Number(y)))
     .refine((y) => y === null || Number.isFinite(y), "The year is a number, or empty."),
 });
+
+/** How long a finished answer can still be read by its run, after its stream was cut. */
+const KEEP_RUN_MS = 10 * 60 * 1000;
+const RunId = z.object({ run: z.string().regex(/^[a-f0-9]{32}$/) });
+
+interface Run {
+  me: string;
+  stop: AbortController;
+  /** The page said it is hidden (another tab, the app in the background, the phone locked). */
+  away: boolean;
+  /** The stream is still open to the page. */
+  open: boolean;
+  /** What the stream's last event said, once it is over. */
+  result: { event: "done" | "error"; data: unknown } | null;
+}
 
 export function characterRoutes(app: RouteApp, s: Services): void {
   app.get("/api/characters/profile", async (request) => {
@@ -200,8 +216,11 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     return { ideas: await s.characters.ideas(path, history, avoid) };
   });
 
-  /** The answers being written, by run, so the author can stop one. */
-  const held = perProject(() => ({ runs: new Map<string, AbortController>() }));
+  /**
+   * The answers being written, by run: so the author can stop one, say whether they are looking
+   * (stage 69), and read one whose stream was cut. A finished run is kept a while for that.
+   */
+  const held = perProject(() => ({ runs: new Map<string, Run>() }));
 
   /**
    * Says something as `POST /api/characters/say` does, but answers as server-sent events while the
@@ -244,7 +263,11 @@ export function characterRoutes(app: RouteApp, s: Services): void {
     const run = randomBytes(16).toString("hex");
     const stop = new AbortController();
     const { runs } = held();
-    runs.set(run, stop);
+    const state: Run = { me, stop, away: false, open: true, result: null };
+    runs.set(run, state);
+    res.on("close", () => {
+      state.open = false;
+    });
     send("run", { run });
     // At most one `text` event every 80 ms; the last of a burst is sent when the burst ends.
     let last = 0;
@@ -271,26 +294,72 @@ export function characterRoutes(app: RouteApp, s: Services): void {
         clearTimeout(timer);
         flush();
       }
+      state.result = { event: "done", data: done };
       send("done", done);
+      // Stage 69: the author is not looking, so their devices are told.
+      if ((!state.open || state.away) && done.talk) void notify(me, path, done.talk.id, done.lines);
     } catch (err) {
       if (timer) clearTimeout(timer);
+      let data: Record<string, unknown>;
       if (err instanceof ApiError) {
-        send("error", { code: err.code, message: err.message, ...err.extra });
+        data = { code: err.code, message: err.message, ...err.extra };
       } else {
         app.log.error(err);
-        send("error", { code: "merge_failed", message: "The server hit an unexpected error." });
+        data = { code: "merge_failed", message: "The server hit an unexpected error." };
       }
+      state.result = { event: "error", data };
+      send("error", data);
     } finally {
-      runs.delete(run);
       clearInterval(beat);
       if (open) res.end();
+      setTimeout(() => runs.delete(run), KEEP_RUN_MS).unref();
     }
   });
 
+  /** Tells the author's devices that the character answered, and what they said first. */
+  const notify = async (me: string, path: string, talk: string, lines: { text: string }[]) => {
+    const record = await s.server.projects.get(s.project.id).catch(() => null);
+    const slug = record?.slug ?? s.project.slug;
+    const name = (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+    const page = "/talk/" + path.split("/").map(encodeURIComponent).join("/");
+    await s.server.push.send(
+      me,
+      {
+        title: `${name} answered`,
+        body: preview(lines.map((l) => l.text)) || "Tap to read the reply.",
+        url: `/p/${encodeURIComponent(slug)}${page}?talk=${talk}`,
+        tag: `talk-${talk}`,
+      },
+      { kind: "replies", hidden: "Tap to read the reply." },
+    );
+  };
+
   app.post("/api/characters/runs/:run/stop", async (request) => {
-    const { run } = z.object({ run: z.string().regex(/^[a-f0-9]{32}$/) }).parse(request.params);
-    held().runs.get(run)?.abort();
+    const { run } = RunId.parse(request.params);
+    held().runs.get(run)?.stop.abort();
     return { ok: true as const };
+  });
+
+  /** Stage 69: whether the author is looking at the page the answer is written for. */
+  app.post("/api/characters/runs/:run/seen", async (request) => {
+    const { run } = RunId.parse(request.params);
+    const { away } = z.object({ away: z.boolean() }).parse(request.body);
+    const state = held().runs.get(run);
+    if (state && state.me === personOf(request).id) state.away = away;
+    return { ok: true as const };
+  });
+
+  /**
+   * Stage 69: a run as it stands, for a page whose stream was cut (the phone was locked): still
+   * writing, or the `done` or `error` its stream would have ended with.
+   */
+  app.get("/api/characters/runs/:run", async (request) => {
+    const { run } = RunId.parse(request.params);
+    const state = held().runs.get(run);
+    if (!state || state.me !== personOf(request).id) {
+      throw new ApiError("not_found", "That answer is not there any more.");
+    }
+    return state.result ?? { event: "working" as const, data: null };
   });
 
   /**

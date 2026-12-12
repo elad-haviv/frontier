@@ -71,6 +71,8 @@ export const ERROR_STATUS = {
   saved_by_other: 409,
   // An image could not be taken from a web address; the server log says why.
   image_fetch_failed: 422,
+  // Stage 69: a test notification the push service did not take.
+  notify_failed: 502,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_STATUS;

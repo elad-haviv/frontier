@@ -22,6 +22,7 @@ import { Backups } from "./Backups.tsx";
 import { General } from "./General.tsx";
 import { useCanWriteOrNot, useProjectOrNull } from "../../components/projectContext.ts";
 import { Device } from "./Device.tsx";
+import { Notifications } from "./Notifications.tsx";
 import { KeepGoing } from "./KeepGoing.tsx";
 import { Members } from "./Members.tsx";
 import { Models } from "./Models.tsx";
@@ -221,6 +222,8 @@ function Open({ section }: { section: Section }) {
       return <Backups />;
     case "device/offline":
       return <Device />;
+    case "device/notifications":
+      return <Notifications />;
     case "profile":
       return <Profile />;
     default:

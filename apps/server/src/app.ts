@@ -64,6 +64,7 @@ import { decodedPath, isApiRequest, isPublicRoute } from "./auth/openness.js";
 import { requirePerson } from "./auth/session.js";
 import { readBuild, webRoutes } from "./web.js";
 import { AiApps, aiAppRoutes, isFromApps } from "./aiApps/oauth.js";
+import { pushRoutes } from "./push/routes.js";
 import { AI_TICKET_HEADER, AiTickets, mcpRoutes, type AiTicket } from "./mcp/endpoint.js";
 import { slugOf } from "./projects/guard.js";
 
@@ -533,6 +534,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   artStyleRoutes(app, server);
   projectsApi(app, server);
   aiAppRoutes(app, server, server.aiApps);
+  pushRoutes(app, server);
   mcpRoutes(app, server, server.aiApps, tickets);
   healthRoute(app, server);
   webhookRoutes(app, server);

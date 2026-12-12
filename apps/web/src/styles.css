@@ -1863,6 +1863,56 @@ button.big {
 .settings-block {
   margin: 0 0 2.5rem;
 }
+/* Stage 69: Notifications. */
+.notify-state {
+  display: block;
+  width: fit-content;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.notify-state.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+  color: var(--accent);
+}
+.notify-state.is-off {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.settings .notify-check {
+  align-items: flex-start;
+}
+.notify-check small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+.notify-settings .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.8rem 0;
+}
+.notify-settings .install-card ol {
+  margin: 0.3rem 0 0;
+  padding-left: 1.2rem;
+}
+.notify-devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notify-devices li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px dashed var(--rule);
+}
 /* "On this device" (stage 15b), and the install card it and a notice show. */
 .install-card {
   margin: 0.8rem 0;
@@ -4861,6 +4911,64 @@ a.talk-chip:hover {
   to {
     background-position: 0 0;
   }
+}
+/* Stage 69: the offer of a notification when the character answers. */
+.talk-notify {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  max-width: 30rem;
+  margin: 0.55rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--paper-raised));
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.talk-notify-icon {
+  flex: none;
+  margin-top: 0.1rem;
+  color: var(--accent);
+}
+.talk-notify p {
+  margin: 0 0 0.45rem;
+}
+.talk-notify-small {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+.talk-notify ol {
+  margin: 0.1rem 0 0.5rem;
+  padding-left: 1.1rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+.talk-notify-error {
+  color: var(--warn);
+  font-size: 0.82rem;
+}
+.talk-notify-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.talk-notify-acts button {
+  min-height: 2rem;
+  padding: 0.2rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.83rem;
+}
+.talk-notify-on {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.talk-notify-on svg {
+  color: var(--accent);
 }
 .talk-wait-clock {
   font-weight: 600;

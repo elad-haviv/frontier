@@ -17,6 +17,7 @@ import { PeopleStore } from "./state/people.js";
 import { SettingsStore } from "./state/settings.js";
 import type { ProjectRegistry } from "./projects/registry.js";
 import type { AiApps } from "./aiApps/oauth.js";
+import { Push } from "./push/push.js";
 
 /**
  * What belongs to the whole server rather than to one project: who has an account, how many login
@@ -67,6 +68,8 @@ export interface Server {
   registry: ProjectRegistry;
   /** AI apps' sign-in and connections (stage 62). Set once the server is built. */
   aiApps: AiApps;
+  /** Notifications to each person's devices (stage 69). */
+  push: Push;
   /** The notice that stored keys were deleted, until someone clears it. */
   keysRemoved: { at: string; providers: string[]; environment: string[] } | null;
 }
@@ -159,6 +162,7 @@ export function makeServer(config: Config, options: ServerOptions = {}): Server 
     }),
     registry: undefined as unknown as ProjectRegistry,
     aiApps: undefined as unknown as AiApps,
+    push: new Push(stateDir, files, { publicUrl: config.publicUrl, vapid: config.vapid }),
     keysRemoved: null,
   };
 }

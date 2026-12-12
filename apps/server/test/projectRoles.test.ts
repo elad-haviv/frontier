@@ -102,6 +102,8 @@ describe("the role table", () => {
         "PUT /characters/talks/:id",
         "POST /characters/say/stream",
         "POST /characters/runs/:run/stop",
+        // Stage 69: whether they are looking at the answer being written for them.
+        "POST /characters/runs/:run/seen",
         // Stage 66: talking out loud, with their own key; each exchange is saved to their own talk.
         "POST /characters/voice/end",
         "POST /characters/voice/look-up",
