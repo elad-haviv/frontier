@@ -176,8 +176,12 @@ test("dragging an image's edge in live preview writes its width into the embed",
     await expect(img).toBeVisible();
   };
 
+  /** Brings the edge to the middle of the screen, clear of the phone's bottom toolbar. */
+  const centre = () =>
+    page.locator(".cm-lp-image-handle").evaluate((e) => e.scrollIntoView({ block: "center" }));
   /** Drags the image's right edge sideways by `dx` with the mouse. */
   const drag = async (dx: number) => {
+    await centre();
     const box = (await page.locator(".cm-lp-image-handle").boundingBox())!;
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
@@ -214,6 +218,7 @@ test("dragging an image's edge in live preview writes its width into the embed",
   await showPreview();
   await drag(-80);
   await expect(page.getByRole("button", { name: "Use the image's own width" })).toBeVisible();
+  await centre();
   const box = (await page.locator(".cm-lp-image-handle").boundingBox())!;
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await showSource();
