@@ -555,14 +555,25 @@ test("the link tool finds an entry by name and writes the link at the cursor", a
   await discardDraft(page);
 });
 
-test("the editor's main button publishes at once, without the review", async ({ page }, info) => {
+test("the editor's main button publishes at once, without the review", async ({
+  page,
+  isMobile,
+}, info) => {
   const line = `Published straight from the editor at ${info.project.name} size.`;
   await openEditor(page, "03 Things/Long.md");
   await page.keyboard.type(`\n\n${line}`);
-  await expect(page.locator(".editor-done button.primary")).toHaveText(
-    /^(Publish|Save a version)$/,
-  );
-  await page.locator(".editor-done button.primary").click();
+  if (isMobile) {
+    // On a phone it is a save icon; held down, it lists both ways to finish.
+    const icon = page.locator(".phone-bar .editor-save-icon");
+    await expect(icon).toHaveAccessibleName(/^(Publish|Save a version), hold for more$/);
+    await icon.click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Save as a draft" })).toBeVisible();
+    await page.getByRole("menuitem", { name: /^(Publish changes|Save as a new version)$/ }).click();
+  } else {
+    const main = page.locator(".editor-done button.primary");
+    await expect(main).toHaveText(/^(Publish|Save a version)$/);
+    await main.click();
+  }
   await expect(page.locator(".prose")).toContainText(line);
   await expect.poll(() => onMain("03 Things/Long.md")).toContain(line);
   await page.goto(proj("/unpublished"));

@@ -1565,6 +1565,28 @@ button.big {
   opacity: 0.6;
   cursor: progress;
 }
+/* On a phone: a save icon, held down for its menu, with the map tools' small corner mark. */
+button.primary.editor-save-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  padding-inline: 0.55rem;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+button.primary.editor-save-icon.has-more::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  opacity: 0.8;
+}
 
 /* Live preview or Source: two buttons as one control, the one in use marked. */
 .editor-view {

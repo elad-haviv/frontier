@@ -213,8 +213,8 @@ test("on a phone the panels open as a bottom sheet above the toolbar, and close"
 }) => {
   test.skip(!isMobile, "The bottom sheet is the phone's right side bar.");
   await openEditor(page, "01 Places/Harbor/Harbor.md");
-  // Publish, the editor's main button, is on the top line.
-  await expect(page.locator(".phone-bar").locator(".editor-done button.primary")).toBeVisible();
+  // The editor's save icon is on the top line.
+  await expect(page.locator(".phone-bar .editor-save-icon")).toBeVisible();
   const opener = page.getByRole("button", { name: "Properties", exact: true });
   await opener.click();
   const sheet = page.locator(".bottom-sheet");
