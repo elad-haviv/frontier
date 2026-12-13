@@ -336,6 +336,12 @@ export async function openImageDialog(page: Page) {
   return dialog;
 }
 
+/** Leaves the entry editor keeping the changes as a draft, from the main button's menu. */
+export async function saveAsDraft(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "More ways to finish" }).click();
+  await page.getByRole("menuitem", { name: "Save as draft" }).click();
+}
+
 /** Throws away the draft that is open in the editor, so the next test starts from the vault. */
 export async function discardDraft(page: Page): Promise<void> {
   await openMenu(page, "More actions");

@@ -42,7 +42,7 @@ import type { DraftKind, FolderFile } from "@frontier/schema";
 import { setFrontmatterKey } from "@frontier/vault";
 import {
   ChevronDown,
-  CloudUpload,
+  FilePen,
   MessageSquare,
   Scale,
   SlidersHorizontal,
@@ -514,8 +514,8 @@ export function EditPage() {
   }
 
   /**
-   * Done, and the entry saved as a version at once instead of waiting on the review page (stage
-   * 64). What needs a look first (someone else's newer version, changes that go out together)
+   * The editor's main button: the entry saved as a version at once instead of waiting on the review
+   * page (stage 64; the default since stage 72, with Save as draft in its menu). What needs a look first (someone else's newer version, changes that go out together)
    * still goes to that page.
    */
   const [publishing, setPublishing] = useState(false);
@@ -555,12 +555,19 @@ export function EditPage() {
     }
   }
 
-  // The editor's keys: Ctrl+S sends the text now instead of after the pause, Ctrl+Enter is Done.
+  /** The main button: publish, or without a connection keep the draft (publishing needs one). */
+  function finish() {
+    if (offline !== undefined) void done();
+    else void saveAndPublish();
+  }
+
+  // The editor's keys: Ctrl+S sends the text now instead of after the pause, Ctrl+Enter is the main
+  // button (publish) and Ctrl+Shift+Enter keeps the changes as a draft.
   useScope("editor");
   useScope("table");
   useShortcut("editor.save", () => void work.queue.sendNow(key));
   useShortcut("editor.done", () => void done());
-  useShortcut("editor.publish", () => void saveAndPublish());
+  useShortcut("editor.publish", finish);
   useShortcut("editor.help", () => {
     if (view.current) startHelp(view.current);
   });
@@ -862,11 +869,17 @@ export function EditPage() {
           >
             Comments{openCount(comments) > 0 ? ` (${openCount(comments)})` : ""}
           </button>
-          {/* On a phone, Done moves into the top line, beside the title. */}
+          {/* Publish, with Save as draft in its menu. On a phone it moves into the top line. */}
           <PageAction>
             <span className="editor-done" role="group" aria-label="Finish editing">
-              <button type="button" className="primary" onClick={done} disabled={publishing}>
-                Done
+              <button
+                type="button"
+                className="primary"
+                onClick={finish}
+                disabled={publishing}
+                title={offline !== undefined ? `${offline} The draft is kept.` : undefined}
+              >
+                {offline !== undefined ? "Done" : words.act}
               </button>
               <Menu
                 label="More ways to finish"
@@ -883,13 +896,11 @@ export function EditPage() {
                 }
               >
                 <MenuItem
-                  icon={CloudUpload}
-                  keys={shortcutText("editor.publish")}
-                  disabled={offline !== undefined}
-                  disabledReason={offline}
-                  onSelect={() => void saveAndPublish()}
+                  icon={FilePen}
+                  keys={shortcutText("editor.done")}
+                  onSelect={() => void done()}
                 >
-                  {words.own ? "Save as a version" : "Save & publish"}
+                  Save as draft
                 </MenuItem>
               </Menu>
             </span>

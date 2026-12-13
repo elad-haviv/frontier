@@ -455,13 +455,13 @@ keys.register(
   })),
   { id: "editor.paragraph", keys: ["Shift-Mod-0"], scope: "editor", label: "Paragraph" },
   { id: "editor.save", keys: ["Mod-s"], scope: "editor", label: "Save now" },
-  { id: "editor.done", keys: ["Mod-Enter"], scope: "editor", label: "Done" },
   {
     id: "editor.publish",
-    keys: ["Shift-Mod-Enter"],
+    keys: ["Mod-Enter"],
     scope: "editor",
-    label: "Save and publish the entry",
+    label: "Publish the entry (a draft without a connection)",
   },
+  { id: "editor.done", keys: ["Shift-Mod-Enter"], scope: "editor", label: "Save as a draft" },
   {
     id: "editor.help",
     keys: ["Mod-j"],
