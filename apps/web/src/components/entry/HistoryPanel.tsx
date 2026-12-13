@@ -5,6 +5,7 @@ import { Problem } from "../ui/Problem.tsx";
 import { useWords } from "../Shell.tsx";
 import { byText } from "../../people/model.ts";
 import "./HistoryPanel.css";
+import { Loading } from "../ui/Loading.tsx";
 
 const when = (at: string) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -21,7 +22,7 @@ export function HistoryPanel({ path }: { path: string }) {
   const failed = failureOf(history);
   return (
     <div className="history-panel">
-      {history.state === "loading" && <p className="muted">Loading…</p>}
+      {history.state === "loading" && <Loading kind="list" label="Loading the history" rows={3} />}
       {failed && <Problem reason={failed.message} onRetry={history.retry} />}
       {history.state === "ready" && history.value.versions.length === 0 && (
         <p className="muted">

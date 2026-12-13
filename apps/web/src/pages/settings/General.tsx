@@ -11,6 +11,7 @@ import { useNeedsConnection } from "../../sync/connection.ts";
 import { queue } from "../../sync/queue.ts";
 import { useSlugCheck } from "../projects/useSlugCheck.ts";
 import { message } from "./shared.tsx";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 /** Why the first project cannot be deleted, in the server's words. */
 export const FIRST_PROJECT_REASON =
@@ -209,7 +210,7 @@ export function General() {
             ))}
           </ul>
         ) : (
-          <p className="muted">Loading…</p>
+          <Loading kind="form" label="Loading settings" rows={4} />
         )}
         <p>
           <Link to="/settings/members">

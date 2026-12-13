@@ -58,6 +58,7 @@ import { useOthersUnsaved } from "../people/live.ts";
 import { OthersNotice } from "../people/OthersNotice.tsx";
 import type { PictureSubject } from "../components/images/GeneratePanel.tsx";
 import { pictureBrief } from "../components/images/pictureBrief.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /** A phone, where the right bar is a sheet over the text. */
 const PHONE = "(max-width: 47.99rem)";
@@ -813,7 +814,8 @@ export function EditPage() {
       </div>
     );
   }
-  if (initial === null) return <p className="center muted">Opening…</p>;
+  if (initial === null)
+    return <Loading kind="doc" label="Opening the editor" className="ui-loading-page" />;
 
   return (
     <div className={`editor-page${wide ? " is-wide" : ""}`} ref={page}>

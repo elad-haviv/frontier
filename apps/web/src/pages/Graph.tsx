@@ -61,6 +61,7 @@ import { usePhone } from "../components/Shell.tsx";
 import { useShortcut } from "../keys.ts";
 import { libraryFileClient } from "../sync/libraryFile.ts";
 import "./Graph.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /** Kept for the visit: the laid-out picture. */
 const layout = new Layout();
@@ -303,7 +304,7 @@ export function GraphPage() {
             <Problem reason={data.error} onRetry={data.retry} />
           </div>
         ) : (
-          <p className="center muted">Loading the graph…</p>
+          <Loading kind="screen" label="Loading the graph" caption="Loading the graph…" />
         )}
       </div>
     );

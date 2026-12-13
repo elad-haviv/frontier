@@ -26,6 +26,7 @@ import { useCanWrite } from "../projectContext.ts";
 import { IconButton } from "../ui/IconButton.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import "../../pages/TreePage.css";
+import { Loading } from "../ui/Loading.tsx";
 
 const titleOf = (p: string) => p.split("/").pop()!.replace(/\.md$/i, "");
 
@@ -70,7 +71,7 @@ export function RelationsPanel({
   useMarkInProse(mine.map((p) => p.quote));
 
   if (relations.state === "loading" || trees.state === "loading" || !response)
-    return <p className="tr-muted">Loading the trees…</p>;
+    return <Loading label="Loading the trees" />;
   const kinds = response.kinds;
   const words = kinds.flatMap((kd) => (kd.reverse ? [kd.name, kd.reverse] : [kd.name]));
   const people = new Map(response.people.map((p) => [p.key, p]));

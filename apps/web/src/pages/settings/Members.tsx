@@ -27,6 +27,7 @@ import { Invites } from "./Invites.tsx";
 import { message } from "./shared.tsx";
 import "../../email/email.css";
 import "./members.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 /** The server's words for a refusal, with the one the person can act on put plainly. */
 const said = (err: unknown): string =>
@@ -88,7 +89,7 @@ export function Members() {
     return error ? (
       <Problem reason={error.message} onRetry={() => void reload()} />
     ) : (
-      <p className="muted">Loading…</p>
+      <Loading kind="list" label="Loading the members" rows={3} />
     );
   }
 

@@ -47,6 +47,7 @@ import { useMapFile } from "../map/useMapFile.ts";
 import { queue } from "../sync/queue.ts";
 import { useNeedsConnection } from "../sync/connection.ts";
 import "../components/space/StarMap.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const TURN = 0.18;
 
@@ -294,7 +295,7 @@ export function StarMapPage() {
       </div>
     );
   }
-  if (!map) return <p className="muted">Loading…</p>;
+  if (!map) return <Loading kind="screen" label="Opening the map" caption="Opening the map…" />;
   if (map.space.kind !== "stars") return <p className="error">This is not a star map.</p>;
 
   // ---- What is drawn -------------------------------------------------------------------------

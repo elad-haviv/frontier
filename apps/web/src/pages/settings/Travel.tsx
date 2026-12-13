@@ -12,6 +12,7 @@ import { FRONTIER_DAY, travelTime } from "../../map/findPaths/travel.ts";
 import { useTravel } from "../../map/useTravel.ts";
 import { useWide } from "./shared.tsx";
 import "./travel.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 const WAYS: { id: TravelWay; label: string }[] = [
   { id: "foot", label: "On foot" },
@@ -196,7 +197,7 @@ export function Travel() {
           : "The project's owners change them."}
       </p>
       {error && <p className="field-error">{error}</p>}
-      {!ready && !error && <p className="field-hint">Loading…</p>}
+      {!ready && !error && <Loading label="Loading travel speeds" rows={2} />}
       <div className="travel-days">
         {dayField("hoursADay", "Hours travelled in a day")}
         {dayField("day", "A day is called")}

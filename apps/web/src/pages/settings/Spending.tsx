@@ -17,6 +17,7 @@ import { Problem } from "../../components/ui/Problem.tsx";
 import { Progress } from "../../components/ui/Progress.tsx";
 import { useAsync } from "../../useAsync.ts";
 import { taskTitle, useSettingsData } from "./shared.tsx";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 const shift = (month: string, by: number) => {
@@ -181,7 +182,7 @@ export function Spending() {
           <span>Failed only</span>
         </label>
       </div>
-      {log.state === "loading" && <p className="muted">Loading…</p>}
+      {log.state === "loading" && <Loading kind="list" label="Loading the spending" />}
       {log.state === "ready" &&
         (() => {
           const calls = log.value.calls.filter((c) => !failedOnly || !c.ok);

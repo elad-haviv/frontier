@@ -9,6 +9,7 @@ import { LiveTurn, TurnWork, useLoreAsk } from "../components/LoreWork.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
 import { useRefresh } from "../components/Shell.tsx";
 import { projectWork } from "../projectWork.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const titleOf = (path: string) => path.split("/").pop()!.replace(/\.md$/i, "");
 const failed = (err: unknown, fallback: string) =>
@@ -313,7 +314,7 @@ export function ConversationPage() {
     return error ? (
       <p className="center error">{error}</p>
     ) : (
-      <p className="center muted">Opening…</p>
+      <Loading kind="doc" label="Opening the conversation" className="ui-loading-page" />
     );
   }
   return (

@@ -68,6 +68,7 @@ import { useMapFile } from "../map/useMapFile.ts";
 import { queue } from "../sync/queue.ts";
 import { useNeedsConnection } from "../sync/connection.ts";
 import "../components/space/StarMap.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /** How far time may be played or dragged, in years. */
 const YEARS = 100;
@@ -343,7 +344,7 @@ export function SystemMapPage() {
       </div>
     );
   }
-  if (!map) return <p className="muted">Loading…</p>;
+  if (!map) return <Loading kind="screen" label="Opening the map" caption="Opening the map…" />;
   if (map.space.kind !== "system") return <p className="error">This is not a system model.</p>;
 
   let hint: ReactNode = null;

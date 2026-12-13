@@ -40,6 +40,7 @@ import { Spending } from "./Spending.tsx";
 import { Travel } from "./Travel.tsx";
 import { Types } from "./Types.tsx";
 import "./settings.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 /** What this device holds, for the state of the AI keys section. */
 interface KeyState {
@@ -290,7 +291,7 @@ export function SettingsPage() {
   ) : error ? (
     <Problem reason={error.message} onRetry={() => void reload()} />
   ) : (
-    <p className="muted">Loading…</p>
+    <Loading kind="form" label="Loading settings" />
   );
 
   return (

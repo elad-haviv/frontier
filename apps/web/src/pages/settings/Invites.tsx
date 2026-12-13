@@ -24,6 +24,7 @@ import {
 import { message } from "./shared.tsx";
 import "../../email/email.css";
 import "./members.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 /**
  * Invite links: make one, copy it, and the ones still waiting. Owners only. With mail on (stage 32)
@@ -370,7 +371,7 @@ export function Invites({ projectName }: { projectName: string }) {
           listError ? (
             <Problem reason={listError} retryLabel="Try again" onRetry={() => void reload()} />
           ) : (
-            <p className="muted">Loading…</p>
+            <Loading kind="list" label="Loading the invites" rows={2} />
           )
         ) : alive.length === 0 ? (
           <p className="muted">No invitations are waiting.</p>

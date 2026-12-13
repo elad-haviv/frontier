@@ -11,6 +11,7 @@ import { LibraryView } from "./LibraryView.tsx";
 import { UrlField } from "./UrlField.tsx";
 import "./ImagePicker.css";
 import { projectWork } from "../../projectWork.ts";
+import { Loading } from "../ui/Loading.tsx";
 
 /** The name an embed carries, from the server's `![[name]]`. */
 const embedName = (embed: string) => embed.replace(/^!\[\[|\]\]$/g, "");
@@ -229,7 +230,7 @@ export function ImagePicker({
           </p>
         )}
         <div className="image-picker-library">
-          {gallery.state === "loading" && <p className="muted">Loading the library…</p>}
+          {gallery.state === "loading" && <Loading kind="tiles" label="Loading the pictures" />}
           {failureOf(gallery) && (
             <Problem reason={failureOf(gallery)!.message} onRetry={gallery.retry} />
           )}

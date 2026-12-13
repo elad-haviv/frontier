@@ -3,6 +3,7 @@ import { api, entryUrl, libraryZipUrl } from "../api.ts";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { useAsync } from "../useAsync.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 function when(iso: string | null): string {
   if (!iso) return "never";
@@ -11,7 +12,8 @@ function when(iso: string | null): string {
 
 export function StatusPage() {
   const data = useAsync(() => Promise.all([api.status(), api.attention()]), "status");
-  if (data.state === "loading") return <p className="center muted">Loading…</p>;
+  if (data.state === "loading")
+    return <Loading kind="list" label="Loading the status" className="ui-loading-page" />;
   if (data.state === "failed") {
     return (
       <div className="center">
