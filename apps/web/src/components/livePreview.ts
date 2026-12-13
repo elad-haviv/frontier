@@ -23,8 +23,11 @@ import { isRow } from "./tableEdit.ts";
 
 const hide = Decoration.replace({});
 const mark = (cls: string) => Decoration.mark({ class: cls });
+const paragraph = Decoration.line({ class: "cm-lp-p" });
 
 const HEADING = /^(#{1,6})[ \t]+/;
+/** Lines that are not a plain paragraph: list items, quotes, rules and fences. */
+const NOT_PARAGRAPH = /^\s*(?:[-*+][ \t]|\d+[.)][ \t]|>|(?:[-*_][ \t]*){3,}$|```|~~~)/;
 const WIKI = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 const STRONG = /(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g;
 const EM = /(?<![*\w])(\*|_)(?=\S)([^*_\n]+?)(?<=\S)\1(?![*\w])/g;
@@ -84,6 +87,16 @@ function build(view: EditorView): DecorationSet {
       if (h) {
         out.push(Decoration.line({ class: `cm-lp-h cm-lp-h${h[1]!.length}` }).range(line.from));
         if (!active.has(line.number)) out.push(hide.range(line.from, line.from + h[0].length));
+      }
+      // A paragraph written straight above the next line (no blank line between) gets a small gap
+      // under it on phones, so paragraphs and headings don't run together (see styles.css).
+      else if (
+        !isRow(line.text) &&
+        !NOT_PARAGRAPH.test(line.text) &&
+        line.number < state.doc.lines &&
+        state.doc.line(line.number + 1).text.trim() !== ""
+      ) {
+        out.push(paragraph.range(line.from));
       }
       if (active.has(line.number)) continue;
 

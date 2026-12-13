@@ -1437,6 +1437,13 @@ button.big {
 .code-editor .cm-lp-h6 {
   font-size: 1.05em;
 }
+/* On phones, a paragraph with no blank line under it gets a small gap, so the live preview reads
+   like the page instead of one block of text. */
+@media (max-width: 47.99rem) {
+  .code-editor .cm-reading .cm-lp-p {
+    padding-bottom: 0.6em;
+  }
+}
 .code-editor .cm-lp-strong {
   font-weight: 700;
 }
