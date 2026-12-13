@@ -42,11 +42,17 @@ const TALK = {
   lines: [{ who: "author", text: "How do you count days?" }, LINE],
 };
 
+/** When set, the ideas wait for it (stage 72). */
+let ideasGate: Promise<void> | null = null;
+
 async function open(role: "owner" | "writer" | "reader", profile: unknown) {
   const calls = stubServer((url) => {
     if (url.includes("/characters/profile")) return answer({ profile });
     if (url.endsWith("/settings")) return answer({ ai: { voiceModel: null } });
-    if (url.includes("/characters/ideas")) return answer({ ideas: ["Who taught you to count?"] });
+    if (url.includes("/characters/ideas")) {
+      const ideas = answer({ ideas: ["Who taught you to count?"] });
+      return ideasGate ? ideasGate.then(() => ideas) : ideas;
+    }
     if (url.includes("/characters/talks/")) return answer({ talk: TALK });
     if (url.includes("/characters/talks")) {
       return answer({
@@ -91,6 +97,23 @@ describe("talking with a character, by role", () => {
     // Something to say next, after the last answer.
     expect(m.host.querySelector(".talk-starters")?.textContent).toContain("You could say");
     expect(m.withText("button", "Who taught you to count?")).not.toBeNull();
+  });
+
+  it("shows chip-shaped placeholders while the ideas are on their way (stage 72)", async () => {
+    let release = () => {};
+    ideasGate = new Promise((r) => (release = r));
+    try {
+      const { m } = await open("reader", PROFILE);
+      expect(m.host.querySelector(".talk-starters")?.textContent).toContain("You could say");
+      expect(m.host.querySelectorAll(".talk-idea-sk")).toHaveLength(3);
+      expect(m.withText("button", "Who taught you to count?")).toBeNull();
+      release();
+      await m.settle();
+      expect(m.host.querySelectorAll(".talk-idea-sk")).toHaveLength(0);
+      expect(m.withText("button", "Who taught you to count?")).not.toBeNull();
+    } finally {
+      ideasGate = null;
+    }
   });
 
   it("asks for other suggestions, saying which were shown", async () => {

@@ -117,3 +117,10 @@ Dark theme (the owner's phone) / light values:
 - Each bar sweeps its own light band with `transform`, not a fixed background, because iOS Safari ignores `background-attachment: fixed`. All bars start together, so they still read as one sweep.
 - Left as they were: the inline embed waits in ThingEmbed (inside entry text), ModelPicker's own skeleton, and the Maps page cards, which already pulse.
 - Test: `e2e/loading.spec.ts` holds the unsaved-changes call and checks the rows, the slow line and the hand-over.
+
+## 7. Chat suggestions (added 2026-12-13)
+
+Elad asked for the same thing for the "You could say" suggestions in Talk. While the ideas are on
+their way (the first time, after each answer, and after pressing ↻), the row shows three grey
+chip-shaped bars with the same sweep instead of being empty or showing the old ideas. The fixed
+starters ("What do you want most…") still show when no ideas come back.

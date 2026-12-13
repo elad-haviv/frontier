@@ -1198,6 +1198,8 @@ export function TalkPage() {
     return endAt === lines.length - 1 && lines[turn.at - 1]?.who === "author" ? turn.at - 1 : null;
   };
   const refreshing = ideas?.at === ideasAt && round.at === ideasAt && ideas.n !== round.n;
+  // Stage 72: the ideas for this point of the talk are on their way (first time or another round).
+  const thinking = wantIdeas && (ideas?.at !== ideasAt || refreshing);
 
   return (
     <article className={`entry wide talk${talking ? " is-talking" : ""}`}>
@@ -1780,58 +1782,72 @@ export function TalkPage() {
                   </div>
                 ) : (
                   <form className="talk-composer" onSubmit={send}>
-                    {!pending && message === "" && (suggested.length > 0 || lines.length === 0) && (
-                      <p className="talk-starters">
-                        <span className="talk-starters-label">
-                          {lines.length === 0 ? "Try asking" : "You could say"}
-                        </span>
-                        {suggested.length > 0 ? (
-                          suggested.map((i) => (
-                            <button key={i} type="button" onClick={() => ask(i)}>
-                              {i}
-                            </button>
-                          ))
-                        ) : (
-                          <>
+                    {!pending &&
+                      message === "" &&
+                      (suggested.length > 0 || lines.length === 0 || thinking) && (
+                        <p className="talk-starters">
+                          <span className="talk-starters-label">
+                            {lines.length === 0 ? "Try asking" : "You could say"}
+                          </span>
+                          {thinking ? (
+                            <span className="talk-ideas-wait" role="status">
+                              <span className="sr-only">Finding things to say</span>
+                              {[11, 15, 8].map((w) => (
+                                <span
+                                  key={w}
+                                  className="ui-sk talk-idea-sk"
+                                  style={{ width: `${w}rem` }}
+                                  aria-hidden="true"
+                                />
+                              ))}
+                            </span>
+                          ) : suggested.length > 0 ? (
+                            suggested.map((i) => (
+                              <button key={i} type="button" onClick={() => ask(i)}>
+                                {i}
+                              </button>
+                            ))
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => ask("What do you want most, right now?")}
+                              >
+                                What do you want most, right now?
+                              </button>
+                              {unknown.slice(0, 2).map((t) => (
+                                <button
+                                  key={t.text}
+                                  type="button"
+                                  onClick={() => ask(`Tell me about this: ${t.text}`)}
+                                >
+                                  Ask: {t.text}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                          {suggested.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => ask("What do you want most, right now?")}
+                              className={`talk-starters-more${refreshing ? " is-busy" : ""}`}
+                              disabled={refreshing}
+                              aria-label="Suggest other things to say"
+                              title="Suggest other things to say"
+                              onClick={() =>
+                                setRound((r) => ({
+                                  at: ideasAt,
+                                  n: r.n + 1,
+                                  avoid: [...(r.at === ideasAt ? r.avoid : []), ...suggested].slice(
+                                    -12,
+                                  ),
+                                }))
+                              }
                             >
-                              What do you want most, right now?
+                              <RefreshCw size={14} aria-hidden="true" />
                             </button>
-                            {unknown.slice(0, 2).map((t) => (
-                              <button
-                                key={t.text}
-                                type="button"
-                                onClick={() => ask(`Tell me about this: ${t.text}`)}
-                              >
-                                Ask: {t.text}
-                              </button>
-                            ))}
-                          </>
-                        )}
-                        {suggested.length > 0 && (
-                          <button
-                            type="button"
-                            className={`talk-starters-more${refreshing ? " is-busy" : ""}`}
-                            disabled={refreshing}
-                            aria-label="Suggest other things to say"
-                            title="Suggest other things to say"
-                            onClick={() =>
-                              setRound((r) => ({
-                                at: ideasAt,
-                                n: r.n + 1,
-                                avoid: [...(r.at === ideasAt ? r.avoid : []), ...suggested].slice(
-                                  -12,
-                                ),
-                              }))
-                            }
-                          >
-                            <RefreshCw size={14} aria-hidden="true" />
-                          </button>
-                        )}
-                      </p>
-                    )}
+                          )}
+                        </p>
+                      )}
                     <div className="talk-composer-row">
                       <GrowingText
                         aria-label={`Say something to ${name}`}
