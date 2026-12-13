@@ -1543,7 +1543,7 @@ button.big {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
-/* Drawn like Done, but not `.primary`: Done stays the one primary button on the page. */
+/* Drawn like the main button (Publish), but not `.primary`: that stays the one primary button. */
 .editor-done > button.editor-done-more {
   display: inline-flex;
   align-items: center;

@@ -5,6 +5,7 @@ import {
   changeFromOutside,
   commitCount,
   discardDraft,
+  saveAsDraft,
   edit,
   entry,
   lastMessage,
@@ -49,7 +50,7 @@ test("creates a new entry whose links resolve before it is published", async ({ 
   await page.keyboard.press("Control+End");
   await page.keyboard.type("A village by the [[Harbor]].\n");
   await saved(page);
-  await page.locator("button.primary").click();
+  await saveAsDraft(page);
   await expect(page.locator(".draft-note")).toContainText("A new entry");
   await expect(page.locator(".prose a.link-resolved")).toHaveText("Harbor");
 

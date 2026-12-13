@@ -3,6 +3,7 @@ import { expect, test } from "./test.ts";
 import sharp from "sharp";
 import {
   discardDraft,
+  saveAsDraft,
   edit,
   entry,
   onMain,
@@ -37,7 +38,7 @@ test("adds an image through the image dialog's Upload…, shows it before publis
   await expect(page.locator(".cm-content")).toContainText(`![[${image}.png]]`);
   await saved(page);
 
-  await page.locator("button.primary").click();
+  await saveAsDraft(page);
   const shown = page.locator(`.prose img[alt*="${image}"]`);
   await expect(shown).toBeVisible();
   expect(await shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -313,7 +314,7 @@ test("live preview folds the frontmatter into one line that opens the Properties
   await expect(page.locator(".cm-content")).toContainText("aliases: [Book, The Ledger]");
 });
 
-test("Ctrl+B and Ctrl+I mark text, Tab indents, Ctrl+S saves and Ctrl+Enter is Done", async ({
+test("Ctrl+B and Ctrl+I mark text, Tab indents, Ctrl+S saves and Ctrl+Shift+Enter keeps a draft", async ({
   page,
 }) => {
   await openEditor(page, "02 People/Mira.md");
@@ -341,11 +342,11 @@ test("Ctrl+B and Ctrl+I mark text, Tab indents, Ctrl+S saves and Ctrl+Enter is D
   await expect.poll(() => item.evaluate((line) => line.textContent)).toMatch(/^ {2}- a point/);
   await expect(text).toBeFocused();
 
-  // Ctrl+S sends the text at once; Ctrl+Enter leaves the editor for the entry.
+  // Ctrl+S sends the text at once; Ctrl+Shift+Enter leaves the editor for the entry, as a draft.
   await page.keyboard.type(" made");
   await page.keyboard.press("Control+s");
   await saved(page);
-  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Control+Shift+Enter");
   await expect(page.locator(".prose")).toContainText("a point made");
   await page.goto(edit("02 People/Mira.md"));
   await discardDraft(page);
@@ -554,14 +555,14 @@ test("the link tool finds an entry by name and writes the link at the cursor", a
   await discardDraft(page);
 });
 
-test("Save & publish under Done's chevron saves a version at once, without the review", async ({
-  page,
-}, info) => {
+test("the editor's main button publishes at once, without the review", async ({ page }, info) => {
   const line = `Published straight from the editor at ${info.project.name} size.`;
   await openEditor(page, "03 Things/Long.md");
   await page.keyboard.type(`\n\n${line}`);
-  await page.getByRole("button", { name: "More ways to finish" }).click();
-  await page.getByRole("menuitem", { name: /Save & publish|Save as a version/ }).click();
+  await expect(page.locator(".editor-done button.primary")).toHaveText(
+    /^(Publish|Save a version)$/,
+  );
+  await page.locator(".editor-done button.primary").click();
   await expect(page.locator(".prose")).toContainText(line);
   await expect.poll(() => onMain("03 Things/Long.md")).toContain(line);
   await page.goto(proj("/unpublished"));
