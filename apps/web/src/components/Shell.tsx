@@ -545,6 +545,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className={`shell ${phone ? "is-phone" : "is-desktop"}`}>
               {phone ? (
                 <div className="phone-top" inert={drawer}>
+                  <div className="phone-status-edge" aria-hidden="true" />
                   <PhoneBar
                     title={pageName(
                       pathname,
