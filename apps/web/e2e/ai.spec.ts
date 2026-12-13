@@ -2,6 +2,7 @@ import { expect, test } from "./test.ts";
 import {
   commitCount,
   discardDraft,
+  saveAsDraft,
   entry,
   lastBody,
   onMain,
@@ -352,7 +353,7 @@ test("comments on a passage: one for the author, one the AI works on", async ({ 
   await panel.getByRole("button", { name: "Keep the comment" }).click();
   await expect(panel.locator(".comment-list > li")).toHaveCount(1);
   await panel.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Done" }).click();
+  await saveAsDraft(page);
   await page.getByRole("link", { name: "1 open comment" }).click();
   await expect(panel.locator(".comment-text")).toHaveText("Check her age");
   // Done is now Resolve: the thread leaves the open list.
