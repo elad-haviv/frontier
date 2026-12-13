@@ -35,6 +35,7 @@ import { reloadRelations } from "../trees/data.ts";
 import { useScope, useShortcut } from "../keys.ts";
 import { useTargetTree, useTrees } from "../trees/data.ts";
 import { projectWork } from "../projectWork.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const KIND: Record<BranchFile["kind"], string> = {
   added: "New",
@@ -70,7 +71,7 @@ function FileChanges({ branch, file }: { branch: string; file: BranchFile }) {
     <details onToggle={(e) => load(e.currentTarget.open)}>
       <summary>Show changes</summary>
       {error && <p className="error">{error}</p>}
-      {!texts && !error && <p className="muted">Loading…</p>}
+      {!texts && !error && <Loading label="Loading the changes" />}
       {texts && <Diff before={texts.before ?? ""} after={texts.after ?? ""} />}
     </details>
   );
@@ -453,7 +454,7 @@ export function InboxPage() {
         />
       </div>
     ) : (
-      <p className="center muted">Loading…</p>
+      <Loading kind="list" label="Loading the inbox" className="ui-loading-page" />
     );
   }
 

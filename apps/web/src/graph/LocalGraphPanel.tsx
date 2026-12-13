@@ -21,6 +21,7 @@ import { describeNode, neighbourhood } from "./model.ts";
 import { readDepth, writeDepth } from "./settings.ts";
 import { SelectionCard } from "./SelectionCard.tsx";
 import "./LocalGraphPanel.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /**
  * The last local graph's picture, kept for the visit: coming back to the same entry shows it
@@ -86,7 +87,7 @@ export default function LocalGraphPanel({ path }: { path: string }) {
         {data.error ? (
           <Problem reason={data.error} onRetry={data.retry} />
         ) : (
-          <p className="muted local-graph-note">Loading the graph…</p>
+          <Loading label="Loading the graph" />
         )}
       </div>
     );

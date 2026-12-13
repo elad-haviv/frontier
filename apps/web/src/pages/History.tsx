@@ -18,6 +18,7 @@ import { projectWork } from "../projectWork.ts";
 import { useCanWrite } from "../components/projectContext.ts";
 import { byText } from "../people/model.ts";
 import "../people/People.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const when = (at: string) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -109,7 +110,7 @@ function VersionRow({
       <details open={opened || undefined} onToggle={(e) => load(e.currentTarget.open)}>
         <summary>Show what changed</summary>
         {error && <p className="error">{error}</p>}
-        {!texts && !error && <p className="muted">Loading…</p>}
+        {!texts && !error && <Loading label="Loading what changed" />}
         {texts && <Diff before={texts.before ?? ""} after={texts.text} />}
         {texts && !latest && canWrite && (
           <p className="change-actions">
@@ -147,7 +148,7 @@ export function HistoryPage() {
           nothing in between is lost. <Link to={entryUrl(path)}>Back to the entry</Link>
         </p>
       </header>
-      {history.state === "loading" && <p className="muted">Loading…</p>}
+      {history.state === "loading" && <Loading kind="list" label="Loading the history" />}
       {history.reloading && <Progress />}
       {failureOf(history) && (
         <Problem reason={failureOf(history)!.message} onRetry={history.retry} />
@@ -188,7 +189,7 @@ export function LibraryHistoryPage() {
           <a href={libraryZipUrl()}>Export the library as a zip</a>
         </p>
       </header>
-      {history.state === "loading" && <p className="muted">Loading…</p>}
+      {history.state === "loading" && <Loading kind="list" label="Loading the history" />}
       {history.reloading && <Progress />}
       {failureOf(history) && (
         <Problem reason={failureOf(history)!.message} onRetry={history.retry} />

@@ -13,6 +13,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Problem } from "../ui/Problem.tsx";
 import { useCanWrite } from "../projectContext.ts";
+import { Loading } from "../ui/Loading.tsx";
 
 /** The folders, or why they cannot be shown yet. */
 function TreeBody({
@@ -36,7 +37,8 @@ function TreeBody({
   focusCurrent?: boolean;
   onFocusTaken?: (() => void) | undefined;
 }) {
-  if (tree.state === "loading") return <p className="muted pad">Loading…</p>;
+  if (tree.state === "loading")
+    return <Loading kind="tree" label="Loading the library" className="pad" />;
   if (tree.state === "failed") return <Problem reason={tree.error.message} onRetry={onRetry} />;
   return (
     <Tree

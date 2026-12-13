@@ -97,6 +97,7 @@ import {
 } from "../offline/copy.ts";
 import { useAsync } from "../useAsync.ts";
 import { useWide } from "../width.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 // The graph's code loads only when an entry's Graph tab is opened.
 const LocalGraphPanel = lazy(() => import("../graph/LocalGraphPanel.tsx"));
@@ -566,7 +567,8 @@ export function EntryPage() {
     ) : undefined;
   usePageTitle(titleGone && reached ? `${name} › ${reached}` : name, phoneExtra);
 
-  if (entry.state === "loading") return <p className="center muted">Opening…</p>;
+  if (entry.state === "loading")
+    return <Loading kind="doc" label="Opening the entry" className="ui-loading-page" />;
   // A failure to open another entry is not shown over the one before it.
   if (entry.state === "failed" || (entry.error && entry.value.path !== path)) {
     const error = entry.error!;

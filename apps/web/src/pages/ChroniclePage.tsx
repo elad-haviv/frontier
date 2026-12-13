@@ -43,6 +43,7 @@ import { useNeedsConnection } from "../sync/connection.ts";
 import { type QueueKey } from "../sync/queue.ts";
 import "./ChroniclePage.css";
 import { useProjectWork } from "../projectWork.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const NARROW = "(max-width: 34rem)";
 
@@ -307,7 +308,8 @@ function Chronicle({ id }: { id: string }) {
     return true;
   });
 
-  if (file.state === "loading") return <p className="center muted">Opening the chronicle…</p>;
+  if (file.state === "loading")
+    return <Loading kind="screen" label="Opening the chronicle" caption="Opening the chronicle…" />;
   if (file.state === "failed" || !chronicle || !worked) {
     return (
       <div className="center">

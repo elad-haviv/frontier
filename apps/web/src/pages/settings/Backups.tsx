@@ -3,6 +3,7 @@ import { api, libraryZipUrl } from "../../api.ts";
 import { useCanWrite } from "../../components/projectContext.ts";
 import { Problem } from "../../components/ui/Problem.tsx";
 import { useAsync } from "../../useAsync.ts";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 const when = (iso: string | null) =>
   iso
@@ -13,7 +14,7 @@ const when = (iso: string | null) =>
 export function Backups() {
   const status = useAsync(() => api.status(), "settings-backups");
   const canWrite = useCanWrite();
-  if (status.state === "loading") return <p className="muted">Loading…</p>;
+  if (status.state === "loading") return <Loading kind="form" label="Loading backups" rows={2} />;
   if (status.state === "failed")
     return <Problem reason={status.error.message} onRetry={status.retry} />;
   const s = status.value;

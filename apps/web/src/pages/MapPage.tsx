@@ -208,6 +208,7 @@ import {
   SeveralPanel,
 } from "../components/map/GroupPanel.tsx";
 import { queue } from "../sync/queue.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /** Find areas, with the worker that looks at the picture, loads when the tool is first chosen. */
 const FindAreas = lazy(() => import("../components/map/FindAreas.tsx"));
@@ -1514,7 +1515,7 @@ export function MapPage() {
       </div>
     );
   }
-  if (!map) return <p className="center muted">Opening the map…</p>;
+  if (!map) return <Loading kind="screen" label="Opening the map" caption="Opening the map…" />;
   if (draw.glError) return <p className="center error">{draw.glError}</p>;
 
   const sphere = map.space.kind === "sphere";

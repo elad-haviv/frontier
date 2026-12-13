@@ -11,6 +11,7 @@ import { useRefresh, useWords } from "../components/Shell.tsx";
 import { usePageTitle } from "../components/shell/panels.tsx";
 import { queue } from "../sync/queue.ts";
 import "./Versions.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const when = (at: string) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -206,7 +207,8 @@ export function VersionsPage() {
       </div>
     );
   }
-  if (!data) return <p className="center muted">Loading…</p>;
+  if (!data)
+    return <Loading kind="list" label="Loading the versions" className="ui-loading-page" />;
   // An item file's other side is shown item by item, read only (stage 15c).
   const server = data.others.find((o) => o.source === "server");
   if (server && itemShapeOf(data.path)) {

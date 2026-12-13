@@ -12,6 +12,7 @@ import { useToast } from "../components/ui/Toast.tsx";
 import { projectWork } from "../projectWork.ts";
 import { failureOf, useAsync } from "../useAsync.ts";
 import "./Gallery.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const isImageFile = (f: File) => f.type.startsWith("image/");
 const nameOf = (path: string) => path.split("/").pop() ?? path;
@@ -317,7 +318,9 @@ export function GalleryPage() {
         </p>
       )}
 
-      {gallery.state === "loading" && <p className="muted">Loading…</p>}
+      {gallery.state === "loading" && (
+        <Loading kind="tiles" label="Loading the pictures" rows={12} />
+      )}
       {gallery.reloading && <Progress />}
       {failureOf(gallery) && (
         <Problem reason={failureOf(gallery)!.message} onRetry={gallery.retry} />

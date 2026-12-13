@@ -17,6 +17,7 @@ import { nameOf, type QueueRecord, queue, useStranded } from "../../sync/queue.t
 import { ago } from "../settings/shared.tsx";
 import { NewProjectDialog } from "./NewProjectDialog.tsx";
 import "./AllProjects.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 /** "12 entries · 3 maps", with what is not counted yet left out. */
 export function countsText(p: Pick<ProjectSummary, "entries" | "maps">): string {
@@ -183,9 +184,9 @@ export function AllProjects() {
             reason="Your projects could not be read. Check your connection, then try again."
             onRetry={() => void loadProjects()}
           />
-        ) : (
-          <p className="muted">{loading ? "Loading…" : ""}</p>
-        )
+        ) : loading ? (
+          <Loading kind="list" label="Loading your projects" rows={3} />
+        ) : null
       ) : list.projects.length === 0 && !list.canCreate ? (
         <div className="all-projects-empty">
           <p>You're not in a project yet.</p>

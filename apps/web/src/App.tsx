@@ -47,6 +47,7 @@ const SettingsPage = lazy(() =>
 );
 import { StatusPage } from "./pages/Status.tsx";
 import { Progress } from "./components/ui/Progress.tsx";
+import { Loading } from "./components/ui/Loading.tsx";
 
 // The map, chronicle and graph pages carry their renderers and geometry; they load when first opened,
 // so the first page of the app comes up sooner.
@@ -393,7 +394,8 @@ export function App() {
     setLoggedIn(true);
   };
 
-  if (loggedIn === null) return <p className="center muted">Opening Frontier…</p>;
+  if (loggedIn === null)
+    return <Loading kind="screen" label="Opening Frontier" caption="Opening Frontier…" />;
 
   if (!loggedIn) {
     return (
@@ -417,7 +419,7 @@ export function App() {
     );
   }
 
-  if (!ready) return <p className="center muted">Opening Frontier…</p>;
+  if (!ready) return <Loading kind="screen" label="Opening Frontier" caption="Opening Frontier…" />;
 
   return (
     <>

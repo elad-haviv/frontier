@@ -18,6 +18,7 @@ import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { isImage } from "@frontier/vault";
 import { libraryReason, partialSaveText, reasonOf, savedItems } from "../people/compare.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const KIND = { edit: "Edited", create: "New", delete: "Deleted" } as const;
 
@@ -369,7 +370,12 @@ export function UnpublishedPage() {
         />
       </div>
     ) : (
-      <p className="center muted">Loading…</p>
+      <Loading
+        kind="list"
+        label="Loading your unsaved changes"
+        onRetry={() => void load()}
+        className="ui-loading-page"
+      />
     );
   }
   const empty =

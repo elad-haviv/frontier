@@ -51,6 +51,7 @@ import { CallButton, callClock, roughCost, VoiceBar } from "../voice/VoiceBar.ts
 import { VoiceChoice } from "../voice/VoiceChoice.tsx";
 import { useVoiceCall } from "../voice/useVoiceCall.ts";
 import { type Offer, useNotificationOffer } from "../notifications.ts";
+import { Loading } from "../components/ui/Loading.tsx";
 
 const KINDS: [Trait["kind"], string][] = [
   ["voice", "How they speak"],
@@ -1183,7 +1184,8 @@ export function TalkPage() {
     box.current?.focus();
   };
 
-  if (profile === undefined) return <p className="center muted">Opening…</p>;
+  if (profile === undefined)
+    return <Loading kind="doc" label="Opening the conversation" className="ui-loading-page" />;
   const talking = profile !== null && editing === null;
   const unknown = profile?.traits.filter((t) => t.kind === "unknown") ?? [];
   const suggested = ideas?.at === ideasAt ? ideas.list : [];

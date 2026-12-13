@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, type PushDevice } from "../../api.ts";
 import { Icon } from "../../components/ui/Icon.tsx";
 import { isApple, permission, support, thisDevice, turnOff, turnOn } from "../../notifications.ts";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 const since = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -154,7 +155,7 @@ export function Notifications() {
 
       <h2>Devices with notifications on</h2>
       {devices === null ? (
-        <p className="muted">Loading…</p>
+        <Loading kind="form" label="Loading notifications" />
       ) : devices.length === 0 ? (
         <p className="muted">None yet. Turn them on from a conversation or here.</p>
       ) : (

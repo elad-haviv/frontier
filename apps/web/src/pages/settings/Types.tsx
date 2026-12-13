@@ -33,6 +33,7 @@ import { useAsync } from "../../useAsync.ts";
 import { FillFromText } from "./FillFromText.tsx";
 import { useWide } from "./shared.tsx";
 import "./types.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -156,7 +157,7 @@ export function Types() {
   if (!file) {
     return (
       <div ref={box}>
-        <p className="muted">Loading…</p>
+        <Loading kind="list" label="Loading the types" />
       </div>
     );
   }

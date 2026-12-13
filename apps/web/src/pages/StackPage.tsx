@@ -46,6 +46,7 @@ import { patchFeature } from "../map/starMap.ts";
 import { placeMarker } from "../map/tools.ts";
 import { useMapStack } from "../map/useMapStack.ts";
 import "../components/space/StarMap.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 /**
  * The layered view (stage 20c): a globe and the globes set to lie under it, as plates one under the
@@ -273,7 +274,8 @@ export function StackPage() {
       </div>
     );
   }
-  if (!order.length) return <p className="muted">Loading…</p>;
+  if (!order.length)
+    return <Loading kind="screen" label="Opening the maps" caption="Opening the maps…" />;
 
   let hint: ReactNode = null;
   if (editing && tool === "marker")

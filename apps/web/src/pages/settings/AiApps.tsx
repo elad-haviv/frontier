@@ -16,6 +16,7 @@ import { Problem } from "../../components/ui/Problem.tsx";
 import { useProjects } from "../../projects.ts";
 import { useAsync } from "../../useAsync.ts";
 import "./aiApps.css";
+import { Loading } from "../../components/ui/Loading.tsx";
 
 type AppKey = "claude" | "chatgpt" | "gemini";
 
@@ -70,7 +71,7 @@ export function AiApps() {
   const [error, setError] = useState<string | null>(null);
   const dialogs = useDialogs();
 
-  if (load.state === "loading") return <p className="muted">Loading…</p>;
+  if (load.state === "loading") return <Loading kind="list" label="Loading AI apps" rows={3} />;
   if (load.state === "failed") return <Problem reason={load.error.message} onRetry={load.retry} />;
   const shown = data ?? load.value;
 

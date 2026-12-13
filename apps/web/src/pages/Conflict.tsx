@@ -24,6 +24,7 @@ import {
 } from "../people/compare.ts";
 import { projectWork } from "../projectWork.ts";
 import "./Compare.css";
+import { Loading } from "../components/ui/Loading.tsx";
 
 type Conflict = PublishPlan["conflicts"][number];
 
@@ -176,7 +177,7 @@ export function ConflictPage() {
   if (!clash) {
     return (
       <div className="center">
-        {state === "loading" && <p className="muted">Opening…</p>}
+        {state === "loading" && <Loading kind="doc" label="Opening the change" />}
         {state === "none" && (
           <p className="muted">
             Nothing differs from the saved version any more, so there is nothing to compare.

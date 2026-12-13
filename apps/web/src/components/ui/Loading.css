@@ -1,0 +1,245 @@
+/* Stage 72: first-load placeholders. See Loading.tsx. */
+.ui-loading {
+  width: 100%;
+}
+.ui-loading.shown > * {
+  animation: ui-loading-in 150ms ease-out;
+}
+@keyframes ui-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+.ui-loading-shapes {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One bar. The light band is its own layer so only transform moves (cheap on phones). */
+.ui-sk {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  height: 0.8rem;
+  border-radius: 4px;
+  background: var(--rule);
+  flex: none;
+}
+.ui-sk.faint {
+  opacity: 0.6;
+}
+.ui-sk::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ink) 11%, transparent) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: ui-sk-sweep 1.6s ease-in-out infinite;
+}
+@keyframes ui-sk-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* List rows, shaped like .changes > li */
+.ui-sk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.ui-sk-chip {
+  height: 1rem;
+  border-radius: 99px;
+}
+.ui-sk-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ui-sk-meta {
+  margin-left: auto;
+}
+
+/* Document */
+.ui-sk-title {
+  height: 1.9rem;
+  margin: 0.2rem 0 0.9rem;
+}
+.ui-sk-chips {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.3rem;
+}
+.ui-sk-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.ui-sk-text .para-end {
+  margin-bottom: 0.6rem;
+}
+
+/* Form fields */
+.ui-sk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-bottom: 1.1rem;
+  max-width: 28rem;
+}
+.ui-sk-label {
+  height: 0.75rem;
+  opacity: 0.7;
+}
+.ui-sk-input {
+  height: 2.4rem;
+  border-radius: 8px;
+}
+
+/* Side bar tree */
+.ui-loading-tree .ui-loading-shapes {
+  gap: 0.65rem;
+  padding: 0.4rem 0.2rem;
+}
+.ui-sk-node.child {
+  margin-left: 1rem;
+  max-width: calc(100% - 1rem);
+}
+
+/* Picture grid */
+.ui-sk-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.6rem;
+}
+.ui-sk-tile {
+  width: auto;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+
+.ui-loading-panel {
+  padding: 0.3rem 0;
+}
+
+/* Unknown shape: the app opening, maps */
+.ui-loading-screen {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.ui-loading-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+}
+.ui-loading-word {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 1.1rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  animation: ui-loading-breathe 2.4s ease-in-out infinite;
+}
+@keyframes ui-loading-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.ui-loading-line {
+  position: relative;
+  width: 8rem;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.ui-loading-line::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: var(--accent);
+  animation: ui-loading-line 1.1s ease-in-out infinite;
+}
+@keyframes ui-loading-line {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.ui-loading-caption {
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+}
+@media (max-width: 640px) {
+  .ui-sk-meta {
+    display: none;
+  }
+  .ui-loading-screen {
+    justify-content: flex-start;
+    padding-top: 28vh;
+  }
+}
+
+.ui-loading-slow {
+  margin: 1.4rem 0 0;
+  text-align: center;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+}
+.ui-loading-slow button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-loading.shown > *,
+  .ui-loading-word {
+    animation: none;
+  }
+  .ui-sk {
+    opacity: 0.6;
+  }
+  .ui-sk::after {
+    display: none;
+  }
+  .ui-loading-line::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+/* A placeholder that stands for a whole page: the same column as .entry. */
+.ui-loading-page {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.75rem 1.25rem 6rem;
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}

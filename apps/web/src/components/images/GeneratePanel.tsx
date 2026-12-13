@@ -9,6 +9,7 @@ import { ArtStyleEditor } from "./ArtStyleEditor.tsx";
 import { StyleSample } from "./StyleSample.tsx";
 import "./GeneratePanel.css";
 import "./ArtStyles.css";
+import { Loading } from "../ui/Loading.tsx";
 
 /** What the panel starts from: the entry, and the two texts a prompt can start as. */
 export interface PictureSubject {
@@ -198,7 +199,7 @@ export function GeneratePanel({
     strip.current?.querySelector<HTMLElement>(`[data-try="${next.id}"]`)?.focus();
   }
 
-  if (status.state === "loading") return <p className="muted generate-panel">Loading…</p>;
+  if (status.state === "loading") return <Loading label="Loading" className="generate-panel" />;
   if (failureOf(status)) {
     return <Problem reason={failureOf(status)!.message} onRetry={status.retry} />;
   }
