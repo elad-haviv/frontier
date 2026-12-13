@@ -90,6 +90,20 @@
   flex: none;
   z-index: var(--layer-sticky);
 }
+/* iOS 26 blurs whatever sits under the status bar of a Home Screen app, and the blur reaches
+   down over the top line, so its title, buttons and badges look out of focus. WebKit leaves the
+   blur off when a fixed box with a solid background touches the top edge across the width of
+   the screen (it paints that box's colour there instead), so the status bar gets one, in the
+   top line's colour. Where there is no status bar over the page its height is 0. */
+.phone-status-edge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--paper);
+  pointer-events: none;
+}
 
 /* The drawer slides in from the left over a dimmed page. */
 .scrim {
