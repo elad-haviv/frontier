@@ -1580,8 +1580,8 @@ button.primary.editor-save-icon {
 button.primary.editor-save-icon.has-more::after {
   content: "";
   position: absolute;
-  right: 3px;
-  bottom: 3px;
+  right: 7px;
+  bottom: 5px;
   border: 3px solid transparent;
   border-right-color: currentColor;
   border-bottom-color: currentColor;
@@ -1610,6 +1610,30 @@ button.primary.editor-save-icon.has-more::after {
   .editor-bar .editor-view {
     order: 2;
   }
+}
+
+/* The editor's buttons are pills: the save button, its menu half, and the row under it. */
+.editor-actions button,
+.editor-view,
+button.primary.editor-save-icon {
+  border-radius: 999px;
+}
+.editor-view button {
+  border-radius: 0;
+}
+.editor-view button:first-child {
+  padding-left: 0.85rem;
+}
+.editor-view button:last-child {
+  padding-right: 0.85rem;
+}
+.editor-done > button.primary:first-child {
+  padding-left: 0.95rem;
+  border-radius: 999px 0 0 999px;
+}
+.editor-done > button.editor-done-more {
+  padding-right: 0.55rem;
+  border-radius: 0 999px 999px 0;
 }
 
 .props {
