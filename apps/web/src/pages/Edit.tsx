@@ -22,13 +22,14 @@ import { type Anchor, anchorAt, locate, MIN_QUOTE } from "../components/anchor.t
 import { setCommentMarks } from "../components/commentMarks.ts";
 import { Properties } from "../components/Properties.tsx";
 import { changesOf } from "../components/comments/model.ts";
-import { useRefresh, useStatus, useWords } from "../components/Shell.tsx";
+import { usePhone, useRefresh, useStatus, useWords } from "../components/Shell.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { publishEntry } from "../editor/publishEntry.ts";
 import { followPublish } from "../keepGoing/strip.ts";
 import { proposeAfterPublish } from "../proposeAfterPublish.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu.tsx";
+import { HoldMenu } from "../components/ui/HoldMenu.tsx";
 import { SaveStatus, useSaveState } from "../components/ui/SaveStatus.tsx";
 import { shortcutText, useScope, useShortcut } from "../keys.ts";
 import { recents } from "../keepGoing/recents.ts";
@@ -42,7 +43,9 @@ import type { DraftKind, FolderFile } from "@frontier/schema";
 import { setFrontmatterKey } from "@frontier/vault";
 import {
   ChevronDown,
+  CloudUpload,
   FilePen,
+  Save,
   MessageSquare,
   Scale,
   SlidersHorizontal,
@@ -516,7 +519,7 @@ export function EditPage() {
 
   /**
    * The editor's main button: the entry saved as a version at once instead of waiting on the review
-   * page (stage 64; the default since stage 72, with Save as draft in its menu). What needs a look first (someone else's newer version, changes that go out together)
+   * page (stage 64; the default since stage 72, with Save as a draft in its menu). What needs a look first (someone else's newer version, changes that go out together)
    * still goes to that page.
    */
   const [publishing, setPublishing] = useState(false);
@@ -557,6 +560,8 @@ export function EditPage() {
   }
 
   /** The main button: publish, or without a connection keep the draft (publishing needs one). */
+  const phone = usePhone();
+  const finishLabel = offline !== undefined ? "Done" : words.act;
   function finish() {
     if (offline !== undefined) void done();
     else void saveAndPublish();
@@ -871,41 +876,74 @@ export function EditPage() {
           >
             Comments{openCount(comments) > 0 ? ` (${openCount(comments)})` : ""}
           </button>
-          {/* Publish, with Save as draft in its menu. On a phone it moves into the top line. */}
+          {/* Publish, with Save as a draft in its menu. On a phone it is a save icon in the top line,
+              held down (or right-clicked) for the menu, as the map's tools are. */}
           <PageAction>
-            <span className="editor-done" role="group" aria-label="Finish editing">
-              <button
-                type="button"
-                className="primary"
-                onClick={finish}
-                disabled={publishing}
-                title={offline !== undefined ? `${offline} The draft is kept.` : undefined}
-              >
-                {offline !== undefined ? "Done" : words.act}
-              </button>
-              <Menu
-                label="More ways to finish"
+            {phone ? (
+              <HoldMenu
+                onPress={finish}
+                side="bottom"
                 align="end"
-                trigger={
-                  <button
-                    type="button"
-                    className="editor-done-more"
-                    aria-label="More ways to finish"
-                    disabled={publishing}
-                  >
-                    <ChevronDown size={16} aria-hidden />
-                  </button>
+                items={
+                  <>
+                    <MenuItem
+                      icon={CloudUpload}
+                      disabled={offline !== undefined}
+                      disabledReason={offline}
+                      onSelect={() => void saveAndPublish()}
+                    >
+                      {words.own ? "Save as a new version" : "Publish changes"}
+                    </MenuItem>
+                    <MenuItem icon={FilePen} onSelect={() => void done()}>
+                      Save as a draft
+                    </MenuItem>
+                  </>
                 }
               >
-                <MenuItem
-                  icon={FilePen}
-                  keys={shortcutText("editor.done")}
-                  onSelect={() => void done()}
+                <button
+                  type="button"
+                  className="primary editor-save-icon has-more"
+                  aria-label={`${finishLabel}, hold for more`}
+                  disabled={publishing}
                 >
-                  Save as draft
-                </MenuItem>
-              </Menu>
-            </span>
+                  <Save size={18} aria-hidden />
+                </button>
+              </HoldMenu>
+            ) : (
+              <span className="editor-done" role="group" aria-label="Finish editing">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={finish}
+                  disabled={publishing}
+                  title={offline !== undefined ? `${offline} The draft is kept.` : undefined}
+                >
+                  {finishLabel}
+                </button>
+                <Menu
+                  label="More ways to finish"
+                  align="end"
+                  trigger={
+                    <button
+                      type="button"
+                      className="editor-done-more"
+                      aria-label="More ways to finish"
+                      disabled={publishing}
+                    >
+                      <ChevronDown size={16} aria-hidden />
+                    </button>
+                  }
+                >
+                  <MenuItem
+                    icon={FilePen}
+                    keys={shortcutText("editor.done")}
+                    onSelect={() => void done()}
+                  >
+                    Save as a draft
+                  </MenuItem>
+                </Menu>
+              </span>
+            )}
           </PageAction>
           {/* Taking things back and away sit apart from Done, behind one more press. */}
           <Menu label="More actions" className="editor-more">

@@ -268,7 +268,7 @@ test("CUJ 2: an entry read and written with no connection, sent when it returns"
   await page.keyboard.press("Control+End");
   await page.keyboard.type(`\n\n${words} See [[Old`);
   await page.locator(".cm-tooltip-autocomplete li", { hasText: "Old Quay" }).first().click();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Done, hold for more" }).click();
   await expect(page.locator(".entry h1").first()).toHaveText("Harbor");
   await expect(page.locator(".prose")).toContainText(words);
   await expect(page.locator(".prose a", { hasText: "Old Quay" }).first()).toBeVisible();
@@ -305,7 +305,7 @@ test("a property of the author's own added with no connection is sent when it re
   await panel.getByLabel("Value of Length").fill("Forty fathoms");
   await panel.getByLabel("Value of Length").press("Enter");
   await page.getByRole("button", { name: "Hide the panel" }).click();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Done, hold for more" }).click();
   await expect(page.locator(".custom-fields")).toContainText("Forty fathoms");
   await expect(page.getByText("Not sent yet:")).toBeVisible();
 
@@ -456,7 +456,7 @@ test("CUJ 3: a new entry made offline, its path taken meanwhile, ends as two tex
   await page.keyboard.type("Sister of [[Mira]].");
   await expect(page.locator(".connection.is-offline").first()).toContainText("1 change waiting");
   // Leaving it and coming back shows the text, from the change not sent yet.
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Done, hold for more" }).click();
   await expect(page.locator(".entry h1").first()).toHaveText(name);
   await page.goto(entry(MIRA));
   await page.goto(entry(path));

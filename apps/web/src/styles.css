@@ -1565,6 +1565,29 @@ button.big {
   opacity: 0.6;
   cursor: progress;
 }
+/* On a phone: a save icon, held down for its menu, with the map tools' small corner mark. */
+button.primary.editor-save-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+button.primary.editor-save-icon.has-more::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  opacity: 0.8;
+}
 
 /* Live preview or Source: two buttons as one control, the one in use marked. */
 .editor-view {
@@ -1588,6 +1611,30 @@ button.big {
   .editor-bar .editor-view {
     order: 2;
   }
+}
+
+/* The editor's buttons are pills: the save button, its menu half, and the row under it. */
+.editor-actions button,
+.editor-view,
+button.primary.editor-save-icon {
+  border-radius: 999px;
+}
+.editor-view button {
+  border-radius: 0;
+}
+.editor-view button:first-child {
+  padding-left: 0.85rem;
+}
+.editor-view button:last-child {
+  padding-right: 0.85rem;
+}
+.editor-done > button.primary:first-child {
+  padding-left: 0.95rem;
+  border-radius: 999px 0 0 999px;
+}
+.editor-done > button.editor-done-more {
+  padding-right: 0.55rem;
+  border-radius: 0 999px 999px 0;
 }
 
 .props {
@@ -5679,8 +5726,8 @@ a.talk-chip:hover {
 @media (max-width: 30rem) {
   /* The editor's actions in one row under the title, not two. */
   .editor-bar {
-    gap: 0.3rem 0.6rem;
-    padding: 0.45rem 0.75rem;
+    gap: 0.3rem 0.35rem;
+    padding: 0.45rem 0.6rem;
   }
   /* Done beside the title, as phones put it; the other actions in one row below. */
   .editor-actions {
@@ -5691,10 +5738,17 @@ a.talk-chip:hover {
     flex-basis: 100%;
     order: 1;
   }
+  /* The row under the title fits on one line of pills. */
   .editor-bar .editor-actions button {
     order: 2;
-    padding: 0.35rem 0.55rem;
-    font-size: 0.88rem;
+    padding: 0.35rem 0.45rem;
+    font-size: 0.8rem;
+  }
+  .editor-bar .editor-view button:first-child {
+    padding-left: 0.55rem;
+  }
+  .editor-bar .editor-view button:last-child {
+    padding-right: 0.55rem;
   }
   .editor-bar .editor-actions button.primary,
   .editor-bar .editor-done {

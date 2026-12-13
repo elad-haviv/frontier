@@ -338,8 +338,11 @@ export async function openImageDialog(page: Page) {
 
 /** Leaves the entry editor keeping the changes as a draft, from the main button's menu. */
 export async function saveAsDraft(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "More ways to finish" }).click();
-  await page.getByRole("menuitem", { name: "Save as draft" }).click();
+  // On a phone the menu is the save icon's, held down or right-clicked.
+  const more = page.getByRole("button", { name: "More ways to finish" });
+  if (await more.isVisible()) await more.click();
+  else await page.locator(".editor-save-icon").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Save as a draft" }).click();
 }
 
 /** Throws away the draft that is open in the editor, so the next test starts from the vault. */
