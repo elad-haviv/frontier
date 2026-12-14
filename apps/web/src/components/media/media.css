@@ -467,10 +467,8 @@
 }
 .media-row-name b {
   max-width: 100%;
-  overflow: hidden;
   font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .media-row-name span {
   font-size: 0.78rem;
