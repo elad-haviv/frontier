@@ -4,11 +4,15 @@ import {
   commitCount,
   entry,
   entryAction,
+  lastMessage,
+  newEntry,
   noSidewaysScroll,
   onMain,
   openMenu,
   proj,
   publish,
+  saveAsDraft,
+  saved,
 } from "./helpers.ts";
 
 test("jumps to an entry by name or alias with the switcher", async ({ page }) => {
@@ -129,6 +133,40 @@ test("CUJ 2: renames and moves an entry in place, as one pending rename, with Un
   await expect(page.locator(".entry h1").first()).toHaveText("Old Quay");
   await expect(page.locator(".crumbs")).not.toContainText("unpublished");
   expect(await renames()).toEqual([]);
+});
+
+test("publishes a new entry, then its move, from the entry page (stage 74)", async ({ page }) => {
+  await page.goto(entry("01 Places/Unwritten.md"));
+  await newEntry(page, "01 Places", "Driftmark");
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("A buoy that sings.\n");
+  await saved(page);
+  await saveAsDraft(page);
+
+  // The new entry's line offers Publish beside the review.
+  const note = page.locator(".draft-note");
+  await expect(note).toContainText("A new entry");
+  const commits = commitCount();
+  await note.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator(".ui-toast")).toContainText("Published.");
+  await expect(note).toHaveCount(0);
+  expect(commitCount()).toBe(commits + 1);
+  expect(lastMessage()).toBe("Add Driftmark");
+  expect(onMain("01 Places/Driftmark.md")).toContain("A buoy that sings.");
+
+  // A move waits beside Undo, and Publish saves it without the review page.
+  await openMenu(page, "More actions");
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await page.getByPlaceholder("Find a folder").fill("peo");
+  await page.getByRole("option", { name: "02 People", exact: true }).click();
+  await expect(note).toContainText("moved from 01 Places");
+  await note.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page).toHaveURL(entry("02 People/Driftmark.md"));
+  await expect(note).toHaveCount(0);
+  expect(lastMessage()).toBe("Move Driftmark to 02 People");
+  expect(onMain("02 People/Driftmark.md")).toContain("A buoy that sings.");
+  expect(onMain("01 Places/Driftmark.md")).toBeNull();
 });
 
 test("searches the text of entries from the same box", async ({ page }) => {

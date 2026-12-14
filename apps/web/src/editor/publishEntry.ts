@@ -10,7 +10,13 @@ import type { ProjectWork } from "../projectWork.ts";
  */
 export type PublishOutcome =
   /** Saved as a version. `published` are the notes whose own text went in. */
-  | { kind: "published"; commit: string; published: string[] }
+  | {
+      kind: "published";
+      commit: string;
+      published: string[];
+      /** The rename or move that went out with it, for the entries read lately to follow. */
+      renames: { from: string; to: string }[];
+    }
   /** Nothing differs from the saved version. */
   | { kind: "nothing" }
   /** It needs the review page; `reason` says why, in a sentence. */
@@ -52,31 +58,68 @@ const REVIEW_MERGE =
 const REVIEW_GROUP =
   "This change goes out together with other unsaved changes. Review them together.";
 
+/**
+ * The line for a change published from the entry page: its text, its rename or move, or both.
+ * "Move Void to Lore/Planes", "Rename Void to The Void", "Delete Void".
+ */
+export function entryVersionLine(
+  path: string,
+  kind: "create" | "edit" | "delete" | null,
+  to: string | null,
+): string {
+  const name = stem(path);
+  if (kind === "delete") return `Delete ${name}`;
+  if (to === null) return versionLine(path, kind === "create");
+  const where = to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "the top of the library";
+  const toName = stem(to);
+  const line = toName !== name ? `Rename ${name} to ${toName}` : `Move ${name} to ${where}`;
+  return kind === "edit" ? `Edit and ${line[0]!.toLowerCase()}${line.slice(1)}` : line;
+}
+
+function stem(path: string): string {
+  return path.split("/").pop()!.replace(/\.md$/i, "");
+}
+
+/**
+ * Publishes an entry's unsaved change at once. `text` is the editor's text (its embedded pictures
+ * go with it); without it the saved draft's text is used. With `moves`, a rename or move waiting
+ * for the entry goes out too (the entry page's "Publish", stage 74).
+ */
 export async function publishEntry(
   api: Api,
-  { path, text }: { path: string; text: string },
+  { path, text, moves = false }: { path: string; text?: string | undefined; moves?: boolean },
   tries = 2,
 ): Promise<PublishOutcome> {
-  const { drafts } = await api.unpublished();
+  const { drafts, renames } = await api.unpublished();
   const mine = drafts.find((d) => d.path === path);
-  if (!mine) return { kind: "nothing" };
-  const ids = draftsToPublish(path, text, drafts);
-  const plan = await api.plan(ids, [], []);
+  const move = moves ? renames.find((r) => r.from === path) : undefined;
+  if (!mine && !move) return { kind: "nothing" };
+  const ids = mine ? draftsToPublish(path, text ?? mine.text, drafts) : [];
+  const renameIds = move ? [move.id] : [];
+  const plan = await api.plan(ids, renameIds, []);
   if (plan.merges.length > 0 || plan.conflicts.length > 0) {
     return { kind: "review", reason: REVIEW_MERGE };
   }
   // A change that must go out with one not chosen here would be held back: the review page shows
   // them together.
-  const chosen = new Set(ids);
+  const chosen = new Set([...ids, ...renameIds]);
   if (plan.groups.some((g) => g.some((id) => chosen.has(id)) && g.some((id) => !chosen.has(id)))) {
     return { kind: "review", reason: REVIEW_GROUP };
   }
   // Cleared by the server's fetch, or the same as the saved version: nothing to save.
-  if (!plan.ready.includes(mine.id)) return { kind: "nothing" };
+  const textReady = mine !== undefined && plan.ready.includes(mine.id);
+  const moveReady = move !== undefined && plan.renames.some((r) => r.id === move.id);
+  if (!textReady && !moveReady) return { kind: "nothing" };
+  const line = entryVersionLine(path, textReady ? mine!.kind : null, moveReady ? move!.to : null);
   try {
-    const r = await api.confirm(plan.planId, [], versionLine(path, mine.kind === "create"));
+    const r = await api.confirm(plan.planId, [], line);
     if (r.conflicts.length > 0) return { kind: "review", reason: REVIEW_MERGE };
-    return { kind: "published", commit: r.commit, published: r.published };
+    return {
+      kind: "published",
+      commit: r.commit,
+      published: r.published,
+      renames: moveReady ? plan.renames.filter((x) => x.id === move!.id) : [],
+    };
   } catch (err) {
     // Another save landed between the plan and the confirm: plan again, once.
     if (
@@ -84,7 +127,7 @@ export async function publishEntry(
       err instanceof ApiFailure &&
       (err.code === "main_moved" || err.code === "plan_expired")
     ) {
-      return publishEntry(api, { path, text }, tries - 1);
+      return publishEntry(api, { path, text, moves }, tries - 1);
     }
     if (err instanceof ApiFailure && err.code === "saved_by_other") {
       return { kind: "review", reason: REVIEW_MERGE };

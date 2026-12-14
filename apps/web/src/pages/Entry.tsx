@@ -60,9 +60,12 @@ import { StickyLine } from "../components/entry/StickyLine.tsx";
 import { BacklinksLine, FolderNeighbours, FromHere } from "../components/entry/FromHere.tsx";
 import { headingAt, ResumeLine } from "../components/entry/ResumeLine.tsx";
 import { IconLink } from "../components/ui/IconButton.tsx";
-import { usePins, togglePin } from "../keepGoing/pins.ts";
+import { loadPins, usePins, togglePin } from "../keepGoing/pins.ts";
 import { recents, useLastEntry } from "../keepGoing/recents.ts";
-import { arrivedByHistory } from "../keepGoing/strip.ts";
+import { arrivedByHistory, followPublish } from "../keepGoing/strip.ts";
+import { publishEntry } from "../editor/publishEntry.ts";
+import { proposeAfterPublish } from "../proposeAfterPublish.ts";
+import { useProjectWork } from "../projectWork.ts";
 import { useShortcut } from "../keys.ts";
 import { useCurrentHeading } from "../components/entry/useCurrentHeading.ts";
 import { OutlinePanel } from "../components/entry/OutlinePanel.tsx";
@@ -609,6 +612,58 @@ export function EntryPage() {
     }
   }
 
+  /**
+   * Publishes what waits for this entry, its text and its rename or move, from the entry page
+   * (stage 74). What needs a look first still goes to the review page.
+   */
+  const work = useProjectWork();
+  const [publishing, setPublishing] = useState(false);
+  async function publishHere() {
+    if (publishing || offline !== undefined) return;
+    setPublishing(true);
+    try {
+      const outcome = await publishEntry(work.api, { path: ent.path, moves: true });
+      if (outcome.kind === "review") {
+        toast({ message: outcome.reason });
+        navigate("/unpublished");
+        return;
+      }
+      if (outcome.kind === "published") {
+        followPublish(work.ref, { renames: outcome.renames, deleted: [] });
+        if (outcome.renames.length > 0 && work.open()) void loadPins(true);
+        void proposeAfterPublish(work.ref, outcome.published).then(
+          (made) => made > 0 && work.open() && refresh(),
+        );
+        toast({ message: words.own ? "Saved as a new version." : "Published." });
+      }
+      refresh();
+      const to = outcome.kind === "published" ? outcome.renames[0]?.to : undefined;
+      if (to) navigate(entryUrl(to), { replace: true });
+      else entry.retry();
+    } catch (err) {
+      toast({
+        message: err instanceof ApiFailure ? err.message : "Could not publish. Nothing was saved.",
+      });
+    } finally {
+      setPublishing(false);
+    }
+  }
+  /** The banner's publish button, beside Undo or the review link. */
+  const publishButton =
+    offline === undefined && !fromDevice ? (
+      <>
+        <button
+          type="button"
+          className="draft-undo draft-publish"
+          disabled={publishing}
+          onClick={() => void publishHere()}
+        >
+          {publishing ? words.acting : words.act}
+        </button>
+        {" · "}
+      </>
+    ) : null;
+
   const toggle = (id: string) => () => (bar.open === id ? bar.hide() : openPanel(id));
   const actions: EntryActionsProps = {
     editHref: mayEdit ? editUrl(ent.path) : undefined,
@@ -726,7 +781,7 @@ export function EntryPage() {
               ]
                 .filter(Boolean)
                 .join(" and ")}
-              .{" "}
+              . {publishButton}
               <button
                 type="button"
                 className="draft-undo"
@@ -755,6 +810,8 @@ export function EntryPage() {
                 : ent.draft?.kind === "create"
                   ? "A new entry, not published yet. "
                   : "You are reading your unpublished draft. "}
+              {/* With a rename waiting, its line above publishes both. */}
+              {ent.draft?.kind !== "delete" && !ent.rename && publishButton}
               <Link to="/unpublished">{words.review}</Link>
             </p>
           )}
