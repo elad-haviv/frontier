@@ -108,6 +108,9 @@ describe("openness is declared by the route, not read from the address", () => {
         "GET /mcp",
         "POST /mcp",
         "DELETE /mcp",
+        // Stage 73: interactive pages, served sandboxed; each address carries its own signed
+        // token (media.test.ts asks it for its 404 without one).
+        "GET /api/web/*",
       ].sort(),
     );
     // What is not under /api is the web app's files: nothing else.

@@ -37,6 +37,7 @@ import { folderRoutes } from "./routes/folders.js";
 import { graphRoutes } from "./routes/graph.js";
 import { historyRoutes } from "./routes/history.js";
 import { imageRoutes } from "./routes/images.js";
+import { mediaRoutes, webPageRoutes } from "./routes/media.js";
 import { pictureRoutes } from "./routes/pictures.js";
 import { relationRoutes } from "./routes/relations.js";
 import { importRoutes } from "./routes/import.js";
@@ -331,7 +332,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     },
   });
   await app.register(rateLimit, { global: false });
-  // One image per upload, up to 25 MB.
+  // One file per upload, up to 25 MB; the Media library's upload takes more for films (stage 73).
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
 
   app.addHook("onClose", async () => {
@@ -408,6 +409,13 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     .flatMap((u) => [u.origin, `${u.protocol === "http:" ? "ws:" : "wss:"}//${u.host}`])
     .join(" ");
   app.addHook("onSend", async (request, reply) => {
+    // An interactive page (stage 73) carries its own policy: a sandbox, on its own files only.
+    const webPage = request.routeOptions.config?.webPage;
+    if (webPage && reply.statusCode < 400) {
+      reply.header("x-content-type-options", "nosniff");
+      reply.header("referrer-policy", "no-referrer");
+      return;
+    }
     reply.header(
       "content-security-policy",
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
@@ -496,6 +504,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   relationRoutes(forProject, s);
   draftRoutes(forProject, s);
   imageRoutes(forProject, s);
+  mediaRoutes(forProject, s);
   pictureRoutes(forProject, s);
   inboxRoutes(forProject, s);
   proposalRoutes(forProject, s);
@@ -537,6 +546,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   pushRoutes(app, server);
   mcpRoutes(app, server, server.aiApps, tickets);
   healthRoute(app, server);
+  webPageRoutes(app, server);
   webhookRoutes(app, server);
 
   return { app, services, server, routes: book.routes, allRoutes: registered };

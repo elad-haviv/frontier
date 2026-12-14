@@ -190,6 +190,8 @@ describe("the biomes file", () => {
       "trees",
       "types",
       "travel",
+      "media-tags",
+      "playlists",
     ]);
     expect(libraryFileNamed("biomes")).toBe(BIOMES_LIBRARY);
   });

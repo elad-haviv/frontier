@@ -32,6 +32,7 @@ import { useRandom } from "../keepGoing/useRandom.ts";
 import { currentEntryPath } from "./shell/entryPath.ts";
 import { LeftBar } from "./shell/LeftBar.tsx";
 import { LibraryPane } from "./shell/LibraryPane.tsx";
+import { PlayerBar, PlayerProvider } from "./media/Player.tsx";
 import { useLibraryFloating } from "./shell/libraryState.ts";
 import { Rail } from "./shell/Rail.tsx";
 import { PhoneBar } from "./shell/PhoneBar.tsx";
@@ -126,7 +127,7 @@ const PAGE_NAMES: [RegExp, string][] = [
   [/^\/map\//, "Map"],
   [/^\/chronicles/, "Chronicles"],
   [/^\/chronicle\//, "Chronicle"],
-  [/^\/gallery/, "Gallery"],
+  [/^\/(media|gallery)/, "Media"],
   [/^\/ask\/./, "Conversation"],
   [/^\/ask/, "Ask the lore"],
   [/^\/talk\//, "Talk"],
@@ -538,200 +539,204 @@ export function Shell({ children }: { children: ReactNode }) {
   const width = readPrefs(kind).width;
 
   return (
-    <ShellStoreProvider value={store}>
-      <Refresh.Provider value={refresh}>
-        <Status.Provider value={status}>
-          <Logout.Provider value={actions.onLogout}>
-            <div className={`shell ${phone ? "is-phone" : "is-desktop"}`}>
-              {phone ? (
-                <div className="phone-top" inert={drawer}>
-                  <div className="phone-status-edge" aria-hidden="true" />
-                  <PhoneBar
-                    title={pageName(
-                      pathname,
-                      current,
-                      own ? "Your unsaved changes" : "Your unpublished changes",
-                    )}
-                    open={drawer}
-                    onMenu={() => setDrawer(true)}
-                    onSearch={actions.onSearch}
-                    menuRef={menuButton}
-                  />
-                </div>
-              ) : null}
-              {!phone && rail && !hidden ? (
-                <aside className="side is-rail" aria-label="Side bar">
-                  <Rail
-                    onExpand={() => fold(false)}
-                    libraryOpen={libraryShown}
-                    onLibraryToggle={toggleLibrary}
-                    {...actions}
-                  />
-                </aside>
-              ) : null}
-              <Group
-                className="shell-group"
-                orientation="horizontal"
-                id="shell"
-                inert={drawer}
-                onLayoutChanged={(_, meta) => {
-                  if (!meta.isUserInteraction) return;
-                  if (rightSize.current) writePrefs(kind, { width: Math.round(rightSize.current) });
-                  if (leftSize.current) writeLeftWidth(leftSize.current);
-                }}
-              >
-                {leftOpen && (
-                  <>
-                    {/* The left side bar's width is the device's, the same on every screen. */}
-                    <Panel
-                      id="left"
-                      className="shell-left"
-                      defaultSize={`${readLeftWidth()}px`}
-                      minSize={LEFT_WIDTH.min}
-                      maxSize={LEFT_WIDTH.max}
-                      groupResizeBehavior="preserve-pixel-size"
-                      onResize={(size) => {
-                        leftSize.current = size.inPixels;
-                      }}
-                    >
-                      <aside className="side" aria-label="Side bar">
-                        <LeftBar
-                          tree={tree}
-                          current={current}
-                          onRetryTree={refresh}
-                          onCollapse={() => fold(true)}
-                          libraryOpen={libraryShown}
-                          onLibraryToggle={toggleLibrary}
-                          {...actions}
-                        />
-                      </aside>
-                    </Panel>
-                    <Separator
-                      className="splitter left-splitter"
-                      id="left-splitter"
-                      aria-label="Side bar width"
-                    />
-                  </>
-                )}
-                <Panel
-                  id="main"
-                  minSize="30%"
-                  className={`shell-main${rightFloats ? " has-floating-right" : ""}`}
-                  elementRef={setMainEl}
-                >
-                  {libraryShown && (
-                    <>
-                      {floating && (
-                        <div
-                          className="library-scrim"
-                          aria-hidden="true"
-                          onClick={() => hideLibrary("always")}
-                        />
+    <PlayerProvider>
+      <ShellStoreProvider value={store}>
+        <Refresh.Provider value={refresh}>
+          <Status.Provider value={status}>
+            <Logout.Provider value={actions.onLogout}>
+              <div className={`shell ${phone ? "is-phone" : "is-desktop"}`}>
+                {phone ? (
+                  <div className="phone-top" inert={drawer}>
+                    <div className="phone-status-edge" aria-hidden="true" />
+                    <PhoneBar
+                      title={pageName(
+                        pathname,
+                        current,
+                        own ? "Your unsaved changes" : "Your unpublished changes",
                       )}
-                      <LibraryPane
-                        tree={tree}
-                        current={current}
-                        floating={floating}
-                        focus={focusAsk !== focusTaken}
-                        onFocusTaken={spendFocusAsk}
-                        paneRef={pane}
-                        onClose={() => hideLibrary("always")}
-                        onRetry={refresh}
-                        onNewEntryIn={actions.onNewEntryIn}
+                      open={drawer}
+                      onMenu={() => setDrawer(true)}
+                      onSearch={actions.onSearch}
+                      menuRef={menuButton}
+                    />
+                  </div>
+                ) : null}
+                {!phone && rail && !hidden ? (
+                  <aside className="side is-rail" aria-label="Side bar">
+                    <Rail
+                      onExpand={() => fold(false)}
+                      libraryOpen={libraryShown}
+                      onLibraryToggle={toggleLibrary}
+                      {...actions}
+                    />
+                  </aside>
+                ) : null}
+                <Group
+                  className="shell-group"
+                  orientation="horizontal"
+                  id="shell"
+                  inert={drawer}
+                  onLayoutChanged={(_, meta) => {
+                    if (!meta.isUserInteraction) return;
+                    if (rightSize.current)
+                      writePrefs(kind, { width: Math.round(rightSize.current) });
+                    if (leftSize.current) writeLeftWidth(leftSize.current);
+                  }}
+                >
+                  {leftOpen && (
+                    <>
+                      {/* The left side bar's width is the device's, the same on every screen. */}
+                      <Panel
+                        id="left"
+                        className="shell-left"
+                        defaultSize={`${readLeftWidth()}px`}
+                        minSize={LEFT_WIDTH.min}
+                        maxSize={LEFT_WIDTH.max}
+                        groupResizeBehavior="preserve-pixel-size"
+                        onResize={(size) => {
+                          leftSize.current = size.inPixels;
+                        }}
+                      >
+                        <aside className="side" aria-label="Side bar">
+                          <LeftBar
+                            tree={tree}
+                            current={current}
+                            onRetryTree={refresh}
+                            onCollapse={() => fold(true)}
+                            libraryOpen={libraryShown}
+                            onLibraryToggle={toggleLibrary}
+                            {...actions}
+                          />
+                        </aside>
+                      </Panel>
+                      <Separator
+                        className="splitter left-splitter"
+                        id="left-splitter"
+                        aria-label="Side bar width"
                       />
                     </>
                   )}
-                  <div
-                    className="shell-page"
-                    {...(rightFloats
-                      ? { style: { "--floating-right": `${width}px` } as CSSProperties }
-                      : {})}
+                  <Panel
+                    id="main"
+                    minSize="30%"
+                    className={`shell-main${rightFloats ? " has-floating-right" : ""}`}
+                    elementRef={setMainEl}
                   >
-                    <UpdateBar />
-                    <ConfirmBanner />
-                    <DeviceNotices />
-                    <main className="content">{children}</main>
-                  </div>
-                  {rightFloats && (
+                    {libraryShown && (
+                      <>
+                        {floating && (
+                          <div
+                            className="library-scrim"
+                            aria-hidden="true"
+                            onClick={() => hideLibrary("always")}
+                          />
+                        )}
+                        <LibraryPane
+                          tree={tree}
+                          current={current}
+                          floating={floating}
+                          focus={focusAsk !== focusTaken}
+                          onFocusTaken={spendFocusAsk}
+                          paneRef={pane}
+                          onClose={() => hideLibrary("always")}
+                          onRetry={refresh}
+                          onNewEntryIn={actions.onNewEntryIn}
+                        />
+                      </>
+                    )}
                     <div
-                      className="shell-right is-floating"
-                      style={{ width: `min(${width}px, 60%)` }}
+                      className="shell-page"
+                      {...(rightFloats
+                        ? { style: { "--floating-right": `${width}px` } as CSSProperties }
+                        : {})}
                     >
-                      <RightBar />
+                      <UpdateBar />
+                      <ConfirmBanner />
+                      <DeviceNotices />
+                      <main className="content">{children}</main>
+                      <PlayerBar />
                     </div>
-                  )}
-                </Panel>
-                {rightOpen && (
-                  <>
-                    <Separator
-                      className="splitter right-splitter"
-                      id="right-splitter"
-                      aria-label="Panels width"
-                    />
-                    <Panel
-                      key={kind}
-                      id="right"
-                      className="shell-right"
-                      defaultSize={`${width}px`}
-                      minSize={240}
-                      maxSize="60%"
-                      groupResizeBehavior="preserve-pixel-size"
-                      onResize={(size) => {
-                        rightSize.current = size.inPixels;
-                      }}
-                    >
-                      <RightBar />
-                    </Panel>
-                  </>
-                )}
-              </Group>
-              {phone && drawer && (
-                <Drawer
-                  onClose={closeDrawer}
-                  onEscape={library ? closeLibrary : closeDrawer}
-                  pulled={pulling}
-                >
-                  <LeftBar
-                    tree={tree}
-                    current={current}
-                    onRetryTree={refresh}
-                    drawer
-                    library={library}
-                    onLibrary={(open) => (open ? openLibrary() : closeLibrary())}
-                    onClose={closeDrawer}
-                    top={
-                      <IconButton
-                        label="Close the side bar"
-                        icon={X}
-                        className="drawer-close"
-                        onClick={closeDrawer}
+                    {rightFloats && (
+                      <div
+                        className="shell-right is-floating"
+                        style={{ width: `min(${width}px, 60%)` }}
+                      >
+                        <RightBar />
+                      </div>
+                    )}
+                  </Panel>
+                  {rightOpen && (
+                    <>
+                      <Separator
+                        className="splitter right-splitter"
+                        id="right-splitter"
+                        aria-label="Panels width"
                       />
-                    }
-                    {...actions}
+                      <Panel
+                        key={kind}
+                        id="right"
+                        className="shell-right"
+                        defaultSize={`${width}px`}
+                        minSize={240}
+                        maxSize="60%"
+                        groupResizeBehavior="preserve-pixel-size"
+                        onResize={(size) => {
+                          rightSize.current = size.inPixels;
+                        }}
+                      >
+                        <RightBar />
+                      </Panel>
+                    </>
+                  )}
+                </Group>
+                {phone && drawer && (
+                  <Drawer
+                    onClose={closeDrawer}
+                    onEscape={library ? closeLibrary : closeDrawer}
+                    pulled={pulling}
+                  >
+                    <LeftBar
+                      tree={tree}
+                      current={current}
+                      onRetryTree={refresh}
+                      drawer
+                      library={library}
+                      onLibrary={(open) => (open ? openLibrary() : closeLibrary())}
+                      onClose={closeDrawer}
+                      top={
+                        <IconButton
+                          label="Close the side bar"
+                          icon={X}
+                          className="drawer-close"
+                          onClick={closeDrawer}
+                        />
+                      }
+                      {...actions}
+                    />
+                  </Drawer>
+                )}
+                {phone && <BottomSheet />}
+                {switching && <Switcher onClose={() => setSwitching(false)} />}
+                {sheet && <KeySheet onClose={() => setSheet(false)} />}
+                {making !== null && (
+                  <NewEntry
+                    tree={tree}
+                    folder={making}
+                    onRetry={refresh}
+                    onMake={(path, type) => {
+                      setMaking(null);
+                      navigate(
+                        `${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}`,
+                      );
+                    }}
+                    onClose={() => setMaking(null)}
                   />
-                </Drawer>
-              )}
-              {phone && <BottomSheet />}
-              {switching && <Switcher onClose={() => setSwitching(false)} />}
-              {sheet && <KeySheet onClose={() => setSheet(false)} />}
-              {making !== null && (
-                <NewEntry
-                  tree={tree}
-                  folder={making}
-                  onRetry={refresh}
-                  onMake={(path, type) => {
-                    setMaking(null);
-                    navigate(
-                      `${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}`,
-                    );
-                  }}
-                  onClose={() => setMaking(null)}
-                />
-              )}
-            </div>
-          </Logout.Provider>
-        </Status.Provider>
-      </Refresh.Provider>
-    </ShellStoreProvider>
+                )}
+              </div>
+            </Logout.Provider>
+          </Status.Provider>
+        </Refresh.Provider>
+      </ShellStoreProvider>
+    </PlayerProvider>
   );
 }

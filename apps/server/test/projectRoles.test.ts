@@ -121,6 +121,8 @@ describe("the role table", () => {
         "POST /lore/runs/:run/stop",
         "POST /lore/stream",
         "POST /members/leave",
+        // Stage 73: the address an interactive page opens at; a reader's shows the saved page.
+        "POST /media/web-link",
         "POST /pins",
         // Stage 31d: a reader reads, and says which entry they have open for the writers to see.
         "POST /presence/leave",

@@ -7,6 +7,7 @@ import { MAP_STYLES } from "./mapStyles.js";
 import { TREES } from "./relations.js";
 import { TYPES } from "./entryTypes.js";
 import { TRAVEL } from "./travel.js";
+import { MEDIA_TAGS, PLAYLISTS } from "./media.js";
 
 /** Every library item file, in a fixed order. */
 export const LIBRARY_FILES: AnyLibraryFile[] = [
@@ -17,6 +18,8 @@ export const LIBRARY_FILES: AnyLibraryFile[] = [
   TREES as unknown as AnyLibraryFile,
   TYPES as unknown as AnyLibraryFile,
   TRAVEL as unknown as AnyLibraryFile,
+  MEDIA_TAGS as unknown as AnyLibraryFile,
+  PLAYLISTS as unknown as AnyLibraryFile,
 ];
 
 /** The kind a library path belongs to, if any. */

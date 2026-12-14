@@ -1,0 +1,113 @@
+/* The player bar (stage 73): under the page, above the phone's home bar, over nothing. */
+.player-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.9rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--rule);
+  background: var(--paper-raised);
+  box-shadow: 0 -6px 24px rgb(35 32 27 / 0.08);
+  z-index: var(--layer-sticky);
+}
+.player-bar:focus-within {
+  outline: none;
+}
+.player-progress {
+  position: absolute;
+  inset: -1px 0 auto 0;
+  height: 3px;
+  background: var(--rule);
+}
+.player-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+.player-thumb {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--paper);
+  display: grid;
+  place-items: center;
+}
+.player-thumb-video {
+  width: 4.5rem;
+  background: #15130f;
+}
+.player-thumb video,
+.player-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A sound's element is there to play, not to be seen: a little wave stands in. */
+.player-thumb-audio video {
+  display: none;
+}
+.player-thumb-audio::after {
+  content: "";
+  width: 60%;
+  height: 50%;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 5px);
+  mask: linear-gradient(0deg, #000 30%, transparent 30%, transparent 40%, #000 40%);
+  opacity: 0.7;
+}
+.player-web-mark {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--accent);
+}
+.player-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.player-text b {
+  font-weight: 600;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-text span {
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-time {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.player-play {
+  background: var(--accent);
+  color: var(--paper-raised);
+  border-radius: 50%;
+}
+.player-play .ui-icon {
+  color: inherit;
+}
+@media (max-width: 640px) {
+  .player-time {
+    display: none;
+  }
+  .player-bar {
+    gap: 0.5rem;
+    padding-inline: 0.6rem;
+  }
+}

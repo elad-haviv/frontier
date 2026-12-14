@@ -79,9 +79,7 @@ const TalkPage = lazy(() => import("./pages/Talk.tsx").then((m) => ({ default: m
 const ExportPage = lazy(() =>
   import("./pages/Export.tsx").then((m) => ({ default: m.ExportPage })),
 );
-const GalleryPage = lazy(() =>
-  import("./pages/Gallery.tsx").then((m) => ({ default: m.GalleryPage })),
-);
+const MediaPage = lazy(() => import("./pages/Media.tsx").then((m) => ({ default: m.MediaPage })));
 const HistoryPage = lazy(() =>
   import("./pages/History.tsx").then((m) => ({ default: m.HistoryPage })),
 );
@@ -233,7 +231,9 @@ function ProjectPages() {
         <Route path="/ask/:id" element={<ConversationPage />} />
         <Route path="/talk/*" element={<TalkPage />} />
         <Route path="/export" element={<ExportPage />} />
-        <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/media" element={<MediaPage />} />
+        {/* The Gallery became the Media library (stage 73); its old address still goes there. */}
+        <Route path="/gallery" element={<ProjectNavigate to="/media" replace />} />
         <Route path="/chronicles" element={<ChroniclesPage />} />
         <Route path="/trees" element={<TreesPage />} />
         <Route

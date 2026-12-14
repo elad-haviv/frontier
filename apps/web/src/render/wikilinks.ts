@@ -19,7 +19,15 @@ export interface WikilinkOptions {
 
 /** How a link is drawn. Carried to the rendered element as `data-kind`. */
 export type ShownKind =
-  "resolved" | "unresolved" | "ambiguous" | "outside" | "image" | "thing" | "thing-embed";
+  | "resolved"
+  | "unresolved"
+  | "ambiguous"
+  | "outside"
+  | "image"
+  | "thing"
+  | "thing-embed"
+  | "media-embed"
+  | "media-link";
 
 function parts(inner: string): { target: string; heading: string | null; display: string | null } {
   const pipe = /\\?\|/.exec(inner);
@@ -91,6 +99,36 @@ export function wikilinks(options: WikilinkOptions) {
             data: { hProperties: { dataKind: "image", ...(width ? { width } : {}) } },
           };
           out.push(image);
+        } else if (info?.kind === "media" && info.target) {
+          // A film, a sound or an interactive page (stage 73): shown in the page when embedded,
+          // else a link that plays or opens it.
+          const width =
+            embed && p.display && /^\d+/.test(p.display.trim()) ? parseInt(p.display, 10) : null;
+          out.push({
+            type: "link",
+            url: "#",
+            children: [{ type: "text", value: embed ? p.target.trim() : label(p) }],
+            data: {
+              hProperties: {
+                dataKind: embed ? "media-embed" : "media-link",
+                dataTarget: info.target,
+                ...(width ? { dataWidth: String(width) } : {}),
+              },
+            },
+          });
+        } else if (embed && /^playlist:/i.test(p.target.trim()) && p.heading === null) {
+          // A playlist of the Media library, as a little list that plays (stage 73).
+          out.push({
+            type: "link",
+            url: "#",
+            children: [{ type: "text", value: p.target.trim() }],
+            data: {
+              hProperties: {
+                dataKind: "media-embed",
+                dataTarget: `playlist:${p.target.trim().replace(/^playlist:\s*/i, "")}`,
+              },
+            },
+          });
         } else if (info?.kind === "resolved" && info.target) {
           out.push(linkNode(entryUrl(info.target, p.heading), "resolved", label(p)));
         } else if (info?.kind === "ambiguous") {

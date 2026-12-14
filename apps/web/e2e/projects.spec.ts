@@ -292,7 +292,7 @@ test("old addresses open the same page in the project last used, keeping the que
     )
     .toBe("salt-coast");
   await page.goto("/gallery");
-  await expect(page).toHaveURL(/\/p\/salt-coast\/gallery$/);
+  await expect(page).toHaveURL(/\/p\/salt-coast\/media$/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/p\/salt-coast$/);
 });

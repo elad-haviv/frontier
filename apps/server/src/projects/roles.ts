@@ -67,6 +67,11 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   // A type's entries as a table (stage 36): read like the entries themselves.
   "GET /types/:name/entries": "reader",
   "GET /gallery": "reader",
+  // The Media library (stage 73): what it holds, and a film or sound in parts.
+  "GET /media/list": "reader",
+  "GET /media/file": "reader",
+  // The address an interactive page opens at: a reader's shows the saved page only.
+  "POST /media/web-link": "reader",
   // Reader for the library's images; with `?branch=` (an inbox branch, not yet published) the route
   // asks for writer itself, inside the handler.
   "GET /images": "reader",
@@ -163,6 +168,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   // Types and dates belong to the project (stage 35): owners change them.
   "POST /types/rename": "owner",
   "POST /images": "writer",
+  "POST /media": "writer",
+  "POST /media/restore": "writer",
   "POST /images/from-url": "writer",
   "PUT /images": "writer",
   "DELETE /images": "writer",
