@@ -1,0 +1,1229 @@
+/**
+ * The Media library (stage 73, was the Gallery): every picture, film, sound and interactive page
+ * of the library. Kinds in tabs; on the left (a sheet on a phone) the playlists, the tags and the
+ * folders; a grid of tiles, or a playlist's ordered list. Writers add files (Add ▾, a drop
+ * anywhere, a paste), tag them, keep playlists, rename and delete. A film or a sound opens in a
+ * viewer or plays in the bar at the foot of the page, which keeps playing as the person moves on.
+ */
+import * as Popover from "@radix-ui/react-popover";
+import {
+  ChevronDown,
+  ClipboardPaste,
+  Globe,
+  GripVertical,
+  Info,
+  ListMusic,
+  Pencil,
+  Play,
+  Plus,
+  Shuffle,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  type DragEvent as ReactDragEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  api,
+  ApiFailure,
+  entryUrl,
+  imageUrl,
+  type MediaItem,
+  type MediaKind,
+  mediaUrl,
+  uploadMedia,
+} from "../api.ts";
+import { useDialogs } from "../components/Dialogs.tsx";
+import { LightboxProvider, useLightbox } from "../components/Lightbox.tsx";
+import { MediaViewer } from "../components/media/MediaViewer.tsx";
+import {
+  bytesInWords,
+  KIND_WORDS,
+  lengthInWords,
+  useMediaTags,
+  usePlaylists,
+} from "../components/media/mediaFiles.ts";
+import { type QueueItem, usePlayer } from "../components/media/Player.tsx";
+import { WebPageView } from "../components/media/WebPage.tsx";
+import { useCanWrite } from "../components/projectContext.ts";
+import { Icon } from "../components/ui/Icon.tsx";
+import { Loading } from "../components/ui/Loading.tsx";
+import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu.tsx";
+import { Problem } from "../components/ui/Problem.tsx";
+import { Progress } from "../components/ui/Progress.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
+import { Link } from "../nav.tsx";
+import { projectWork } from "../projectWork.ts";
+import { failureOf, useAsync } from "../useAsync.ts";
+import "../components/images/LibraryView.css";
+import "./Gallery.css";
+import "../components/media/media.css";
+
+type Kind = "all" | MediaKind;
+type Show = "all" | "used" | "unused" | "icons";
+type Pane =
+  | { type: "all" }
+  | { type: "playlist"; id: string }
+  | { type: "tag"; tag: string }
+  | { type: "folder"; folder: string };
+
+const KINDS: Kind[] = ["all", "image", "video", "audio", "web"];
+const SHOW_WORDS: Record<Show, string> = {
+  all: "Everything",
+  used: "In entries",
+  unused: "Not used",
+  icons: "Icons",
+};
+const nameOf = (path: string) => path.split("/").pop() ?? path;
+const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
+const stemOf = (name: string) => name.replace(/\.[^.]+$/, "");
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const MOST_LINKS = 3;
+const ACCEPT =
+  "image/*,video/*,audio/*,.html,.htm,.zip,.mp4,.webm,.mov,.m4v,.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac";
+const carriesFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+/** The drag of a tile onto a playlist, inside the page. */
+const TILE_DRAG = "application/x-frontier-media";
+
+const queueItem = (i: MediaItem): QueueItem => ({ path: i.path, kind: i.kind, name: i.name });
+
+export function MediaPage() {
+  const media = useAsync(() => api.media(), "media");
+  const canWrite = useCanWrite();
+  const tags = useMediaTags();
+  const lists = usePlaylists();
+  const player = usePlayer();
+  const dialogs = useDialogs();
+  const toast = useToast();
+
+  const [kind, setKind] = useState<Kind>("all");
+  const [show, setShow] = useState<Show>("all");
+  const [find, setFind] = useState("");
+  const [chosenTags, setChosenTags] = useState<string[]>([]);
+  const [pane, setPane] = useState<Pane>({ type: "all" });
+  const [browse, setBrowse] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [web, setWeb] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const files = useRef<HTMLInputElement>(null);
+  const busyNow = useRef(false);
+  const reload = useRef(media.retry);
+  reload.current = media.retry;
+
+  const items = useMemo(() => (media.state === "ready" ? media.value.items : []), [media]);
+  const byPath = useMemo(() => new Map(items.map((i) => [i.path, i])), [items]);
+  const failed = (err: unknown, fallback: string) =>
+    setProblem(err instanceof ApiFailure ? err.message : fallback);
+
+  // A file just added is shown, whatever was chosen.
+  useEffect(() => {
+    if (!fresh.size) return;
+    setKind("all");
+    setShow("all");
+    setFind("");
+    setChosenTags([]);
+    setPane({ type: "all" });
+  }, [fresh]);
+
+  const counts = useMemo(() => {
+    const c: Record<Kind, number> = { all: 0, image: 0, video: 0, audio: 0, web: 0 };
+    for (const i of items) {
+      c.all++;
+      c[i.kind]++;
+    }
+    return c;
+  }, [items]);
+  const folders = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const i of items) by.set(folderOf(i.path), (by.get(folderOf(i.path)) ?? 0) + 1);
+    return [...by.entries()].sort(([x], [y]) => x.localeCompare(y, undefined, { numeric: true }));
+  }, [items]);
+
+  const shown = useMemo(() => {
+    const words = find.trim().toLowerCase().replace(/^#/, "");
+    return items
+      .filter((i) => {
+        if (kind !== "all" && i.kind !== kind) return false;
+        if (show === "used" && i.usedBy.length === 0) return false;
+        if (show === "unused" && (i.usedBy.length > 0 || i.icon)) return false;
+        if (show === "icons" && !i.icon) return false;
+        if (pane.type === "folder" && folderOf(i.path) !== pane.folder) return false;
+        const t = tags.tagsOf(i.path);
+        if (pane.type === "tag" && !t.includes(pane.tag)) return false;
+        if (chosenTags.some((c) => !t.includes(c))) return false;
+        if (!words) return true;
+        return (
+          i.name.toLowerCase().includes(words) ||
+          i.usedBy.some((e) => e.title.toLowerCase().includes(words)) ||
+          t.some((x) => x.includes(words))
+        );
+      })
+      .sort(
+        (x, y) =>
+          Number(fresh.has(y.path)) - Number(fresh.has(x.path)) ||
+          Number(y.usedBy.length > 0) - Number(x.usedBy.length > 0) ||
+          x.name.localeCompare(y.name, undefined, { numeric: true }),
+      );
+    // `tags.tagsOf` changes with the tags file.
+  }, [items, kind, show, pane, chosenTags, find, fresh, tags]);
+
+  // ---- Adding ------------------------------------------------------------------------------------
+
+  const upload = useCallback(async (given: File[]) => {
+    if (busyNow.current || !given.length) return;
+    busyNow.current = true;
+    setProblem(null);
+    setDone(null);
+    const added: string[] = [];
+    const refused: string[] = [];
+    for (const [i, file] of given.entries()) {
+      const which = given.length === 1 ? file.name : `${i + 1} of ${given.length}`;
+      setBusy(`Adding ${which}…`);
+      try {
+        const saved = await uploadMedia(file, (sent, total) => {
+          if (total > 2 * 1024 * 1024) {
+            setBusy(`Adding ${which}… ${Math.round((sent / total) * 100)}%`);
+          }
+        });
+        added.push(saved.path);
+      } catch (err) {
+        refused.push(err instanceof ApiFailure ? err.message : `${file.name} could not be added.`);
+      }
+    }
+    busyNow.current = false;
+    setBusy(null);
+    if (added.length) {
+      setFresh(new Set(added));
+      setDone(
+        `Added ${plural(added.length, "file")}. ${added.length === 1 ? "It stays" : "They stay"} unpublished until you publish ${added.length === 1 ? "it" : "them"}.`,
+      );
+      reload.current();
+    }
+    if (refused.length) setProblem(refused.join(" "));
+  }, []);
+
+  async function paste() {
+    setProblem(null);
+    try {
+      const found: File[] = [];
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => /^(image|video|audio)\//.test(t));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        found.push(new File([blob], `Pasted.${type.split("/")[1] ?? "png"}`, { type }));
+      }
+      if (found.length) void upload(found);
+      else setProblem("There is no picture, film or sound on the clipboard.");
+    } catch {
+      setProblem("The browser did not let Frontier read the clipboard. Press Ctrl+V instead.");
+    }
+  }
+
+  async function fromAddress() {
+    const url = await dialogs.prompt({
+      title: "Add a picture from a web address",
+      label: "Web address",
+      placeholder: "https://…",
+      action: "Add",
+    });
+    if (!url?.trim()) return;
+    setProblem(null);
+    setBusy("Getting the picture…");
+    try {
+      const saved = await projectWork().api.imageFromUrl(url.trim());
+      setFresh(new Set([saved.path]));
+      setDone("Added 1 file. It stays unpublished until you publish it.");
+      reload.current();
+    } catch (err) {
+      failed(err, "Frontier could not get a picture from that address.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Files dropped anywhere on the page, and files pasted while it is open, are added.
+  useEffect(() => {
+    if (!canWrite) return;
+    let depth = 0;
+    const enter = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const over = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const leave = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const dropped = [...(e.dataTransfer?.files ?? [])];
+      if (dropped.length) void upload(dropped);
+    };
+    const pasted = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable]")) return;
+      const found = [...(e.clipboardData?.files ?? [])];
+      if (!found.length) return;
+      e.preventDefault();
+      void upload(found);
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    document.addEventListener("paste", pasted);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+      document.removeEventListener("paste", pasted);
+    };
+  }, [canWrite, upload]);
+
+  // ---- Renaming, deleting, undoing ----------------------------------------------------------------
+
+  async function rename(item: MediaItem) {
+    const name = nameOf(item.path);
+    const ending = name.slice(stemOf(name).length);
+    const uses = item.usedBy.length;
+    const wanted = await dialogs.prompt({
+      title: `Rename ${name}`,
+      body: item.unpublished
+        ? "It is renamed at once; it is not published yet."
+        : uses
+          ? `The ${plural(uses, "entry", "entries")} showing it will point at the new name when you publish.`
+          : "The new name is used when you publish.",
+      label: `New name (it stays ${ending || "the same kind"})`,
+      initial: stemOf(name),
+      action: "Rename",
+    });
+    if (wanted === null || !wanted.trim() || wanted.trim() === stemOf(name)) return;
+    setProblem(null);
+    setDone(null);
+    try {
+      const made = await projectWork().api.renameImage(item.path, wanted.trim());
+      if (made.id === null) {
+        // Renamed at once: its tags and playlists go with it. A published file's follow it when
+        // the rename is published.
+        void tags.move(item.path, made.to);
+        void lists.follow(item.path, made.to);
+        setFresh(new Set([made.to]));
+      }
+      if (open === item.path) setOpen(made.id === null ? made.to : null);
+      reload.current();
+      const now = nameOf(made.to);
+      toast({
+        message: made.id === null ? `Renamed to ${now}.` : `${now} once you publish.`,
+        ...(made.id !== null
+          ? {
+              action: {
+                label: "Undo",
+                run: () =>
+                  void api
+                    .cancelRename(made.id!)
+                    .then(() => reload.current())
+                    .catch((err: unknown) => failed(err, "Could not undo the rename.")),
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      failed(err, "Could not rename it.");
+    }
+  }
+
+  async function remove(item: MediaItem) {
+    const uses = item.usedBy;
+    const named = uses
+      .slice(0, 5)
+      .map((e) => e.title)
+      .join(", ");
+    const ok = await dialogs.confirm({
+      title: `Delete ${item.bundle ? item.name : nameOf(item.path)}?`,
+      body:
+        (item.bundle ? "The page goes with every file of its folder. " : "") +
+        (item.unpublished
+          ? "It was never published, so it is gone at once."
+          : (uses.length
+              ? `It is shown in ${named}${uses.length > 5 ? ` and ${uses.length - 5} more` : ""}. Those places will show it as missing.\n\n`
+              : "") + "It goes when you publish, and stays in the history."),
+      action: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    setProblem(null);
+    setDone(null);
+    try {
+      const gone = await projectWork().api.deleteImage(item.path);
+      if (open === item.path) setOpen(null);
+      reload.current();
+      toast({
+        message:
+          gone.gone === "now" ? `${item.name} deleted.` : `${item.name} goes when you publish.`,
+        ...(gone.gone === "on_publish"
+          ? {
+              action: {
+                label: "Undo",
+                run: () =>
+                  void api
+                    .restoreMedia(item.path)
+                    .then(() => reload.current())
+                    .catch((err: unknown) => failed(err, "Could not undo the delete.")),
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      failed(err, "Could not delete it.");
+    }
+  }
+
+  async function undo(item: MediaItem) {
+    const p = item.pending;
+    if (!p) return;
+    try {
+      if (p.kind === "rename") await api.cancelRename(p.id);
+      else await api.restoreMedia(item.path);
+      reload.current();
+    } catch (err) {
+      failed(err, "Could not undo that.");
+    }
+  }
+
+  // ---- Playlists ----------------------------------------------------------------------------------
+
+  async function newPlaylist(paths: string[] = []) {
+    const name = await dialogs.prompt({
+      title: "New playlist",
+      label: "Name",
+      placeholder: "Sea shanties",
+      action: "Make it",
+    });
+    if (!name?.trim()) return;
+    const id = lists.make(name.trim().slice(0, 120), paths);
+    if (!paths.length) setPane({ type: "playlist", id });
+    setBrowse(false);
+  }
+
+  async function renamePlaylist(id: string, now: string) {
+    const name = await dialogs.prompt({
+      title: `Rename ${now}`,
+      label: "Name",
+      initial: now,
+      action: "Rename",
+    });
+    if (name?.trim()) void lists.rename(id, name.trim().slice(0, 120));
+  }
+
+  async function deletePlaylist(id: string, name: string) {
+    const ok = await dialogs.confirm({
+      title: `Delete the playlist ${name}?`,
+      body: "Its files stay in the library.",
+      action: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    void lists.remove(id);
+    setPane({ type: "all" });
+  }
+
+  const openItem = (item: MediaItem) => {
+    if (item.kind === "web") setWeb(item.path);
+    else setOpen(item.path);
+  };
+
+  // ---- Drawing -----------------------------------------------------------------------------------
+
+  const playlist = pane.type === "playlist" ? lists.lists.find((l) => l.id === pane.id) : undefined;
+  const opened = open ? byPath.get(open) : undefined;
+  const webItem = web ? byPath.get(web) : undefined;
+
+  const column = (
+    <nav
+      className={`media-col${browse ? " is-open" : ""}`}
+      aria-label="Playlists, tags and folders"
+    >
+      <div className="media-col-head">
+        <b>Browse</b>
+        <button type="button" className="plain" aria-label="Close" onClick={() => setBrowse(false)}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <button
+        type="button"
+        className="media-row"
+        aria-pressed={pane.type === "all"}
+        onClick={() => {
+          setPane({ type: "all" });
+          setBrowse(false);
+        }}
+      >
+        Everything <span className="muted">{items.length}</span>
+      </button>
+      <h3>
+        Playlists
+        {canWrite && (
+          <button type="button" className="media-col-add" onClick={() => void newPlaylist()}>
+            <Plus size={12} aria-hidden="true" /> New
+          </button>
+        )}
+      </h3>
+      {lists.lists.length === 0 && (
+        <p className="media-col-note muted">Make a playlist to keep music or scenes in order.</p>
+      )}
+      {lists.lists.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          className="media-row"
+          aria-pressed={pane.type === "playlist" && pane.id === l.id}
+          onClick={() => {
+            setPane({ type: "playlist", id: l.id });
+            setBrowse(false);
+          }}
+          onDragOver={(e) => {
+            if (!canWrite || !e.dataTransfer.types.includes(TILE_DRAG)) return;
+            e.preventDefault();
+            e.currentTarget.classList.add("is-drop");
+          }}
+          onDragLeave={(e) => e.currentTarget.classList.remove("is-drop")}
+          onDrop={(e) => {
+            const path = e.dataTransfer.getData(TILE_DRAG);
+            e.currentTarget.classList.remove("is-drop");
+            if (!path) return;
+            e.preventDefault();
+            void lists.add(l.id, [path]);
+            toast({ message: `Added to ${l.name}.` });
+          }}
+        >
+          <ListMusic size={14} aria-hidden="true" /> {l.name}
+          <span className="muted">{l.items.filter((p) => byPath.has(p)).length}</span>
+        </button>
+      ))}
+      <h3>Tags</h3>
+      {tags.all.length === 0 && (
+        <p className="media-col-note muted">Tags you give files show here.</p>
+      )}
+      {tags.all.map(([t, n]) => (
+        <button
+          key={t}
+          type="button"
+          className="media-row"
+          aria-pressed={pane.type === "tag" && pane.tag === t}
+          onClick={() => {
+            setPane({ type: "tag", tag: t });
+            setBrowse(false);
+          }}
+        >
+          #{t} <span className="muted">{n}</span>
+        </button>
+      ))}
+      <h3>Folders</h3>
+      {folders.map(([f, n]) => (
+        <button
+          key={f}
+          type="button"
+          className="media-row"
+          title={f || "(top folder)"}
+          aria-pressed={pane.type === "folder" && pane.folder === f}
+          onClick={() => {
+            setPane({ type: "folder", folder: f });
+            setBrowse(false);
+          }}
+        >
+          {nameOf(f) || "(top folder)"} <span className="muted">{n}</span>
+        </button>
+      ))}
+    </nav>
+  );
+
+  return (
+    <article className="entry wide gallery media-page">
+      <header className="entry-head media-head">
+        <div>
+          <h1>Media library</h1>
+          <p className="muted lede">
+            The pictures, films, sounds and interactive pages of your world.
+          </p>
+        </div>
+        {canWrite && (
+          <Menu
+            label="Add files"
+            text="Add"
+            icon={Plus}
+            className="pill-soft media-add"
+            align="end"
+          >
+            <MenuItem icon={Upload} onSelect={() => files.current?.click()}>
+              Upload files…
+            </MenuItem>
+            <MenuItem icon={ClipboardPaste} onSelect={() => void paste()}>
+              Paste
+            </MenuItem>
+            <MenuItem icon={Globe} onSelect={() => void fromAddress()}>
+              A picture from a web address…
+            </MenuItem>
+          </Menu>
+        )}
+        <input
+          ref={files}
+          className="gallery-files"
+          type="file"
+          accept={ACCEPT}
+          multiple
+          tabIndex={-1}
+          aria-hidden="true"
+          data-testid="media-files"
+          onChange={(e) => {
+            const picked = [...(e.target.files ?? [])];
+            e.target.value = "";
+            if (picked.length) void upload(picked);
+          }}
+        />
+      </header>
+      {canWrite && (
+        <p className="gallery-add-hint muted media-hint">
+          Drop pictures, films, sounds, .html pages or a .zip of a page anywhere on this page.
+        </p>
+      )}
+      {busy && (
+        <p className="gallery-add-status muted" role="status">
+          {busy}
+        </p>
+      )}
+      {done && !busy && (
+        <p className="gallery-add-status" role="status">
+          {done}
+        </p>
+      )}
+      {problem && (
+        <p className="gallery-add-problem" role="alert">
+          {problem}
+        </p>
+      )}
+
+      {media.state === "loading" && <Loading kind="tiles" label="Loading the media" rows={12} />}
+      {media.reloading && <Progress />}
+      {failureOf(media) && <Problem reason={failureOf(media)!.message} onRetry={media.retry} />}
+
+      {media.state === "ready" && (
+        <LightboxProvider scope=".media-grid">
+          {pane.type !== "playlist" && (
+            <>
+              <div className="ch-tabs media-kinds" role="tablist" aria-label="Which kind">
+                {KINDS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={kind === k}
+                    className={kind === k ? "is-on" : ""}
+                    onClick={() => setKind(k)}
+                  >
+                    {k === "all" ? "All" : KIND_WORDS[k][1]} ({counts[k]})
+                  </button>
+                ))}
+              </div>
+              <div className="media-tools">
+                <input
+                  type="search"
+                  aria-label="Find by name, entry or tag"
+                  placeholder="Find by name, entry or tag"
+                  value={find}
+                  onChange={(e) => setFind(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="pill-outline media-browse"
+                  onClick={() => setBrowse(true)}
+                >
+                  Browse <ChevronDown size={13} aria-hidden="true" />
+                </button>
+                <TagFilter all={tags.all} chosen={chosenTags} onChange={setChosenTags} />
+                <Menu
+                  label="Show"
+                  text={`Show: ${SHOW_WORDS[show].toLowerCase()}`}
+                  className="pill-outline"
+                  align="start"
+                >
+                  {(Object.keys(SHOW_WORDS) as Show[]).map((s) => (
+                    <MenuItem key={s} checked={show === s} onSelect={() => setShow(s)}>
+                      {SHOW_WORDS[s]}
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </div>
+              {chosenTags.length > 0 && (
+                <ul className="media-chips media-chosen">
+                  {chosenTags.map((t) => (
+                    <li key={t} className="media-chip is-on">
+                      #{t}
+                      <button
+                        type="button"
+                        aria-label={`Stop filtering by ${t}`}
+                        onClick={() => setChosenTags(chosenTags.filter((c) => c !== t))}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          <div className="media-body">
+            {column}
+            {browse && <div className="media-col-scrim" onClick={() => setBrowse(false)} />}
+            <div className="media-main">
+              {pane.type === "playlist" ? (
+                playlist ? (
+                  <PlaylistView
+                    playlist={playlist}
+                    byPath={byPath}
+                    canWrite={canWrite}
+                    onBack={() => setPane({ type: "all" })}
+                    onBrowse={() => setBrowse(true)}
+                    onOpen={openItem}
+                    onRename={() => void renamePlaylist(playlist.id, playlist.name)}
+                    onDelete={() => void deletePlaylist(playlist.id, playlist.name)}
+                  />
+                ) : (
+                  <p className="empty">This playlist is gone.</p>
+                )
+              ) : items.length === 0 ? (
+                <div className="media-empty">
+                  <p className="media-empty-big">
+                    {canWrite
+                      ? "Add pictures, films, sounds or interactive pages."
+                      : "Nothing has been added yet."}
+                  </p>
+                  {canWrite && (
+                    <>
+                      <p className="muted">Drop them anywhere on this page, or choose Add.</p>
+                      <button
+                        type="button"
+                        className="pill-soft"
+                        onClick={() => files.current?.click()}
+                      >
+                        <Upload size={15} aria-hidden="true" /> Upload files…
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : shown.length === 0 ? (
+                <div className="media-empty">
+                  {chosenTags.length ? (
+                    <>
+                      <p>
+                        Nothing is tagged {chosenTags.map((t) => `#${t}`).join(" and ")}
+                        {chosenTags.length > 1 ? " together" : ""}.
+                      </p>
+                      <button
+                        type="button"
+                        className="pill-outline"
+                        onClick={() => setChosenTags([])}
+                      >
+                        Clear tags
+                      </button>
+                    </>
+                  ) : kind !== "all" && counts[kind] === 0 ? (
+                    <p>No {KIND_WORDS[kind][1].toLowerCase()} yet.</p>
+                  ) : (
+                    <p>Nothing here.</p>
+                  )}
+                </div>
+              ) : (
+                <ul className="gallery-grid media-grid">
+                  {shown.map((item) => (
+                    <Tile
+                      key={item.path}
+                      item={item}
+                      tags={tags.tagsOf(item.path)}
+                      fresh={fresh.has(item.path)}
+                      canWrite={canWrite}
+                      onOpen={() => openItem(item)}
+                      onDetails={() => setOpen(item.path)}
+                      onPlay={() => player.play([queueItem(item)])}
+                      onRename={() => void rename(item)}
+                      onDelete={() => void remove(item)}
+                      onUndo={() => void undo(item)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </LightboxProvider>
+      )}
+
+      {opened && (
+        <MediaViewer
+          item={opened}
+          canWrite={canWrite}
+          onClose={() => setOpen(null)}
+          onRename={(i) => void rename(i)}
+          onDelete={(i) => void remove(i)}
+          onNewPlaylist={(paths) => void newPlaylist(paths)}
+        />
+      )}
+      {webItem && (
+        <WebPageView path={webItem.path} name={webItem.name} onClose={() => setWeb(null)} />
+      )}
+      {dragging && (
+        <div className="gallery-drop" aria-hidden="true">
+          <p>
+            <Icon icon={Upload} /> Drop files to add them to the library
+          </p>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/** The Tags ▾ filter: a list of every tag with a tick, narrowed by typing. */
+function TagFilter({
+  all,
+  chosen,
+  onChange,
+}: {
+  all: [string, number][];
+  chosen: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const words = typed.trim().toLowerCase().replace(/^#/, "");
+  const found = all.filter(([t]) => !words || t.includes(words));
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button type="button" className="pill-outline">
+          Tags{chosen.length ? ` (${chosen.length})` : ""}{" "}
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="media-tag-filter"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
+          <input
+            type="search"
+            aria-label="Find a tag"
+            placeholder="Find a tag"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {all.length === 0 && (
+            <p className="muted">No tags yet. Give a file tags in its ⋯ menu.</p>
+          )}
+          <ul>
+            {found.map(([t, n]) => (
+              <li key={t}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(t)}
+                    onChange={() =>
+                      onChange(chosen.includes(t) ? chosen.filter((c) => c !== t) : [...chosen, t])
+                    }
+                  />
+                  #{t} <span className="muted">{n}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {chosen.length > 0 && (
+            <button type="button" className="pill-outline media-small" onClick={() => onChange([])}>
+              Clear tags
+            </button>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function Tile({
+  item,
+  tags,
+  fresh,
+  canWrite,
+  onOpen,
+  onDetails,
+  onPlay,
+  onRename,
+  onDelete,
+  onUndo,
+}: {
+  item: MediaItem;
+  tags: string[];
+  fresh: boolean;
+  canWrite: boolean;
+  onOpen: () => void;
+  onDetails: () => void;
+  onPlay: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+  onUndo: () => void;
+}) {
+  const lightbox = useLightbox();
+  const [length, setLength] = useState<number | null>(null);
+  const src = item.kind === "image" ? imageUrl(item.path, 320) : null;
+  const size =
+    item.width && item.height ? `${item.width} × ${item.height}` : bytesInWords(item.bytes);
+  const label = item.bundle ? item.name : nameOf(item.path);
+  return (
+    <li
+      className={`gallery-tile media-tile is-${item.kind}${fresh ? " is-fresh" : ""}`}
+      draggable={canWrite}
+      onDragStart={(e: ReactDragEvent) => {
+        e.dataTransfer.setData(TILE_DRAG, item.path);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+    >
+      <button
+        type="button"
+        className="media-face"
+        aria-label={`Open ${label}`}
+        onClick={() => (item.kind === "image" && src ? lightbox(src) : onOpen())}
+      >
+        {item.kind === "image" && src && (
+          <img
+            src={src}
+            alt={label}
+            loading="lazy"
+            decoding="async"
+            data-size={item.width && item.height ? `${item.width} × ${item.height}` : undefined}
+          />
+        )}
+        {item.kind === "video" && (
+          <video
+            src={`${mediaUrl(item.path)}#t=0.1`}
+            muted
+            playsInline
+            preload="metadata"
+            tabIndex={-1}
+            aria-hidden="true"
+            onLoadedMetadata={(e) => setLength(e.currentTarget.duration)}
+          />
+        )}
+        {item.kind === "audio" && (
+          <>
+            <span className="media-wave" aria-hidden="true" />
+            <audio
+              src={mediaUrl(item.path)}
+              preload="metadata"
+              aria-hidden="true"
+              onLoadedMetadata={(e) => setLength(e.currentTarget.duration)}
+            />
+          </>
+        )}
+        {item.kind === "web" && (
+          <span className="media-webcard" aria-hidden="true">
+            <span className="media-code">&lt;/&gt;</span>
+            <span className="media-open">Open</span>
+          </span>
+        )}
+        {item.kind !== "image" && <span className="media-kind">{KIND_WORDS[item.kind][0]}</span>}
+        {(item.kind === "video" || item.kind === "audio") && (
+          <span className="media-play" aria-hidden="true">
+            <Play size={18} />
+          </span>
+        )}
+        {length !== null && <span className="media-length">{lengthInWords(length)}</span>}
+      </button>
+      <div className="gallery-name-row">
+        <p className="gallery-name" title={item.path}>
+          {label}
+        </p>
+        {!item.pending && (
+          <Menu label={`More for ${label}`} className="plain gallery-more">
+            {(item.kind === "video" || item.kind === "audio") && (
+              <MenuItem icon={Play} onSelect={onPlay}>
+                Play in the bar
+              </MenuItem>
+            )}
+            <MenuItem icon={Info} onSelect={onDetails}>
+              {canWrite ? "Tags and playlists…" : "Details…"}
+            </MenuItem>
+            {canWrite && (
+              <>
+                <MenuSeparator />
+                {!item.bundle && (
+                  <MenuItem icon={Pencil} onSelect={onRename}>
+                    Rename…
+                  </MenuItem>
+                )}
+                <MenuItem icon={Trash2} danger onSelect={onDelete}>
+                  Delete…
+                </MenuItem>
+              </>
+            )}
+          </Menu>
+        )}
+      </div>
+      {size && <p className="gallery-size muted">{size}</p>}
+      {item.pending && (
+        <p className="library-mark library-pending">
+          {item.pending.kind === "delete"
+            ? "Deleted when you publish"
+            : `Renamed to ${nameOf(item.pending.to ?? "")} when you publish`}
+          {canWrite && (
+            <>
+              {" · "}
+              <button type="button" className="library-undo" onClick={onUndo}>
+                Undo
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {item.unpublished && (
+        <p className="library-mark">{fresh ? "Just added · unpublished" : "Unpublished"}</p>
+      )}
+      {item.usedBy.length > 0 && (
+        <p className="gallery-used muted">
+          In{" "}
+          {item.usedBy.slice(0, MOST_LINKS).map((e, i) => (
+            <span key={e.path}>
+              {i > 0 && ", "}
+              <Link to={entryUrl(e.path)}>{e.title}</Link>
+            </span>
+          ))}
+          {item.usedBy.length > MOST_LINKS && ` and ${item.usedBy.length - MOST_LINKS} more`}
+        </p>
+      )}
+      {tags.length > 0 && (
+        <ul className="media-chips">
+          {tags.map((t) => (
+            <li key={t} className="media-chip">
+              #{t}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function PlaylistView({
+  playlist,
+  byPath,
+  canWrite,
+  onBack,
+  onBrowse,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  playlist: { id: string; name: string; items: string[] };
+  byPath: Map<string, MediaItem>;
+  canWrite: boolean;
+  onBack: () => void;
+  onBrowse: () => void;
+  onOpen: (item: MediaItem) => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const lists = usePlaylists();
+  const player = usePlayer();
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const rows = useRef<HTMLOListElement>(null);
+  // The places of files that are there, in order, with where each is in the playlist file.
+  const present = playlist.items
+    .map((path, at) => ({ at, item: byPath.get(path) }))
+    .filter((r): r is { at: number; item: MediaItem } => r.item !== undefined);
+  const queue = present.map((r) => queueItem(r.item));
+  const nowPath = player.state.list?.id === playlist.id ? (player.current?.path ?? null) : null;
+  const nowIndex = player.state.list?.id === playlist.id ? player.state.at : -1;
+
+  const play = (from: number, shuffle = false) => {
+    let q = queue;
+    if (shuffle) {
+      q = [...queue];
+      for (let i = q.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [q[i], q[j]] = [q[j]!, q[i]!];
+      }
+    }
+    player.play(q, from, { id: playlist.id, name: playlist.name });
+  };
+
+  return (
+    <section className="media-playlist" aria-label={`Playlist ${playlist.name}`}>
+      <p className="media-back">
+        <button type="button" className="pill-outline media-small" onClick={onBack}>
+          ‹ Everything
+        </button>
+        <button type="button" className="pill-outline media-small media-browse" onClick={onBrowse}>
+          Browse <ChevronDown size={13} aria-hidden="true" />
+        </button>
+      </p>
+      <div className="media-playlist-head">
+        <h2>
+          <ListMusic size={20} aria-hidden="true" /> {playlist.name}
+        </h2>
+        <button
+          type="button"
+          className="pill-solid"
+          disabled={!queue.length}
+          onClick={() => play(0)}
+        >
+          <Play size={14} aria-hidden="true" /> Play all
+        </button>
+        <button
+          type="button"
+          className="pill-outline"
+          disabled={queue.length < 2}
+          onClick={() => play(0, true)}
+        >
+          <Shuffle size={14} aria-hidden="true" /> Shuffle
+        </button>
+        {canWrite && (
+          <Menu label={`More for the playlist ${playlist.name}`} className="plain">
+            <MenuItem icon={Pencil} onSelect={onRename}>
+              Rename…
+            </MenuItem>
+            <MenuItem icon={Trash2} danger onSelect={onDelete}>
+              Delete the playlist…
+            </MenuItem>
+          </Menu>
+        )}
+      </div>
+      <p className="muted media-playlist-note">
+        {plural(present.length, "item")}
+        {canWrite && present.length > 1
+          ? ". Drag the rows (or Alt+↑ and Alt+↓) to change the order."
+          : "."}
+      </p>
+      {present.length === 0 ? (
+        <div className="media-empty">
+          <p>This playlist is empty.</p>
+          {canWrite && (
+            <p className="muted">
+              Add files with “Tags and playlists…” in a file’s ⋯ menu, or drag tiles onto the
+              playlist’s name.
+            </p>
+          )}
+        </div>
+      ) : (
+        <ol className="media-rows" ref={rows}>
+          {present.map(({ at, item }, k) => {
+            const now = nowIndex === k && nowPath === item.path;
+            return (
+              <li
+                key={`${at}:${item.path}`}
+                className={`${now ? "is-now" : ""}${over === k ? " is-over" : ""}`}
+                draggable={canWrite}
+                tabIndex={canWrite ? 0 : -1}
+                aria-label={`${k + 1}. ${item.name}`}
+                onDragStart={(e) => {
+                  setDragFrom(at);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", item.name);
+                }}
+                onDragOver={(e) => {
+                  if (dragFrom === null) return;
+                  e.preventDefault();
+                  setOver(k);
+                }}
+                onDragLeave={() => setOver(null)}
+                onDragEnd={() => {
+                  setDragFrom(null);
+                  setOver(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragFrom !== null && dragFrom !== at)
+                    void lists.move(playlist.id, dragFrom, at);
+                  setDragFrom(null);
+                  setOver(null);
+                }}
+                onKeyDown={(e) => {
+                  if (!canWrite) return;
+                  if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                    e.preventDefault();
+                    const to = present[k + (e.key === "ArrowUp" ? -1 : 1)];
+                    if (!to) return;
+                    void lists.move(playlist.id, at, to.at);
+                    const next = k + (e.key === "ArrowUp" ? -1 : 1);
+                    requestAnimationFrame(() =>
+                      rows.current?.querySelectorAll<HTMLElement>("li")[next]?.focus(),
+                    );
+                  } else if (e.key === "Delete") {
+                    e.preventDefault();
+                    void lists.takeOut(playlist.id, at);
+                  }
+                }}
+              >
+                {canWrite && (
+                  <span className="media-grip" aria-hidden="true">
+                    <GripVertical size={16} />
+                  </span>
+                )}
+                <span className={`media-thumb is-${item.kind}`} aria-hidden="true">
+                  {item.kind === "image" ? (
+                    <img src={imageUrl(item.path, 320)} alt="" loading="lazy" />
+                  ) : item.kind === "web" ? (
+                    "</>"
+                  ) : (
+                    <Play size={14} />
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="media-row-name"
+                  onClick={() =>
+                    item.kind === "audio" || item.kind === "video" ? play(k) : onOpen(item)
+                  }
+                >
+                  <b>
+                    {now && "▶ "}
+                    {item.name}
+                  </b>
+                  <span className="muted">
+                    {KIND_WORDS[item.kind][0]}
+                    {item.kind === "image" || item.kind === "web" ? " · waits for Next" : ""}
+                  </span>
+                </button>
+                {canWrite && (
+                  <button
+                    type="button"
+                    className="plain media-row-out"
+                    aria-label={`Take ${item.name} out of this playlist`}
+                    onClick={() => void lists.takeOut(playlist.id, at)}
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}

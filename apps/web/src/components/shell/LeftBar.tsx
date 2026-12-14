@@ -48,7 +48,7 @@ export const PLACES: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/chronicles", label: "Chronicles", icon: ScrollText },
   { to: "/trees", label: "Trees", icon: Network },
   { to: "/graph", label: "Graph", icon: Waypoints },
-  { to: "/gallery", label: "Gallery", icon: Images },
+  { to: "/media", label: "Media", icon: Images },
   { to: "/ask", label: "Ask", icon: MessagesSquare },
 ];
 

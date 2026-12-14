@@ -571,6 +571,40 @@ describe("images", () => {
     expect(look.json().result.content[0].type).toBe("image");
   });
 
+  it("tags media and keeps playlists (stage 73)", async () => {
+    const images = JSON.parse((await tool(token, "list_media", { kind: "image" })).text) as {
+      path: string;
+      name: string;
+      kind: string;
+    }[];
+    const harbor = images.find((i) => i.name === "Harbor at dusk.png")!;
+    expect(harbor.kind).toBe("image");
+    const tagged = await tool(token, "tag_media", {
+      file: "Harbor at dusk.png",
+      add: ["#Harbour", "Night"],
+    });
+    expect(tagged.isError, tagged.text).toBe(false);
+    expect(tagged.text).toContain("#harbour #night");
+    const made = await tool(token, "edit_playlist", {
+      playlist: "Harbour scenes",
+      add: [harbor.path],
+    });
+    expect(made.isError, made.text).toBe(false);
+    const listed = JSON.parse(
+      (await tool(token, "list_media", { tag: "harbour", playlist: "Harbour scenes" })).text,
+    ) as { path: string; tags?: string[]; playlists?: string[] }[];
+    expect(listed).toEqual([
+      expect.objectContaining({
+        path: harbor.path,
+        tags: ["harbour", "night"],
+        playlists: ["Harbour scenes"],
+      }),
+    ]);
+    expect((await tool(token, "edit_playlist", { playlist: "Nope", delete: true })).isError).toBe(
+      true,
+    );
+  });
+
   it("refuses data that is not an image, and both or neither of url and data", async () => {
     expect((await tool(token, "add_image", { data: "bm90IGFuIGltYWdl" })).isError).toBe(true);
     expect((await tool(token, "add_image", {})).isError).toBe(true);

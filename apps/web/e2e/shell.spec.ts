@@ -200,10 +200,10 @@ test("on a phone the drawer opens with the places first, keeps the focus, and cl
 
   // A place chosen in it opens, and the drawer closes.
   await menu.click();
-  await drawer.locator(".side-link", { hasText: "Gallery" }).click();
-  await expect(page).toHaveURL(/\/gallery$/);
+  await drawer.locator(".side-link", { hasText: "Media" }).click();
+  await expect(page).toHaveURL(/\/media$/);
   await expect(drawer).toHaveCount(0);
-  await expect(line.locator(".phone-title")).toHaveText("Gallery");
+  await expect(line.locator(".phone-title")).toHaveText("Media");
   await noSidewaysScroll(page);
 });
 

@@ -1,7 +1,14 @@
 import type { RouteApp } from "../projects/facade.js";
 import { randomBytes } from "node:crypto";
 import { ImageFromUrlRequest, ImageQuery, makeId, roleAtLeast } from "@frontier/schema";
-import { extension, isExcluded, isImage, nextFreeName } from "@frontier/vault";
+import {
+  extension,
+  isExcluded,
+  isImage,
+  mediaKind,
+  nextFreeName,
+  siteFolderOf,
+} from "@frontier/vault";
 import sharp from "sharp";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
@@ -22,6 +29,36 @@ const RenameImageRequest = z.object({
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
 export function imageRoutes(app: RouteApp, s: Services): void {
+  /**
+   * Deletes a bundle (stage 73): its unpublished files at once, its published ones when the change
+   * is published.
+   */
+  const deleteBundle = async (site: string) => {
+    const inside = (p: string) => p.startsWith(site + "/");
+    let published = false;
+    for (const d of s.drafts.list()) {
+      if (inside(d.path) && d.binary && d.kind === "create" && !s.index.hasFile(d.path)) {
+        await s.drafts.discard(d.id);
+      }
+    }
+    for (const path of s.index.files.filter(inside)) {
+      published = true;
+      const draft = s.drafts.byPath(path);
+      if (draft?.kind === "delete") continue;
+      if (draft) await s.drafts.discard(draft.id);
+      await s.drafts.saveFrom({
+        id: makeId(randomBytes),
+        path,
+        kind: "delete",
+        content: "",
+        baseBlob: (await s.git.blobHash(path)) ?? "",
+        lineEnding: "lf",
+      });
+    }
+    s.status.drafts(s.drafts.count(), 0);
+    return { gone: published ? ("on_publish" as const) : ("now" as const) };
+  };
+
   /**
    * Every image of the library, with the entries that show or link it, and the images uploaded
    * but not yet published, marked.
@@ -139,9 +176,13 @@ export function imageRoutes(app: RouteApp, s: Services): void {
    */
   app.delete("/api/images", async (request) => {
     const { path } = ReplaceImageQuery.parse(request.query);
-    if (!isImage(path) || isExcluded(path)) {
+    // Any file of the Media library (stage 73), not only an image.
+    if (mediaKind(path) === null || isExcluded(path)) {
       throw new ApiError("not_found", `There is no image at "${path}".`);
     }
+    // A bundle's page goes with every file of its folder.
+    const site = siteFolderOf(path);
+    if (site !== null) return deleteBundle(site);
     const draft = s.drafts.byPath(path);
     if (!s.index.hasFile(path)) {
       if (!draft?.binary || draft.kind !== "create") {
@@ -173,17 +214,23 @@ export function imageRoutes(app: RouteApp, s: Services): void {
    */
   app.post("/api/images/rename", async (request) => {
     const { path, name: asked } = RenameImageRequest.parse(request.body);
-    if (!isImage(path) || isExcluded(path)) {
+    if (mediaKind(path) === null || isExcluded(path)) {
       throw new ApiError("not_found", `There is no image at "${path}".`);
+    }
+    if (siteFolderOf(path) !== null) {
+      throw new ApiError(
+        "not_allowed",
+        "A page made from a .zip cannot be renamed yet. Upload it again under the new name.",
+      );
     }
     let name = cleanImageName(asked);
     if (!name) throw new ApiError("invalid", "Give the image a name.");
     const old = extension(path);
     if (extension(name) !== old) {
-      if (isImage(name)) {
+      if (mediaKind(name) !== null) {
         throw new ApiError(
           "invalid",
-          `Keep the ending .${old}: a rename cannot change the kind of image.`,
+          `Keep the ending .${old}: a rename cannot change the kind of file.`,
         );
       }
       name = `${name}.${old}`;

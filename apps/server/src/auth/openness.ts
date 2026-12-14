@@ -12,6 +12,8 @@ declare module "fastify" {
   interface FastifyContextConfig {
     /** True on a route that needs no session (login, the webhook, the health check). */
     public?: boolean;
+    /** True on the route that serves interactive pages, which sets its own sandbox policy (stage 73). */
+    webPage?: boolean;
   }
 }
 

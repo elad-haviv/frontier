@@ -126,7 +126,15 @@ export const TreeFolder: z.ZodType<TreeFolder> = z.lazy(() =>
 export const TreeResponse = z.object({ folders: z.array(TreeFolder), notes: z.array(TreeNote) });
 export type TreeResponse = z.infer<typeof TreeResponse>;
 
-export const LinkKind = z.enum(["resolved", "unresolved", "ambiguous", "outside", "image"]);
+/** `media`: a film, a sound or an interactive page of the Media library (stage 73). */
+export const LinkKind = z.enum([
+  "resolved",
+  "unresolved",
+  "ambiguous",
+  "outside",
+  "image",
+  "media",
+]);
 
 export const EntryLink = z.object({
   /** The link as written. */
@@ -393,6 +401,10 @@ export const ConflictReason = z.enum([
   "types_changed_on_both",
   /** The travel file changed here and in the library on the same ways of travelling. */
   "travel_changed_on_both",
+  /** The media tags file changed here and in the library on the same files (stage 73). */
+  "media_tags_changed_on_both",
+  /** The playlists file changed here and in the library on the same playlists (stage 73). */
+  "playlists_changed_on_both",
 ]);
 
 export const PlannedConflict = z.object({

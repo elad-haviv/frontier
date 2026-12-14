@@ -485,6 +485,47 @@ export class DraftStore {
     return readFile(join(this.folder(id), "content"));
   }
 
+  /**
+   * Where a draft's content is on disk, for serving a large file in parts (a film's seek) without
+   * reading it whole.
+   */
+  contentFile(id: string): string {
+    id = this.require(id).id;
+    return join(this.folder(id), "content");
+  }
+
+  /**
+   * As `saveBinary`, for content already written to a file on the same disk (a large upload,
+   * streamed): the file is moved in, never read into memory.
+   */
+  async saveBinaryFile(
+    id: string,
+    path: string,
+    file: string,
+    now = new Date(),
+  ): Promise<DraftRecord> {
+    this.assertFree(id);
+    await this.files.moveIn(join(this.folder(id), "content"), file);
+    const record: DraftRecord = {
+      id,
+      revision: 1,
+      path,
+      kind: "create",
+      baseBlob: "",
+      lineEnding: "lf",
+      binary: true,
+      origins: [],
+      updatedAt: now.toISOString(),
+      startedAt: now.toISOString(),
+      ...this.stamp(),
+      ...viaNow(),
+    };
+    await this.files.writeJson(join(this.folder(id), "record.json"), record);
+    this.records.set(id, record);
+    this.bump();
+    return record;
+  }
+
   /** Stores a new file that is not text, such as an uploaded image, as a draft. */
   async saveBinary(
     id: string,

@@ -56,6 +56,17 @@ export class StateFiles {
     if (!quiet) this.changed();
   }
 
+  /**
+   * Moves a file already written elsewhere, such as a large upload streamed to a temporary file,
+   * to `path`. The two must be on the same disk.
+   */
+  async moveIn(path: string, from: string): Promise<void> {
+    if (this.closed) throw new ApiError("no_project", "This project has been deleted.");
+    await mkdir(dirname(path), { recursive: true });
+    await rename(from, path);
+    this.changed();
+  }
+
   async writeJson(path: string, value: unknown, quiet = false): Promise<void> {
     await this.write(path, JSON.stringify(value, null, 2) + "\n", quiet);
   }

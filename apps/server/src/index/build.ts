@@ -18,6 +18,7 @@ import {
   isEditable,
   isExcluded,
   isImage,
+  mediaKind,
   isInAppendix,
   isNearFolderNote,
   isNote,
@@ -325,9 +326,12 @@ export class VaultIndex {
 /** How a resolution is reported to the browser. */
 export function linkKindOf(
   r: Resolution,
-): "resolved" | "unresolved" | "ambiguous" | "outside" | "image" {
+): "resolved" | "unresolved" | "ambiguous" | "outside" | "image" | "media" {
   if (r.kind === "note") return "resolved";
-  if (r.kind === "file") return isImage(r.path) ? "image" : "resolved";
+  if (r.kind === "file") {
+    if (isImage(r.path)) return "image";
+    return mediaKind(r.path) !== null ? "media" : "resolved";
+  }
   return r.kind;
 }
 

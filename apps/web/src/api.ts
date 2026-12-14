@@ -103,6 +103,25 @@ export interface GalleryImage {
   pending?: { kind: "rename" | "delete"; id: string; to?: string };
 }
 
+/** What a file of the Media library is (stage 73). */
+export type MediaKind = "image" | "video" | "audio" | "web";
+
+/** A file of the Media library, as its page shows it. */
+export interface MediaItem {
+  path: string;
+  kind: MediaKind;
+  /** The file's name, or for a bundle (a page made from a .zip) its page's name. */
+  name: string;
+  bytes: number | null;
+  width?: number;
+  height?: number;
+  icon: boolean;
+  bundle?: boolean;
+  usedBy: { path: string; title: string }[];
+  unpublished?: boolean;
+  pending?: { kind: "rename" | "delete"; id: string; to?: string };
+}
+
 export class ApiFailure extends Error {
   constructor(
     readonly status: number,
@@ -1033,6 +1052,12 @@ function projectCalls(slugOf: () => string) {
       call<{
         images: GalleryImage[];
       }>("/gallery"),
+    /** Every file of the Media library (stage 73). */
+    media: () => call<{ items: MediaItem[] }>("/media/list"),
+    /** The address an interactive page opens at, for some hours. */
+    webPageLink: (path: string) => post<{ url: string }>("/media/web-link", { path }),
+    /** Takes back a delete waiting to be published, of a file or of a whole bundle. */
+    restoreMedia: (path: string) => post<{ restored: number }>("/media/restore", { path }),
     history: (path?: string) =>
       call<{ versions: Version[] }>(`/history${path ? `?path=${encodeURIComponent(path)}` : ""}`),
     versionText: (path: string, commit: string) =>
@@ -1587,6 +1612,65 @@ export function uploadVault(
     };
     request.send(form);
   });
+}
+
+/**
+ * Uploads a file to the Media library (stage 73), telling how much has gone up, since a film can
+ * take a while. Answers where it was kept and how an entry shows it.
+ */
+export function uploadMedia(
+  file: File,
+  onProgress?: (sent: number, total: number) => void,
+): Promise<{ path: string; embed: string; kind: MediaKind }> {
+  const slug = requireSlug();
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const request = new XMLHttpRequest();
+    const address = projectUrl("/media", slug);
+    request.open("POST", address);
+    request.withCredentials = true;
+    for (const [name, value] of Object.entries(headers(undefined, address))) {
+      request.setRequestHeader(name, value);
+    }
+    request.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded, e.total);
+    };
+    request.onerror = () => {
+      connection.unreachable();
+      reject(unreachable());
+    };
+    request.onload = () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(request.responseText);
+      } catch {
+        /* not JSON: a gateway's page */
+      }
+      if (request.status >= 200 && request.status < 300 && body) {
+        resolve(body as { path: string; embed: string; kind: MediaKind });
+      } else if (request.status === 413) {
+        reject(new ApiFailure(413, "invalid", `"${file.name}" is too large to upload.`));
+      } else if (GATEWAY.has(request.status) && !isErrorBody(body)) {
+        reject(unreachable());
+      } else {
+        const error = isErrorBody(body) ? body.error : null;
+        reject(
+          new ApiFailure(
+            request.status,
+            error?.code ?? "unknown",
+            error?.message ?? `The server answered with status ${request.status}.`,
+          ),
+        );
+      }
+    };
+    request.send(form);
+  });
+}
+
+/** The address of a film, a sound or a picture as it is, which plays and seeks. */
+export function mediaUrl(path: string, slug?: string): string {
+  return projectUrl(`/media/file?path=${encodeURIComponent(path)}`, slug);
 }
 
 /** A new draft id: 12 lower-case letters and digits, made in the browser. */

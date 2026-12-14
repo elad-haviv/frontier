@@ -9,6 +9,13 @@ export const EXCLUDED_FOLDERS = [".git", ".obsidian", ".claude", ".gemini", ".fr
 export const APPENDIX_ROOT = "99 Appendices";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
+/** Films and sounds the Media library keeps and plays (stage 73). */
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "webm", "mov", "ogv"]);
+const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac"]);
+/** Interactive pages: one HTML file, alone or the front page of a bundle folder. */
+const WEB_EXTENSIONS = new Set(["html", "htm"]);
+/** The ending of a bundle's folder: `Tide clock.site/` holds `Tide clock.html` and its files. */
+export const SITE_SUFFIX = ".site";
 
 export function normalisePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
@@ -76,6 +83,56 @@ export function isNote(path: string): boolean {
 
 export function isImage(path: string): boolean {
   return IMAGE_EXTENSIONS.has(extension(path));
+}
+
+export function isVideo(path: string): boolean {
+  return VIDEO_EXTENSIONS.has(extension(path));
+}
+
+export function isAudio(path: string): boolean {
+  return AUDIO_EXTENSIONS.has(extension(path));
+}
+
+/**
+ * The folder of the bundle a path is inside, such as `Uploads/Tide clock.site`, or null. Every file
+ * of a bundle is part of its interactive page, never an item of its own.
+ */
+export function siteFolderOf(path: string): string | null {
+  const parts = normalisePath(path).split("/");
+  for (let i = parts.length - 2; i >= 0; i--) {
+    if (parts[i]!.toLowerCase().endsWith(SITE_SUFFIX)) return parts.slice(0, i + 1).join("/");
+  }
+  return null;
+}
+
+/**
+ * An interactive page the Media library lists: an HTML file outside any bundle, or a bundle's
+ * front page (`X.site/X.html`).
+ */
+export function isWebPage(path: string): boolean {
+  if (!WEB_EXTENSIONS.has(extension(path))) return false;
+  const site = siteFolderOf(path);
+  if (site === null) return true;
+  return dirname(path) === site && basename(site).slice(0, -SITE_SUFFIX.length) === stem(path);
+}
+
+export type MediaKind = "image" | "video" | "audio" | "web";
+
+/**
+ * What kind of item a path is in the Media library, or null when it is none: a note, another
+ * file, or a file inside a bundle that is not its front page.
+ */
+export function mediaKind(path: string): MediaKind | null {
+  if (isWebPage(path)) return "web";
+  if (siteFolderOf(path) !== null) return null;
+  if (isImage(path)) return "image";
+  if (isVideo(path)) return "video";
+  if (isAudio(path)) return "audio";
+  return null;
+}
+
+export function isMedia(path: string): boolean {
+  return mediaKind(path) !== null;
 }
 
 export function isInAppendix(path: string): boolean {

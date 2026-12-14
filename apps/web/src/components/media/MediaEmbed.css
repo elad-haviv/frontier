@@ -1,0 +1,98 @@
+/* Stage 73: videos, sounds, interactive pages and playlists shown inside an entry. */
+.media-embed {
+  display: block;
+  margin: 0.75em 0;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper-raised);
+}
+.media-embed-video video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
+.media-embed-audio {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.5em 0.75em;
+}
+.media-embed-audio audio {
+  flex: 1;
+  min-width: 0;
+}
+.media-embed-web iframe {
+  display: block;
+  width: 100%;
+  height: 420px;
+  border: 0;
+  background: #fff;
+}
+.media-embed-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.45em 0.75em;
+  font-size: 0.9em;
+  border-bottom: 1px solid var(--rule);
+}
+.media-embed-head > b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-embed-list {
+  padding: 0;
+}
+.media-embed-list.muted {
+  padding: 0.6em 0.75em;
+}
+.media-embed-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25em 0;
+}
+.media-embed-rows > button {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  width: 100%;
+  padding: 0.4em 0.75em;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95em;
+  text-align: left;
+  cursor: pointer;
+}
+.media-embed-rows > button:hover,
+.media-embed-rows > button:focus-visible {
+  background: var(--accent-soft);
+}
+.media-embed-rows > button > :last-child {
+  margin-left: auto;
+  font-size: 0.85em;
+}
+.media-embed-rows > .muted {
+  padding: 0.4em 0.75em;
+}
+.media-embed-code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+.link-media::before {
+  content: "▶ ";
+  font-size: 0.8em;
+}
+@media (max-width: 640px) {
+  .media-embed-web iframe {
+    height: 320px;
+  }
+}

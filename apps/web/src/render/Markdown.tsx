@@ -11,6 +11,7 @@ import { currentEntryPath } from "../components/Shell.tsx";
 import { wikilinks } from "./wikilinks.ts";
 import { useThings } from "./things.ts";
 import { ThingEmbed } from "../components/embed/ThingEmbed.tsx";
+import { MediaEmbed } from "../components/media/MediaEmbed.tsx";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { useCanWriteOrNot } from "../components/projectContext.ts";
 
@@ -96,6 +97,17 @@ function MissingEntry({ target, children }: { target: string; children: ReactNod
 function Anchor({ href, children, title, ...rest }: ComponentProps<"a"> & Extra) {
   const kind = rest["data-kind"];
   const target = rest["data-target"];
+  if ((kind === "media-embed" || kind === "media-link") && target) {
+    return (
+      <MediaEmbed
+        target={target}
+        inline={kind === "media-link"}
+        width={Number(rest["data-width"]) || null}
+      >
+        {children}
+      </MediaEmbed>
+    );
+  }
   if (kind === "thing-embed" && target) {
     return <ThingEmbed target={target} width={Number(rest["data-width"]) || null} />;
   }

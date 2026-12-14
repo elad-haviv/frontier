@@ -8,6 +8,9 @@ import {
   isExcluded,
   isFolderNote,
   isImage,
+  isMedia,
+  mediaKind,
+  siteFolderOf,
   isInAppendix,
   isNearFolderNote,
   isNote,
@@ -125,5 +128,25 @@ describe("free image names", () => {
 
   it("handles a name with no extension", () => {
     expect(nextFreeName("notes", ["notes"])).toBe("notes 2");
+  });
+});
+
+describe("media kinds (stage 73)", () => {
+  it("knows images, films, sounds and interactive pages", () => {
+    expect(mediaKind("a/Map.PNG")).toBe("image");
+    expect(mediaKind("a/Ships leaving.mp4")).toBe("video");
+    expect(mediaKind("Tide song.mp3")).toBe("audio");
+    expect(mediaKind("Toys/Tide clock.html")).toBe("web");
+    expect(mediaKind("Notes/Harbor.md")).toBeNull();
+    expect(mediaKind("data.csv")).toBeNull();
+  });
+
+  it("lists a bundle by its front page only", () => {
+    expect(siteFolderOf("U/Ledger.site/js/app.js")).toBe("U/Ledger.site");
+    expect(siteFolderOf("U/Ledger.html")).toBeNull();
+    expect(mediaKind("U/Ledger.site/Ledger.html")).toBe("web");
+    expect(mediaKind("U/Ledger.site/other.html")).toBeNull();
+    expect(mediaKind("U/Ledger.site/img/ship.png")).toBeNull();
+    expect(isMedia("U/Ledger.site/song.mp3")).toBe(false);
   });
 });
