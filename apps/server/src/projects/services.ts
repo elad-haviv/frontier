@@ -609,8 +609,10 @@ export async function buildServices(
     backup,
     search,
     publisher: undefined as unknown as Publisher,
-    authors: new Authors(server.people, (personId) =>
-      server.projects.everMemberSync(record.id, personId),
+    authors: new Authors(
+      server.people,
+      (personId) => server.projects.everMemberSync(record.id, personId),
+      firstOwner,
     ),
     branches: undefined as unknown as BranchInbox,
     ai,
