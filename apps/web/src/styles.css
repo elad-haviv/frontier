@@ -825,6 +825,13 @@ button.big {
   text-underline-offset: 2px;
   cursor: pointer;
 }
+.draft-publish {
+  font-weight: 600;
+}
+.draft-undo:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
 
 .edit-link {
   flex: none;
