@@ -73,6 +73,55 @@ describe("the author lookup", () => {
       name: "Ghost",
     });
   });
+
+  it("credits the stand-in author of an import to the project's owner", async () => {
+    const byId = { p1: { id: "p1", name: "Elad", email: "elad@x.org" } };
+    const imported = { name: "Author", email: "author@frontier.invalid" };
+    expect(
+      await new Authors(
+        people(byId),
+        () => true,
+        () => "p1",
+      ).resolve(imported),
+    ).toEqual({
+      id: "p1",
+      name: "Elad",
+    });
+    // In any letter case; and with no owner to name, still the name Git has.
+    expect(
+      await new Authors(
+        people(byId),
+        () => true,
+        () => "p1",
+      ).resolve({
+        name: "Author",
+        email: "Author@Frontier.Invalid",
+      }),
+    ).toEqual({ id: "p1", name: "Elad" });
+    expect(
+      await new Authors(
+        people(byId),
+        () => true,
+        () => null,
+      ).resolve(imported),
+    ).toEqual({
+      id: null,
+      name: "Author",
+    });
+    // Without an owner given at all, as before.
+    expect(await new Authors(people(byId)).resolve(imported)).toEqual({ id: null, name: "Author" });
+    // A former owner who left the project is not credited.
+    expect(
+      await new Authors(
+        people(byId),
+        () => false,
+        () => "p1",
+      ).resolve(imported),
+    ).toEqual({
+      id: null,
+      name: "Author",
+    });
+  });
 });
 
 describe("the publisher with several people", () => {
