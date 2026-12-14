@@ -18,7 +18,7 @@ test("the side bar folds to a rail that keeps the counts and the connection", as
 
   // No top bar: every place is in the side bar, the rest in its app menu.
   await expect(page.locator(".topbar, .topnav")).toHaveCount(0);
-  for (const place of ["Maps", "Chronicles", "Gallery", "Ask", "Inbox"]) {
+  for (const place of ["Maps", "Chronicles", "Media", "Ask", "Inbox"]) {
     await expect(
       side(page)
         .locator(".side-link")
