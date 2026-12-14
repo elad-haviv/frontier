@@ -570,6 +570,10 @@ export function EntryPage() {
     ) : undefined;
   usePageTitle(titleGone && reached ? `${name} › ${reached}` : name, phoneExtra);
 
+  // For the banner's Publish (stage 74); hooks stay above the early returns.
+  const work = useProjectWork();
+  const [publishing, setPublishing] = useState(false);
+
   if (entry.state === "loading")
     return <Loading kind="doc" label="Opening the entry" className="ui-loading-page" />;
   // A failure to open another entry is not shown over the one before it.
@@ -616,8 +620,6 @@ export function EntryPage() {
    * Publishes what waits for this entry, its text and its rename or move, from the entry page
    * (stage 74). What needs a look first still goes to the review page.
    */
-  const work = useProjectWork();
-  const [publishing, setPublishing] = useState(false);
   async function publishHere() {
     if (publishing || offline !== undefined) return;
     setPublishing(true);
