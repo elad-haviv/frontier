@@ -4,7 +4,7 @@ Asked by Elad on 2026-12-14: rename Gallery to Library and let it hold videos, a
 web files as well as images, with tags and playlists.
 
 Approved by Elad on 2026-12-14 with every recommended decision. The page is built as "Media" (title
-"Media library") while the name question stays open; see "As built" at the end for where the build
+"Media library"), as Elad chose; Library keeps meaning the folders of entries; see "As built" at the end for where the build
 differs from this proposal.
 
 Mockup: https://claude.ai/artifact/TzSuTCcHEJdFaX3QQyDLP5
