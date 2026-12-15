@@ -85,24 +85,24 @@
   border-right: 0;
 }
 
-/* The phone: the top line, then the page. */
-.phone-top {
-  flex: none;
-  z-index: var(--layer-sticky);
+/* The phone: the top line, then the page.
+   iOS 26 blurs the top edge of a Home Screen app, and the blur reaches down over the top line,
+   so its title, buttons and badges look out of focus. WebKit leaves the blur off (and paints a
+   solid colour instead) when the element 4px below the top of the page sits in a fixed or sticky
+   box that is nearly as wide as the screen, more than 10px tall and has a solid background. So
+   the top line is that box: fixed to the top, in the paper colour, reaching up under the status
+   bar where the page goes under it, with the page making room for it below. */
+.shell.is-phone {
+  padding-top: calc(env(safe-area-inset-top) + var(--bar));
 }
-/* iOS 26 blurs whatever sits under the status bar of a Home Screen app, and the blur reaches
-   down over the top line, so its title, buttons and badges look out of focus. WebKit leaves the
-   blur off when a fixed box with a solid background touches the top edge across the width of
-   the screen (it paints that box's colour there instead), so the status bar gets one, in the
-   top line's colour. Where there is no status bar over the page its height is 0. */
-.phone-status-edge {
+.phone-top {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: env(safe-area-inset-top);
+  z-index: var(--layer-sticky);
+  padding-top: env(safe-area-inset-top);
   background: var(--paper);
-  pointer-events: none;
 }
 
 /* The drawer slides in from the left over a dimmed page. */
