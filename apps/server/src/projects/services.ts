@@ -19,8 +19,9 @@ import {
   type TreesFile,
   withCopiedTies,
   typeNamed,
+  isChattable,
 } from "@frontier/schema";
-import { readFields, typeFromFolder } from "@frontier/vault";
+import { readFields, readFrontmatter, typeFromFolder } from "@frontier/vault";
 import { relationWarning } from "../ai/relationProposals.js";
 import { collectRelations } from "../relations/collect.js";
 import type { AiProvider } from "../ai/provider.js";
@@ -49,6 +50,7 @@ import { KeepGoingAi } from "../ai/keepGoing.js";
 import { KeepGoingHistory } from "../keepGoing/history.js";
 import { PinStore } from "../keepGoing/pins.js";
 import { KeepGoing } from "../keepGoing/service.js";
+import { Sparks } from "../keepGoing/spark.js";
 import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
 import { ConsultStore } from "../consults/store.js";
@@ -117,6 +119,8 @@ export interface Services {
   keepGoing: KeepGoing;
   keepGoingHistory: KeepGoingHistory;
   keepGoingAi: KeepGoingAi;
+  /** Stage 75: the spark at the top of Home. */
+  sparks: Sparks;
   pins: PinStore;
   writing: WritingHelper;
   review: EditReviewer;
@@ -546,6 +550,40 @@ export async function buildServices(
     textOf: (path) => changer.text(path),
     mayRead: (path) => quarantine.aiMayRead(path) === null,
   });
+  const sparks = new Sparks({
+    index,
+    maps,
+    chronicles,
+    history: keepGoingHistory,
+    provider: ai,
+    files,
+    stateDir,
+    typeOf: (path) => {
+      const note = index.note(path);
+      return note ? (note.fields.type ?? typeFromFolder(index.schema, path)) : null;
+    },
+    chattable: (path) => {
+      const note = index.note(path);
+      return note
+        ? isChattable(typeLineOf(path, note.text), readFrontmatter(note.text).data)
+        : false;
+    },
+    tied: () => {
+      const pairs = new Set<string>();
+      for (const t of (libraryFiles.current("trees").file as TreesFile).trees) {
+        for (const tie of t.ties ?? []) {
+          for (const [x, y] of [[tie.a, tie.b], ...(tie.with ? [[tie.with, tie.b]] : [])] as [
+            string,
+            string,
+          ][]) {
+            pairs.add(x < y ? `${x}|${y}` : `${y}|${x}`);
+          }
+        }
+      }
+      return pairs;
+    },
+    mayRead: (path) => quarantine.aiMayRead(path) === null,
+  });
   const pins = new PinStore({
     index,
     drafts,
@@ -632,6 +670,7 @@ export async function buildServices(
     keepGoing,
     keepGoingHistory,
     keepGoingAi,
+    sparks,
     pins,
     writing,
     review,

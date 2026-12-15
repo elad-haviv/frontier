@@ -117,6 +117,8 @@ describe("the role table", () => {
         "POST /export/site",
         "POST /export/slides",
         "POST /keep-going/question",
+        "POST /keep-going/spark",
+        "POST /keep-going/spark/voice",
         "POST /lore",
         "POST /lore/runs/:run/stop",
         "POST /lore/stream",

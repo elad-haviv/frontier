@@ -28,6 +28,7 @@ import { nextCell, previousCell, tableCommand } from "./components/tableKeys.ts"
  */
 export const SCOPES = [
   "app",
+  "home",
   "entry",
   "chronicle",
   "map",
@@ -45,6 +46,7 @@ export type Scope = (typeof SCOPES)[number];
 
 export const SCOPE_NAMES: Record<Scope, string> = {
   app: "Everywhere",
+  home: "Home",
   entry: "Reading an entry",
   chronicle: "Chronicle",
   map: "Map",
@@ -391,6 +393,7 @@ keys.register(
   { id: "app.home", keys: ["g h"], scope: "app", label: "Go to Home" },
   { id: "app.projects", keys: ["g p"], scope: "app", label: "Go to All projects" },
   { id: "app.random", keys: ["g r"], scope: "app", label: "Open a random entry" },
+  { id: "home.spark", keys: ["s"], scope: "home", label: "Another spark" },
   { id: "app.trees", keys: ["g t"], scope: "app", label: "Go to Trees" },
   // Stage 28: the library pane on a desktop (on a phone the Library is a panel in the drawer).
   {

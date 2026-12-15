@@ -19,11 +19,13 @@ export interface Added {
 export function AddEvent(p: {
   chronicle: ChronicleFile;
   lane: string;
+  /** When it starts, as typed, to begin with (stage 75: just after the event a spark named). */
+  start?: string;
   onAdd: (added: Added) => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const [start, setStart] = useState("");
+  const [start, setStart] = useState(p.start ?? "");
   const [end, setEnd] = useState("");
   const [lane, setLane] = useState(p.lane);
   const [point, setPoint] = useState(false);

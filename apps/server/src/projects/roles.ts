@@ -143,6 +143,9 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /keep-going/random": "reader",
   "GET /keep-going/question": "reader",
   "POST /keep-going/question": "reader",
+  // Stage 75: the spark is the person's own, as the question of the day is.
+  "POST /keep-going/spark": "reader",
+  "POST /keep-going/spark/voice": "reader",
   "GET /pins": "reader",
   "POST /pins": "reader",
   "DELETE /pins": "reader",

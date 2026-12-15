@@ -251,7 +251,7 @@ describe("AI choices and Keep going rules belong to each person", () => {
         artStyle: "Old style.",
         models: { ...s.ai.models, extraction: "openrouter:o/ld" },
       },
-      keepGoing: { needsLove: { ...s.keepGoing.needsLove, stub: false } },
+      keepGoing: { ...s.keepGoing, needsLove: { ...s.keepGoing.needsLove, stub: false } },
     }));
     const admin = await settings(t);
     expect(admin.ai.artStyle).toBe("Old style.");

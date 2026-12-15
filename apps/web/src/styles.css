@@ -951,6 +951,47 @@ button.big {
   margin: 0.75rem 1rem 0;
 }
 
+/* Stage 75: the spark's question above the text while writing from it; never part of the entry. */
+.editor-spark {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin: 0.75rem 1rem 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--invent-rule, var(--rule));
+  border-radius: 6px;
+  background: var(--invent-soft, var(--accent-soft));
+  color: var(--ink);
+}
+.editor-spark > svg {
+  flex: none;
+  margin-top: 0.1rem;
+  color: var(--invent, var(--accent));
+}
+.editor-spark > div {
+  flex: 1;
+  min-width: 0;
+}
+.editor-spark-kind {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+.editor-spark-q {
+  margin: 0.1rem 0 0.2rem;
+  font: 600 1.05rem/1.35 var(--serif);
+}
+.editor-spark-see {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+.editor-spark-see a {
+  color: var(--accent);
+}
+.editor-spark-close {
+  flex: none;
+}
+
 .banner-ok {
   border-color: var(--accent);
   color: var(--accent);
@@ -4791,6 +4832,22 @@ input.map-title {
   margin: 0;
   font-size: 0.9rem;
   line-height: 1.5;
+}
+/* Stage 75: the note the character left on Home. */
+.talk-said {
+  margin: 0.4rem 0 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  font-size: 0.9rem;
+}
+.talk-said q {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-family: var(--serif);
+  font-size: 1.08rem;
+  font-style: italic;
 }
 .talk-lines {
   display: flex;

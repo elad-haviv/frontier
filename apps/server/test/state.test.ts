@@ -86,6 +86,15 @@ describe("state files", () => {
           openComments: true,
           todoMarks: true,
         },
+        // And from before stage 75, with the spark on and its first choices.
+        spark: {
+          on: true,
+          kinds: { whatIf: true, corner: true, voice: true, loose: true, onThisDay: true },
+          startWriting: "box",
+          questions: "patterns",
+          voice: "daily",
+          onThisDay: "mine",
+        },
       },
     });
   });

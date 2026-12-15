@@ -49,9 +49,13 @@ import {
   MessageSquare,
   Scale,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
+import { Icon } from "../components/ui/Icon.tsx";
+import { sparkFromQuery } from "../keepGoing/sparkModel.ts";
 import { PageAction, usePanel, useRightBar } from "../components/shell/panels.tsx";
 import { useEditorOutline } from "../components/entry/EditorOutline.tsx";
 import { WideMenuItem } from "../components/entry/WideMenuItem.tsx";
@@ -145,6 +149,8 @@ export function EditPage() {
     n: number;
   }>({ adding: null, n: 0 });
   const askedForComments = new URLSearchParams(search).get("comments") === "1";
+  // Stage 75: a spark's question, shown above the text while writing from it; never saved.
+  const [sparked, setSparked] = useState(() => sparkFromQuery(search));
   // Stage 38: opened from a proposed value on the entry's page, at that property.
   const askedForProp = new URLSearchParams(search).get("props");
   const commentsNow = useRef<PassageComment[]>([]);
@@ -975,6 +981,38 @@ export function EditPage() {
         <p className="banner" role="alert">
           {message ?? saving.error}
         </p>
+      )}
+      {sparked && (
+        <aside className="editor-spark" aria-label="Writing from a spark">
+          <Icon icon={Sparkles} />
+          <div>
+            <div className="editor-spark-kind">Writing from a spark</div>
+            <p className="editor-spark-q">{sparked.question}</p>
+            <p className="editor-spark-see">
+              {sparked.see.length > 0 && (
+                <>
+                  See also{" "}
+                  {sparked.see.map((p, i) => (
+                    <span key={p}>
+                      {i > 0 && " and "}
+                      <Link to={entryUrl(p)}>{p.split("/").pop()?.replace(/\.md$/i, "")}</Link>
+                    </span>
+                  ))}
+                  .{" "}
+                </>
+              )}
+              This box isn't part of the entry.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="quiet editor-spark-close"
+            aria-label="Close the spark"
+            onClick={() => setSparked(null)}
+          >
+            <Icon icon={X} size="sm" />
+          </button>
+        </aside>
       )}
       <EditorContextMenu view={view} onFiles={addImages} {...tools}>
         <CodeEditor
