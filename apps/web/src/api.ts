@@ -43,6 +43,7 @@ import type {
   PinsResponse,
   QueueResponse,
   QuestionResponse,
+  SparkResponse,
   RandomQuery,
   RandomResponse,
   KeyCheckResponse,
@@ -186,7 +187,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question|spark)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -1536,6 +1537,20 @@ function projectCalls(slugOf: () => string) {
     /** Today's question if one was made; never makes one (AI). */
     todaysQuestion: (tz = -new Date().getTimezoneOffset()) =>
       call<QuestionResponse>(`/keep-going/question?tz=${tz}`),
+    /** One spark for the top of Home (stage 75): not one of `not`, and another kind than `after`. */
+    spark: (not: string[], after?: string, signal?: AbortSignal) =>
+      post<SparkResponse>(
+        "/keep-going/spark",
+        { not, tz: -new Date().getTimezoneOffset(), ...(after ? { after } : {}) },
+        signal,
+      ),
+    /** Writes today's note from a character, for a spark that waits to be asked (AI). */
+    sparkVoice: (path: string, signal?: AbortSignal) =>
+      post<SparkResponse>(
+        "/keep-going/spark/voice",
+        { path, tz: -new Date().getTimezoneOffset() },
+        signal,
+      ),
     /** Makes today's question, or with `another` a different one in its place (AI). */
     makeQuestion: (another = false, signal?: AbortSignal) =>
       post<QuestionResponse>(

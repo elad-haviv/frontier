@@ -16,6 +16,9 @@ import {
   type QuestionResponse,
   RandomQuery,
   type RandomResponse,
+  SparkRequest,
+  type SparkResponse,
+  SparkVoiceRequest,
   VaultPath,
   WhatsMissingRequest,
   type WhatsMissingResponse,
@@ -94,6 +97,35 @@ export function keepGoingRoutes(app: RouteApp, s: Services): void {
       signal: whileAsked(reply),
     });
     return { question };
+  });
+
+  // ---- The spark (stage 75) ---------------------------------------------------------------
+
+  /** One spark for the top of Home, from the kinds the person has on. */
+  app.post("/api/keep-going/spark", async (request): Promise<SparkResponse> => {
+    const { tz, not, after } = SparkRequest.parse(request.body ?? {});
+    const person = personOf(request).id;
+    const { spark: settings } = (await s.settings.ofPerson(person)).keepGoing;
+    const spark = await s.sparks.pick({ person, settings, tz, not, after });
+    return { spark, startWriting: settings.startWriting };
+  });
+
+  /** Writes today's note from a character, for a spark that waits to be asked. */
+  app.post("/api/keep-going/spark/voice", async (request): Promise<SparkResponse> => {
+    const { path, tz } = SparkVoiceRequest.parse(request.body ?? {});
+    const person = personOf(request).id;
+    const kept = await s.sparks.write(person, tz, path);
+    return {
+      spark: {
+        kind: "voice",
+        id: `voice:${kept.day}:${kept.path}`,
+        question: kept.line,
+        path: kept.path,
+        title: kept.title,
+        line: kept.line,
+        about: kept.about,
+      },
+    };
   });
 
   // ---- Pins ------------------------------------------------------------------------------

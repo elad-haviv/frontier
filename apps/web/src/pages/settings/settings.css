@@ -595,3 +595,20 @@ div.field-ok p {
 .general-danger .danger-solid:disabled {
   opacity: 0.5;
 }
+
+/* Stage 75: the spark's switches, one group to a box. */
+fieldset.keep-going-rules {
+  display: grid;
+  gap: 0;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  border: 0;
+}
+fieldset.keep-going-rules legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  font-weight: 600;
+}
+fieldset.keep-going-rules:disabled {
+  opacity: 0.55;
+}

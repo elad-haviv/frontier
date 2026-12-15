@@ -11,10 +11,10 @@ import {
   type QueueResponse,
   type WantedRow,
 } from "@frontier/schema";
-import { BookOpen, Dices, PenLine, PinOff } from "lucide-react";
+import { BookOpen, Dices, PenLine, PinOff, Shuffle } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "../nav.tsx";
-import { api, ApiFailure, editUrl, entryUrl, mapUrl } from "../api.ts";
+import { api, ApiFailure, editUrl, entryUrl, imageUrl, mapUrl } from "../api.ts";
 import { NewEntry } from "../components/NewEntry.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
 import { useRevealInTree } from "../components/shell/panels.tsx";
@@ -42,6 +42,8 @@ import { type Pin, togglePin, usePins } from "../keepGoing/pins.ts";
 import { RANDOM_KINDS, type RandomKind } from "../keepGoing/random.ts";
 import { useRecents } from "../keepGoing/recents.ts";
 import { useRandom } from "../keepGoing/useRandom.ts";
+import { type NewEntryAsk, Spark } from "../keepGoing/Spark.tsx";
+import { LightboxProvider, useLightbox } from "../components/Lightbox.tsx";
 import { useNeedsConnection } from "../sync/connection.ts";
 import { type Async, failureOf, useAsync } from "../useAsync.ts";
 import "./Home.css";
@@ -126,30 +128,33 @@ function PickUp() {
   const when = target ? recents.find((r) => r.path === target.path && r.kind === "edited") : null;
   const other = read && read.path !== target?.path ? read : null;
   if (!target && !other) return null;
+  // Stage 75: one slim line under the spark, so the first thing Home shows is an idea.
   return (
-    <Card id="pickup" title="Pick up where you left off" tone="pickup">
+    <section className="home-pickup-strip" aria-labelledby="home-pickup">
+      <h2 id="home-pickup">
+        Pick up<span className="sr-only"> where you left off</span>
+      </h2>
       {target && (
-        <>
-          <p className="home-pick-title">{target.title}</p>
-          <p className="home-meta">
-            {target.note}
-            {when ? ` · edited ${ago(when.at)}` : ""}
-          </p>
-        </>
+        <Link
+          to={editUrl(target.path)}
+          className="home-btn is-small"
+          title={`${target.note}${when ? ` · edited ${ago(when.at)}` : ""}`}
+        >
+          <Icon icon={PenLine} size="sm" /> Continue editing {target.title}
+        </Link>
       )}
-      <div className="home-actions">
-        {target && (
-          <Link to={editUrl(target.path)} className="home-btn is-primary">
-            <Icon icon={PenLine} size="sm" /> Continue editing
-          </Link>
-        )}
-        {other && (
-          <Link to={entryUrl(other.path)} className="home-btn">
-            <Icon icon={BookOpen} size="sm" /> Last read: {other.title}
-          </Link>
-        )}
-      </div>
-    </Card>
+      {other && (
+        <Link to={entryUrl(other.path)} className="home-btn is-small">
+          <Icon icon={BookOpen} size="sm" /> Last read: {other.title}
+        </Link>
+      )}
+      {target && (
+        <span className="home-meta">
+          {target.note}
+          {when ? ` · edited ${ago(when.at)}` : ""}
+        </span>
+      )}
+    </section>
   );
 }
 
@@ -662,6 +667,85 @@ function Folders({ queue }: { queue: QueueResponse }) {
   );
 }
 
+// ---- A picture from Media (stage 75) -------------------------------------------------------------
+
+/** Which picture this visit shows, so coming back to Home keeps it. */
+const PICTURE_NOW = "frontier.home.picture";
+
+function PictureInside({ pictures }: { pictures: string[] }) {
+  const lightbox = useLightbox();
+  const [path, setPath] = useState<string | null>(() => {
+    try {
+      const kept = sessionStorage.getItem(PICTURE_NOW);
+      if (kept && pictures.includes(kept)) return kept;
+    } catch {
+      // Private mode: a new one is picked.
+    }
+    return null;
+  });
+  function pick(not: string | null) {
+    const open = pictures.filter((p) => p !== not);
+    const next = open[Math.floor(Math.random() * open.length)] ?? null;
+    setPath(next);
+    try {
+      if (next) sessionStorage.setItem(PICTURE_NOW, next);
+    } catch {
+      // Not kept.
+    }
+  }
+  useEffect(() => {
+    if (path === null) pick(null);
+  }, []);
+  if (!path) return null;
+  const name = (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
+  const src = imageUrl(path, 640);
+  return (
+    <Card
+      id="picture"
+      title="A picture"
+      note={
+        pictures.length > 1 ? (
+          <button
+            type="button"
+            className="home-icon-btn"
+            aria-label="Another picture"
+            title="Another picture"
+            onClick={() => pick(path)}
+          >
+            <Icon icon={Shuffle} size="sm" />
+          </button>
+        ) : undefined
+      }
+    >
+      <button
+        type="button"
+        className="home-picture-frame"
+        aria-label={`Show ${name} full size`}
+        onClick={() => lightbox(src)}
+      >
+        <img src={src} alt={name} />
+      </button>
+      <p className="home-meta">{name}</p>
+    </Card>
+  );
+}
+
+/** A picture from the Media library, at random, that opens full size; none when Media has none. */
+function Picture() {
+  const offline = useNeedsConnection();
+  const media = useAsync(() => api.media(), `home-media:${!!offline}`);
+  if (media.state !== "ready") return null;
+  const pictures = media.value.items.filter((i) => i.kind === "image").map((i) => i.path);
+  if (pictures.length === 0) return null;
+  return (
+    <LightboxProvider scope=".home-picture-scope">
+      <div className="home-picture-scope">
+        <PictureInside pictures={pictures} />
+      </div>
+    </LightboxProvider>
+  );
+}
+
 // ---- The page ----------------------------------------------------------------------------------------
 
 export function Home() {
@@ -676,24 +760,25 @@ export function Home() {
   // Read once, for the queue, the folders and the empty library; it is read again when the
   // connection comes back.
   const queue = useAsync(() => api.keepGoingQueue(), `home-queue:${!!offline}`);
-  const [writing, setWriting] = useState<{ name: string; folder: string } | null>(null);
+  const [writing, setWriting] = useState<{ name: string; folder: string; query?: string } | null>(
+    null,
+  );
   const read = lastRead(recents);
   const lastFolder = diceFolder(read?.path ?? null);
   const dice = useDice(lastFolder, read?.path ?? null);
   const brandNew = queue.state === "ready" && queue.value.entries === 0;
   const canWrite = useCanWrite();
-  const first = recents[0];
 
   return (
     <div className="home">
       <header className="home-hello">
         <h1>{brandNew ? "Welcome to Frontier" : "Welcome back"}</h1>
-        {first && !brandNew && (
-          <p>
-            Last here {ago(first.at)}, in {first.title}.
-          </p>
-        )}
       </header>
+
+      {!brandNew && queue.state !== "loading" && (
+        <Spark onNewEntry={(ask: NewEntryAsk) => setWriting(ask)} />
+      )}
+      {!brandNew && <PickUp />}
 
       {brandNew ? (
         <Card id="first" title={canWrite ? "Write your first entry" : "Nothing written yet"}>
@@ -717,11 +802,11 @@ export function Home() {
       ) : (
         <div className="home-cols">
           <div className="home-stack">
-            <PickUp />
             <Queue queue={queue} onWrite={(name, folder) => setWriting({ name, folder })} />
             {aiReady && <Question />}
           </div>
           <div className="home-stack">
+            <Picture />
             <DiceCard dice={dice} lastFolder={lastFolder} />
             <Pins pins={pins} />
             <Recently />
@@ -752,7 +837,10 @@ export function Home() {
           onClose={() => setWriting(null)}
           onMake={(path, type) => {
             setWriting(null);
-            navigate(`${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}`);
+            const spark = writing.query ? `&${writing.query}` : "";
+            navigate(
+              `${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}${spark}`,
+            );
           }}
         />
       )}

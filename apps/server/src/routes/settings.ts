@@ -7,6 +7,7 @@ import {
   artLibrary,
   KeepGoingSettingsRequest,
   NeedsLoveRules,
+  SparkSettings,
   ModelPricesRequest,
   ModelsQuery,
   qualifyModelId,
@@ -140,6 +141,11 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
         needsLove: NeedsLoveRules.parse({
           ...now.keepGoing.needsLove,
           ...stripUndefined(input.needsLove),
+        }),
+        spark: SparkSettings.parse({
+          ...now.keepGoing.spark,
+          ...stripUndefined({ ...input.spark, kinds: undefined }),
+          kinds: { ...now.keepGoing.spark.kinds, ...stripUndefined(input.spark?.kinds) },
         }),
       },
     }));

@@ -717,6 +717,8 @@ export function TalkPage() {
   const path = decodeURIComponent(pathname.replace(/^\/talk\//, ""));
   // Stage 69: a notification opens the conversation it is about.
   const asked = new URLSearchParams(search).get("talk");
+  // Stage 75: the note the character left on Home, shown until the conversation starts.
+  const said = new URLSearchParams(search).get("said");
   const name = titleOf(path);
   const refresh = useRefresh();
   // A reader talks with a character that has a profile, and keeps their own conversations; making
@@ -1340,6 +1342,12 @@ export function TalkPage() {
                   <div className="talk-hello">
                     <Avatar name={name} src={avatar} size="lg" />
                     <h2>{name} is listening</h2>
+                    {said && (
+                      <blockquote className="talk-said">
+                        <q>{said}</q>
+                        <span className="muted"> {name}, in a note on Home. Answer it below.</span>
+                      </blockquote>
+                    )}
                     <p className="muted">
                       {name} answers from the profile and the entries, in their own voice.{" "}
                       {free ? (

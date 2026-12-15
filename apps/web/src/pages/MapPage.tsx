@@ -258,7 +258,10 @@ export function MapPage() {
   const canWrite = useCanWrite();
   const [wantsEdit, setEditing] = useState(params.get("edit") === "1");
   const editing = wantsEdit && canWrite;
-  const [tool, setTool] = useState<Tool>("select");
+  // Stage 75: a spark's "Explore it" opens the map in editing with the Marker tool picked.
+  const [tool, setTool] = useState<Tool>(() =>
+    params.get("edit") === "1" && params.get("tool") === "marker" ? "marker" : "select",
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [vertex, setVertex] = useState<number | null>(null);
   const [sketch, setSketch] = useState<Position[]>([]);

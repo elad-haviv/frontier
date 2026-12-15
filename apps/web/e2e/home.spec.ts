@@ -634,3 +634,83 @@ test.describe("the question of the day (AI)", () => {
     await expect(q.locator("q")).toContainText("smell like");
   });
 });
+
+test("the spark (stage 75): a prompt from the world, another, and Start writing with the question", async ({
+  page,
+}) => {
+  await page.goto(proj("/"));
+  const spark = page.locator(".spark");
+  await expect(spark.locator("#spark-q")).not.toBeEmpty();
+  // Pick up is one slim line under it now, and the greeting has no "Last here".
+  await expect(page.locator(".home-hello p")).toHaveCount(0);
+
+  // Another one: a press of S on Home, and the next one is of another kind or another prompt.
+  const first = await spark.locator("#spark-q").textContent();
+  await page.keyboard.press("s");
+  await expect(spark.locator("#spark-q")).not.toHaveText(first ?? "");
+  // The one shown is kept for the visit.
+  const shown = await spark.locator("#spark-q").textContent();
+  await page.reload();
+  await expect(page.locator(".spark #spark-q")).toHaveText(shown ?? "");
+
+  // A What if, as the server would send it, opens the thinner entry with the question above.
+  await page.evaluate(() => {
+    for (const k of Object.keys(sessionStorage))
+      if (k.includes("frontier.spark")) sessionStorage.removeItem(k);
+  });
+  await page.route("**/api/p/*/keep-going/spark", (route) =>
+    route.fulfill({
+      json: {
+        startWriting: "box",
+        spark: {
+          kind: "whatIf",
+          id: "whatIf:01 Places/Harbor/Harbor.md|02 People/Mira.md",
+          question: "Has Mira ever been to Harbor? What happened there?",
+          a: { path: "02 People/Mira.md", title: "Mira", type: "person" },
+          b: { path: "01 Places/Harbor/Harbor.md", title: "Harbor", type: "place" },
+          write: "02 People/Mira.md",
+          ai: false,
+        },
+      },
+    }),
+  );
+  await page.reload();
+  await expect(spark.locator("#spark-q")).toHaveText(
+    "Has Mira ever been to Harbor? What happened there?",
+  );
+  await spark.getByRole("button", { name: "Start writing" }).click();
+  await expect(page).toHaveURL(/\/edit\/02%20People\/Mira\.md\?spark=/);
+  const box = page.getByRole("complementary", { name: "Writing from a spark" });
+  await expect(box).toContainText("Has Mira ever been to Harbor?");
+  await expect(box.getByRole("link", { name: "Harbor" })).toBeVisible();
+  await box.getByRole("button", { name: "Close the spark" }).click();
+  await expect(box).toHaveCount(0);
+  await page.unroute("**/api/p/*/keep-going/spark");
+});
+
+test("Settings › Keep going: the spark switches off, and Home opens without it", async ({
+  page,
+}) => {
+  await page.goto(proj("/settings/you/keep-going"));
+  const on = page.getByLabel("Show a spark when Frontier opens");
+  await expect(on).toBeChecked();
+  await expect(
+    page.getByLabel("Opens the thinner entry, with the question above the text"),
+  ).toBeChecked();
+  try {
+    await on.uncheck();
+    await expect(page.getByText("Saved")).toBeVisible();
+    await page.evaluate(() => {
+      for (const k of Object.keys(sessionStorage))
+        if (k.includes("frontier.spark")) sessionStorage.removeItem(k);
+    });
+    await page.goto(proj("/"));
+    await expect(page.locator(".home h1")).toHaveText("Welcome back");
+    await expect(queue(page)).toBeVisible();
+    await expect(page.locator(".spark")).toHaveCount(0);
+  } finally {
+    await page.goto(proj("/settings/you/keep-going"));
+    await page.getByLabel("Show a spark when Frontier opens").check();
+    await expect(page.getByText("Saved")).toBeVisible();
+  }
+});

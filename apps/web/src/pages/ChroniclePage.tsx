@@ -122,6 +122,8 @@ function Chronicle({ id }: { id: string }) {
   const [view, setView] = useState<"timeline" | "list">("timeline");
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  /** Stage 75: when the new event starts, for "Add what came next" from a spark. */
+  const [addingStart, setAddingStart] = useState<string | undefined>(undefined);
   const [dialog, setDialog] = useState<"compare" | "units" | null>(null);
   const [zoomLevel, setZoomLevel] = useState(0);
   const [focus, setFocus] = useState<{ what: "name" | "dates"; at: number } | null>(null);
@@ -299,6 +301,25 @@ function Chronicle({ id }: { id: string }) {
       differs: new Set([...versus.mine].filter(([, v]) => v === "differs").map(([k]) => k)),
     };
   }, [under, chronicle]);
+
+  // Stage 75: a spark's "Add what came next" opens New event in the lane of the event it named,
+  // starting where that event ends.
+  const askedAfter = useRef(params.get("after") === "1" ? params.get("span") : null);
+  useEffect(() => {
+    const id = askedAfter.current;
+    if (!id || !chronicle || !canWrite) return;
+    askedAfter.current = null;
+    const span = chronicle.spans.find((s) => s.id === id);
+    if (!span) return;
+    const end =
+      span.end && typeof span.end === "object"
+        ? span.end.high
+        : span.start && typeof span.start === "object"
+          ? span.start.high + (span.length?.high ?? 0)
+          : null;
+    setAddingStart(end === null ? undefined : String(Math.round(end)));
+    setAdding(span.lane);
+  }, [chronicle, canWrite]);
 
   useShortcut("chronicle.undo", () => (canWrite ? file.undo() : false));
   useShortcut("chronicle.redo", () => (canWrite ? file.redo() : false));
@@ -989,9 +1010,14 @@ function Chronicle({ id }: { id: string }) {
         <AddEvent
           chronicle={chronicle}
           lane={adding}
-          onCancel={() => setAdding(null)}
+          {...(addingStart !== undefined ? { start: addingStart } : {})}
+          onCancel={() => {
+            setAdding(null);
+            setAddingStart(undefined);
+          }}
           onAdd={(added) => {
             setAdding(null);
+            setAddingStart(undefined);
             if (added.entry) {
               titles.current.set(added.id, added.entry);
               links.current.set(added.id, added.entry.path);
