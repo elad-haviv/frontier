@@ -205,7 +205,13 @@ describe("POST /api/keep-going/spark", () => {
     await t.put("/api/settings/keep-going", {
       spark: { kinds: { whatIf: false, corner: false, voice: false, onThisDay: false } },
     });
-    const s = (await spark()).spark;
+    // The test world has other names with no page; the pick is random, so skip to this one.
+    const skipped: string[] = [];
+    let s = (await spark()).spark;
+    while (s?.kind === "name" && s.name !== "Lower Town" && skipped.length < 20) {
+      skipped.push(s.id);
+      s = (await spark({ not: skipped })).spark;
+    }
     expect(s?.kind).toBe("name");
     if (s?.kind !== "name") return;
     expect(s.name).toBe("Lower Town");
@@ -214,7 +220,7 @@ describe("POST /api/keep-going/spark", () => {
       "Lower Town is mentioned in 2 entries, but it has no page of its own yet.",
     );
     // Left out once skipped: the next has nothing of this kind, so it is another kind or a starter.
-    const next = (await spark({ not: [s.id] })).spark;
+    const next = (await spark({ not: [...skipped, s.id] })).spark;
     expect(next?.id).not.toBe(s.id);
   });
 });

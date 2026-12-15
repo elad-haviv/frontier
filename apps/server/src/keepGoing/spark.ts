@@ -798,6 +798,7 @@ export class Sparks {
         title: note.title,
         line: null,
         about: this.aboutOf(note),
+        picture: pictureOf(note),
       };
     }
     return this.voiceSpark(await this.write(person, tz, note.path));
@@ -812,6 +813,7 @@ export class Sparks {
       title: k.title,
       line: k.line,
       about: k.about,
+      picture: pictureOf(this.d.index.note(k.path)),
     };
   }
 

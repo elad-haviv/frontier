@@ -145,6 +145,10 @@
   border: 4px solid var(--paper-raised);
   font-size: 2.1rem;
 }
+.spark-disc.is-face {
+  object-fit: cover;
+  background: var(--paper-sunk, #222);
+}
 .spark-disc.is-accent {
   background: var(--accent);
 }
