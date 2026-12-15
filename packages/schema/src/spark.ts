@@ -53,6 +53,8 @@ export const Spark = z.discriminatedUnion("kind", [
     line: z.string().nullable(),
     /** One line about who they are, from their entry. */
     about: z.string(),
+    /** Their face: the first picture in their entry, or null for their initial. */
+    picture: z.string().nullable().default(null),
   }),
   /** A name linked from entries that has no page. */
   z.object({

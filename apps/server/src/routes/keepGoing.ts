@@ -115,17 +115,7 @@ export function keepGoingRoutes(app: RouteApp, s: Services): void {
     const { path, tz } = SparkVoiceRequest.parse(request.body ?? {});
     const person = personOf(request).id;
     const kept = await s.sparks.write(person, tz, path);
-    return {
-      spark: {
-        kind: "voice",
-        id: `voice:${kept.day}:${kept.path}`,
-        question: kept.line,
-        path: kept.path,
-        title: kept.title,
-        line: kept.line,
-        about: kept.about,
-      },
-    };
+    return { spark: s.sparks.voiceSpark(kept) };
   });
 
   // ---- Pins ------------------------------------------------------------------------------

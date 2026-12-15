@@ -193,9 +193,13 @@ function Art({ spark }: { spark: SparkData }) {
     case "voice":
       return (
         <div className="spark-voice">
-          <div className="spark-disc is-big" style={{ background: hueOf(spark.title) }}>
-            {initials(spark.title)}
-          </div>
+          {spark.picture ? (
+            <img className="spark-disc is-big is-face" src={imageUrl(spark.picture, 320)} alt="" />
+          ) : (
+            <div className="spark-disc is-big" style={{ background: hueOf(spark.title) }}>
+              {initials(spark.title)}
+            </div>
+          )}
           <div className="spark-bubble" aria-hidden="true">
             …
           </div>

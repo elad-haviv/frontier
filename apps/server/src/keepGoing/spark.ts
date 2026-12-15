@@ -798,12 +798,14 @@ export class Sparks {
         title: note.title,
         line: null,
         about: this.aboutOf(note),
+        picture: pictureOf(note),
       };
     }
     return this.voiceSpark(await this.write(person, tz, note.path));
   }
 
-  private voiceSpark(k: KeptNote): Spark {
+  /** The spark for a note kept today. */
+  voiceSpark(k: KeptNote): Spark {
     return {
       kind: "voice",
       id: `voice:${k.day}:${k.path}`,
@@ -812,6 +814,7 @@ export class Sparks {
       title: k.title,
       line: k.line,
       about: k.about,
+      picture: pictureOf(this.d.index.note(k.path)),
     };
   }
 
