@@ -804,7 +804,8 @@ export class Sparks {
     return this.voiceSpark(await this.write(person, tz, note.path));
   }
 
-  private voiceSpark(k: KeptNote): Spark {
+  /** The spark for a note kept today. */
+  voiceSpark(k: KeptNote): Spark {
     return {
       kind: "voice",
       id: `voice:${k.day}:${k.path}`,
