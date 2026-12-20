@@ -117,15 +117,22 @@ test("CUJ 1: says where the reader is in a long entry, and goes to a heading fro
     .evaluate((h) => h.scrollIntoView({ block: "start" }));
   const phone = who === "phone";
   if (phone) {
-    await expect(page.locator(".phone-title-text")).toHaveText(`${name} › Storms`);
-    await page.locator(".phone-bar").getByRole("button", { name: "Outline" }).click();
+    // The top line takes the name once the title has gone, with the heading under it; a tap on
+    // it opens the Outline (stage 76).
+    const title = page.locator(".phone-entry-title");
+    await expect(title).toBeVisible();
+    await expect(title.locator(".phone-entry-name")).toHaveText(name);
+    await expect(title.locator(".phone-entry-heading")).toHaveText("Storms");
+    await title.click();
   } else {
     const line = page.locator(".sticky-line");
     await expect(line).toHaveClass(/is-shown/);
     await expect(line.locator(".sticky-folder")).toHaveText("01 Places");
     await expect(line.locator(".sticky-name")).toHaveText(name);
     await expect(line.locator(".sticky-heading")).toHaveText("Storms");
-    await line.getByRole("button", { name: "Outline" }).click();
+    // One button shows the side panel, where the Outline is a tab (stage 76).
+    await line.getByRole("button", { name: "Side panel" }).click();
+    await page.locator(".right-bar").getByRole("tab", { name: "Outline" }).click();
   }
   const outline = page.getByRole("navigation", { name: "Outline" });
   await expect(outline.locator('[aria-current="location"]')).toHaveText("Storms");
@@ -134,24 +141,22 @@ test("CUJ 1: says where the reader is in a long entry, and goes to a heading fro
   await outline.getByRole("button", { name: "Tides" }).click();
   await expect(page.locator(".prose h2", { hasText: "Tides" })).toBeInViewport();
   if (phone) {
-    await expect(page.locator(".phone-title-text")).toHaveText(`${name} › Tides`);
+    await expect(page.locator(".phone-entry-heading")).toHaveText("Tides");
   } else {
     const line = page.locator(".sticky-line");
     await expect(line.locator(".sticky-heading")).toHaveText("Tides");
     await expect(outline.locator('[aria-current="location"]')).toHaveText("Tides");
-    // Full width, remembered on the device, widens the page; the switch turns it back. The bar
-    // keeps it as an icon only where it has room, so the library pane is closed to give it some
-    // (with the outline open there is no room for it docked, and it is closed already).
-    const closePane = page.getByRole("button", { name: "Close Library" });
-    if (await closePane.isVisible()) await closePane.click();
+    // Full width, remembered on the device, widens the page; the switch in "⋯" turns it back.
     const article = page.locator("article.entry");
     // The measure widens; with the side bar open the page may be narrower than either.
     const measure = () => article.evaluate((a) => parseFloat(getComputedStyle(a).maxWidth));
     const narrow = await measure();
-    await line.getByRole("button", { name: "Full width" }).click();
+    await openMenu(page, "More actions");
+    await page.getByRole("menuitem", { name: "Full width" }).click();
     await expect(article).toHaveClass(/is-wide/);
     expect(await measure()).toBeGreaterThan(narrow);
-    await line.getByRole("button", { name: "Full width" }).click();
+    await openMenu(page, "More actions");
+    await page.getByRole("menuitem", { name: "Reading width" }).click();
     await expect(article).not.toHaveClass(/is-wide/);
     // The folder opens the side bar's tree there.
     await line.locator(".sticky-folder").click();
@@ -187,7 +192,7 @@ test("opens the folder list and finds an entry in it", async ({ page }) => {
   await expect(page.locator(".entry h1").first()).toHaveText("Harbor");
 });
 
-test("the entry's actions are icons at the top right, with Edit a pencil", async ({
+test("the entry's top bar keeps a few actions in reach, and the rest one tap away", async ({
   page,
   isMobile,
 }) => {
@@ -200,11 +205,16 @@ test("the entry's actions are icons at the top right, with Edit a pencil", async
   await expect(page.locator(".title-row").getByRole("link").filter(pills)).toHaveCount(0);
 
   if (isMobile) {
-    // On a phone: Edit and "⋯" in the top line, beside the title.
+    // On a phone (stage 76): Search, "⋯" and a round Edit; the name waits until the title has
+    // scrolled away, and the pin is the first item of "⋯".
     const line = page.locator(".phone-bar");
     await expect(line.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    await expect(line.locator(".phone-entry-title")).toBeHidden();
+    await expect(line.getByRole("button", { name: "Pin to Working on" })).toHaveCount(0);
     await openMenu(page, "More actions");
-    for (const item of ["Outline", "Graph", "Rename", "Move to…", "History", "Export"]) {
+    const items = page.getByRole("menuitem");
+    await expect(items.first()).toHaveText("Pin to Working on");
+    for (const item of ["Graph", "Comments", "Rename", "Move to…", "History", "Export"]) {
       await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
     }
     await page.getByRole("menuitem", { name: "History", exact: true }).click();
@@ -214,52 +224,53 @@ test("the entry's actions are icons at the top right, with Edit a pencil", async
     return;
   }
 
-  // On a desktop: each action an icon in the bar at the top right, named in its tooltip.
+  // On a desktop (stage 76): the pin, one button for the side panel, "⋯" and Edit with its name.
   const bar = page.getByRole("toolbar", { name: "Entry actions" });
   const barBox = (await bar.boundingBox())!;
   const titleBox = (await page.locator(".entry h1").first().boundingBox())!;
   expect(barBox.y + barBox.height).toBeLessThanOrEqual(titleBox.y);
-  for (const name of [
-    "Outline",
-    "Graph",
-    "Full width",
-    "Rename",
-    "Move to…",
-    "History",
-    "Export",
-  ]) {
-    await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Pin to Working on" })).toBeVisible();
+  for (const name of ["Outline", "Graph", "Full width", "Rename", "History"]) {
+    await expect(bar.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
-  await expect(page.getByRole("button", { name: "More actions", exact: true })).toHaveCount(0);
   const pencil = bar.getByRole("link", { name: "Edit", exact: true });
-  await expect(pencil).toHaveText("");
-  await expect(pencil.locator("svg")).toBeVisible();
-  await pencil.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Edit");
-  await bar.getByRole("button", { name: "History", exact: true }).click();
+  await expect(pencil).toHaveText("Edit");
+
+  // The side panel opens at a tab and every panel is a tab there; the button, or "]", hides it.
+  const panel = bar.getByRole("button", { name: "Side panel" });
+  await panel.click();
+  await expect(panel).toHaveAttribute("aria-pressed", "true");
+  const tabs = page.locator(".right-bar").getByRole("tab");
+  for (const name of ["In trees", "Graph", "History", "Export"]) {
+    await expect(tabs.filter({ hasText: name })).toHaveCount(1);
+  }
+  await page.locator(".right-bar").getByRole("tab", { name: "History" }).click();
+  await panel.click();
+  await expect(page.locator(".right-bar")).toHaveCount(0);
+  // Shown again, it opens at the tab used last.
+  await page.keyboard.press("]");
   await expect(page.locator(".right-bar").getByRole("tab", { name: "History" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  await page.getByRole("button", { name: "Hide the panels" }).click();
+  await page.keyboard.press("]");
+  await expect(page.locator(".right-bar")).toHaveCount(0);
 
-  // Narrow, the less used ones go behind "⋯"; Outline, Graph and Edit stay.
-  await page.setViewportSize({ width: 820, height: 800 });
-  await expect(bar.getByRole("button", { name: "Rename", exact: true })).toBeHidden();
-  for (const name of ["Outline", "Graph"]) {
-    await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
-  }
-  await expect(pencil).toBeVisible();
+  // "⋯" holds Full width, Rename, Move, History and Export.
   await openMenu(page, "More actions");
-  for (const item of ["Rename", "Move to…", "History", "Export"]) {
+  for (const item of ["Full width", "Rename", "Move to…", "History", "Export"]) {
     await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
   }
   await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "New name for Harbor" })).toBeFocused();
   await page.keyboard.press("Escape");
+
+  // Narrow, the bar still fits.
+  await page.setViewportSize({ width: 820, height: 800 });
+  await expect(pencil).toBeVisible();
   await noSidewaysScroll(page);
 
-  // The pencil opens the editor.
+  // Edit opens the editor.
   await pencil.click();
   await expect(page).toHaveURL(edit("01 Places/Harbor/Harbor.md"));
 });

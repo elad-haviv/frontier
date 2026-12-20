@@ -53,19 +53,6 @@
   align-items: center;
   gap: var(--space-1);
 }
-.phone-compare.side-link {
-  min-height: 2.5rem;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-}
-.phone-compare .side-link-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 /* The page's main action, put here by the page. */
 .phone-action {
   flex: none;

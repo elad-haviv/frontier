@@ -364,7 +364,7 @@ describe("the keys for reading an entry", () => {
     return r;
   };
 
-  it("are the design's four, none of them in the editor", () => {
+  it("are the design's four and the side panel's (stage 76), none of them in the editor", () => {
     expect(
       keys
         .all()
@@ -375,6 +375,7 @@ describe("the keys for reading an entry", () => {
       ["entry.previous", ["Alt-ArrowUp"]],
       ["entry.next", ["Alt-ArrowDown"]],
       ["entry.pin", ["p"]],
+      ["entry.panel", ["]"]],
     ]);
   });
 

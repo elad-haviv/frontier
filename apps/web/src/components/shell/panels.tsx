@@ -123,6 +123,8 @@ export function writeLeftWidth(px: number): void {
 export interface PageTitle {
   title: ReactNode;
   extra?: ReactNode;
+  /** On a phone, before the title: a way back, such as the entry viewed before. */
+  lead?: ReactNode;
 }
 
 /** The shell's store. Pages change it through the hooks below; the shell subscribes. */
@@ -383,10 +385,14 @@ const noSnapshot = () => 0;
  * Sets what the phone's top line shows while the page is mounted: its title, and an optional
  * small control beside it. Without it the line shows the page's usual name.
  */
-export function usePageTitle(title: ReactNode, extra?: ReactNode): void {
+export function usePageTitle(title: ReactNode, extra?: ReactNode, lead?: ReactNode): void {
   const store = useStore();
   useLayoutEffect(() => {
-    store?.setTitle(extra === undefined ? { title } : { title, extra });
+    store?.setTitle({
+      title,
+      ...(extra === undefined ? {} : { extra }),
+      ...(lead === undefined ? {} : { lead }),
+    });
   });
   useLayoutEffect(() => {
     if (!store) return;

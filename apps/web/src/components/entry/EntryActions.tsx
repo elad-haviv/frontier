@@ -1,20 +1,19 @@
 import {
   FileDown,
-  FoldHorizontal,
   FolderInput,
   History,
   Lock,
   type LucideIcon,
   MessageSquare,
+  PanelRight,
   Pencil,
   Pin,
+  PinOff,
   TableOfContents,
   TextCursorInput,
-  UnfoldHorizontal,
   Network,
   Waypoints,
 } from "lucide-react";
-import { useWide } from "../../width.ts";
 import { IconButton, IconLink } from "../ui/IconButton.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import { WideMenuItem } from "./WideMenuItem.tsx";
@@ -54,6 +53,11 @@ export interface EntryActionsProps {
   /** Opens or closes the Relations tab (stage 30); absent where it is not offered. */
   onRelations?: (() => void) | undefined;
   relationsOpen?: boolean;
+  /**
+   * The side panel (stage 76): on a desktop one button shows or hides it, at the tab used last;
+   * each panel is a tab there. `badge` is the open comments.
+   */
+  panel?: { open: boolean; onToggle: () => void; badge?: number } | undefined;
   /** Pin to "Working on"; absent where the entry cannot be pinned. */
   pin?:
     | {
@@ -142,10 +146,10 @@ function actionsOf(p: EntryActionsProps): { main: Action[]; rest: Action[] } {
   return { main, rest };
 }
 
-function Tool({ action }: { action: Action }) {
+function Tool({ action, shortcut }: { action: Action; shortcut?: string }) {
   return (
     <span className="entry-tool-wrap">
-      <ToolButton action={action} />
+      <ToolButton action={action} {...(shortcut ? { shortcut } : {})} />
       {action.badge ? (
         <span className="badge entry-tool-badge" aria-hidden="true">
           {action.badge}
@@ -155,11 +159,12 @@ function Tool({ action }: { action: Action }) {
   );
 }
 
-function ToolButton({ action }: { action: Action }) {
+function ToolButton({ action, shortcut }: { action: Action; shortcut?: string }) {
   return (
     <IconButton
       label={action.label}
       icon={action.icon}
+      {...(shortcut ? { shortcut } : {})}
       size="sm"
       tipSide="bottom"
       className={`entry-tool entry-tool-${action.id}`}
@@ -202,63 +207,83 @@ function PinTool({ pin }: { pin: NonNullable<EntryActionsProps["pin"]> }) {
   );
 }
 
-function EditLink({ href }: { href: string }) {
+function EditLink({ href, labelled = false }: { href: string; labelled?: boolean }) {
   return (
     <IconLink
       to={href}
       label="Edit"
       icon={Pencil}
       size="sm"
+      showLabel={labelled}
       tipSide="bottom"
       className="edit-link entry-tool entry-tool-edit"
     />
   );
 }
 
+/** The side panel's button: shows or hides it, with the open comments as a number. */
+function PanelTool({ panel }: { panel: NonNullable<EntryActionsProps["panel"]> }) {
+  return (
+    <Tool
+      action={{
+        id: "panel",
+        label: "Side panel",
+        icon: PanelRight,
+        run: panel.onToggle,
+        pressed: panel.open,
+        ...(panel.badge ? { badge: panel.badge } : {}),
+      }}
+      shortcut="entry.panel"
+    />
+  );
+}
+
 /**
- * The entry's actions in the bar at the top of the page, each an icon with its name in a
- * tooltip. Where the bar is narrow, the less used ones (full width, rename, move, history,
- * export) go behind "⋯"; Outline, Graph and Edit stay.
+ * The entry's actions in the bar at the top of the page, on a desktop (stage 76): the pin, one
+ * button for the side panel (where Outline, In trees, Graph, Comments, Private notes, History and
+ * Export are tabs), "⋯" with the rest, and Edit with its name.
  */
 export function EntryToolbar(p: EntryActionsProps) {
-  const { main, rest } = actionsOf(p);
+  const { rest } = actionsOf(p);
   return (
     <div className="entry-tools" role="toolbar" aria-label="Entry actions">
       {p.pin && <PinTool pin={p.pin} />}
-      {main.map((a) => (
-        <Tool key={a.id} action={a} />
-      ))}
-      <WideTool />
-      {rest.length > 0 && <span className="entry-tools-rule" aria-hidden="true" />}
-      {rest.map((a) => (
-        <span key={a.id} className="entry-tools-extra">
-          <Tool action={a} />
-        </span>
-      ))}
-      <span className="entry-tools-more">
-        <Menu label="More actions">
-          <WideMenuItem />
-          {rest.length > 0 && <MenuSeparator />}
-          {rest.map((a) => (
-            <Item key={a.id} action={a} />
-          ))}
-        </Menu>
-      </span>
-      {p.editHref && <EditLink href={p.editHref} />}
+      {p.panel && <PanelTool panel={p.panel} />}
+      <Menu label="More actions">
+        <WideMenuItem />
+        {rest.length > 0 && <MenuSeparator />}
+        {rest.map((a) => (
+          <Item key={a.id} action={a} />
+        ))}
+      </Menu>
+      {p.editHref && <EditLink href={p.editHref} labelled />}
     </div>
   );
 }
 
 /**
- * On a phone, in the slim top line: Edit, and "⋯" with everything else, so the line keeps room
- * for the title.
+ * On a phone, in the slim top line: "⋯" with everything, the pin first, and Edit, so the line
+ * keeps room for the title.
  */
 export function EntryPhoneActions(p: EntryActionsProps) {
   const { main, rest } = actionsOf(p);
+  const pin = p.pin;
   return (
     <span className="entry-phone-tools">
-      {p.pin && <PinTool pin={p.pin} />}
       <Menu label="More actions">
+        {pin && (
+          <>
+            <MenuItem
+              icon={pin.pinned ? PinOff : Pin}
+              disabled={pin.blocked !== undefined}
+              disabledReason={pin.blocked}
+              onSelect={pin.onToggle}
+            >
+              {pin.pinned ? "Unpin from Working on" : "Pin to Working on"}
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         {main.map((a) => (
           <Item key={a.id} action={a} />
         ))}
@@ -269,24 +294,6 @@ export function EntryPhoneActions(p: EntryActionsProps) {
         ))}
       </Menu>
       {p.editHref && <EditLink href={p.editHref} />}
-    </span>
-  );
-}
-
-/** Full width as an icon, which shows whether it is on. */
-function WideTool() {
-  const [wide, setWide] = useWide();
-  return (
-    <span className="entry-tools-extra">
-      <IconButton
-        label="Full width"
-        icon={wide ? FoldHorizontal : UnfoldHorizontal}
-        size="sm"
-        tipSide="bottom"
-        className="entry-tool entry-tool-wide"
-        aria-pressed={wide}
-        onClick={() => setWide(!wide)}
-      />
     </span>
   );
 }
