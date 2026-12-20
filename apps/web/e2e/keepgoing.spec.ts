@@ -1,5 +1,31 @@
 import { expect, type Page, test } from "./test.ts";
-import { api, edit, entry, noSidewaysScroll, proj, review, setUpAi } from "./helpers.ts";
+import { api, edit, entry, noSidewaysScroll, openMenu, proj, review, setUpAi } from "./helpers.ts";
+
+/**
+ * Whether the entry shows as pinned: the pin's state in the bar on a desktop, the first item of
+ * "⋯" on a phone (stage 76).
+ */
+async function expectPinned(page: Page, on: boolean): Promise<void> {
+  const pin = page.getByRole("button", { name: "Pin to Working on" });
+  if (await pin.isVisible()) {
+    await expect(pin).toHaveAttribute("aria-pressed", String(on));
+    return;
+  }
+  await openMenu(page, "More actions");
+  await expect(
+    page.getByRole("menuitem", { name: on ? "Unpin from Working on" : "Pin to Working on" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Pins or unpins the entry by hand: the bar's pin, or the item in "⋯" on a phone. */
+async function pressPin(page: Page): Promise<void> {
+  const pin = page.getByRole("button", { name: "Pin to Working on" });
+  if (await pin.isVisible()) return pin.click();
+  await openMenu(page, "More actions");
+  await page.getByRole("menuitem", { name: /^(Pin to|Unpin from) Working on$/ }).click();
+}
 
 /**
  * Stage 25, the entry's half: back to last, resume position, pins, "From here", next and previous
@@ -197,22 +223,22 @@ test.describe("where reading stopped", () => {
   });
 });
 
-test("pins the entry from the bar, the phone's top line, and the p key", async ({ page }) => {
+test('pins the entry from the bar, the phone\'s "⋯", and the p key', async ({ page }) => {
   await page.goto(entry(HARBOR));
-  const pin = page.getByRole("button", { name: "Pin to Working on" });
-  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".entry h1").first()).toHaveText("Harbor");
+  await expectPinned(page, false);
   try {
-    await pin.click();
+    await pressPin(page);
     await expect(page.locator(".ui-toast")).toContainText("Pinned “Harbor” to Working on.");
-    await expect(pin).toHaveAttribute("aria-pressed", "true");
+    await expectPinned(page, true);
     const pins = await (await page.request.get(api("/pins"))).json();
     expect(pins.pins.map((p: { path: string }) => p.path)).toContain(HARBOR);
 
     await page.keyboard.press("p");
     await expect(page.locator(".ui-toast")).toContainText("Unpinned “Harbor”.");
-    await expect(pin).toHaveAttribute("aria-pressed", "false");
+    await expectPinned(page, false);
     await page.keyboard.press("p");
-    await expect(pin).toHaveAttribute("aria-pressed", "true");
+    await expectPinned(page, true);
   } finally {
     await page.request.delete(api(`/pins?path=${encodeURIComponent(HARBOR)}`));
     // The pins file is a library file with its own draft; it goes, so later tests start clean.
@@ -228,10 +254,7 @@ test("pins the entry from the bar, the phone's top line, and the p key", async (
   await page.getByRole("button", { name: "Search" }).first().click();
   await page.keyboard.type("p");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Pin to Working on" })).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  await expectPinned(page, false);
 });
 
 test("p twice quickly makes one change, and a pin made elsewhere shows when the page returns", async ({
@@ -251,8 +274,8 @@ test("p twice quickly makes one change, and a pin made elsewhere shows when the 
   };
   try {
     await page.goto(entry(HARBOR));
-    const pin = page.getByRole("button", { name: "Pin to Working on" });
-    await expect(pin).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".entry h1").first()).toHaveText("Harbor");
+    await expectPinned(page, false);
     // The first change is held on its way, so the second press always comes while it is under
     // way, however fast this machine is. The hold, and the count of the calls that change the
     // pins, are in the page's own `fetch`, not in a Playwright route or request listener: those
@@ -277,8 +300,8 @@ test("p twice quickly makes one change, and a pin made elsewhere shows when the 
     });
     await page.keyboard.press("p");
     await page.keyboard.press("p");
-    await expect(pin).toHaveAttribute("aria-pressed", "true");
     await expect.poll(asked).toEqual(["POST"]);
+    await expectPinned(page, true);
     // Nothing more follows: the second press made no change.
     await page.waitForTimeout(300);
     expect(await asked()).toEqual(["POST"]);
@@ -295,7 +318,7 @@ test("p twice quickly makes one change, and a pin made elsewhere shows when the 
       Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(pin).toHaveAttribute("aria-pressed", "false");
+    await expectPinned(page, false);
   } finally {
     await clean();
   }
@@ -356,6 +379,7 @@ test.describe("From here", () => {
         await expect(page.locator(".fh-card", { hasText: group })).toHaveCount(0);
       }
       await expect(page.getByRole("button", { name: "Pin to Working on" })).toHaveCount(0);
+      await expect(page.getByRole("menuitem", { name: "Pin to Working on" })).toHaveCount(0);
     } finally {
       await page.request.delete(api(`/drafts/${id}`));
     }

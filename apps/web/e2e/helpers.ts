@@ -186,14 +186,31 @@ export async function openMenu(page: Page, name: string): Promise<void> {
 
 /**
  * Runs one of the entry's actions, such as "Rename" or "History": its icon in the bar at the top
- * of the page where the bar has room for it, or the item in "More actions" where it does not, as
- * on a phone.
+ * of the page, a tab of the side panel on a desktop (stage 76), or the item in "More actions".
  */
 export async function entryAction(page: Page, name: string): Promise<void> {
   await expect(page.locator(".entry h1").first()).toBeVisible();
   const tool = page.locator(".sticky-line").getByRole("button", { name, exact: true });
   if (await tool.isVisible()) {
     await tool.click();
+    return;
+  }
+  const side = page.locator(".sticky-line").getByRole("button", { name: "Side panel" });
+  // The panels' tabs, by the action's name; Private notes is "Notes" there.
+  const tabs: Record<string, string> = {
+    Outline: "Outline",
+    "In trees": "In trees",
+    Graph: "Graph",
+    Comments: "Comments",
+    "Private notes": "Notes",
+  };
+  const panel = Object.keys(tabs).find((p) => name.startsWith(p));
+  if (panel && (await side.isVisible())) {
+    if ((await side.getAttribute("aria-pressed")) !== "true") await side.click();
+    await page
+      .locator(".right-bar")
+      .getByRole("tab", { name: new RegExp(`^${tabs[panel]}`) })
+      .click();
     return;
   }
   await openMenu(page, "More actions");
@@ -275,17 +292,21 @@ export async function rightPanel(page: Page, name: string) {
   const tab = page.getByRole("tab", { name: new RegExp(`^${name}\\b`) });
   if ((await tab.count()) === 0 || (await tab.getAttribute("aria-selected")) !== "true") {
     if ((await tab.count()) === 0) {
-      // The side bar is closed: the page's own button for the panel opens it, or, where the
-      // page keeps its actions behind "More actions" (an entry on a phone), the menu's item.
+      // The side bar is closed: the page's own button for the panel opens it, or an entry's
+      // "Side panel" button on a desktop (stage 76), or, where the page keeps its actions behind
+      // "More actions" (an entry on a phone), the menu's item.
       const button = page
         .getByRole("button", { name: new RegExp(`^${name}\\b`) })
         .locator("visible=true")
         .first();
+      const side = page.getByRole("button", { name: "Side panel", exact: true });
       const more = page.getByRole("button", { name: "More actions", exact: true });
       // Wait until the page has drawn one or the other.
-      await expect(button.or(more).first()).toBeVisible();
+      await expect(button.or(side).or(more).first()).toBeVisible();
       if (await button.isVisible()) {
         await button.click();
+      } else if (await side.isVisible()) {
+        await side.click();
       } else {
         await openMenu(page, "More actions");
         await page.getByRole("menuitem", { name, exact: true }).click();

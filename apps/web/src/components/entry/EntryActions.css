@@ -5,32 +5,24 @@
   align-items: center;
   gap: 2px;
 }
-.entry-tools-extra {
-  display: contents;
-}
-.entry-tools-rule {
-  width: 1px;
-  height: 1.1rem;
-  margin: 0 var(--space-1);
-  background: var(--rule);
-}
-/* Edit, the main action, sits apart at the end. */
+/* Edit, the main action, sits apart at the end with its name, in the accent's tint (stage 76). */
 .entry-tools .entry-tool-edit {
-  margin-left: var(--space-2);
-  border: 1px solid var(--rule);
+  margin: 0 0 0 var(--space-1);
+  height: 2.25rem;
+  padding: 0 0.9rem 0 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
-/* "⋯" only where the bar is narrow: then it holds what the bar has no room for. */
-.entry-tools-more {
-  display: none;
+.entry-tools .entry-tool-edit:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
 }
-@container entry-bar (max-width: 36rem) {
-  .entry-tools-extra,
-  .entry-tools-rule {
-    display: none;
-  }
-  .entry-tools-more {
-    display: contents;
-  }
+.entry-tool-panel[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .entry-phone-tools {
@@ -38,17 +30,79 @@
   align-items: center;
 }
 
-/* Edit is an icon here, not the outlined word it was: the plain icon button's measure. */
-.entry-tools .edit-link,
+/* On a phone Edit is a round pencil in the accent's tint: the line's main action, with no box. */
 .phone-action .entry-phone-tools .edit-link {
-  margin: 0;
-  padding: 0 0.5rem;
-  font-weight: inherit;
+  margin: 0 0 0 2px;
+  padding: 0;
+  border: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.phone-action .entry-phone-tools .edit-link:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/*
+ * The entry's name in the phone's top line (stage 76): hidden while the big title shows, then the
+ * name with the heading reached under it. A tap opens the Outline.
+ */
+.phone-entry-title {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.35rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    visibility 0.18s;
+}
+.phone-entry-title:focus-visible {
+  outline-offset: -2px;
+}
+.phone-entry-title.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.35rem);
+}
+.phone-entry-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.phone-entry-name,
+.phone-entry-heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-entry-heading {
+  font-family: var(--sans);
+  font-weight: 400;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
-.entry-tools .edit-link:hover,
-.phone-action .entry-phone-tools .edit-link:hover {
-  color: var(--ink);
+.phone-entry-chevron {
+  flex: none;
+  color: var(--ink-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-entry-title {
+    transition: none;
+  }
 }
 
 /* A pinned entry's pin is filled in the accent. */

@@ -31,6 +31,7 @@ import {
 } from "../components/Shell.tsx";
 import {
   PageAction,
+  readPrefs,
   useOpenPanel,
   usePageTitle,
   usePanel,
@@ -41,9 +42,10 @@ import { CustomFields, Fields } from "../components/Fields.tsx";
 import { ProposeFields } from "../components/ProposeFields.tsx";
 import { Markdown } from "../render/Markdown.tsx";
 import { overlayOpen } from "../components/overlay.ts";
-import { IconButton } from "../components/ui/IconButton.tsx";
+import { Icon } from "../components/ui/Icon.tsx";
 import {
   ArrowLeft,
+  ChevronDown,
   FileDown,
   History,
   Lock,
@@ -355,6 +357,32 @@ export function EntryPage() {
     },
     !!e,
   );
+  /**
+   * Shows the side panel at the tab used last, if this entry has it (stage 76): else the open
+   * comments, the outline or the graph. Shown, it hides.
+   */
+  function toggleSidePanel() {
+    if (bar.open !== null) return bar.hide();
+    const ids = [
+      ...(headings.length > 0 ? ["outline"] : []),
+      "relations",
+      "graph",
+      "comments",
+      ...(canWrite ? ["notes"] : []),
+      ...(editable ? ["history", "export"] : []),
+    ];
+    const kept = readPrefs("page").tab;
+    const first = openComments > 0 ? "comments" : headings.length > 0 ? "outline" : "graph";
+    openPanel(kept && ids.includes(kept) ? kept : first);
+  }
+  useShortcut(
+    "entry.panel",
+    () => {
+      if (overlayOpen()) return false;
+      toggleSidePanel();
+    },
+    !!e,
+  );
   useShortcut(
     "entry.pin",
     () => {
@@ -537,38 +565,41 @@ export function EntryPage() {
         },
   );
 
-  const outlineButton = (className?: string) =>
-    headings.length > 0 ? (
-      <IconButton
-        label="Outline"
-        icon={TableOfContents}
+  // On a phone the big title names the entry, so the slim top line takes the name only once the
+  // title has scrolled away, with the heading reached under it; a tap opens the Outline (stage
+  // 76). Before it, a way back to the entry viewed before this one.
+  const hasOutline = headings.length > 0;
+  const phoneTitle = phone ? (
+    <button
+      type="button"
+      className={`phone-entry-title${e && !titleGone ? " is-hidden" : ""}`}
+      {...(hasOutline ? { "aria-haspopup": "dialog" as const } : {})}
+      onClick={() =>
+        !hasOutline ? scrollPageToTop() : bar.open === "outline" ? bar.hide() : openPanel("outline")
+      }
+    >
+      <span className="phone-entry-text">
+        <span className="phone-entry-name">{name}</span>
+        {titleGone && reached && <span className="phone-entry-heading">{reached}</span>}
+      </span>
+      {hasOutline && <Icon icon={ChevronDown} size="sm" className="phone-entry-chevron" />}
+    </button>
+  ) : (
+    name
+  );
+  const phoneBack =
+    phone && last ? (
+      <IconLink
+        label={`Back to ${last.title}`}
+        icon={ArrowLeft}
         size="sm"
-        {...(className ? { className } : {})}
-        aria-pressed={bar.open === "outline"}
-        onClick={() => (bar.open === "outline" ? bar.hide() : openPanel("outline"))}
+        shortcut="entry.back"
+        tipSide="bottom"
+        to={entryUrl(last.path)}
+        className="phone-last"
       />
     ) : undefined;
-
-  // On a phone, once the title has gone, the slim top line says where the reader is. Beside it,
-  // a way back to the entry viewed before this one.
-  const phoneExtra =
-    phone && (last || titleGone) ? (
-      <>
-        {last && (
-          <IconLink
-            label={`Back to ${last.title}`}
-            icon={ArrowLeft}
-            size="sm"
-            shortcut="entry.back"
-            tipSide="bottom"
-            to={entryUrl(last.path)}
-            className="phone-last"
-          />
-        )}
-        {titleGone && outlineButton("phone-outline")}
-      </>
-    ) : undefined;
-  usePageTitle(titleGone && reached ? `${name} › ${reached}` : name, phoneExtra);
+  usePageTitle(phoneTitle, undefined, phoneBack);
 
   // For the banner's Publish (stage 74); hooks stay above the early returns.
   const work = useProjectWork();
@@ -681,6 +712,7 @@ export function EntryPage() {
     graphOpen: bar.open === "graph",
     onRelations: toggle("relations"),
     relationsOpen: bar.open === "relations",
+    panel: { open: bar.open !== null, onToggle: toggleSidePanel, badge: openComments },
     pin: pinnable
       ? { pinned, onToggle: () => void pinOrUnpin(), blocked: offlineReason }
       : undefined,

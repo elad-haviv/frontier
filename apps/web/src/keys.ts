@@ -442,6 +442,8 @@ keys.register(
   },
   { id: "entry.next", keys: ["Alt-ArrowDown"], scope: "entry", label: "Next entry in the folder" },
   { id: "entry.pin", keys: ["p"], scope: "entry", label: "Pin or unpin the entry" },
+  // Stage 76: the entry's panels are tabs of one side panel, shown or hidden by one button.
+  { id: "entry.panel", keys: ["]"], scope: "entry", label: "Show or hide the side panel" },
 
   // The editor. Bold to Help are run by CodeMirror from editorKeymap() below.
   { id: "editor.bold", keys: ["Mod-b"], scope: "editor", label: "Bold" },
