@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "./test.ts";
-import { api, proj } from "./helpers.ts";
+import { entryAction, api, proj } from "./helpers.ts";
 
 // Each project (phone, desktop) makes its own family, so the two runs on one server do not meet.
 const family = (project: string) => {
@@ -107,7 +107,7 @@ test("a family tree: make it, read it, add to it, compare two", async ({ page },
 
   // The entry's In trees tab lists the tree and its ties there.
   await page.goto(`/e/${encodeURIComponent(f.path(f.a)).replace(/%2F/g, "/")}`);
-  await page.getByRole("button", { name: "In trees", exact: true }).first().click();
+  await entryAction(page, "In trees");
   await expect(page.locator(".tr-in-tree")).toContainText(`House ${f.a}`);
   await expect(page.locator(".tr-in-tree .tr-written")).toContainText(f.b);
 });

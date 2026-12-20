@@ -10,6 +10,7 @@ import {
   entry,
   lastMessage,
   newEntry,
+  openSideBar,
   onMain,
   openEditor,
   openMenu,
@@ -244,8 +245,10 @@ test("CUJ 3: two devices, one entry: the late text is kept to compare, and nothi
   // The library was not built on the phone's older text.
   expect(onMain(path)).toContain("Written at home.");
 
-  // The laptop's count rises without a reload, and leads to both texts.
+  // The laptop's count rises without a reload, and leads to both texts. On a phone it is in the
+  // side bar, with a dot on the menu button (stage 76).
   const compare = laptop.getByRole("link", { name: /^Compare/ });
+  await openSideBar(laptop);
   await expect(compare).toBeVisible({ timeout: 15_000 });
   await compare.click();
   await laptop.getByRole("link", { name: path, exact: true }).click();
@@ -254,6 +257,7 @@ test("CUJ 3: two devices, one entry: the late text is kept to compare, and nothi
   await expect(laptop.locator(".diff")).toContainText("Written at home.");
   await laptop.getByRole("button", { name: "Keep this one" }).click();
   await expect(laptop.locator(".changes")).toBeVisible();
+  await openSideBar(laptop);
   await expect(compare).toHaveCount(0, { timeout: 15_000 });
 
   // What the phone typed is in the draft now; it is thrown away so other tests start clean.

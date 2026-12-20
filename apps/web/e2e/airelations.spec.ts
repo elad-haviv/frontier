@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { setUpAi } from "./helpers.ts";
+import { entryAction, setUpAi } from "./helpers.ts";
 
 // Stage 33: the AI reads relations from an entry's text. The stand-in model proposes "parent" for
 // "daughter of X" and "partner" for "married X", quoting the sentence.
@@ -113,6 +113,6 @@ test("relations read from the text: decide in the inbox and the tree, and undo",
 
   // The entry's In trees tab lists what was read in its text.
   await page.goto("/e/Zz%20Kin/Ada%20Rook.md");
-  await page.getByRole("button", { name: "In trees", exact: true }).first().click();
+  await entryAction(page, "In trees");
   await expect(page.getByText(/Proposed from the text · 1/)).toBeVisible();
 });
