@@ -46,7 +46,7 @@ const COMMON = new Set(
   ).split(" "),
 );
 
-const words = (text: string): string[] =>
+export const words = (text: string): string[] =>
   text
     .toLowerCase()
     .split(/[^\p{L}\p{N}'’-]+/u)
@@ -108,7 +108,7 @@ export function isOrdinaryWord(index: VaultIndex, name: string): boolean {
  * Cuts a long body to the parts that bear on the question: its opening, then the sections whose
  * heading or text holds most of the question's words, in the order they come.
  */
-function relevantPart(body: string, terms: readonly string[]): string {
+export function relevantPart(body: string, terms: readonly string[]): string {
   if (body.length <= LIMITS.entryChars) return body;
   const sections = body.split(/\n(?=#{1,6} )/);
   const score = (text: string) => {
@@ -129,6 +129,31 @@ function relevantPart(body: string, terms: readonly string[]): string {
   }
   chosen.sort((a, b) => a.at - b.at);
   return `${chosen.map((c) => c.text.trim()).join("\n\n[…]\n\n")}\n\n[Other parts of this entry are left out.]`;
+}
+
+/** The entries a text names by title or alias, in the order it names them. */
+export function entriesNamed(index: VaultIndex, text: string): string[] {
+  const lower = text.toLowerCase();
+  const named: { path: string; at: number }[] = [];
+  for (const note of index.allNotes()) {
+    if (isInAppendix(note.path)) continue;
+    for (const name of [note.title, ...note.aliases]) {
+      if (name.length <= 3) continue;
+      const pattern = (word: string, flags: string) =>
+        new RegExp(`(^|[^\\p{L}\\p{N}])${escape(word)}($|[^\\p{L}\\p{N}])`, flags);
+      // A title that is a common word ("Water", "Time") names an entry only when written with
+      // its capital, as a name is.
+      const found = isOrdinaryWord(index, name)
+        ? pattern(name, "u").exec(text)
+        : pattern(name.toLowerCase(), "u").exec(lower);
+      if (found) {
+        named.push({ path: note.path, at: found.index });
+        break;
+      }
+    }
+  }
+  named.sort((a, b) => a.at - b.at);
+  return named.map((n) => n.path);
 }
 
 /**
@@ -157,27 +182,8 @@ export function lookUp(
     picked.push({ path, title: note.title, body: splitFrontmatter(note.text).body, why });
   };
 
-  const lower = question.toLowerCase();
-  const named: { path: string; at: number }[] = [];
-  for (const note of index.allNotes()) {
-    if (isInAppendix(note.path)) continue;
-    for (const name of [note.title, ...note.aliases]) {
-      if (name.length <= 3) continue;
-      const pattern = (text: string, flags: string) =>
-        new RegExp(`(^|[^\\p{L}\\p{N}])${escape(text)}($|[^\\p{L}\\p{N}])`, flags);
-      // A title that is a common word ("Water", "Time") names an entry only when written with
-      // its capital, as a name is.
-      const found = isOrdinaryWord(index, name)
-        ? pattern(name, "u").exec(question)
-        : pattern(name.toLowerCase(), "u").exec(lower);
-      if (found) {
-        named.push({ path: note.path, at: found.index });
-        break;
-      }
-    }
-  }
-  named.sort((a, b) => a.at - b.at);
-  for (const n of named.slice(0, LIMITS.named)) add(n.path, "named");
+  const named = entriesNamed(index, question);
+  for (const p of named.slice(0, LIMITS.named)) add(p, "named");
   const byWhy = (why: Given["why"]) => picked.filter((g) => g.why === why).map((g) => g.path);
   const found = (n: number, what = "entries") =>
     `Found ${n} ${n === 1 ? what.replace(/ies$/, "y") : what}`;

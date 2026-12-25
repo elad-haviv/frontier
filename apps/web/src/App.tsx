@@ -72,6 +72,12 @@ const TypeTablePage = lazy(() =>
 // Pages that need the server, and are opened now and then: they load when first opened too, so
 // the first load leaves room for what the app keeps on the device (stage 15b).
 const AskPage = lazy(() => import("./pages/Ask.tsx").then((m) => ({ default: m.AskPage })));
+const CheckTextPage = lazy(() =>
+  import("./pages/CheckText.tsx").then((m) => ({ default: m.CheckTextPage })),
+);
+const LoreCheckPage = lazy(() =>
+  import("./pages/LoreCheck.tsx").then((m) => ({ default: m.LoreCheckPage })),
+);
 const ConversationPage = lazy(() =>
   import("./pages/Conversation.tsx").then((m) => ({ default: m.ConversationPage })),
 );
@@ -228,6 +234,8 @@ function ProjectPages() {
           }
         />
         <Route path="/ask" element={<AskPage />} />
+        <Route path="/ask/check" element={<CheckTextPage />} />
+        <Route path="/ask/check/:id" element={<LoreCheckPage />} />
         <Route path="/ask/:id" element={<ConversationPage />} />
         <Route path="/talk/*" element={<TalkPage />} />
         <Route path="/export" element={<ExportPage />} />

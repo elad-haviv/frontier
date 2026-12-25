@@ -7,6 +7,7 @@ import { ApiError } from "../errors.js";
 import type { Conversation, Turn } from "../ai/conversations.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
+import { answerWithEvents } from "./sse.js";
 import { perProject } from "../projects/context.js";
 
 const IdParam = z.object({ id: z.string().regex(/^[a-z0-9]{12}$/) });
@@ -110,29 +111,8 @@ export function loreRoutes(app: RouteApp, s: Services): void {
       ? await load(personOf(request).id, conversation)
       : await s.conversations.create(question);
 
-    reply.hijack();
-    const res = reply.raw;
-    res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      // No proxy may hold the events back to compress or gather them (nginx reads the last one).
-      "cache-control": "no-cache, no-transform",
-      "x-accel-buffering": "no",
-      "x-content-type-options": "nosniff",
-    });
-    let open = true;
-    const write = (text: string) => {
-      if (open) res.write(text);
-    };
-    const send = (event: string, data: unknown) =>
-      write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    // Some proxies hold back the first few kilobytes; a comment that long gets the events moving.
-    write(`: ${" ".repeat(2048)}\n\n`);
-    // A comment now and then keeps the proxies in front from closing a quiet connection.
-    const beat = setInterval(() => write(": keep-alive\n\n"), 15_000);
-    res.on("close", () => {
-      open = false;
-      clearInterval(beat);
-    });
+    // The work goes on when the browser leaves.
+    const { send, end } = answerWithEvents(reply, () => undefined);
 
     const run = randomBytes(16).toString("hex");
     const stop = new AbortController();
@@ -161,8 +141,7 @@ export function loreRoutes(app: RouteApp, s: Services): void {
       }
     } finally {
       runs.delete(run);
-      clearInterval(beat);
-      if (open) res.end();
+      end();
     }
   });
 

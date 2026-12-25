@@ -2,6 +2,7 @@ import { ActionButton } from "../components/ui/ActionButton.tsx";
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "../nav.tsx";
 import { api, askUrl, type EntryProposal } from "../api.ts";
+import { AskTabs } from "../components/loreCheck/AskTabs.tsx";
 import { DictateButton, ListeningBar } from "../components/DictateButton.tsx";
 import { EntryDraft } from "../components/EntryDraft.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
@@ -87,6 +88,7 @@ export function AskPage() {
     <article className="entry wide ask">
       <header className="entry-head">
         <h1>Ask the lore</h1>
+        <AskTabs />
         <p className="muted lede">
           Answers come from the published entries of your library, each paragraph with the entries
           and passages it rests on. A paragraph that no passage supports is marked as a guess. Or

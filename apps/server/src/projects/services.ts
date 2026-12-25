@@ -53,6 +53,8 @@ import { KeepGoing } from "../keepGoing/service.js";
 import { Sparks } from "../keepGoing/spark.js";
 import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
+import { LoreChecks } from "../ai/checks.js";
+import { LoreChecker } from "../ai/loreCheck.js";
 import { ConsultStore } from "../consults/store.js";
 import { Discoverer } from "../ai/discover.js";
 import { CharacterTalk } from "../ai/characters.js";
@@ -129,6 +131,9 @@ export interface Services {
   voice: CharacterVoice;
   discoverer: Discoverer;
   conversations: Conversations;
+  /** Stage 77: texts checked against the lore, and each person's checks. */
+  loreChecker: LoreChecker;
+  loreChecks: LoreChecks;
   /** Each person's conversations with characters (stage 27, see `ai/talks.ts`). */
   talks: Talks;
   /** Pictures made for entries, kept as each person's tries until one is inserted. */
@@ -379,6 +384,7 @@ export async function buildServices(
   await comments.load();
   const notes = new PrivateNoteStore(stateDir, files);
   const consults = new ConsultStore(stateDir, files);
+  const loreChecks = new LoreChecks(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
   const characters = new CharacterTalk({
     index,
@@ -519,6 +525,14 @@ export async function buildServices(
     search,
     provider: ai,
     settings,
+    mayRead: (path) => quarantine.aiMayRead(path) === null,
+  });
+  const loreChecker = new LoreChecker({
+    index,
+    search,
+    provider: ai,
+    settings,
+    chronicles,
     mayRead: (path) => quarantine.aiMayRead(path) === null,
   });
   const drafter = new EntryDrafter({
@@ -678,6 +692,8 @@ export async function buildServices(
     voice,
     discoverer,
     conversations,
+    loreChecker,
+    loreChecks,
     talks,
     pictures,
     comments,
@@ -762,6 +778,7 @@ export async function buildServices(
       await comments.renamed(from, to);
       await notes.renamed(from, to);
       await consults.renamed(from, to);
+      await loreChecks.renamed(from, to);
       await pins.renamed(from, to);
     },
   });

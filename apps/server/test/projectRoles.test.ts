@@ -92,6 +92,12 @@ describe("the role table", () => {
         "POST /comments/:id/replies",
         "POST /comments/:id/resolve",
         "DELETE /lore/:id",
+        // Stage 77: a reader checks a text with their own key and keeps the check for themselves;
+        // changing an entry from one is a writer's (in the route, tried in loreCheck.test).
+        "DELETE /lore/checks/:id",
+        "PATCH /lore/checks/:id/findings/:finding",
+        "POST /lore/checks",
+        "POST /lore/checks/:id/run",
         "DELETE /pins",
         // Stage 27 (talking with a character): a reader talks to a character with their own key,
         // and deletes their own talks. Nothing a reader says goes into an entry (`/characters/line`

@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "../nav.tsx";
 import {
   api,
   ApiFailure,
+  checkEntryUrl,
   chronicleUrl,
   editUrl,
   entryUrl,
@@ -712,6 +713,7 @@ export function EntryPage() {
     graphOpen: bar.open === "graph",
     onRelations: toggle("relations"),
     relationsOpen: bar.open === "relations",
+    onCheck: () => navigate(checkEntryUrl(ent.path)),
     panel: { open: bar.open !== null, onToggle: toggleSidePanel, badge: openComments },
     pin: pinnable
       ? { pinned, onToggle: () => void pinOrUnpin(), blocked: offlineReason }
