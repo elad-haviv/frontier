@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import type { MarginEntry, Work } from "@frontier/schema";
-import { flagsIn, partsOfFolder } from "../src/studio/bringIn.js";
+import { flagsIn, looksLoose, partsOfFolder } from "../src/studio/bringIn.js";
 import { namesIn, openingOf, wordsIn } from "../src/studio/names.js";
 import { addMember, addPerson, makeTestApp, type TestApp } from "./helpers/app.js";
 
@@ -128,11 +128,22 @@ describe("bringing writing in", () => {
         .map(([path, text]) => ({ path, text })),
       "99 Appendices/07 Book Project",
     );
-    expect(parts.map((p) => [p.title, p.notes])).toEqual([
-      ["I. The Contraction", false],
-      ["II. The Sealing", false],
-      ["working canon notes", true],
+    expect(parts.map((p) => [p.title, p.role])).toEqual([
+      ["I. The Contraction", "chapter"],
+      ["II. The Sealing", "chapter"],
+      ["working canon notes", "notes"],
     ]);
+    // Numbered chapters in a folder are one work; loose pieces are a work each.
+    expect(looksLoose(parts, "99 Appendices/07 Book Project")).toBe(false);
+    const loose = partsOfFolder(
+      ["Niran-among-Men.md", "Moth-Script.md", "Story Outline.md"].map((n) => ({
+        path: `99 Appendices/02 My Works/${n}`,
+        text: "Words.",
+      })),
+      "99 Appendices/02 My Works",
+    );
+    expect(loose.map((p) => p.role)).toEqual(["chapter", "chapter", "other"]);
+    expect(looksLoose(loose, "99 Appendices/02 My Works")).toBe(true);
     expect(parts[1]!.text).toBe(`${CHAPTER}\n`);
     expect(flagsIn(parts[2]!.text)).toEqual([
       "H4: Elom/Tas'va files say Tas'va tricked Rogim",
@@ -226,22 +237,29 @@ describe("Studio", () => {
       {
         folder: "99 Appendices/07 Book Project",
         title: "Book Project",
-        parts: 3,
+        // The chapters are the work; the notes file is listed, and not counted as one.
+        parts: 2,
         words: expect.any(Number),
+        files: [
+          expect.objectContaining({ title: "I. The Contraction", role: "chapter" }),
+          expect.objectContaining({ title: "II. The Sealing", role: "chapter" }),
+          expect.objectContaining({ title: "working canon notes", role: "notes" }),
+        ],
+        flags: 2,
+        each: false,
+        kind: "story",
       },
     ]);
     const res = await t.post("/api/studio/bring-in", {
       folder: "99 Appendices/07 Book Project",
       standing: "in-world",
+      title: "The History",
     });
     expect(res.statusCode, res.body).toBe(200);
     const work = res.json().works[0] as Work;
-    expect(work).toMatchObject({ title: "Book Project", standing: "in-world" });
-    expect(work.parts.map((p) => p.title)).toEqual([
-      "I. The Contraction",
-      "II. The Sealing",
-      "working canon notes",
-    ]);
+    expect(work).toMatchObject({ title: "The History", standing: "in-world" });
+    // The notes file is not a chapter; its flags are in the ledger all the same.
+    expect(work.parts.map((p) => p.title)).toEqual(["I. The Contraction", "II. The Sealing"]);
     expect(work.parts[1]!.pins.map((p) => p.path)).toEqual([TASVA, ELOM]);
     expect(work.ledger.map((r) => [r.kind, r.from, r.comment])).toEqual([
       ["note", "notes", "H4: Elom/Tas'va files say Tas'va tricked Rogim"],
@@ -251,7 +269,42 @@ describe("Studio", () => {
     expect(
       t.services.index.note("99 Appendices/07 Book Project/_working canon notes.md"),
     ).toBeDefined();
-    expect((await t.get("/api/studio/works")).json().offers).toEqual([]);
+    const shelf = (await t.get("/api/studio/works")).json();
+    expect(shelf.offers).toEqual([]);
+    // What a card shows: where to go on, how far along, the first words, what changed.
+    expect(shelf.works[0]).toMatchObject({
+      parts: 2,
+      open: 2,
+      statuses: { sketch: 0, draft: 2, final: 0 },
+      excerpt: "Before the three there was one.",
+      changed: 0,
+    });
+    // Nothing was edited yet, so going on starts at the beginning.
+    expect(shelf.works[0].last.part).toBe(work.parts[0]!.id);
+    await t.repo.pushFromOutside({ [TASVA]: `${NOTES[TASVA]}\nJudgment is patient.\n` });
+    await t.services.sync();
+    expect((await t.get("/api/studio/works")).json().works[0].changed).toBe(1);
+
+    // Chosen files only, the notes file as a part if ticked, and no rows when the flags are off.
+    const picked = await t.post("/api/studio/bring-in", {
+      folder: "99 Appendices/07 Book Project",
+      include: [
+        "99 Appendices/07 Book Project/Chapters/02 The Sealing.md",
+        "99 Appendices/07 Book Project/_working canon notes.md",
+      ],
+      flags: false,
+    });
+    const second = picked.json().works[0] as Work;
+    expect(second.parts.map((p) => p.title)).toEqual(["II. The Sealing", "working canon notes"]);
+    expect(second.ledger).toEqual([]);
+    expect(
+      (
+        await t.post("/api/studio/bring-in", {
+          folder: "99 Appendices/07 Book Project",
+          include: [],
+        })
+      ).statusCode,
+    ).toBe(400);
     expect((await t.post("/api/studio/bring-in", { folder: "04 Inhabitants" })).statusCode).toBe(
       400,
     );

@@ -17,6 +17,8 @@ import {
   VaultPath,
   type Work,
   WORK_KINDS,
+  WORK_PARTS_MAX,
+  WORK_TITLE_MAX,
   WORK_STANDINGS,
   WorkChange,
   WorkId,
@@ -32,7 +34,7 @@ import { LoginLimiter } from "../auth/limit.js";
 import { ApiError } from "../errors.js";
 import { perProject } from "../projects/context.js";
 import type { RouteApp } from "../projects/facade.js";
-import { flagsIn, partsOfFolder } from "../studio/bringIn.js";
+import { flagsIn, looksLoose, partsOfFolder } from "../studio/bringIn.js";
 import { namesIn, openingOf, wordsIn } from "../studio/names.js";
 import { newId } from "../studio/store.js";
 import { answerWithEvents } from "./sse.js";
@@ -48,6 +50,12 @@ const BringIn = z.object({
   each: z.boolean().default(false),
   kind: z.enum(WORK_KINDS).optional(),
   standing: z.enum(WORK_STANDINGS).default("outside"),
+  /** The files to bring (stage 83). Left out, the ones that look like the work itself. */
+  include: z.array(VaultPath).max(WORK_PARTS_MAX).optional(),
+  /** The work's title, when it is one work. */
+  title: z.string().trim().min(1).max(WORK_TITLE_MAX).optional(),
+  /** Whether the flags in the folder's notes files become ledger rows. */
+  flags: z.boolean().default(true),
 });
 
 /** Changes to works per minute by one person; typing saves often. */
@@ -122,36 +130,87 @@ export function studioRoutes(app: RouteApp, s: Services): void {
     return out;
   };
 
+  /** The writing in a folder of the appendices, as parts in reading order. */
+  const folderParts = (folder: string) =>
+    partsOfFolder(
+      s.index
+        .allNotes()
+        .filter((n) => n.path.startsWith(`${folder}/`))
+        .map((n) => ({ path: n.path, text: splitFrontmatter(n.text).body })),
+      folder,
+    );
+  const titleOf = (folder: string) =>
+    folder
+      .split("/")
+      .pop()!
+      .replace(/^\d+\s+/, "");
+
   /** Library folders outside the lore that hold writing, and are not a work yet. */
   const offers = async (): Promise<WorkOffer[]> => {
     const taken = new Set((await s.works.all()).map((w) => w.from).filter(Boolean));
-    const folders = new Map<string, { parts: number; words: number }>();
+    const folders = new Set<string>();
     for (const n of s.index.allNotes()) {
       if (!isInAppendix(n.path)) continue;
       const [root, folder] = n.path.split("/");
       if (!folder || n.path.split("/").length < 3) continue;
-      const key = `${root}/${folder}`;
-      const had = folders.get(key) ?? { parts: 0, words: 0 };
-      folders.set(key, {
-        parts: had.parts + 1,
-        words: had.words + wordsIn(splitFrontmatter(n.text).body),
-      });
+      folders.add(`${root}/${folder}`);
     }
-    return [...folders.entries()]
-      .filter(([folder]) => !taken.has(folder) && /work|book|stor|script|novel|draft/i.test(folder))
-      .map(([folder, f]) => ({
-        folder,
-        title: folder
-          .split("/")
-          .pop()!
-          .replace(/^\d+\s+/, ""),
-        ...f,
-      }));
+    return (
+      [...folders]
+        .filter((folder) => !taken.has(folder) && /work|book|stor|script|novel|draft/i.test(folder))
+        .map((folder) => {
+          const parts = folderParts(folder);
+          const files = parts.map((p) => ({
+            path: p.path,
+            title: p.title,
+            words: wordsIn(p.text),
+            role: p.role,
+          }));
+          const pieces = files.filter((f) => f.role === "chapter");
+          return {
+            folder,
+            title: titleOf(folder),
+            parts: pieces.length,
+            words: pieces.reduce((sum, f) => sum + f.words, 0),
+            files,
+            flags: new Set(parts.filter((p) => p.notes).flatMap((p) => flagsIn(p.text))).size,
+            each: looksLoose(parts, folder),
+            kind: pieces.length > 3 ? ("book" as const) : ("story" as const),
+          };
+        })
+        // A file of a folder that became a work of its own is not offered again.
+        .map((o) => ({ ...o, files: o.files.filter((f) => !taken.has(f.path)) }))
+        .filter((o) => o.files.some((f) => f.role === "chapter"))
+    );
+  };
+
+  /** The shelf: each work, and how many of its parts name an entry published again since. */
+  const shelf = async () => {
+    const works = await s.works.all();
+    const seen = new Map<string, string | null>();
+    const now = async (path: string) => {
+      if (!seen.has(path)) seen.set(path, (await lastCommit(path))?.commit ?? null);
+      return seen.get(path)!;
+    };
+    const list = await s.works.list();
+    for (const row of list) {
+      const work = works.find((w) => w.id === row.id);
+      for (const part of work?.parts ?? []) {
+        for (const pin of part.pins) {
+          const commit = pin.commit === "" ? null : await now(pin.path);
+          if (commit !== null && commit !== pin.commit) {
+            row.changed += 1;
+            break;
+          }
+        }
+      }
+    }
+    return list;
   };
 
   app.get("/api/studio/works", async (request) => {
     me(request);
-    return { works: await s.works.list(), offers: await offers() };
+    return { works: await shelf(), offers: await offers() };
   });
 
   app.post("/api/studio/works", async (request) => {
@@ -170,43 +229,43 @@ export function studioRoutes(app: RouteApp, s: Services): void {
     if (!isInAppendix(input.folder)) {
       throw new ApiError("invalid", "Only writing kept in the appendices can be brought in.");
     }
-    const files = s.index
-      .allNotes()
-      .filter((n) => n.path.startsWith(`${input.folder}/`))
-      .map((n) => ({ path: n.path, text: splitFrontmatter(n.text).body }));
-    if (files.length === 0) throw new ApiError("not_found", "There is no writing in that folder.");
+    const all = folderParts(input.folder);
+    if (all.length === 0) throw new ApiError("not_found", "There is no writing in that folder.");
+    const chosen = input.include
+      ? all.filter((p) => input.include!.includes(p.path))
+      : all.filter((p) => p.role === "chapter");
+    if (chosen.length === 0) throw new ApiError("invalid", "Choose at least one file to bring in.");
+    // The notes' flags go to the ledger whether or not the notes file itself is brought.
+    const flags = input.flags
+      ? [...new Set(all.filter((p) => p.notes).flatMap((p) => flagsIn(p.text)))]
+      : [];
     const works: Work[] = [];
-    const groups = input.each ? files.map((f) => [f]) : [files];
-    for (const group of groups) {
-      const parts = partsOfFolder(group, input.folder);
+    const groups = input.each ? chosen.map((p) => [p]) : [chosen];
+    for (const parts of groups) {
       const title = input.each
-        ? stem(group[0]!.path).replace(/[-_]+/g, " ")
-        : input.folder
-            .split("/")
-            .pop()!
-            .replace(/^\d+\s+/, "");
+        ? stem(parts[0]!.path).replace(/^_+/, "").replace(/[-_]+/g, " ")
+        : (input.title ?? titleOf(input.folder));
       let work = await s.works.create({
         title,
         kind: input.kind ?? (parts.length > 3 ? "book" : "story"),
         standing: input.standing,
-        from: input.each ? group[0]!.path : input.folder,
+        from: input.each ? parts[0]!.path : input.folder,
         parts: parts.map((p) => ({ title: p.title, text: p.text, status: "draft" })),
       });
       // Each part is pinned to the entries it names as they are today.
       for (const [i, part] of work.parts.entries()) {
         work = await s.works.setPins(work.id, part.id, await pinsFor(parts[i]!.text, []));
-        const flags = parts[i]!.notes ? flagsIn(parts[i]!.text) : [];
-        if (flags.length > 0) {
-          work = await s.works.addRows(
-            work.id,
-            flags.map((f) => ({
-              part: part.id,
-              kind: "note" as const,
-              comment: f,
-              from: "notes" as const,
-            })),
-          );
-        }
+      }
+      if (flags.length > 0 && !input.each) {
+        work = await s.works.addRows(
+          work.id,
+          flags.map((f) => ({
+            part: null,
+            kind: "note" as const,
+            comment: f,
+            from: "notes" as const,
+          })),
+        );
       }
       works.push(work);
     }

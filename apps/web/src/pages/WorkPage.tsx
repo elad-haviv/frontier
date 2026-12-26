@@ -2,7 +2,9 @@ import type { EditorView } from "@codemirror/view";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   List,
   PanelRight,
   Plus,
@@ -36,8 +38,9 @@ import { Icon } from "../components/ui/Icon.tsx";
 import { IconButton } from "../components/ui/IconButton.tsx";
 import { Loading } from "../components/ui/Loading.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
-import { Link, Navigate, useNavigate } from "../nav.tsx";
-import { StandingChip } from "./Studio.tsx";
+import { Menu, MenuItem } from "../components/ui/Menu.tsx";
+import { Link, Navigate, useLocation, useNavigate } from "../nav.tsx";
+import { ProgressBar, StandingChip, unitOf } from "./Studio.tsx";
 import "./Studio.css";
 
 const STATUS_NAMES: Record<PartStatus, string> = {
@@ -57,6 +60,15 @@ const plain = (quote: string) =>
 const nameOf = (p: WorkPart, i: number) => p.title || `Part ${i + 1}`;
 
 type Tab = "lore" | "ledger";
+/** Where the last tab of the margin is kept, on this device. */
+const TAB_KEY = "frontier.studio.tab";
+/** What each ruling does, in a line. */
+const ANSWER_MEANS: Record<LedgerAnswer, string> = {
+  change: "You will fix the text. The row stays until you do.",
+  propose: "Leaves a note on the entry, for you to decide there.",
+  keep: "True in this work, not in the lore.",
+  author: "The author of this work says so. Later checks stay quiet.",
+};
 type Saving = "saved" | "saving" | "failed";
 
 /**
@@ -72,7 +84,18 @@ export function WorkPage() {
   const [lore, setLore] = useState<MarginEntry[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("lore");
+  const asked = new URLSearchParams(useLocation().search).get("tab");
+  const [tab, setTabNow] = useState<Tab>(() =>
+    asked === "ledger" || asked === "lore"
+      ? asked
+      : localStorage.getItem(TAB_KEY) === "ledger"
+        ? "ledger"
+        : "lore",
+  );
+  const setTab = (next: Tab) => {
+    setTabNow(next);
+    localStorage.setItem(TAB_KEY, next);
+  };
   const [margin, setMargin] = useState(false);
   const [outline, setOutline] = useState(false);
   const [saving, setSaving] = useState<Saving>("saved");
@@ -251,7 +274,7 @@ export function WorkPage() {
           <Link to={studioUrl()} className="st-room">
             Studio
           </Link>
-          <span className="st-path"> › {work.title} › </span>
+          <span className="st-path"> / {work.title} / </span>
           <b>{nameOf(current, at)}</b>
         </p>
         <span className={`st-saving st-${saving}`} aria-live="polite">
@@ -260,15 +283,29 @@ export function WorkPage() {
         <span className="st-only-large">
           <StandingChip standing={work.standing} />
         </span>
+        <IconButton
+          label="Previous part"
+          icon={ChevronUp}
+          size="sm"
+          disabled={at === 0}
+          onClick={() => navigate(studioUrl(work.id, work.parts[at - 1]!.id))}
+        />
+        <IconButton
+          label="Next part"
+          icon={ChevronDown}
+          size="sm"
+          disabled={at === work.parts.length - 1}
+          onClick={() => navigate(studioUrl(work.id, work.parts[at + 1]!.id))}
+        />
         <ActionButton
           type="button"
           className="st-spark"
-          aria-label="Read for continuity"
+          aria-label="Check against the lore"
           disabled={reading !== null}
           onClick={() => void read()}
         >
           <Icon icon={Sparkles} size="sm" />
-          <span className="st-only-large">Read for continuity</span>
+          <span className="st-only-large">Check against the lore</span>
         </ActionButton>
         <IconButton
           label="Margin"
@@ -286,6 +323,17 @@ export function WorkPage() {
             </Link>
             <span>{work.title}</span>
           </p>
+          <p className="st-outline-facts">
+            {work.parts.length} {unitOf(work.kind, work.parts.length)} ·{" "}
+            {work.parts.reduce((sum, p) => sum + p.words, 0).toLocaleString("en")} words
+          </p>
+          <ProgressBar
+            statuses={{
+              sketch: work.parts.filter((p) => p.status === "sketch").length,
+              draft: work.parts.filter((p) => p.status === "draft").length,
+              final: work.parts.filter((p) => p.status === "final").length,
+            }}
+          />
           <ol>
             {work.parts.map((p, i) => (
               <li key={p.id}>
@@ -297,10 +345,12 @@ export function WorkPage() {
                 >
                   <i className={`st-dot st-dot-${p.status}`} title={STATUS_NAMES[p.status]} />
                   <span>{nameOf(p, i)}</span>
-                  {work.ledger.some((r) => r.part === p.id && r.answer === null) && (
-                    <small>
+                  {work.ledger.some((r) => r.part === p.id && r.answer === null) ? (
+                    <small className="st-open-count">
                       {work.ledger.filter((r) => r.part === p.id && r.answer === null).length}
                     </small>
+                  ) : (
+                    <small>{p.words > 0 ? p.words.toLocaleString("en") : "empty"}</small>
                   )}
                 </Link>
               </li>
@@ -308,40 +358,33 @@ export function WorkPage() {
           </ol>
           <div className="st-outline-tools">
             <button type="button" className="quiet" onClick={() => void addPart()}>
-              <Icon icon={Plus} size="sm" /> Add a part
+              <Icon icon={Plus} size="sm" /> Add a {unitOf(work.kind, 1)}
             </button>
-            <IconButton
-              label="Move this part up"
-              icon={ArrowUp}
-              size="sm"
-              disabled={at === 0}
-              onClick={() => move(-1)}
-            />
-            <IconButton
-              label="Move this part down"
-              icon={ArrowDown}
-              size="sm"
-              disabled={at === work.parts.length - 1}
-              onClick={() => move(1)}
-            />
-            <IconButton
-              label="Delete this part"
-              icon={Trash2}
-              size="sm"
-              disabled={work.parts.length === 1}
-              disabledReason="A work keeps at least one part."
-              onClick={() => void removePart()}
-            />
+            <Menu label="More for this part" side="top">
+              <MenuItem icon={ArrowUp} disabled={at === 0} onSelect={() => move(-1)}>
+                Move up
+              </MenuItem>
+              <MenuItem
+                icon={ArrowDown}
+                disabled={at === work.parts.length - 1}
+                onSelect={() => move(1)}
+              >
+                Move down
+              </MenuItem>
+              <MenuItem
+                icon={Trash2}
+                danger
+                disabled={work.parts.length === 1}
+                disabledReason="A work keeps at least one part."
+                onSelect={() => void removePart()}
+              >
+                Delete…
+              </MenuItem>
+            </Menu>
           </div>
-          <p className="muted st-legend">
-            ● final · ◐ draft · ○ sketch
-            {work.from && (
-              <>
-                <br />
-                Brought in from {work.from.split("/")[0]}
-              </>
-            )}
-          </p>
+          {work.from && (
+            <p className="muted st-legend">Brought in from {work.from.split("/")[0]}</p>
+          )}
         </nav>
 
         <section className="st-page" aria-label="The page">
@@ -349,6 +392,7 @@ export function WorkPage() {
             <PartHead
               key={current.id}
               part={current}
+              where={`${unitOf(work.kind, 1).replace(/^./, (c) => c.toUpperCase())} ${at + 1} of ${work.parts.length}`}
               onChange={(change) =>
                 void act(
                   () => api.changeWorkPart(work.id, partId, change),
@@ -437,14 +481,20 @@ export function WorkPage() {
 /** The part's title and state, above its text. */
 function PartHead({
   part,
+  where,
   onChange,
 }: {
   part: WorkPart;
+  /** "Chapter 4 of 33". */
+  where: string;
   onChange: (change: { title?: string; status?: PartStatus }) => void;
 }) {
   const [title, setTitle] = useState(part.title);
   return (
     <div className="st-part-head">
+      <p className="st-eyebrow">
+        {where} · {part.words.toLocaleString("en")} {part.words === 1 ? "word" : "words"}
+      </p>
       <input
         className="st-part-title"
         value={title}
@@ -455,22 +505,19 @@ function PartHead({
         onBlur={() => title.trim() !== part.title && onChange({ title })}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
-      <p className="muted st-part-facts">
-        <select
-          value={part.status}
-          aria-label="State of this part"
-          onChange={(e) => onChange({ status: e.target.value as PartStatus })}
-        >
-          {PART_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_NAMES[s]}
-            </option>
-          ))}
-        </select>
-        <span>
-          {part.words.toLocaleString("en")} {part.words === 1 ? "word" : "words"}
-        </span>
-      </p>
+      <div className="st-pill" role="group" aria-label="State of this part">
+        {PART_STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={part.status === s}
+            onClick={() => part.status !== s && onChange({ status: s })}
+          >
+            <i className={`st-dot st-dot-${s}`} />
+            {STATUS_NAMES[s]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -495,13 +542,13 @@ function LoreTab({
     <>
       <p className="muted st-note">Named in this part. Read only.</p>
       {lore.map((l) => (
-        <div key={l.path} className="st-card st-lore-card">
+        <div key={l.path} className="st-slip st-lore-card">
           <h3>
             <Link to={entryUrl(l.path)}>{l.title}</Link>
             <span className="st-chip st-canon">Canon</span>
             {l.changed && <span className="st-chip st-changed">Changed since you wrote this</span>}
           </h3>
-          <p className="muted st-card-facts">
+          <p className="muted st-slip-facts">
             {l.type ? `${l.type[0]!.toUpperCase()}${l.type.slice(1)} · ` : ""}
             {l.changed && l.changedAt
               ? `you wrote against ${day(l.at)} · published again ${day(l.changedAt)}`
@@ -644,13 +691,13 @@ function LedgerTab({
       </div>
 
       {reading ? (
-        <div className="st-card" role="status">
+        <div className="st-slip" role="status">
           <p>
             Reading this part against the lore…{" "}
             {reading.passages > 0 && `${reading.done} of ${reading.passages} passages`}
           </p>
           <progress max={Math.max(1, reading.passages)} value={reading.done} />
-          <p className="muted st-card-facts">Keep Frontier open while it reads.</p>
+          <p className="muted st-slip-facts">Keep Frontier open while it reads.</p>
           <button type="button" onClick={onStop}>
             Stop
           </button>
@@ -658,14 +705,14 @@ function LedgerTab({
       ) : (
         rows.length === 0 && (
           <p className="muted st-empty">
-            Nothing in the ledger for this part. A continuity read lists what clashes with the lore
-            and what is new here. It decides nothing.
+            Nothing in the ledger for this part. “Check against the lore” lists what clashes with
+            the lore and what is new here. It decides nothing.
           </p>
         )
       )}
 
       {rows.map((r) => (
-        <div key={r.id} className={`st-card st-ledger-row${r.answer ? " st-answered" : ""}`}>
+        <div key={r.id} className={`st-slip st-ledger-row${r.answer ? " st-answered" : ""}`}>
           <p className={`st-kind st-kind-${r.kind}`}>
             {r.answer ? `Answered: ${LEDGER_ANSWER_NAMES[r.answer]}` : LEDGER_KIND_NAMES[r.kind]}
             {r.from === "notes" && " · from your notes"}
@@ -687,7 +734,7 @@ function LedgerTab({
             </blockquote>
           )}
           {r.comment && <p className="st-comment">{r.comment}</p>}
-          <p className="st-row">
+          <div className="st-answers">
             {answers.map((a) => (
               <button
                 key={a}
@@ -695,9 +742,17 @@ function LedgerTab({
                 aria-pressed={r.answer === a}
                 onClick={() => void answer(r, a)}
               >
-                {LEDGER_ANSWER_NAMES[a]}
+                <b>{LEDGER_ANSWER_NAMES[a]}</b>
+                <span>{ANSWER_MEANS[a]}</span>
               </button>
             ))}
+          </div>
+          <p className="st-row st-row-end">
+            {r.answer && (
+              <button type="button" className="quiet" onClick={() => void answer(r, r.answer!)}>
+                Undo
+              </button>
+            )}
             <IconButton
               label="Drop this row"
               icon={Trash2}
@@ -708,14 +763,14 @@ function LedgerTab({
             />
           </p>
           {noted === r.id && r.source && (
-            <p className="muted st-card-facts">
+            <p className="muted st-slip-facts">
               Left as your private note on{" "}
               <Link to={entryUrl(r.source.path)}>{r.source.title}</Link>. The entry itself is not
               changed.
             </p>
           )}
           {r.answer === "author" && (
-            <p className="muted st-card-facts">
+            <p className="muted st-slip-facts">
               Kept as this author's account. The next read stays quiet about it.
             </p>
           )}
@@ -737,7 +792,7 @@ function LedgerTab({
       {!reading && (
         <p className="st-read-again">
           <ActionButton type="button" className="quiet" onClick={onRead}>
-            <Icon icon={Sparkles} size="sm" /> Read this part for continuity
+            <Icon icon={Sparkles} size="sm" /> Check this part against the lore
           </ActionButton>
         </p>
       )}

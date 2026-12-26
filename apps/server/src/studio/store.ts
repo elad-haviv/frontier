@@ -4,6 +4,7 @@
  * backed up with the rest of the state. They are not lore: not in the library, its history, the
  * index, search, the Graph, Ask the lore or any export, and a reader never sees them.
  */
+import { openingOf } from "./names.js";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -96,18 +97,36 @@ export class WorkStore {
       .sort((a, b) => b.editedAt.localeCompare(a.editedAt));
   }
 
+  /** The works as the shelf shows them. `changed` is the route's to fill: it needs the library. */
   async list(): Promise<WorkSummary[]> {
-    return (await this.all()).map((w) => ({
-      id: w.id,
-      title: w.title,
-      kind: w.kind,
-      standing: w.standing,
-      parts: w.parts.length,
-      words: w.parts.reduce((sum, p) => sum + p.words, 0),
-      open: w.ledger.filter((r) => r.answer === null).length,
-      from: w.from,
-      editedAt: w.editedAt,
-    }));
+    const out: WorkSummary[] = [];
+    for (const w of await this.all()) {
+      const last = w.parts.reduce<WorkPart | null>(
+        (a, p) => (a === null || p.editedAt > a.editedAt ? p : a),
+        null,
+      );
+      const opening = w.parts.find((p) => p.words > 0);
+      const file = opening ? this.partFile(w.id, opening.id) : null;
+      const text = file && existsSync(file) ? await readFile(file, "utf8") : "";
+      const count = (status: WorkPart["status"]) =>
+        w.parts.filter((p) => p.status === status).length;
+      out.push({
+        id: w.id,
+        title: w.title,
+        kind: w.kind,
+        standing: w.standing,
+        parts: w.parts.length,
+        words: w.parts.reduce((sum, p) => sum + p.words, 0),
+        open: w.ledger.filter((r) => r.answer === null).length,
+        from: w.from,
+        editedAt: w.editedAt,
+        last: last ? { part: last.id, title: last.title } : null,
+        statuses: { sketch: count("sketch"), draft: count("draft"), final: count("final") },
+        excerpt: openingOf(text, 180),
+        changed: 0,
+      });
+    }
+    return out;
   }
 
   private part(work: Work, part: string): WorkPart {

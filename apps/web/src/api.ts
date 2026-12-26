@@ -25,6 +25,7 @@ import type {
   PartChange,
   Work,
   WorkChange,
+  WorkKind,
   WorkOffer,
   WorkPart,
   WorkStanding,
@@ -1357,8 +1358,16 @@ function projectCalls(slugOf: () => string) {
     works: () => call<{ works: WorkSummary[]; offers: WorkOffer[] }>("/studio/works"),
     newWork: (body: NewWork) => post<{ work: Work }>("/studio/works", body),
     /** Copies a folder of writing out of the appendices: one work, or a work for each file. */
-    bringInWork: (body: { folder: string; each: boolean; standing: WorkStanding }) =>
-      post<{ works: Work[] }>("/studio/bring-in", body),
+    bringInWork: (body: {
+      folder: string;
+      each: boolean;
+      standing: WorkStanding;
+      /** The files chosen in the review, the title of one work, and whether notes' flags go to the ledger. */
+      include?: string[];
+      title?: string;
+      kind?: WorkKind;
+      flags?: boolean;
+    }) => post<{ works: Work[] }>("/studio/bring-in", body),
     work: (id: string) => call<{ work: Work }>(`/studio/works/${id}`),
     changeWork: (id: string, change: WorkChange) =>
       send<{ work: Work }>("PATCH", `/studio/works/${id}`, change),
