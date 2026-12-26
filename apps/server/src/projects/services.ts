@@ -53,6 +53,7 @@ import { KeepGoing } from "../keepGoing/service.js";
 import { Sparks } from "../keepGoing/spark.js";
 import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
+import { WorkStore } from "../studio/store.js";
 import { LoreChecks } from "../ai/checks.js";
 import { LoreChecker } from "../ai/loreCheck.js";
 import { ConsultStore } from "../consults/store.js";
@@ -137,6 +138,8 @@ export interface Services {
   /** Stage 77: texts checked against the lore, and each person's checks. */
   loreChecker: LoreChecker;
   loreChecks: LoreChecks;
+  /** Stage 81: Studio's works, kept beside the library. */
+  works: WorkStore;
   /** Each person's conversations with characters (stage 27, see `ai/talks.ts`). */
   talks: Talks;
   /** Pictures made for entries, kept as each person's tries until one is inserted. */
@@ -389,6 +392,7 @@ export async function buildServices(
   const notes = new PrivateNoteStore(stateDir, files);
   const consults = new ConsultStore(stateDir, files);
   const loreChecks = new LoreChecks(stateDir, files);
+  const works = new WorkStore(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
   const characters = new CharacterTalk({
     index,
@@ -699,6 +703,7 @@ export async function buildServices(
     conversations,
     loreChecker,
     loreChecks,
+    works,
     talks,
     pictures,
     comments,
@@ -785,6 +790,7 @@ export async function buildServices(
       await notes.renamed(from, to);
       await consults.renamed(from, to);
       await loreChecks.renamed(from, to);
+      await works.renamed(from, to);
       await pins.renamed(from, to);
     },
   });

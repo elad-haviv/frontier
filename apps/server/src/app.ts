@@ -49,6 +49,7 @@ import { googleRoutes } from "./routes/google.js";
 import { joinRoutes } from "./routes/join.js";
 import { loreRoutes } from "./routes/lore.js";
 import { loreCheckRoutes } from "./routes/loreCheck.js";
+import { studioRoutes } from "./routes/studio.js";
 import { mapRoutes } from "./routes/maps.js";
 import { passkeyRoutes } from "./routes/passkeys.js";
 import { projectRoutes, projectsApi } from "./routes/projects.js";
@@ -518,6 +519,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   folderRoutes(forProject, s);
   loreRoutes(forProject, s);
   loreCheckRoutes(forProject, s);
+  studioRoutes(forProject, s);
   entryDraftRoutes(forProject, s);
   keepGoingRoutes(forProject, s);
   writingRoutes(forProject, s);
