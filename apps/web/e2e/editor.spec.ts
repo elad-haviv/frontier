@@ -585,3 +585,44 @@ test("the editor's main button publishes at once, without the review", async ({
   await page.goto(proj("/unpublished"));
   await expect(page.locator(".changes", { hasText: "Long" })).toHaveCount(0);
 });
+
+test("live preview keeps the reading page's margins and spaces", async ({ page }) => {
+  await openEditor(page, "02 People/Mira.md");
+  const words = ["Spaced one", "Spaced two", "Spaced heading", "Spaced under", "Spaced item"];
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(
+    "\n\nSpaced one.\n\nSpaced two.\n\n## Spaced heading\n\nSpaced under.\n\n- Spaced item\n\nLast.",
+  );
+  await saved(page);
+
+  /** Where each text starts: from the left, and under the first of them. */
+  const places = (root: string) =>
+    page.locator(root).evaluate((el, words) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const found: { left: number; top: number }[] = [];
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const at = n.textContent!.indexOf(words[found.length] ?? "\0");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + 3);
+        const { left, top } = range.getBoundingClientRect();
+        found.push({ left, top });
+      }
+      return found.map(({ left, top }) => [left, top - found[0]!.top]);
+    }, words);
+
+  const writing = await places(".cm-content");
+  await saveAsDraft(page);
+  await expect(page.locator(".prose")).toContainText("Spaced item");
+  const reading = await places(".prose");
+  expect(writing).toHaveLength(words.length);
+  expect(reading).toHaveLength(words.length);
+  writing.forEach(([left, top], i) => {
+    expect(Math.abs(left! - reading[i]![0]!), `${words[i]} from the left`).toBeLessThan(1.5);
+    expect(Math.abs(top! - reading[i]![1]!), `${words[i]} from the top`).toBeLessThan(1.5);
+  });
+  await page.goto(edit("02 People/Mira.md"));
+  await discardDraft(page);
+});
