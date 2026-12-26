@@ -61,6 +61,7 @@ import { Progress } from "../components/ui/Progress.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { StickyLine } from "../components/entry/StickyLine.tsx";
 import { BacklinksLine, FolderNeighbours, FromHere } from "../components/entry/FromHere.tsx";
+import { AppearsIn } from "../components/entry/AppearsIn.tsx";
 import { headingAt, ResumeLine } from "../components/entry/ResumeLine.tsx";
 import { IconLink } from "../components/ui/IconButton.tsx";
 import { loadPins, usePins, togglePin } from "../keepGoing/pins.ts";
@@ -945,6 +946,7 @@ export function EntryPage() {
         <FromHere key={path} path={path} title={name} data={here} ai={canTalk} />
         <FolderNeighbours path={path} data={here} />
         <BacklinksLine backlinks={ent.backlinks} />
+        {canWrite && !offline && <AppearsIn key={`in:${path}`} path={path} />}
       </article>
     </>
   );

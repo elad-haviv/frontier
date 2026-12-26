@@ -72,6 +72,10 @@ const TypeTablePage = lazy(() =>
 // Pages that need the server, and are opened now and then: they load when first opened too, so
 // the first load leaves room for what the app keeps on the device (stage 15b).
 const AskPage = lazy(() => import("./pages/Ask.tsx").then((m) => ({ default: m.AskPage })));
+const StudioPage = lazy(() =>
+  import("./pages/Studio.tsx").then((m) => ({ default: m.StudioPage })),
+);
+const WorkPage = lazy(() => import("./pages/WorkPage.tsx").then((m) => ({ default: m.WorkPage })));
 const CheckTextPage = lazy(() =>
   import("./pages/CheckText.tsx").then((m) => ({ default: m.CheckTextPage })),
 );
@@ -239,6 +243,9 @@ function ProjectPages() {
         <Route path="/ask/:id" element={<ConversationPage />} />
         <Route path="/talk/*" element={<TalkPage />} />
         <Route path="/export" element={<ExportPage />} />
+        <Route path="/studio" element={<StudioPage />} />
+        <Route path="/studio/:work" element={<WorkPage />} />
+        <Route path="/studio/:work/:part" element={<WorkPage />} />
         <Route path="/media" element={<MediaPage />} />
         {/* The Gallery became the Media library (stage 73); its old address still goes there. */}
         <Route path="/gallery" element={<ProjectNavigate to="/media" replace />} />

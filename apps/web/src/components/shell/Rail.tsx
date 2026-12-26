@@ -71,7 +71,7 @@ export function Rail({
       </div>
       <nav className="left-scroll left-places" aria-label="Places">
         <SideLink to="/" end icon={House} label="Home" rail />
-        {PLACES.map((p) => (
+        {PLACES.filter((p) => canWrite || !p.writers).map((p) => (
           <SideLink key={p.to} to={p.to} icon={p.icon} label={p.label} rail />
         ))}
         <IconButton
