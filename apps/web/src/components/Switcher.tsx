@@ -1,5 +1,5 @@
 import { isStub } from "@frontier/schema";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "../nav.tsx";
 import { ApiFailure, entryUrl, typeUrl } from "../api.ts";
 import { lastEntry, useRecents } from "../keepGoing/recents.ts";
@@ -51,7 +51,21 @@ export function Switcher({ onClose }: { onClose: () => void }) {
   const offline = useConnection().state !== "online";
   const searching = query.trim() !== "";
 
-  useEffect(() => input.current?.focus(), []);
+  useLayoutEffect(() => input.current?.focus(), []);
+  // Escape closes the box wherever the focus is: a menu that closed just before the box opened can
+  // still take the focus back to its button. Nothing behind the box hears the key.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      close.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // What the box shows before anything is typed. The recents are the device's own, so it works
   // with no connection.
@@ -192,8 +206,7 @@ export function Switcher({ onClose }: { onClose: () => void }) {
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Escape") onClose();
-            else if (e.key === "ArrowDown") {
+            if (e.key === "ArrowDown") {
               e.preventDefault();
               setAt((i) => Math.min(i + 1, rows.length - 1));
             } else if (e.key === "ArrowUp") {
