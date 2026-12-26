@@ -318,6 +318,114 @@ test("pins: Working on, on Home and in the left bar, with Unpin", async ({ page 
   }
 });
 
+test("pins: dragged into another order, with a mouse, a finger or the keys", async ({
+  page,
+  isMobile,
+}) => {
+  // As tall as the installed app, where the phone's menu has room for the pins.
+  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    for (const path of [HARBOR, MIRA, SALT_FLATS]) {
+      const res = await page.request.post(api("/pins"), { data: { path } });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    const saved = async () => {
+      const res = await page.request.get(api("/pins"));
+      return ((await res.json()) as { pins: { path: string }[] }).pins.map((p) => p.path);
+    };
+    await page.goto(proj("/"));
+    const onHome = card(page, "Working on").locator("li");
+    await expect(onHome).toHaveCount(3);
+    await openSideBar(page);
+    const rows = page.locator(".left-bar").getByRole("region", { name: "Working on" });
+    const row = (name: string) => rows.getByRole("link", { name });
+    await expect(rows.locator("li")).toHaveText(["Harbor", "Mira", "Salt Flats"]);
+    await row("Salt Flats").scrollIntoViewIfNeeded();
+
+    // Harbor goes below Salt Flats.
+    const middle = async (name: string) => {
+      const box = (await row(name).boundingBox())!;
+      return { x: box.x + 40, y: box.y + box.height / 2 };
+    };
+    const from = await middle("Harbor");
+    const to = await middle("Salt Flats");
+    if (isMobile) {
+      const cdp = await page.context().newCDPSession(page);
+      const send = (type: string, x: number, y: number) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+        });
+      await send("touchStart", from.x, from.y);
+      await expect(rows.locator("li.is-held")).toHaveText("Harbor");
+      // Sideways too: the drawer stays while a row is held.
+      for (let i = 1; i <= 8; i++) {
+        await send("touchMove", from.x - 4 * i, from.y + ((to.y - from.y) * i) / 8);
+      }
+      await send("touchEnd", to.x, to.y);
+    } else {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await expect(rows.locator("li.is-held")).toHaveText("Harbor");
+      await page.mouse.up();
+    }
+    await expect(rows.locator("li")).toHaveText(["Mira", "Salt Flats", "Harbor"]);
+    await expect.poll(saved).toEqual([MIRA, SALT_FLATS, HARBOR]);
+    // The drag did not open the entry, and Home has the same order.
+    await expect(page).toHaveURL(new RegExp(`${proj("/")}$`));
+    await expect(onHome.first()).toContainText("Mira");
+
+    // Alt and the arrows move the row that has the focus, which keeps it.
+    await row("Harbor").focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(rows.locator("li")).toHaveText(["Mira", "Harbor", "Salt Flats"]);
+    await expect(row("Harbor")).toBeFocused();
+    await expect.poll(saved).toEqual([MIRA, HARBOR, SALT_FLATS]);
+
+    // A plain press still opens the entry.
+    await row("Mira").click();
+    await expect(page.locator(".entry h1").first()).toHaveText("Mira");
+  } finally {
+    await unpinAll(page);
+  }
+});
+
+test("pins: a row held at the edge of the side bar's list scrolls it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!!isMobile, "A mouse drag; the finger's is above.");
+  try {
+    for (const path of [HARBOR, MIRA, SALT_FLATS]) {
+      const res = await page.request.post(api("/pins"), { data: { path } });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    await page.goto(proj("/"));
+    const scroller = page.locator(".left-bar .left-scroll");
+    const rows = scroller.locator("li");
+    await expect(rows).toHaveText(["Harbor", "Mira", "Salt Flats"]);
+    // A window so short that the heading and two rows are all that show.
+    const spare = await scroller.evaluate((el) => el.clientHeight - 100);
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width, height: height - spare });
+    await expect.poll(() => scroller.evaluate((el) => el.clientHeight)).toBe(100);
+
+    const row = (await rows.first().boundingBox())!;
+    const area = (await scroller.boundingBox())!;
+    await page.mouse.move(row.x + 40, row.y + row.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(row.x + 40, area.y + area.height - 4, { steps: 5 });
+    await expect
+      .poll(() => rows.last().evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(area.y + area.height);
+    await page.mouse.up();
+    await expect(rows).toHaveText(["Mira", "Salt Flats", "Harbor"]);
+  } finally {
+    await unpinAll(page);
+  }
+});
+
 test("quick switcher: opened empty it shows the way back, the dice and the recents", async ({
   page,
 }) => {

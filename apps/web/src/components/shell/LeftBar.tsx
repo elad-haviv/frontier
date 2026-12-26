@@ -25,6 +25,7 @@ import { NavLink } from "../../nav.tsx";
 import { entryUrl, mapUrl } from "../../api.ts";
 import { shortcutText } from "../../keys.ts";
 import { usePins } from "../../keepGoing/pins.ts";
+import { usePinOrder } from "../../keepGoing/usePinOrder.ts";
 import { useConnection } from "../../sync/connection.ts";
 import type { Async } from "../../useAsync.ts";
 import { ConnectionMark } from "../ConnectionMark.tsx";
@@ -181,18 +182,21 @@ function LibraryToggle({
 /** "Working on": the pinned entries, and the pinned maps with a map's icon (stage 39). */
 function PinnedList() {
   const pins = usePins();
+  const order = usePinOrder(pins);
   return (
     <section className="left-pins" aria-label="Working on">
       <h2 className="left-heading">Working on</h2>
       {pins.length === 0 ? (
         <p className="left-pins-empty muted">Nothing pinned.</p>
       ) : (
-        <ul>
+        <ul ref={order} className="drag-order">
           {pins.map((p) => (
             <li key={p.path}>
               <NavLink
                 to={p.map ? mapUrl(p.map) : entryUrl(p.path)}
                 className="left-pin"
+                draggable={false}
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                 title={p.map ? `Map: ${p.title}` : p.path}
               >
                 <Icon icon={p.map ? MapIcon : Pin} size="sm" />
