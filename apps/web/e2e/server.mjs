@@ -139,6 +139,43 @@ function character(user) {
   };
 }
 
+// Checking a text (stage 77): each sentence is a statement. One with "never" contradicts the first
+// entry given, by that entry's own first line; one that names Teshet is new; the rest agree.
+function loreCheck(user) {
+  if (user.includes("Said to contradict the lore:")) {
+    const said = user.split("Said to contradict the lore:")[1];
+    return { results: [...said.matchAll(/^(\d+)\. /gm)].map((m) => ({ n: +m[1], holds: "yes" })) };
+  }
+  if (!user.includes("Statements to check:")) {
+    const passage = /=== Passage to check\n([\s\S]*?)\n=== End/.exec(user)[1];
+    const sentences = passage.match(/[^.\n]+\./g) ?? [];
+    return {
+      statements: sentences.map((x) => ({ words: x.trim(), claim: x.trim(), about: "Mira" })),
+    };
+  }
+  const { path, line } = firstLine(user.slice(user.indexOf("Entries:")));
+  const said = user.split("Statements to check:")[1];
+  return {
+    results: [...said.matchAll(/^(\d+)\. "(.*?)":/gm)].map(([, n, words]) => {
+      const isNew = words.includes("Teshet");
+      const clash = !isNew && words.includes("never");
+      return {
+        n: Number(n),
+        verdict: isNew ? "new" : clash ? "contradicts" : "agrees",
+        comment: isNew
+          ? "Teshet has no entry."
+          : clash
+            ? "The entry says otherwise."
+            : "The entry says so too.",
+        path: isNew ? "" : path,
+        quote: isNew ? "" : (line ?? ""),
+        suggestion: clash ? words.replace("never", "always") : "",
+        name: isNew ? "Teshet" : "",
+      };
+    }),
+  };
+}
+
 function lore(user) {
   if (user.includes("\nWhat the author said:\n")) {
     // Drafting an entry from speech: a title from his first words, a line that contradicts the
@@ -467,30 +504,32 @@ const ai = createServer((req, res) => {
     }
     const lines = user.split("\n").slice(1);
     const quote = lines.find((l) => l.trim() !== "" && !l.startsWith("#")) ?? "";
-    const answer = user.startsWith("Entry:")
-      ? {
-          type: null,
-          time: [{ what: "happened", when: "in the year of the test", quote }],
-          relations: relationsIn(lines),
-          props: propsIn(asked.messages[0].content, lines),
-        }
-      : user.includes("\nWhat to propose: ")
-        ? generated(user)
-        : user.startsWith("Entries about what is near")
-          ? discovery(user)
-          : user.startsWith("The character:")
-            ? character(user)
-            : user.startsWith("Look at this entry:")
-              ? whatsMissing(user)
-              : user.startsWith("A thin entry:")
-                ? // The question of the day, named for the thin entry.
-                  { question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?` }
-                : asked.messages[0].content.includes("made up against the entries")
-                  ? // Stage 70: nothing a character makes up goes against the lore here.
-                    { conflicts: [] }
-                  : user.startsWith("Entries:")
-                    ? lore(user)
-                    : { reply: "ok" };
+    const answer = user.includes("=== Passage to check")
+      ? loreCheck(user)
+      : user.startsWith("Entry:")
+        ? {
+            type: null,
+            time: [{ what: "happened", when: "in the year of the test", quote }],
+            relations: relationsIn(lines),
+            props: propsIn(asked.messages[0].content, lines),
+          }
+        : user.includes("\nWhat to propose: ")
+          ? generated(user)
+          : user.startsWith("Entries about what is near")
+            ? discovery(user)
+            : user.startsWith("The character:")
+              ? character(user)
+              : user.startsWith("Look at this entry:")
+                ? whatsMissing(user)
+                : user.startsWith("A thin entry:")
+                  ? // The question of the day, named for the thin entry.
+                    { question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?` }
+                  : asked.messages[0].content.includes("made up against the entries")
+                    ? // Stage 70: nothing a character makes up goes against the lore here.
+                      { conflicts: [] }
+                    : user.startsWith("Entries:")
+                      ? lore(user)
+                      : { reply: "ok" };
     if (asked.stream) {
       void streamAnswer(req, res, JSON.stringify(answer), user);
       return;

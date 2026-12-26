@@ -9,6 +9,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Scale,
   TableOfContents,
   TextCursorInput,
   Network,
@@ -52,6 +53,8 @@ export interface EntryActionsProps {
   notes?: number;
   /** Opens or closes the Relations tab (stage 30); absent where it is not offered. */
   onRelations?: (() => void) | undefined;
+  /** Checks the entry against the rest of the lore (stage 77). */
+  onCheck?: (() => void) | undefined;
   relationsOpen?: boolean;
   /**
    * The side panel (stage 76): on a desktop one button shows or hides it, at the tab used last;
@@ -124,6 +127,9 @@ function actionsOf(p: EntryActionsProps): { main: Action[]; rest: Action[] } {
     });
   }
   const rest: Action[] = [];
+  if (p.onCheck) {
+    rest.push({ id: "check", label: "Check against the lore", icon: Scale, run: p.onCheck });
+  }
   if (p.changes) {
     const c = p.changes;
     if (c.onRename && c.onMove) {

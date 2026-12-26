@@ -255,6 +255,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/keep-going\/whats-missing/.test(url)) return "What's missing here";
   if (/^\/api\/lore\/draft/.test(url)) return "Drafting an entry";
   if (/^\/api\/lore\/[^/]+\/turns/.test(url)) return "Adding to an entry";
+  if (/^\/api\/lore\/checks/.test(url)) return "Checking a text";
   if (/^\/api\/lore/.test(url)) return "Ask";
   if (/^\/api\/write/.test(url)) return "Writing help";
   if (/^\/api\/characters/.test(url)) return "Talking with a character";
@@ -1169,6 +1170,28 @@ function projectCalls(slugOf: () => string) {
         signal,
       ),
     stopAsking: (run: string) => post<{ ok: true }>(`/lore/runs/${run}/stop`),
+    /** Stage 77: the person's own checks of texts against the lore, newest first. */
+    loreChecks: () => call<{ checks: LoreCheckSummary[]; ready: boolean }>("/lore/checks"),
+    loreCheck: (id: string) => call<LoreCheckAnswer>(`/lore/checks/${id}`),
+    /** Keeps a text, or an entry as it is now, to be checked by `runLoreCheck`. */
+    makeLoreCheck: (body: { path: string } | { text: string; title?: string }) =>
+      post<LoreCheckAnswer>("/lore/checks", body),
+    /** Checks what is left of it, or all of it `again`. Aborting stops the work; it can go on. */
+    runLoreCheck: (
+      id: string,
+      again: boolean,
+      onProgress: (p: LoreCheckProgress) => void,
+      signal: AbortSignal,
+    ) =>
+      streamed<LoreCheckAnswer>(
+        `/lore/checks/${id}/run`,
+        { again },
+        (type, data) => type === "progress" && onProgress(data as LoreCheckProgress),
+        signal,
+      ),
+    decideLoreCheck: (id: string, finding: string, state: LoreCheckFinding["state"]) =>
+      send<LoreCheckAnswer>("PATCH", `/lore/checks/${id}/findings/${finding}`, { state }),
+    deleteLoreCheck: (id: string) => send<{ ok: true }>("DELETE", `/lore/checks/${id}`),
     /** A passage rewritten as asked; `signal` stops the request, and the server's call with it. */
     rewrite: (
       body: {
@@ -1855,6 +1878,58 @@ export interface LoreConversation {
   at: string;
   turns: LoreTurn[];
 }
+
+/** Stage 77: one thing a check found, at words of the text. */
+export interface LoreCheckFinding {
+  id: string;
+  kind: "contradiction" | "rule" | "maybe" | "new" | "agrees";
+  anchor: string;
+  at: number;
+  comment: string;
+  suggestion: string;
+  name: string;
+  source: { path: string; title: string; quote: string } | null;
+  state: "open" | "fixed" | "intended";
+}
+export interface LoreCheck {
+  id: string;
+  title: string;
+  at: string;
+  /** The entry checked, or null for a text of its own. */
+  path: string | null;
+  text: string;
+  passages: number;
+  /** How many passages have not been looked at yet. */
+  rest: number;
+  statements: number;
+  findings: LoreCheckFinding[];
+  given: { path: string; title: string }[];
+}
+export interface LoreCheckAnswer {
+  check: LoreCheck;
+  gone: string[];
+  mayFix: boolean;
+}
+export interface LoreCheckProgress {
+  done: number;
+  passages: number;
+  statements: number;
+  entries: number;
+}
+export interface LoreCheckSummary {
+  id: string;
+  title: string;
+  at: string;
+  path: string | null;
+  left: number;
+  open: number;
+  clashes: number;
+}
+
+/** The Check a text tab, one check, or the tab with an entry chosen. */
+export const checkUrl = (id?: string): string => (id ? `/ask/check/${id}` : "/ask/check");
+export const checkEntryUrl = (path: string): string =>
+  `/ask/check?entry=${encodeURIComponent(path)}`;
 
 export const askUrl = (id?: string): string => (id ? `/ask/${id}` : "/ask");
 

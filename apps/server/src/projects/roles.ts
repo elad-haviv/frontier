@@ -115,6 +115,14 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "DELETE /lore/:id": "reader",
   "POST /lore/:id/turns/:n/addition": "writer",
   "POST /lore/:id/turns/:n/addition/preview": "writer",
+  // Stage 77: a person's own checks of texts against the lore, with their own key. Putting wording
+  // into an entry asks for writer itself, inside the handler.
+  "GET /lore/checks": "reader",
+  "POST /lore/checks": "reader",
+  "GET /lore/checks/:id": "reader",
+  "POST /lore/checks/:id/run": "reader",
+  "PATCH /lore/checks/:id/findings/:finding": "reader",
+  "DELETE /lore/checks/:id": "reader",
   "GET /characters/profile": "reader",
   "GET /characters/moment": "reader",
   // A person's own conversations with a character (stage 27, kept per person like lore's): `say`

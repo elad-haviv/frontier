@@ -18,7 +18,8 @@
  *     Keep going; AI prices), projects.json (the project store), invites.json (invite links, hashed), ai-log/ (each person's spending),
  *     backup-server.json is not kept (see below).
  *   PROJECT (everything else in the folder, for the first project): drafts/, proposals/,
- *     quarantine/, pushed.json, conversations/, talks/, comments.json, consults.json, discoveries/,
+ *     quarantine/, pushed.json, conversations/, checks/, talks/, comments.json, consults.json,
+ *     discoveries/,
  *     ai-cache/, question*, inbox/, backup.json (when the first project was last backed up).
  *
  * No service of a project is given a path outside its project's folder, except the first
