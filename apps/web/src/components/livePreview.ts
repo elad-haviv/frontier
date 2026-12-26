@@ -6,7 +6,7 @@
  * imageWidget.ts).
  */
 import { syntaxTree } from "@codemirror/language";
-import { type EditorState, Facet, type Range, StateField } from "@codemirror/state";
+import { type EditorState, Facet, type Line, type Range, StateField } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -19,11 +19,16 @@ import { readFrontmatter } from "@frontier/vault";
 import { readImageEmbed } from "./embedWidth.ts";
 import { ImageWidget, notePath } from "./imageWidget.ts";
 import { ThingWidget } from "./thingWidget.ts";
+import { type Block, blockOf, gapAcross, gapUnder } from "./readingGaps.ts";
 import { isRow } from "./tableEdit.ts";
 
 const hide = Decoration.replace({});
 const mark = (cls: string) => Decoration.mark({ class: cls });
 const paragraph = Decoration.line({ class: "cm-lp-p" });
+
+/** A line with a space of its own, in ems of the reading size (styles.css). */
+const spaced = (cls: string, gap: number) =>
+  Decoration.line({ class: cls, attributes: { style: `--gap: ${gap.toFixed(3)}` } });
 
 const HEADING = /^(#{1,6})[ \t]+/;
 /** Lines that are not a plain paragraph: list items, quotes, rules and fences. */
@@ -48,6 +53,28 @@ function inCode(view: EditorView, pos: number): boolean {
     node = node.parent as { name: string; parent: unknown } | null;
   }
   return false;
+}
+
+/** How many list items hold a place: 0 outside lists, 2 in a list inside a list. */
+function listDepth(state: EditorState, pos: number): number {
+  let depth = 0;
+  for (
+    let node: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(
+      state,
+    ).resolveInner(pos, 1);
+    node;
+  ) {
+    if (node.name === "ListItem") depth++;
+    node = node.parent;
+  }
+  return depth;
+}
+
+/** A line of text as a block of the page, and how deep in lists it is. */
+function lineBlock(view: EditorView, line: Line): { block: Block; depth: number } {
+  if (inCode(view, line.from)) return { block: "code", depth: 0 };
+  const start = line.from + line.text.search(/\S/);
+  return { block: blockOf(line.text), depth: listDepth(view.state, start) };
 }
 
 /** The end of the frontmatter block, or 0 when the note has none. */
@@ -75,13 +102,58 @@ function build(view: EditorView): DecorationSet {
     for (let pos = from; pos <= to;) {
       const line = state.doc.lineAt(pos);
       pos = line.to + 1;
-      if (line.to <= skipUntil || line.length === 0) continue;
+      if (line.to <= skipUntil) continue;
+      if (line.text.trim() === "") {
+        if (inCode(view, line.from)) {
+          out.push(Decoration.line({ class: "cm-lp-code" }).range(line.from));
+          continue;
+        }
+        // The first blank line after a block takes the space the page leaves there. Any further
+        // ones are the author's own, such as the one a new paragraph is about to be typed on.
+        const above = line.number > 1 ? state.doc.line(line.number - 1) : null;
+        if (!above || above.to <= skipUntil || above.text.trim() === "") continue;
+        let next: Line | null = null;
+        for (let n = line.number + 1; n <= state.doc.lines && !next; n++) {
+          const l = state.doc.line(n);
+          if (l.text.trim() !== "") next = l;
+        }
+        const gap = gapAcross(
+          lineBlock(view, above).block,
+          next ? lineBlock(view, next).block : null,
+        );
+        out.push(spaced("cm-lp-gap", gap).range(line.from));
+        continue;
+      }
+      const here = lineBlock(view, line);
+      const above = line.number > 1 ? state.doc.line(line.number - 1) : null;
+      if (above && above.to > skipUntil && above.text.trim() !== "") {
+        const gap = gapUnder(lineBlock(view, above), here);
+        if (gap > 0) out.push(spaced("cm-lp-under", gap).range(line.from));
+      }
       // Code and tables keep the fixed-width font, so code reads as code and columns line up.
       if (inCode(view, line.from)) {
         out.push(Decoration.line({ class: "cm-lp-code" }).range(line.from));
         continue;
       }
       if (isRow(line.text)) out.push(Decoration.line({ class: "cm-lp-table" }).range(line.from));
+
+      // Lists and quotes are set in as on the page. What stands before the text keeps its place in
+      // that space, so the text does not move when the cursor comes to the line.
+      if (here.depth > 0) {
+        const lead = /^\s*(?:(?:[-*+]|\d+[.)])(?:[ \t]+|$))?/.exec(line.text)![0].length;
+        const attributes = { style: `--depth: ${here.depth}` };
+        const cls = lead > 0 ? "cm-lp-li cm-lp-hung" : "cm-lp-li";
+        out.push(Decoration.line({ class: cls, attributes }).range(line.from));
+        if (lead > 0) out.push(mark("cm-lp-lead").range(line.from, line.from + lead));
+      } else if (here.block === "quote") {
+        const lead = /^\s*(?:>[ \t]?)+/.exec(line.text)![0].length;
+        const cls = active.has(line.number) ? "cm-lp-quote is-active" : "cm-lp-quote";
+        out.push(Decoration.line({ class: cls }).range(line.from));
+        out.push(mark("cm-lp-lead").range(line.from, line.from + lead));
+        // A ">" on its own parts two paragraphs of the quote, as a blank line does outside one.
+        if (lead === line.length)
+          out.push(spaced("cm-lp-gap", gapAcross("quote", "quote")).range(line.from));
+      }
 
       const h = HEADING.exec(line.text);
       if (h) {
@@ -94,7 +166,8 @@ function build(view: EditorView): DecorationSet {
         !isRow(line.text) &&
         !NOT_PARAGRAPH.test(line.text) &&
         line.number < state.doc.lines &&
-        state.doc.line(line.number + 1).text.trim() !== ""
+        state.doc.line(line.number + 1).text.trim() !== "" &&
+        blockOf(state.doc.line(line.number + 1).text) === "paragraph"
       ) {
         out.push(paragraph.range(line.from));
       }
@@ -177,7 +250,13 @@ const marks = ViewPlugin.fromClass(
       this.decorations = build(view);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet || update.viewportChanged) {
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.viewportChanged ||
+        // A long note is read in steps: lists and code further down are known a little later.
+        syntaxTree(update.startState) !== syntaxTree(update.state)
+      ) {
         this.decorations = build(update.view);
       }
     }

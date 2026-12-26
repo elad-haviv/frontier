@@ -1467,23 +1467,27 @@ button.big {
 
 /* Live preview in the editor */
 .code-editor .cm-lp-h {
-  font-family: var(--serif);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.22;
+  text-wrap: balance;
 }
 .code-editor .cm-lp-h1 {
-  font-size: 1.7em;
+  --size: 1.6;
 }
 .code-editor .cm-lp-h2 {
-  font-size: 1.4em;
+  --size: 1.32;
 }
 .code-editor .cm-lp-h3 {
-  font-size: 1.2em;
+  --size: 1.12;
 }
 .code-editor .cm-lp-h4,
 .code-editor .cm-lp-h5,
 .code-editor .cm-lp-h6 {
-  font-size: 1.05em;
+  --size: 0.82;
+  font-family: var(--sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
 }
 /* On phones, a paragraph with no blank line under it gets a small gap, so the live preview reads
    like the page instead of one block of text. */
@@ -5846,7 +5850,65 @@ a.talk-chip:hover {
    frontmatter keep the fixed-width font. */
 .code-editor .cm-reading .cm-content {
   font-family: var(--serif);
-  font-size: 1.1rem;
+  font-size: 1.14rem;
+}
+/* The spaces of the page (.prose), worked out in readingGaps.ts. --gap counts ems of the text,
+   whatever the size of the line it is on. */
+.code-editor .cm-reading .cm-line {
+  line-height: 1.68;
+}
+.code-editor .cm-reading .cm-line.cm-lp-h {
+  font-size: calc(var(--size) * 1em);
+  line-height: 1.22;
+}
+.code-editor .cm-reading .cm-line.cm-lp-gap {
+  height: calc(var(--gap) * 1.14rem);
+  line-height: calc(var(--gap) * 1.14rem);
+}
+.code-editor .cm-reading .cm-line.cm-lp-under {
+  padding-top: calc(var(--gap) * 1.14rem);
+}
+.code-editor .cm-reading .cm-line.cm-lp-code {
+  line-height: 1.5;
+}
+/* The editor's own placeholder for a hidden mark would make a heading's line a little taller. */
+.code-editor .cm-reading .cm-lp-h .cm-widgetBuffer {
+  height: 0;
+  vertical-align: baseline;
+}
+/* What stands before the text of an item or a quote hangs in the space the page sets it in by. */
+.code-editor .cm-reading .cm-line.cm-lp-li {
+  --in: calc(var(--depth) * 1.35em);
+  padding-left: calc(var(--side, 1rem) + var(--in));
+}
+.code-editor .cm-reading .cm-line.cm-lp-quote {
+  --in: calc(1.1em + 2px);
+  padding-left: calc(var(--side, 1rem) + var(--in));
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-position: var(--side, 1rem) 0;
+  background-size: 2px 100%;
+  background-repeat: no-repeat;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.code-editor .cm-reading .cm-line.cm-lp-hung,
+.code-editor .cm-reading .cm-line.cm-lp-quote {
+  text-indent: calc(-1 * var(--in));
+}
+.code-editor .cm-reading .cm-lp-lead {
+  display: inline-block;
+  min-width: var(--in);
+  padding-right: 0.3em;
+  text-align: right;
+  text-indent: 0;
+  white-space: pre;
+  color: var(--ink-faint);
+}
+.code-editor .cm-reading .cm-lp-lead * {
+  color: inherit;
+}
+.code-editor .cm-reading .cm-lp-quote:not(.is-active) .cm-lp-lead {
+  color: transparent;
 }
 .code-editor .cm-reading .cm-lp-code,
 .code-editor .cm-reading .cm-lp-table,
@@ -5888,6 +5950,29 @@ a.talk-chip:hover {
 }
 .editor-page > .code-editor {
   flex: 1 0 auto;
+}
+/* The text keeps the reading page's column and margins (.entry), so it stays where it was when
+   editing starts. The bars above and below it keep the wider page. */
+.editor-page .code-editor {
+  --side: 1.25rem;
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+}
+.editor-page.is-wide .code-editor {
+  max-width: none;
+}
+.editor-page .code-editor .cm-line {
+  padding-left: max(var(--side), env(safe-area-inset-left));
+  padding-right: max(var(--side), env(safe-area-inset-right));
+}
+/* The editor counts the space at the end of a wrapped line, which the page does not: room for one,
+   so lines break at the same words. */
+.editor-page .code-editor .cm-reading .cm-line {
+  padding-right: calc(max(var(--side), env(safe-area-inset-right)) - 0.25em);
+}
+.editor-page .code-editor .cm-lp-props {
+  padding: 0 var(--side);
 }
 
 /* The editor's "⋯" sits beside Done. */
