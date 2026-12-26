@@ -28,3 +28,4 @@ export * from "./typeTable.js";
 export * from "./notes.js";
 export * from "./aiApps.js";
 export * from "./voice.js";
+export * from "./questioning.js";

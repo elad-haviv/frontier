@@ -11,7 +11,7 @@ import {
   type MissingProposal,
   type WhatsMissingResponse,
 } from "@frontier/schema";
-import { dirname, isInAppendix, isNote, splitFrontmatter } from "@frontier/vault";
+import { dirname, isInAppendix, isNote } from "@frontier/vault";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import { derive, factsOf, listable } from "../keepGoing/derived.js";
@@ -20,6 +20,7 @@ import type { StateFiles } from "../state/files.js";
 import type { DraftStore } from "../state/drafts.js";
 import type { VaultIndex } from "../index/build.js";
 import { cleanTitle, type EntryDrafter } from "./draftEntry.js";
+import { bodyForAi } from "./openOnPurpose.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
 
 /** Changing the instructions changes this. */
@@ -158,7 +159,7 @@ export class KeepGoingAi {
       out.push({
         path: other,
         title: note.title,
-        body: splitFrontmatter(note.text).body.trim().slice(0, KEEP_GOING_LIMITS.neighbourChars),
+        body: bodyForAi(note.text, KEEP_GOING_LIMITS.neighbourChars),
       });
     }
     return out;
@@ -218,7 +219,7 @@ export class KeepGoingAi {
       user: [
         `Look at this entry: ${title}`,
         "=== Entry text",
-        splitFrontmatter(text).body.trim().slice(0, KEEP_GOING_LIMITS.entryChars),
+        bodyForAi(text, KEEP_GOING_LIMITS.entryChars),
         "=== End of entry text",
         "",
         "Entries it is linked with:",
@@ -310,7 +311,7 @@ export class KeepGoingAi {
       user: [
         `A thin entry: ${note.title}`,
         "=== Entry text",
-        splitFrontmatter(note.text).body.trim().slice(0, KEEP_GOING_LIMITS.entryChars),
+        bodyForAi(note.text, KEEP_GOING_LIMITS.entryChars),
         "=== End of entry text",
         "",
         "Entries near it:",

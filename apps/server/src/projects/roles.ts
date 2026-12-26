@@ -125,6 +125,23 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /lore/checks/:id/run": "reader",
   "PATCH /lore/checks/:id/findings/:finding": "reader",
   "DELETE /lore/checks/:id": "reader",
+  // Stage 80: a person's own sessions of Question me, with their own key. Changing an entry, and
+  // keeping a private note, ask for writer themselves, inside the handlers.
+  "GET /lore/questions": "reader",
+  "GET /lore/questions/marks": "reader",
+  "POST /lore/questions": "reader",
+  "GET /lore/questions/:id": "reader",
+  "POST /lore/questions/:id/prepare": "reader",
+  "POST /lore/questions/:id/answer": "reader",
+  "POST /lore/questions/:id/reading": "reader",
+  "POST /lore/questions/:id/tap": "reader",
+  "POST /lore/questions/:id/next": "reader",
+  "POST /lore/questions/:id/finish": "reader",
+  "POST /lore/questions/:id/added": "reader",
+  "POST /lore/questions/:id/act": "reader",
+  "POST /lore/questions/:id/write": "reader",
+  "POST /lore/questions/:id/undo": "reader",
+  "DELETE /lore/questions/:id": "reader",
   "GET /characters/profile": "reader",
   "GET /characters/moment": "reader",
   // A person's own conversations with a character (stage 27, kept per person like lore's): `say`

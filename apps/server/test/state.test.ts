@@ -69,6 +69,8 @@ describe("state files", () => {
         artStyles: null,
         usualArtStyle: null,
         proposeOnPublish: false,
+        // And with Question me asking as it was approved (stage 80).
+        questioning: { reveal: "each", reading: "each", climb: true },
         voiceModel: null,
         keysRemoved: null,
         envKeysNoticed: false,

@@ -5,6 +5,7 @@ import { isEditable, isNote } from "@frontier/vault";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { Conversation, Turn } from "../ai/conversations.js";
+import { rulingsText } from "../ai/questions.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
 import { answerWithEvents } from "./sse.js";
@@ -90,7 +91,10 @@ export function loreRoutes(app: RouteApp, s: Services): void {
       : await s.conversations.create(question);
     return inTurn(start.id, async () => {
       const c = conversation ? await load(personOf(request).id, conversation) : start;
-      const turn = await s.lore.ask(question, c.turns, { entry: `lore:${c.id}` });
+      const turn = await s.lore.ask(question, c.turns, {
+        entry: `lore:${c.id}`,
+        rulings: rulingsText(await s.questions.kept(personOf(request).id)),
+      });
       const next = { ...c, turns: [...c.turns, turn] };
       await s.conversations.save(personOf(request).id, next);
       return { conversation: next, gone: gone(next) };
@@ -124,6 +128,7 @@ export function loreRoutes(app: RouteApp, s: Services): void {
         const c = conversation ? await load(personOf(request).id, conversation) : start;
         const turn = await s.lore.ask(question, c.turns, {
           entry: `lore:${c.id}`,
+          rulings: rulingsText(await s.questions.kept(personOf(request).id)),
           signal: stop.signal,
           onEvent: (e) => send(e.type, e),
         });
