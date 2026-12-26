@@ -19,7 +19,7 @@ import {
   type Tap,
   TAPS_FOR,
 } from "@frontier/schema";
-import { splitFrontmatter } from "@frontier/vault";
+import { isInAppendix, splitFrontmatter } from "@frontier/vault";
 import { ApiError } from "../errors.js";
 import type { VaultIndex } from "../index/build.js";
 import { plainForQuotes } from "./lore.js";
@@ -158,7 +158,12 @@ export function afterTap(
   };
   const [a, b] = q.sources;
   const first = q.sources[0] ?? null;
-  const place = { asked: q.text, path: first?.path ?? null, quote: first?.quote ?? "", at };
+  const place = {
+    asked: q.text,
+    path: first?.path ?? (q.home || null),
+    quote: first?.quote ?? "",
+    at,
+  };
   switch (tap) {
     case "had":
       if (a) mark(a, "mine");
@@ -247,10 +252,15 @@ export function notesOf(s: QuestionSession, kept: Kept, index: VaultIndex): Sess
   const linked = (path: string) => {
     const seen = new Set<string>();
     return index.backlinks(path).flatMap((b) => {
-      if (seen.has(b.path) || seen.size >= 8) return [];
+      // A log or a deleted copy in the appendix leans on nothing.
+      if (seen.has(b.path) || seen.size >= 8 || isInAppendix(b.path)) return [];
       seen.add(b.path);
       return [{ path: b.path, title: b.title }];
     });
+  };
+  const homeOf = (q: StoredQuestion) => {
+    const note = q.home ? index.note(q.home) : undefined;
+    return note ? { path: note.path, title: note.title } : null;
   };
   const item = (
     q: StoredQuestion,
@@ -311,7 +321,7 @@ export function notesOf(s: QuestionSession, kept: Kept, index: VaultIndex): Sess
       case "openToo":
       case "open":
         counts.open++;
-        open.push({ asked: q.text, source: a });
+        open.push({ asked: q.text, source: a, home: a ? null : homeOf(q) });
         break;
       default:
         break;

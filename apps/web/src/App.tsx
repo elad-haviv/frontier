@@ -78,6 +78,12 @@ const CheckTextPage = lazy(() =>
 const LoreCheckPage = lazy(() =>
   import("./pages/LoreCheck.tsx").then((m) => ({ default: m.LoreCheckPage })),
 );
+const QuestionMePage = lazy(() =>
+  import("./pages/QuestionMe.tsx").then((m) => ({ default: m.QuestionMePage })),
+);
+const QuestioningPage = lazy(() =>
+  import("./pages/Questioning.tsx").then((m) => ({ default: m.QuestioningPage })),
+);
 const ConversationPage = lazy(() =>
   import("./pages/Conversation.tsx").then((m) => ({ default: m.ConversationPage })),
 );
@@ -236,6 +242,8 @@ function ProjectPages() {
         <Route path="/ask" element={<AskPage />} />
         <Route path="/ask/check" element={<CheckTextPage />} />
         <Route path="/ask/check/:id" element={<LoreCheckPage />} />
+        <Route path="/ask/question" element={<QuestionMePage />} />
+        <Route path="/ask/question/:id" element={<QuestioningPage />} />
         <Route path="/ask/:id" element={<ConversationPage />} />
         <Route path="/talk/*" element={<TalkPage />} />
         <Route path="/export" element={<ExportPage />} />

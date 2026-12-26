@@ -60,6 +60,9 @@ export const ASK_LIMITS = {
   pushes: 2,
   /** A run of this many words of a quote in a question gives the answer away. */
   liftedWords: 5,
+  /** A question may name what an entry names, but not repeat this long a run of any entry's words. */
+  liftedFromEntry: 7,
+  quoteChars: 400,
 };
 
 const text = { type: "string" };
@@ -117,6 +120,7 @@ const Read = z.object({
   reading: z.string(),
   added: z.string(),
   push: z.string(),
+  push_about: z.string(),
   push_path: z.string(),
   push_quote: z.string(),
 });
@@ -131,6 +135,10 @@ const READ = {
       description: "Words of the answer that state what no entry given says; or empty.",
     },
     push: { ...text, description: 'A question that begins "If so:"; or empty.' },
+    push_about: {
+      ...text,
+      description: "The words of the answer the line sits uneasily with, copied exactly; or empty.",
+    },
     push_path: { ...text, description: "The other entry's path; or empty." },
     push_quote: { ...text, description: "Its line, copied character for character; or empty." },
   }),
@@ -150,13 +158,15 @@ const PREPARE_INSTRUCTIONS = [
   '- "why": the reason behind something the entries state, to be given in the author\'s own words.',
   '- "scene": a small, concrete situation in which a rule or a trait from the entries has to be',
   "  used: what happens, what someone sees, what a character would do.",
-  '- "two": two lines from two different entries that pull against each other. Ask how it is in the',
-  "  world, without saying that entries disagree and without quoting either.",
+  '- "two": two lines that pull against each other, from two different entries or from two places',
+  "  in one entry. Ask how it is in the world, without saying that they disagree and without",
+  "  quoting either.",
   '- "call": something no entry answers: what follows from the lore, what the author intends, or',
   "  something the entries leave unexplained.",
   "",
   "Kinds:",
   '- "one": the answer is one line of one entry. Give the entry\'s path and that line as "quote".',
+  '  The quote is the line that answers the question. If no single line does, it is a "call".',
   '- "two": two lines that cannot both be fully true, or that sit uneasily together. Give both paths',
   '  and both quotes, and say in "about", in one neutral sentence, what pulls, without taking a',
   '  side. Only where the entries really do: never invent a disagreement. Use it on rung "two", or',
@@ -165,6 +175,7 @@ const PREPARE_INSTRUCTIONS = [
   "  sentence what the entries do and do not say.",
   '- "mystery": the entries name something and never say what it is, or why. Ask what it really is.',
   '  "quote" is the line that leaves it open. Rung "call" only.',
+  '  For a "call" or a "mystery", always give in "path" the entry it is most about.',
   "",
   "Rules:",
   "- One question each, answerable in a sentence or two, in plain words and in the language of the",
@@ -190,19 +201,25 @@ const READ_INSTRUCTIONS = [
   "You do not grade. The entries may be the ones that are off, and the author decides what is true.",
   "",
   "Give:",
-  '- "fits": "matches" when the answer says what the line says, in any words; "partly" when part',
-  '  agrees and part differs or is missing; "differs" when it says otherwise; "cannot_tell" when the',
-  "  answer cannot be put beside the line.",
+  '- "fits": the answer beside the line the question was asked against, and nothing else: "matches"',
+  '  when the answer says what the line says, in any words; "partly" when part agrees and part',
+  '  differs or is missing; "differs" when it says otherwise; "cannot_tell" when the answer cannot',
+  "  be put beside the line. What the answer says beyond the line does not make it differ.",
   '- "reading": one or two short sentences to the author, as "you": where the answer and the line',
-  "  agree and where they part. Never the words correct, incorrect, wrong, right, mistake, error or",
-  "  score, and never which of them is true. For two lines, say which line the answer sits closer",
-  "  to, or that it sits with neither. When no entry says, say what the answer settles.",
+  "  agree and where they part. Speak only of the answer and that line: what another entry says",
+  '  belongs in "push". Never the words correct, incorrect, wrong, right, mistake, error or score,',
+  "  and never which of them is true. For two lines, say which line the answer sits closer to, or",
+  "  that it sits with neither. When no entry says, say what the answer settles.",
   '- "added": if the answer states something about the world that none of the entries given says,',
   "  the words of the answer that say it, copied exactly from the answer. Otherwise empty.",
-  '- "push": only when a line of ANOTHER entry given sits uneasily with the answer: one short',
-  '  question that begins "If so:" and puts that line beside the answer. Give that entry\'s path as',
-  '  "push_path" and the line, copied character for character, as "push_quote". Otherwise leave all',
-  "  three empty. Never argue for a side.",
+  '- "push": only when something the answer itself says sits uneasily with a line of ANOTHER entry',
+  '  given: one short question that begins "If so:" and puts that line beside what the answer',
+  "  said. It is about the answer. Never use it to point out that two entries disagree with each",
+  "  other, and never push on what the answer did not say. Most answers need none: when in doubt,",
+  '  leave it empty. Give in "push_about" the words of the answer that the line sits uneasily',
+  '  with, copied exactly from the answer; that entry\'s path as "push_path"; and the line, one',
+  '  sentence copied character for character, as "push_quote". Otherwise leave all four empty.',
+  "  Never argue for a side.",
   "",
   "Rules:",
   "- Write in the language of the answer. Add no lore of your own.",
@@ -239,18 +256,41 @@ export function headingOver(
   return over;
 }
 
-/** Whether a question lifts a run of words from a line, which would give the answer away. */
-export function lifts(question: string, quote: string): boolean {
-  const q = ` ${plainForQuotes(question)
-    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
-    .replace(/\s+/g, " ")} `;
-  const w = plainForQuotes(quote)
-    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  const n = ASK_LIMITS.liftedWords;
-  for (let i = 0; i + n <= w.length; i++) {
-    if (q.includes(` ${w.slice(i, i + n).join(" ")} `)) return true;
+/** The small words a name may hold between its capitals: "the Warden of the Deep Hour". */
+const PARTICLES = new Set(
+  "the a an of in on at to for and or de del la le el al van von bin ibn ha".split(" "),
+);
+
+/** Whether a run of words, as the question wrote them, is a name and not a phrase. */
+const isName = (written: string[]): boolean =>
+  written.filter((w) => /^\p{Lu}/u.test(w)).length >= 2 &&
+  written.every((w) => /^\p{Lu}/u.test(w) || PARTICLES.has(w.toLowerCase()));
+
+/**
+ * Whether a question lifts a run of `n` words from a line, which would give the answer away. A run
+ * that is a name ("the Lantern College in Varn") is not lifted: a question has to be able to name
+ * what it asks about.
+ */
+export function lifts(
+  question: string,
+  quote: string,
+  n: number = ASK_LIMITS.liftedWords,
+): boolean {
+  const split = (text: string) =>
+    text
+      .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+  // The question's words as written, for their capitals, and as they are compared.
+  const written = split(question.replace(/[‘’]/g, "'").replace(/[*_`~]/g, ""));
+  const asked = written.map((w) => w.toLowerCase());
+  const line = split(plainForQuotes(quote));
+  for (let i = 0; i + n <= line.length; i++) {
+    for (let at = 0; at + n <= asked.length; at++) {
+      let same = 0;
+      while (same < n && asked[at + same] === line[i + same]) same++;
+      if (same === n && !isName(written.slice(at, at + n))) return true;
+    }
   }
   return false;
 }
@@ -464,7 +504,9 @@ export class Questioner {
   private source(path: string, quote: string): QuestionSource | null {
     const note = this.d.index.note(path);
     const q = quote.trim().replace(/\s*\n+\s*/g, " ");
+    // A line is a line: a few words at least, and never a page.
     if (!note || !this.askable(path) || q.split(/\s+/).length < 4) return null;
+    if (q.length > ASK_LIMITS.quoteChars) return null;
     if (!holds(splitFrontmatter(note.text).body, q)) return null;
     return { path, title: note.title, heading: headingOver(note, q), quote: q };
   }
@@ -579,8 +621,10 @@ export class Questioner {
         if (!first) continue;
         sources = [first];
       } else if (kind === "two") {
-        // Two lines of one entry, or one line twice, are not two entries that pull.
-        if (!first || !second || first.path === second.path) continue;
+        if (!first || !second) continue;
+        // One line twice, or a line and a part of it, do not pull against each other.
+        const [x, y] = [plainForQuotes(first.quote), plainForQuotes(second.quote)];
+        if (first.path === second.path && (x.includes(y) || y.includes(x))) continue;
         sources = [first, second];
       } else {
         sources = first ? [first] : [];
@@ -591,12 +635,15 @@ export class Questioner {
       if ((kind === "call" || kind === "mystery") && rung !== "call") rung = "call";
       if (kind === "one" && rung === "call") kind = "call";
       if (sources.some((x) => lifts(asked, x.quote))) continue;
+      // Nor may it recite an entry: the author is asked what they hold, not shown the page.
+      if (given.some((g) => lifts(asked, g.body, ASK_LIMITS.liftedFromEntry))) continue;
       const q: StoredQuestion = {
         id: shortId(8),
         rung,
         kind,
         text: asked,
         sources,
+        home: sources[0]?.path ?? (given.some((g) => g.path === c.path) ? c.path : ""),
         about: c.about
           .trim()
           .replace(/\s*\n+\s*/g, " ")
@@ -653,6 +700,7 @@ export class Questioner {
             kind: "back",
             text: ruling.asked,
             sources: [],
+            home: "",
             about: "",
             back: { id: ruling.id, ruling: ruling.said, at: ruling.at },
             answer: null,
@@ -763,8 +811,15 @@ export class Questioner {
     // The author's own words only, as they wrote them.
     const added = answer.added.trim().replace(/\s*\n+\s*/g, " ");
     const pushed = askedOf(session).filter((x) => x.reading?.push).length;
+    // A push has to be about the answer: it names the answer's own words that the line sits
+    // uneasily with. Without them it is the model's remark on the lore, and is dropped.
+    const about = answer.push_about.trim().replace(/\s*\n+\s*/g, " ");
+    const anchored = about.split(/\s+/).length >= 2 && holds(q.answer.text, about);
     const line =
-      answer.push.trim() !== "" && pushed < ASK_LIMITS.pushes && !own.has(answer.push_path)
+      answer.push.trim() !== "" &&
+      anchored &&
+      pushed < ASK_LIMITS.pushes &&
+      !own.has(answer.push_path)
         ? this.source(answer.push_path, answer.push_quote)
         : null;
     const guess = q.answer.sure === "guessing";

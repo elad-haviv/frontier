@@ -199,7 +199,8 @@ export function questioningRoutes(app: RouteApp, s: Services): void {
   app.get("/api/lore/questions/marks", async (request) => {
     const { path } = MarksQuery.parse(request.query);
     const kept = await s.questions.kept(personOf(request).id);
-    const text = (await s.changer.text(path).catch(() => null)) ?? "";
+    // What an entry keeps open is the author's working note: writers see it, readers do not.
+    const text = canChange(request) ? ((await s.changer.text(path).catch(() => null)) ?? "") : "";
     const all = kept.marks.filter((m) => m.path === path);
     return {
       marks: liveMarks(kept, s.index)
@@ -384,11 +385,12 @@ export function questioningRoutes(app: RouteApp, s: Services): void {
       // Something left open is answered by its tap; with the entries shown at the end, go on.
       return q.answer === null && x.settings.reveal === "end" ? advance(answered) : answered;
     });
-    const source = q.sources[0];
-    if (source) {
+    // Written in the entry the question rests on, or is about when it rests on no line.
+    const home = q.sources[0]?.path || q.home;
+    if (home) {
       const was = q.tap !== null && OPEN_TAPS.includes(q.tap);
       const is = OPEN_TAPS.includes(input.tap);
-      if (was !== is) await setOpen(request, source.path, q.text, is);
+      if (was !== is) await setOpen(request, home, q.text, is);
     }
     return view(request, next);
   });

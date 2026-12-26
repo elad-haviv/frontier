@@ -110,6 +110,7 @@ function model(o: { questions: Candidate[]; reading?: (user: string) => object; 
           reading: "You have it as the line does.",
           added: "",
           push: "",
+          push_about: "",
           push_path: "",
           push_quote: "",
           ...o.reading?.(user),
@@ -195,15 +196,21 @@ describe("being questioned on your own lore", () => {
           one("page", "Is it so that Yagon prolongs every war within his reach?", PROLONGS),
           // Two questions in one.
           one("why", "Who is Yagon? And what does he want?", GRIEF),
-          // Two lines of the same entry are not two entries that pull.
+          // One line, and a part of it, do not pull against each other.
           {
             rung: "two",
             kind: "two",
             question: "How does Yagon see war?",
-            ...GRIEF,
+            ...PROLONGS,
             path2: YAGON,
-            quote2: PROLONGS.quote,
+            quote2: "prolongs every war within his reach",
           },
+          // It recites the entry, though not its own line.
+          one(
+            "why",
+            "Why does he draw grieving souls into his realm to shelter them, of all things?",
+            GRIEF,
+          ),
           // The appendix is never asked about.
           one("page", "What did the session make?", {
             path: LOG,
@@ -296,6 +303,65 @@ describe("being questioned on your own lore", () => {
     });
   });
 
+  it("two lines of one entry that pull are asked too, and told apart by their order", async () => {
+    await start(
+      model({
+        questions: [
+          ...GOOD.slice(0, 3),
+          {
+            rung: "two",
+            kind: "two",
+            question: "Is Yagon a shelter or a hunger?",
+            ...SHELTER,
+            path2: YAGON,
+            quote2: PROLONGS.quote,
+            about: "One line has him shelter the grieving, the other has him feed on grief.",
+          },
+        ],
+      }),
+    );
+    let s = await session(5);
+    for (let i = 0; i < 3; i++) s = await answer(s, { tap: "had" });
+    expect(current(s)).toMatchObject({ kind: "two", rung: "two" });
+    s = await answer(s, { text: "A hunger.", tap: "second" });
+    expect(s.state).toBe("done");
+    expect(s.asked.at(-1)!.sources.map((x) => x.heading)).toEqual(["Yagon", "War"]);
+    // Where the one entry came from is told once.
+    expect(s.asked.at(-1)!.origins).toHaveLength(1);
+    expect(s.notes!.rewrite[0]).toMatchObject({ source: SHELTER, other: PROLONGS });
+  });
+
+  it("a question that rests on no line keeps what is open in the entry it is about", async () => {
+    const asked = "Who lit the first fire under Ezob?";
+    await start(
+      model({
+        questions: [
+          ...GOOD.slice(0, 3),
+          // The line is not in the entry, so the question rests on none: the entry is still named.
+          {
+            rung: "call",
+            kind: "mystery",
+            question: asked,
+            path: DERDAMA,
+            quote: "not in it at all",
+          },
+        ],
+      }),
+    );
+    let s = await session(5);
+    expect(s.count).toBe(4);
+    for (let i = 0; i < 3; i++) s = await answer(s, { tap: "had" });
+    expect(current(s)).toMatchObject({ kind: "mystery", text: asked });
+    s = await answer(s, { tap: "openToo" });
+    expect(s.state).toBe("done");
+    expect(s.notes!.open).toEqual([
+      { asked, source: null, home: { path: DERDAMA, title: "Derdama" } },
+    ]);
+    expect(await t.services.changer.text(DERDAMA)).toContain(`open-on-purpose:\n  - ${asked}`);
+    // A line too long to be a line is not quoted either.
+    expect(s.asked.every((q) => q.sources.every((x) => x.quote.length <= 400))).toBe(true);
+  });
+
   it("keeps a ruling in the author's words, gives it to the AI, and asks it back next time", async () => {
     const m = model({ questions: GOOD.slice(3) });
     await start(m);
@@ -333,7 +399,7 @@ describe("being questioned on your own lore", () => {
     expect(s.notes!.rewrite[0]).toMatchObject({ source: ENDS, other: PROLONGS });
     expect(s.notes!.rewrite[0]!.linked).toEqual([{ path: YAGON, title: "Yagon" }]);
     expect(s.notes!.open).toEqual([
-      { asked: "What is the Derdaman Sun?", source: expect.objectContaining(SUN) },
+      { asked: "What is the Derdaman Sun?", source: expect.objectContaining(SUN), home: null },
     ]);
 
     // What is open on purpose is written into the entry, as an unsaved change, and told to the AI.
@@ -400,6 +466,7 @@ describe("being questioned on your own lore", () => {
         reading: "You name grief. The line calls him its Archdemon.",
         added: "He weeps in the dark",
         push: "If so: why would he end a war?",
+        push_about: "He weeps in the dark",
         push_path: SOCIETY,
         push_quote: ENDS.quote,
       }),
@@ -448,6 +515,7 @@ describe("being questioned on your own lore", () => {
       reading: () => ({
         added: "He rules the moon",
         push: "If so: what of this?",
+        push_about: "Of grief",
         push_path: SOCIETY,
         push_quote: "a line that is not there at all",
       }),
@@ -463,6 +531,33 @@ describe("being questioned on your own lore", () => {
     });
     const read = await ok(`${BASE}/${s.id}/reading`, { question: q.id });
     expect(current(read).reading).toMatchObject({ added: "", push: null });
+  });
+
+  it("a push that is not about the answer is the model's own remark, and is dropped", async () => {
+    const m = model({
+      questions: GOOD,
+      reading: () => ({
+        push: "If so: how can both of these entries hold?",
+        // Words the answer never said.
+        push_about: "He ends every war",
+        push_path: SOCIETY,
+        push_quote: ENDS.quote,
+      }),
+    });
+    await start(m);
+    const s = await session();
+    const q = current(s);
+    await ok(`${BASE}/${s.id}/answer`, {
+      question: q.id,
+      text: "Of grief.",
+      how: "typed",
+      sure: "certain",
+    });
+    const read = await ok(`${BASE}/${s.id}/reading`, { question: q.id });
+    expect(current(read).reading).toMatchObject({
+      text: "You have it as the line does.",
+      push: null,
+    });
   });
 
   it("with the entries shown at the end, nothing is revealed until every answer is in", async () => {
@@ -577,6 +672,26 @@ describe("the words of a line", () => {
       lifts(
         "Is it so that Yagon prolongs every war within reach?",
         "Yagon prolongs every war within his reach",
+      ),
+    ).toBe(true);
+    // A name is not a lifted phrase: a question has to be able to say what it asks about.
+    expect(
+      lifts(
+        "Has she ever been to the Lantern College in Varn?",
+        "Marrant studied six years at the Lantern College in Varn, across the Sound",
+      ),
+    ).toBe(false);
+    expect(
+      lifts(
+        "Who chooses the Warden of the Deep Hour?",
+        "The order is led by the Warden of the Deep Hour, at present Ilse Marrant.",
+      ),
+    ).toBe(false);
+    expect(
+      lifts(
+        "Why does she say a warden who cannot hear the bells is no warden?",
+        "she says a warden who cannot hear the bells is no warden",
+        7,
       ),
     ).toBe(true);
     expect(lifts("What does Yagon do to a war?", "Yagon prolongs every war within his reach")).toBe(

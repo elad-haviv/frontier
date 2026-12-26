@@ -254,7 +254,14 @@ export const SessionNotes = z.object({
   rewrite: z.array(NoteItem),
   review: z.array(NoteItem),
   reread: z.array(NoteItem),
-  open: z.array(z.object({ asked: z.string(), source: QuestionSource.nullable() })),
+  open: z.array(
+    z.object({
+      asked: z.string(),
+      source: QuestionSource.nullable(),
+      /** The entry that keeps it open, when the question rested on no line. */
+      home: z.object({ path: z.string(), title: z.string() }).nullable().default(null),
+    }),
+  ),
 });
 export type SessionNotes = z.infer<typeof SessionNotes>;
 

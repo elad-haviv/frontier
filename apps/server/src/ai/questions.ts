@@ -33,6 +33,8 @@ export const StoredQuestion = z.object({
   /** The lines it rests on, each found word for word in its entry when the session was prepared. */
   sources: z.array(QuestionSource),
   about: z.string(),
+  /** The entry it is about when it rests on no line: where "open on purpose" is then written. */
+  home: z.string().default(""),
   /** For a ruling asked back: which one, and what it said. */
   back: z.object({ id: z.string(), ruling: z.string(), at: z.string() }).nullable().default(null),
   answer: z
