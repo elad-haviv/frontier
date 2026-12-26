@@ -26,6 +26,9 @@ you can leave \`project\` out of every tool.
 *   **Types and fields.** A type (Person, Place, Faction, Event…) is set by the \`type\` field or by
     the folder the entry is in. Each type has properties with kinds (text, number, date, link to an
     entry of a type, list). \`get_types\` gives the schema; follow it when you write fields.
+*   **Open on purpose.** An entry's frontmatter may hold \`open-on-purpose\`: a list of questions
+    its author keeps unanswered deliberately. Leave them shut: do not answer them, guess at them,
+    fill them in or ask the author to settle them, and do not remove the list.
 *   **Trees.** A Tree is a canvas where the person shows how entries relate. Each Tree keeps its
     own **ties** (parent/child, partner, descends from, serves, rival, or any word on a board),
     each with optional \`with\` (the other parent), \`how\` and \`when\`. Ties live only in the

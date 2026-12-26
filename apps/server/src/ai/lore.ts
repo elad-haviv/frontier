@@ -12,6 +12,7 @@ import { collapse } from "../proposals/store.js";
 import type { SettingsStore } from "../state/settings.js";
 import type { LoreAnswer, Turn } from "./conversations.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
+import { openNote } from "./openOnPurpose.js";
 
 /** Changing the instructions changes this. */
 export const LORE_PROMPT_VERSION = 2;
@@ -61,6 +62,8 @@ export interface Given {
    * the model when it asked for more.
    */
   why: "named" | "searched" | "earlier" | "nearby" | "asked";
+  /** Stage 80: what the entry keeps open on purpose, as a line for the model; left out when nothing. */
+  open?: string;
 }
 
 /** One thing done while answering, as the page shows it: "Searched the library for …". */
@@ -179,7 +182,13 @@ export function lookUp(
     const note = index.note(path);
     if (!note) return;
     has.add(path);
-    picked.push({ path, title: note.title, body: splitFrontmatter(note.text).body, why });
+    picked.push({
+      path,
+      title: note.title,
+      body: splitFrontmatter(note.text).body,
+      why,
+      ...openOf(note.text),
+    });
   };
 
   const named = entriesNamed(index, question);
@@ -395,10 +404,23 @@ const ADDITION: AnswerSchema<z.infer<typeof Addition>> = {
 export function entriesText(given: readonly Given[]): string {
   return given
     .map((g) =>
-      [`=== Entry: ${g.path}`, `Title: ${g.title}`, "", g.body.trim(), "=== End"].join("\n"),
+      [
+        `=== Entry: ${g.path}`,
+        `Title: ${g.title}`,
+        "",
+        g.body.trim(),
+        ...(g.open ? ["", g.open] : []),
+        "=== End",
+      ].join("\n"),
     )
     .join("\n\n");
 }
+
+/** What an entry keeps open on purpose, as a part of what a model is given of it. */
+const openOf = (noteText: string): { open?: string } => {
+  const open = openNote(noteText);
+  return open ? { open } : {};
+};
 
 /**
  * The conversation so far, for follow-ups: the questions, and only those paragraphs of the answers
@@ -501,6 +523,8 @@ export interface AskOptions {
   now?: Date;
   onEvent?: (event: LoreEvent) => void;
   signal?: AbortSignal;
+  /** Stage 80: the asking person's rulings on the world, which outrank the entries they overrule. */
+  rulings?: string | null;
 }
 
 export class LoreAsker {
@@ -571,6 +595,7 @@ export class LoreAsker {
           "Entries:",
           given.length ? entriesText(given) : "(No entry was found for this question.)",
           "",
+          ...(o.rulings ? [o.rulings, ""] : []),
           ...(history ? ["Earlier in this conversation:", history, ""] : []),
           ...(asked.length ? [`You asked for: ${asked.join("; ")}`] : []),
           last
@@ -679,7 +704,7 @@ export class LoreAsker {
       if (!room()) return "full";
       const body = relevantPart(splitFrontmatter(note.text).body, terms);
       has.add(path);
-      given.push({ path, title: note.title, body, why: "asked" });
+      given.push({ path, title: note.title, body, why: "asked", ...openOf(note.text) });
       chars += body.length;
       added += 1;
       return "added";
@@ -763,6 +788,7 @@ export class LoreAsker {
               title: note.title,
               body: splitFrontmatter(note.text).body,
               why: "earlier",
+              ...openOf(note.text),
             }
           : null;
       })

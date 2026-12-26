@@ -10,6 +10,7 @@ describe("the settings sections", () => {
       ["ai/models", "Models"],
       ["ai/art-styles", "Art styles"],
       ["ai/proposing", "Proposing fields"],
+      ["ai/question-me", "Question me"],
       ["ai/apps", "AI apps"],
       ["ai/spending", "Spending"],
     ]);

@@ -1,0 +1,639 @@
+/* Question me (stage 80): the start screen, one question, and the notes at the end. */
+
+/* ---- The start screen ---------------------------------------------------------------------- */
+
+.qm-label {
+  display: block;
+  margin: 1rem 0 0.4rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.qm-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.qm-pick button {
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+.qm-pick button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.qm-about {
+  max-width: 40rem;
+  margin: 0.5rem 0 0;
+  color: var(--ink-faint);
+  font-size: 0.92rem;
+}
+.qm-choose {
+  max-width: 28rem;
+  margin: 0.5rem 0 0;
+}
+.qm-chosen {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+.qm-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.5rem;
+}
+.qm-start button {
+  min-height: 2.75rem;
+  min-width: 8rem;
+}
+.qm-kept {
+  margin: 1.25rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+/* ---- At work, and one question ------------------------------------------------------------- */
+
+.qm {
+  max-width: 45rem;
+}
+.qm-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 0.25rem;
+  padding: 0 0 0.6rem;
+  border-bottom: 1px solid var(--rule);
+}
+.qm-head .qm-title {
+  flex: 1;
+  min-width: 0;
+}
+.qm-head h1 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qm-head small {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+}
+.qm-climb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.qm-climb i {
+  display: block;
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+.qm-climb i.is-done {
+  background: var(--ink-faint);
+}
+.qm-climb i.is-now {
+  height: 5px;
+  background: var(--accent);
+}
+.qm-link {
+  min-height: 2.5rem;
+  padding: 0 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.qm-link:hover {
+  color: var(--accent);
+}
+.qm-rung {
+  margin: 0.9rem 0 0.5rem;
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+}
+.qm-rung b {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.qm-text {
+  margin: 0 0 1.1rem;
+  font-family: var(--serif);
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.qm-text.is-small {
+  margin-bottom: 0.9rem;
+  color: var(--ink-soft);
+  font-size: 1.2rem;
+}
+textarea.qm-box {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--serif);
+  font-size: 1.06rem;
+  line-height: 1.6;
+}
+.qm-send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.qm-sure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+.qm-how {
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+}
+.qm-trio {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.qm-trio button {
+  min-height: 2.5rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.qm-trio button:first-child {
+  border-left: 0;
+}
+.qm-trio button:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.qm-trio button:disabled {
+  color: var(--ink-faint);
+}
+.qm-hint {
+  margin: 0.6rem 0 0;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+}
+.qm-cmp {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1.5rem;
+  margin: 0 0 0.75rem;
+}
+.qm-cmp.is-one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.qm-quote {
+  margin: 0;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+  border-left: 2px solid var(--rule);
+}
+.qm-quote.is-you {
+  border-left-color: var(--accent);
+}
+.qm-quote:focus-visible {
+  outline-offset: 4px;
+}
+.qm-quote small {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--ink-faint);
+  font-family: var(--sans);
+  font-size: 0.85rem;
+}
+.qm-quote p {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.06rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.qm-quote p.is-none {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.qm-origin {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.qm-silent {
+  margin: 0 0 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.qm-reading {
+  max-width: 42rem;
+  margin: 0 0 0.9rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+.qm-reading b {
+  font-weight: 600;
+}
+.qm-keep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.25rem 0 0.9rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+.qm-asks {
+  margin: 0 0 0.5rem;
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+}
+.qm-taps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.qm-tap {
+  position: relative;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.qm-tap:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.qm-tap.is-suggested {
+  border-color: var(--accent);
+}
+.qm-tap.is-suggested::after {
+  content: "suggested";
+  position: absolute;
+  top: -0.6rem;
+  right: 0.5rem;
+  padding: 0 0.25rem;
+  background: var(--paper);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+.qm-tap[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.qm-more {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.15rem;
+}
+.qm-ruling {
+  margin: 0.9rem 0 0;
+}
+.qm-then {
+  margin: 0.9rem 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+.qm-choices {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 26rem;
+}
+.qm-choices .qm-tap {
+  min-height: 3rem;
+  text-align: left;
+}
+.qm-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+.qm-next button.primary {
+  min-height: 2.75rem;
+}
+.qm-foot {
+  margin-top: 1rem;
+}
+
+.qm-wait {
+  max-width: 35rem;
+}
+.qm-wait ul {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-soft);
+}
+.qm-wait li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+}
+
+/* ---- The notes at the end ------------------------------------------------------------------ */
+
+.qm-notes h1 {
+  margin: 0 0 0.4rem;
+}
+.qm-lead {
+  margin: 1rem 0 0.25rem;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.qm-count {
+  margin: 0 0 1.4rem;
+  color: var(--ink-faint);
+  font-size: 0.92rem;
+}
+.qm-notes section {
+  margin: 0 0 1.5rem;
+}
+.qm-notes h2 {
+  margin: 0 0 0.6rem;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+}
+.qm-said {
+  margin: 0 0 0.75rem;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+.qm-said p {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.qm-said small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+}
+.qm-said .qm-link {
+  min-height: 2rem;
+  padding: 0 0.6rem 0 0;
+}
+.qm-item {
+  margin: 0 0 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.qm .qm-item h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin: 0 0 0.6rem;
+  font-family: var(--serif);
+  font-size: 1.04rem;
+  line-height: 1.3;
+}
+.qm-item .qm-cmp {
+  margin-bottom: 0.6rem;
+}
+.qm-item .qm-quote p {
+  font-size: 1rem;
+}
+.qm-why {
+  margin: 0 0 0.6rem;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+.qm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.qm-acts button,
+.qm-acts a.qm-go {
+  min-height: 2.5rem;
+}
+a.qm-go {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+a.qm-go:hover {
+  border-color: var(--accent);
+}
+.qm-done {
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+.qm-door {
+  margin: 0 0 1.5rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+}
+.qm-door p {
+  margin: 0 0 0.6rem;
+}
+.qm-rest {
+  margin: 0.4rem 0.1rem 0;
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+}
+.qm-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.qm-mark.is-mine {
+  color: var(--ink);
+}
+.qm-mark.is-mine::before {
+  content: "●";
+}
+.qm-mark.is-foggy::before {
+  content: "◌";
+}
+.qm-mark.is-notMine {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.qm-mark.is-notMine::before {
+  content: "[ ]";
+}
+.qm-mark.is-rewrite::before {
+  content: "✎";
+}
+.qm-mark.is-decide {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--check-new) 14%, transparent);
+  color: var(--check-new);
+}
+.qm-mark.is-decide::before {
+  content: "◇";
+}
+.qm-mark.is-open::before {
+  content: "✳";
+}
+
+/* ---- A phone: the question fills the screen, the answers sit under the thumb ----------------- */
+
+@media (max-width: 47.99rem) {
+  .qm-climb {
+    display: none;
+  }
+  .qm-climb.is-phone {
+    display: flex;
+    gap: 3px;
+    margin: 0.6rem 0 0;
+  }
+  .qm-climb.is-phone i {
+    flex: 1;
+    width: auto;
+  }
+  .qm-text {
+    font-size: 1.32rem;
+  }
+  .qm-text.is-small {
+    font-size: 1.06rem;
+  }
+  .qm-cmp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qm-start button,
+  .qm-acts button,
+  .qm-acts a.qm-go {
+    width: 100%;
+    justify-content: center;
+    min-height: 2.75rem;
+  }
+  .qm.has-foot {
+    padding-bottom: 11rem;
+  }
+  .qm-foot {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--layer-sticky);
+    margin: 0;
+    padding: 0.6rem max(0.75rem, env(safe-area-inset-right))
+      calc(0.75rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    border-top: 1px solid var(--rule);
+    background: var(--paper-raised);
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.1);
+  }
+  .qm-foot .qm-send {
+    margin-top: 0;
+  }
+  .qm-foot .qm-sure {
+    display: block;
+    width: 100%;
+    margin: 0;
+  }
+  .qm-foot .qm-how {
+    display: block;
+    margin: 0 0 0.35rem;
+  }
+  .qm-foot .qm-trio {
+    display: flex;
+  }
+  .qm-foot .qm-trio button {
+    flex: 1;
+    min-height: 3rem;
+  }
+  .qm-foot .qm-alt {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .qm-foot .qm-taps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qm-foot .qm-tap {
+    min-height: 3rem;
+    padding: 0 0.5rem;
+  }
+  .qm-foot .qm-more {
+    justify-content: space-between;
+  }
+  .qm-foot .qm-next {
+    margin-top: 0;
+  }
+  .qm-foot .qm-next button.primary {
+    width: 100%;
+    min-height: 3rem;
+  }
+  .qm-choices .qm-tap {
+    min-height: 3.25rem;
+  }
+}
+@media (min-width: 48rem) {
+  .qm-climb.is-phone {
+    display: none;
+  }
+  .qm-foot .qm-alt {
+    display: contents;
+  }
+}

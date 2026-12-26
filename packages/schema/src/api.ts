@@ -12,6 +12,7 @@ import { ModelPrice } from "./ai.js";
 import { EmailInfo } from "./email.js";
 import { AccountEmail } from "./people.js";
 import { KeepGoingSettings } from "./keepGoingSettings.js";
+import { QuestioningSettings } from "./questioning.js";
 import { TypeProp, TypesFile } from "./entryTypes.js";
 
 const Ok = z.object({ ok: z.literal(true) });
@@ -952,6 +953,8 @@ export const SettingsResponse = z.object({
     artStyles: z.array(ArtStyle),
     usualArtStyle: z.string(),
     proposeOnPublish: z.boolean(),
+    /** Stage 80: how Question me asks. Absent from a server before it. */
+    questioning: QuestioningSettings.optional(),
     spentUsd: z.number(),
   }),
   /**
@@ -985,6 +988,8 @@ export const AiSettingsRequest = z.object({
   /** Makes another style of the library the usual one. */
   usualArtStyle: z.string().optional(),
   proposeOnPublish: z.boolean().optional(),
+  /** Stage 80: any of the three choices of Question me. */
+  questioning: QuestioningSettings.partial().optional(),
 });
 
 // ---- Art styles (stage 34) -------------------------------------------------------------------

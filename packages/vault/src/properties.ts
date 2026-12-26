@@ -20,8 +20,31 @@ export const PROPERTY_KINDS = [
 ] as const;
 export type PropertyKind = (typeof PROPERTY_KINDS)[number];
 
+/**
+ * Stage 80: the key that lists what an entry's author keeps open on purpose, one question a line.
+ * It is in the entry so that every AI that reads the entry leaves those shut; the page never shows
+ * it to a reader.
+ */
+export const OPEN_ON_PURPOSE_KEY = "open-on-purpose";
+
 /** Keys with fields of their own; they are not the author's own properties. */
-export const BUILT_IN_KEYS = ["id", "type", "time", "aliases", "tags"] as const;
+export const BUILT_IN_KEYS = [
+  "id",
+  "type",
+  "time",
+  "aliases",
+  "tags",
+  OPEN_ON_PURPOSE_KEY,
+] as const;
+
+/** What an entry keeps open on purpose, as written in its properties; empty when nothing. */
+export function openOnPurpose(text: string): string[] {
+  const value = readFrontmatter(text).data?.[OPEN_ON_PURPOSE_KEY];
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return list
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => v.trim());
+}
 
 export interface CustomProperty {
   key: string;

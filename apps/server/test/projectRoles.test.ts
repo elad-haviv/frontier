@@ -98,6 +98,21 @@ describe("the role table", () => {
         "PATCH /lore/checks/:id/findings/:finding",
         "POST /lore/checks",
         "POST /lore/checks/:id/run",
+        // Stage 80: a reader is questioned with their own key, and the sessions, marks and
+        // rulings are their own; changing an entry from one is a writer's (in the route, tried
+        // in questioning.test).
+        "DELETE /lore/questions/:id",
+        "POST /lore/questions",
+        "POST /lore/questions/:id/act",
+        "POST /lore/questions/:id/added",
+        "POST /lore/questions/:id/answer",
+        "POST /lore/questions/:id/finish",
+        "POST /lore/questions/:id/next",
+        "POST /lore/questions/:id/prepare",
+        "POST /lore/questions/:id/reading",
+        "POST /lore/questions/:id/tap",
+        "POST /lore/questions/:id/undo",
+        "POST /lore/questions/:id/write",
         "DELETE /pins",
         // Stage 27 (talking with a character): a reader talks to a character with their own key,
         // and deletes their own talks. Nothing a reader says goes into an entry (`/characters/line`

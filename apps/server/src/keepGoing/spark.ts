@@ -25,6 +25,7 @@ import type { StateFiles } from "../state/files.js";
 import { derive, factsOf, listable } from "./derived.js";
 import { dayOf, type KeepGoingHistory } from "./history.js";
 import { wantedRow } from "./queue.js";
+import { bodyForAi } from "../ai/openOnPurpose.js";
 
 /** Below this many entries there is too little to pair up, so the spark asks a starting question. */
 export const FIRST_SPARK_ENTRIES = 5;
@@ -573,8 +574,7 @@ export class Sparks {
 
   private async aiQuestion(a: IndexedNote, b: IndexedNote): Promise<string | null> {
     if (!(await this.d.provider.modelChosen("conversation"))) return null;
-    const text = (n: IndexedNote) =>
-      `=== Entry: ${n.title}\n${splitFrontmatter(n.text).body.trim().slice(0, 3000)}\n=== End`;
+    const text = (n: IndexedNote) => `=== Entry: ${n.title}\n${bodyForAi(n.text, 3000)}\n=== End`;
     const answer = await this.d.provider.complete({
       task: "conversation",
       system: QUESTION_INSTRUCTIONS,
@@ -831,7 +831,7 @@ export class Sparks {
       .map((p) => this.d.index.note(p))
       .filter((n): n is IndexedNote => n !== undefined);
     const text = (n: IndexedNote, max: number) =>
-      `=== Entry: ${n.title}\n${splitFrontmatter(n.text).body.trim().slice(0, max)}\n=== End`;
+      `=== Entry: ${n.title}\n${bodyForAi(n.text, max)}\n=== End`;
     const answer = await this.d.provider.complete({
       task: "characters",
       system: VOICE_INSTRUCTIONS,

@@ -19,6 +19,7 @@ import type { ChronicleStore } from "../chronicles/store.js";
 import { ApiError } from "../errors.js";
 import { asSavedView } from "../projects/view.js";
 import type { CheckFinding, LoreCheck } from "./checks.js";
+import { openNote } from "./openOnPurpose.js";
 import {
   entriesNamed,
   type LoreDeps,
@@ -219,7 +220,12 @@ export class LoreChecker {
    */
   async run(
     check: LoreCheck,
-    o: { signal: AbortSignal; onPassage: (passage: string, r: PassageResult) => Promise<void> },
+    o: {
+      signal: AbortSignal;
+      onPassage: (passage: string, r: PassageResult) => Promise<void>;
+      /** Stage 80: the person's rulings on the world, which outrank the entries they overrule. */
+      rulings?: string | null;
+    },
   ): Promise<void> {
     const model = await this.model();
     const years = await this.years();
@@ -232,7 +238,15 @@ export class LoreChecker {
         const passage = left.shift();
         if (passage === undefined || signal.aborted) return;
         try {
-          await o.onPassage(passage, await this.passage(check, passage, { model, years, signal }));
+          await o.onPassage(
+            passage,
+            await this.passage(check, passage, {
+              model,
+              years,
+              signal,
+              rulings: o.rulings ?? null,
+            }),
+          );
         } catch (err) {
           failed ??= err;
           stop.abort();
@@ -248,7 +262,7 @@ export class LoreChecker {
   private async passage(
     check: LoreCheck,
     passage: string,
-    c: { model: string; years: Map<string, string[]>; signal: AbortSignal },
+    c: { model: string; years: Map<string, string[]>; signal: AbortSignal; rulings: string | null },
   ): Promise<PassageResult> {
     const start = Math.max(0, check.text.indexOf(passage));
     const before = check.text.slice(Math.max(0, start - CHECK_LIMITS.beforeChars), start).trim();
@@ -290,6 +304,7 @@ export class LoreChecker {
       system: COMPARE_INSTRUCTIONS,
       user: [
         rules ? `The rules of this world, as its author keeps them:\n${block(rules)}\n` : "",
+        c.rulings ? `${c.rulings}\n` : "",
         "Entries:",
         given.length ? given.map(block).join("\n\n") : "(No entry was found.)",
         "",
@@ -420,6 +435,7 @@ export class LoreChecker {
         ...(properties.length ? ["Properties:", ...properties, ""] : []),
         ...(years.get(path) ?? []),
         relevantPart(split.body, terms),
+        openNote(note.text),
       ].join("\n");
       if (chars + body.length > CHECK_LIMITS.totalChars) return;
       chars += body.length;

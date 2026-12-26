@@ -176,6 +176,115 @@ function loreCheck(user) {
   };
 }
 
+// Question me (stage 80), preparing: a question on the first line of each entry given, by turns
+// "page", "why" and "scene"; one that sets the first two entries against each other; one that no
+// entry answers, and one mystery.
+function questionsFor(user) {
+  const given = user.slice(user.indexOf("\nEntries:"));
+  const entries = [...given.matchAll(/=== Entry: (.*)\nTitle: (.*)\n\n([\s\S]*?)\n=== End/g)]
+    .map(([, path, title, body]) => ({
+      path,
+      title,
+      line: body
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l !== "" && !/^[#|`>-]/.test(l) && l.split(/\s+/).length >= 4),
+    }))
+    .filter((e) => e.line);
+  const asks = {
+    page: (t) => `What is ${t} said to be?`,
+    why: (t) => `Why is ${t} as it is?`,
+    scene: (t) => `A stranger comes upon ${t} at night. What do they find?`,
+  };
+  const none = { path: "", quote: "", path2: "", quote2: "" };
+  const questions = entries.slice(0, 6).map((e, i) => {
+    const rung = ["page", "why", "scene"][i % 3];
+    return {
+      ...none,
+      rung,
+      kind: "one",
+      question: asks[rung](e.title),
+      path: e.path,
+      quote: e.line,
+      about: "",
+    };
+  });
+  const [a, b] = entries;
+  if (a && b) {
+    questions.push({
+      rung: "two",
+      kind: "two",
+      question: `Which holds in the end: what ${a.title} says, or what ${b.title} says?`,
+      path: a.path,
+      quote: a.line,
+      path2: b.path,
+      quote2: b.line,
+      about: "The two may not both be the whole of it.",
+    });
+  }
+  if (a) {
+    questions.push(
+      {
+        ...none,
+        rung: "call",
+        kind: "call",
+        question: `What does ${a.title} cost the ones who keep it?`,
+        about: "No entry says what it costs.",
+      },
+      {
+        ...none,
+        rung: "call",
+        kind: "mystery",
+        question: `Who was at ${a.title} before anyone else?`,
+        path: a.path,
+        about: "The entries name no one.",
+      },
+    );
+  }
+  return { questions };
+}
+
+// Question me, reading one answer: it matches when it holds a word of the line (four letters or
+// more) and differs when it holds none; a sentence with "also" is what the author added; an
+// answer with "always" is asked back with the first line of another entry.
+function questionReading(user) {
+  const answer =
+    /=== The author's answer \(.*?\)\n([\s\S]*?)\n=== End of the answer/.exec(user)?.[1] ?? "";
+  const line = /^The line, in .*?: "(.*)"$/m.exec(user)?.[1];
+  const words = (line ?? "").toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  const fits = !line
+    ? "cannot_tell"
+    : words.some((w) => answer.toLowerCase().includes(w))
+      ? "matches"
+      : "differs";
+  // The first of the other entries with a line short enough to be quoted.
+  const others = user.slice(user.indexOf("\nOther entries:"));
+  const other = [...others.matchAll(/=== Entry: (.*)\nTitle: .*\n\n([\s\S]*?)\n=== End/g)]
+    .map(([, path, body]) => ({
+      path,
+      line: body
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l !== "" && !/^[#|`>-]/.test(l) && l.split(/\s+/).length >= 4),
+    }))
+    .find((e) => e.line && e.line.length <= 300);
+  const push = /\balways\b/i.test(answer) && other ? other : null;
+  return {
+    fits,
+    reading:
+      fits === "matches"
+        ? "Your answer and the entry say the same thing."
+        : fits === "differs"
+          ? "Your answer and the entry say different things."
+          : "No entry settles this. Your answer stands as your call.",
+    added: answer.split(/(?<=\.)\s+/).find((x) => /\balso\b/i.test(x)) ?? "",
+    push: push ? "If so: how does this line still hold?" : "",
+    push_about: push ? (answer.split(/(?<=\.)\s+/).find((x) => /\balways\b/i.test(x)) ?? "") : "",
+    push_path: push?.path ?? "",
+    push_quote: push?.line ?? "",
+  };
+}
+
 function lore(user) {
   if (user.includes("\nWhat the author said:\n")) {
     // Drafting an entry from speech: a title from his first words, a line that contradicts the
@@ -504,32 +613,39 @@ const ai = createServer((req, res) => {
     }
     const lines = user.split("\n").slice(1);
     const quote = lines.find((l) => l.trim() !== "" && !l.startsWith("#")) ?? "";
-    const answer = user.includes("=== Passage to check")
-      ? loreCheck(user)
-      : user.startsWith("Entry:")
-        ? {
-            type: null,
-            time: [{ what: "happened", when: "in the year of the test", quote }],
-            relations: relationsIn(lines),
-            props: propsIn(asked.messages[0].content, lines),
-          }
-        : user.includes("\nWhat to propose: ")
-          ? generated(user)
-          : user.startsWith("Entries about what is near")
-            ? discovery(user)
-            : user.startsWith("The character:")
-              ? character(user)
-              : user.startsWith("Look at this entry:")
-                ? whatsMissing(user)
-                : user.startsWith("A thin entry:")
-                  ? // The question of the day, named for the thin entry.
-                    { question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?` }
-                  : asked.messages[0].content.includes("made up against the entries")
-                    ? // Stage 70: nothing a character makes up goes against the lore here.
-                      { conflicts: [] }
-                    : user.startsWith("Entries:")
-                      ? lore(user)
-                      : { reply: "ok" };
+    const system = typeof asked.messages[0].content === "string" ? asked.messages[0].content : "";
+    const answer = system.startsWith("You prepare questions")
+      ? questionsFor(user)
+      : system.startsWith("An author is being questioned")
+        ? questionReading(user)
+        : user.includes("=== Passage to check")
+          ? loreCheck(user)
+          : user.startsWith("Entry:")
+            ? {
+                type: null,
+                time: [{ what: "happened", when: "in the year of the test", quote }],
+                relations: relationsIn(lines),
+                props: propsIn(asked.messages[0].content, lines),
+              }
+            : user.includes("\nWhat to propose: ")
+              ? generated(user)
+              : user.startsWith("Entries about what is near")
+                ? discovery(user)
+                : user.startsWith("The character:")
+                  ? character(user)
+                  : user.startsWith("Look at this entry:")
+                    ? whatsMissing(user)
+                    : user.startsWith("A thin entry:")
+                      ? // The question of the day, named for the thin entry.
+                        {
+                          question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?`,
+                        }
+                      : asked.messages[0].content.includes("made up against the entries")
+                        ? // Stage 70: nothing a character makes up goes against the lore here.
+                          { conflicts: [] }
+                        : user.startsWith("Entries:")
+                          ? lore(user)
+                          : { reply: "ok" };
     if (asked.stream) {
       void streamAnswer(req, res, JSON.stringify(answer), user);
       return;

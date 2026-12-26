@@ -130,6 +130,7 @@ const PAGE_NAMES: [RegExp, string][] = [
   [/^\/(media|gallery)/, "Media"],
   [/^\/ask\/check\/./, "Check"],
   [/^\/ask\/check/, "Ask the lore"],
+  [/^\/ask\/question/, "Question me"],
   [/^\/ask\/./, "Conversation"],
   [/^\/ask/, "Ask the lore"],
   [/^\/talk\//, "Talk"],

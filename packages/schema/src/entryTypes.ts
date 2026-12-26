@@ -135,7 +135,7 @@ export const TypesFile = z
 export type TypesFile = z.infer<typeof TypesFile>;
 
 /** Keys of the frontmatter with fields of their own; a type cannot give them. */
-const RESERVED_KEYS = ["id", "type", "time", "aliases", "tags", "relations"];
+const RESERVED_KEYS = ["id", "type", "time", "aliases", "tags", "relations", "open-on-purpose"];
 
 /**
  * Properties that mean something to Frontier, by their key. An entry is `chattable` when its own
