@@ -626,6 +626,8 @@ describe("being questioned on your own lore", () => {
       words: "Yagon is the lord of sorrow",
     });
     expect(act.statusCode).toBe(403);
+    // What a reader keeps open is kept for them, and is not written into the entry.
+    expect((await as("POST", `${own}/tap`, { question: q.id, tap: "open" })).statusCode).toBe(200);
     expect(await t.services.changer.text(YAGON)).toBe(NOTES[YAGON]);
   });
 
