@@ -614,7 +614,7 @@ const ai = createServer((req, res) => {
     const lines = user.split("\n").slice(1);
     const quote = lines.find((l) => l.trim() !== "" && !l.startsWith("#")) ?? "";
     const system = typeof asked.messages[0].content === "string" ? asked.messages[0].content : "";
-    const answer = system.startsWith("You read one entry")
+    const answer = system.startsWith("You read one entry of an author")
       ? // Stage 81b: a look sheet's draft quotes the entry's first sentence, invents one line that
         // is not in it, and names one gap.
         {
