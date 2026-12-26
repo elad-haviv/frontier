@@ -1,0 +1,24 @@
+/* Question me on an entry's page (stage 80): the quiet line under the title, and the passage the
+   entry was opened at. Kept apart from the session's own sheet, so the entry page carries only this. */
+
+/* The quiet line on an entry's page, for the person who was asked. */
+.qm-entry-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  margin: 0.35rem 0 0;
+  color: var(--ink-faint);
+  font-family: var(--sans);
+  font-size: 0.85rem;
+}
+.qm-entry-line a {
+  color: inherit;
+}
+/* A passage an entry was opened at. */
+::highlight(qm-passage) {
+  background: var(--accent-soft);
+}
+.qm-entry-line .qm-open {
+  flex-basis: 100%;
+}

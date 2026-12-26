@@ -35,6 +35,13 @@ import { currentSlug } from "./project.ts";
 import { connection } from "./sync/connection.ts";
 import { randomId } from "./sync/db.ts";
 import type {
+  EntryMarksResponse,
+  QuestioningSettings,
+  QuestionSessionView,
+  QuestionsResponse,
+  QuestionSubject,
+  Sureness,
+  Tap,
   PropValue,
   TypeUnreadResponse,
   RelationsResponse,
@@ -723,6 +730,8 @@ const serverApi = {
     proposeOnPublish?: boolean;
     /** Stage 66: the live voice model; null goes back to Frontier's suggestion. */
     voiceModel?: string | null;
+    /** Stage 80: any of the three choices of Question me. */
+    questioning?: Partial<QuestioningSettings>;
   }) => baseSend<{ ok: true }>("PUT", "/api/settings/ai", body),
   /** Stage 34: the person's library of art styles. Every change answers the library as it then is. */
   addArtStyle: (style: {
@@ -1219,6 +1228,56 @@ function projectCalls(slugOf: () => string) {
     decideLoreCheck: (id: string, finding: string, state: LoreCheckFinding["state"]) =>
       send<LoreCheckAnswer>("PATCH", `/lore/checks/${id}/findings/${finding}`, { state }),
     deleteLoreCheck: (id: string) => send<{ ok: true }>("DELETE", `/lore/checks/${id}`),
+    /** Stage 80: Question me. The person's own sessions, and what has been examined so far. */
+    questions: () => call<QuestionsResponse>("/lore/questions"),
+    questionSession: (id: string) => call<QuestionAnswer>(`/lore/questions/${id}`),
+    /** Keeps a session to be prepared by `prepareQuestions`; nothing is sent to the AI yet. */
+    makeQuestions: (subject: QuestionSubject, count: number) =>
+      post<QuestionAnswer>("/lore/questions", { subject, count }),
+    /** Reads the entries and writes the questions. Aborting stops the work. */
+    prepareQuestions: (
+      id: string,
+      onProgress: (p: QuestionProgress) => void,
+      signal: AbortSignal,
+    ) =>
+      streamed<QuestionAnswer>(
+        `/lore/questions/${id}/prepare`,
+        {},
+        (type, data) => type === "progress" && onProgress(data as QuestionProgress),
+        signal,
+      ),
+    answerQuestion: (
+      id: string,
+      body: {
+        question: string;
+        text: string;
+        how: "typed" | "dontKnow" | "neverDecided";
+        sure: Sureness | null;
+      },
+    ) => post<QuestionAnswer>(`/lore/questions/${id}/answer`, body),
+    /** What the AI makes of the answer; the page never waits for it. */
+    readAnswer: (id: string, question: string, signal?: AbortSignal) =>
+      post<QuestionAnswer>(`/lore/questions/${id}/reading`, { question }, signal),
+    tapQuestion: (id: string, question: string, tap: Tap, ruling = "") =>
+      post<QuestionAnswer>(`/lore/questions/${id}/tap`, { question, tap, ruling }),
+    nextQuestion: (id: string) => post<QuestionAnswer>(`/lore/questions/${id}/next`),
+    finishQuestions: (id: string) => post<QuestionAnswer>(`/lore/questions/${id}/finish`),
+    keepAdded: (id: string, question: string, keep: boolean) =>
+      post<QuestionAnswer>(`/lore/questions/${id}/added`, { question, keep }),
+    actOnLine: (
+      id: string,
+      question: string,
+      action: "keep" | "rewrite" | "cut" | "decide",
+      words = "",
+    ) => post<QuestionAnswer>(`/lore/questions/${id}/act`, { question, action, words }),
+    writeRuling: (id: string, ruling: string) =>
+      post<QuestionAnswer>(`/lore/questions/${id}/write`, { ruling }),
+    undoSaid: (id: string, said: string) =>
+      post<QuestionAnswer>(`/lore/questions/${id}/undo`, { said }),
+    deleteQuestions: (id: string) => send<{ ok: true }>("DELETE", `/lore/questions/${id}`),
+    /** The person's own marks on an entry's lines, and what the entry keeps open on purpose. */
+    entryMarks: (path: string) =>
+      call<EntryMarksResponse>(`/lore/questions/marks?path=${encodeURIComponent(path)}`),
     /** A passage rewritten as asked; `signal` stops the request, and the server's call with it. */
     rewrite: (
       body: {
@@ -2026,6 +2085,23 @@ export const checkEntryUrl = (path: string): string =>
   `/ask/check?entry=${encodeURIComponent(path)}`;
 
 export const askUrl = (id?: string): string => (id ? `/ask/${id}` : "/ask");
+
+// ---- Question me (stage 80) --------------------------------------------------------------------
+
+export interface QuestionAnswer {
+  session: QuestionSessionView;
+}
+
+/** How far preparing a session has come. */
+export interface QuestionProgress {
+  step: "reading" | "origins" | "writing";
+  entries: number;
+}
+
+export const questionUrl = (id?: string): string => (id ? `/ask/question/${id}` : "/ask/question");
+/** Question me opened on one entry, from the entry's menu. */
+export const questionEntryUrl = (path: string): string =>
+  `/ask/question?entry=${encodeURIComponent(path)}`;
 
 export interface Trait {
   kind: "voice" | "knows" | "believes" | "unknown";

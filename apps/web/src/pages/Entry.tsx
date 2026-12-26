@@ -6,6 +6,7 @@ import {
   api,
   ApiFailure,
   checkEntryUrl,
+  questionEntryUrl,
   chronicleUrl,
   editUrl,
   entryUrl,
@@ -105,6 +106,12 @@ import {
 import { useAsync } from "../useAsync.ts";
 import { useWide } from "../width.ts";
 import { Loading } from "../components/ui/Loading.tsx";
+import { EntryQuestionLine } from "../components/questioning/EntryLine.tsx";
+import {
+  clearPassage,
+  passageOf,
+  showPassage as showAskedPassage,
+} from "../components/questioning/passage.ts";
 
 // The graph's code loads only when an entry's Graph tab is opened.
 const LocalGraphPanel = lazy(() => import("../graph/LocalGraphPanel.tsx"));
@@ -144,7 +151,7 @@ export function EntryPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const navigation = useNavigationType();
-  const { pathname, hash, key, search } = useLocation();
+  const { pathname, hash, key, search, state } = useLocation();
   const path = currentEntryPath(pathname);
   /** This showing of the entry: a new one at each visit, as a reload of the same entry is not. */
   const visit = `${path}@${key}`;
@@ -272,6 +279,27 @@ export function EntryPage() {
     ].find((h) => h.textContent?.trim().toLowerCase() === wanted);
     heading?.scrollIntoView({ block: "start" });
   }, [view, hash]);
+
+  // Opened at a passage (stage 80, from Question me): the line is found, scrolled to and shaded.
+  // It comes after the jump above, which would otherwise take the page back to its top.
+  const passage = passageOf(state);
+  const shownText = view?.text ?? null;
+  useEffect(() => {
+    if (!passage || shownText === null) return;
+    let tries = 0;
+    let timer = 0;
+    const look = () => {
+      const root = prose.current;
+      // Embeds and pictures can still be finding their place, so it is looked for a few times.
+      if ((root && showAskedPassage(root, passage)) || ++tries > 3) return;
+      timer = window.setTimeout(look, 250);
+    };
+    timer = window.setTimeout(look, 0);
+    return () => {
+      window.clearTimeout(timer);
+      clearPassage();
+    };
+  }, [passage, shownText, visit]);
 
   // Reading is recorded as it goes, so the entry opens there again.
   const shown = loaded?.path ?? null;
@@ -715,6 +743,7 @@ export function EntryPage() {
     onRelations: toggle("relations"),
     relationsOpen: bar.open === "relations",
     onCheck: () => navigate(checkEntryUrl(ent.path)),
+    ...(ent.readOnly ? {} : { onQuestion: () => navigate(questionEntryUrl(ent.path)) }),
     panel: { open: bar.open !== null, onToggle: toggleSidePanel, badge: openComments },
     pin: pinnable
       ? { pinned, onToggle: () => void pinOrUnpin(), blocked: offlineReason }
@@ -879,6 +908,7 @@ export function EntryPage() {
               {fromDevice && <span> (as of this copy)</span>}
             </p>
           )}
+          {!fromDevice && !offline && <EntryQuestionLine path={ent.path} version={ent.text} />}
           <ReadingNow people={readers} />
           <OthersNotice people={others} />
           <Fields

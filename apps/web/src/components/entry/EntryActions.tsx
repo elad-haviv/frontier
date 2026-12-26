@@ -1,4 +1,5 @@
 import {
+  CircleHelp,
   FileDown,
   FolderInput,
   History,
@@ -55,6 +56,8 @@ export interface EntryActionsProps {
   onRelations?: (() => void) | undefined;
   /** Checks the entry against the rest of the lore (stage 77). */
   onCheck?: (() => void) | undefined;
+  /** Questions the person on this entry and what it touches (stage 80). */
+  onQuestion?: (() => void) | undefined;
   relationsOpen?: boolean;
   /**
    * The side panel (stage 76): on a desktop one button shows or hides it, at the tab used last;
@@ -129,6 +132,14 @@ function actionsOf(p: EntryActionsProps): { main: Action[]; rest: Action[] } {
   const rest: Action[] = [];
   if (p.onCheck) {
     rest.push({ id: "check", label: "Check against the lore", icon: Scale, run: p.onCheck });
+  }
+  if (p.onQuestion) {
+    rest.push({
+      id: "question",
+      label: "Question me on this",
+      icon: CircleHelp,
+      run: p.onQuestion,
+    });
   }
   if (p.changes) {
     const c = p.changes;

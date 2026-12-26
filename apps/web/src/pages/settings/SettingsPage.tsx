@@ -28,6 +28,7 @@ import { Members } from "./Members.tsx";
 import { Models } from "./Models.tsx";
 import { Profile } from "./Profile.tsx";
 import { Proposing } from "./Proposing.tsx";
+import { QuestionMeSettings } from "./QuestionMe.tsx";
 import {
   movedSection,
   NeedsConnection,
@@ -88,6 +89,11 @@ function stateOf(
     case "ai/proposing":
       if (ai.models.extraction === null) return { text: "Needs a model" };
       return { text: ai.proposeOnPublish ? "On each publish" : "When you ask" };
+    case "ai/question-me": {
+      if (ai.models.conversation === null) return { text: "Needs a model" };
+      const shown = ai.questioning?.reveal === "end" ? "at the end" : "as you go";
+      return { text: "Entries shown " + shown };
+    }
     case "ai/spending":
       return { text: `$${ai.spentUsd.toFixed(2)} this month` };
     default:
@@ -205,6 +211,8 @@ function Open({ section }: { section: Section }) {
       return <ArtStyles />;
     case "ai/proposing":
       return <Proposing />;
+    case "ai/question-me":
+      return <QuestionMeSettings />;
     case "ai/apps":
       return <AiApps />;
     case "ai/spending":

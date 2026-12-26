@@ -6,6 +6,7 @@ import {
   AiTestRequest,
   artLibrary,
   KeepGoingSettingsRequest,
+  QuestioningSettings,
   NeedsLoveRules,
   SparkSettings,
   ModelPricesRequest,
@@ -116,6 +117,7 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
         artStyles: library.styles,
         usualArtStyle: library.usual,
         proposeOnPublish: settings.ai.proposeOnPublish,
+        questioning: settings.ai.questioning,
         spentUsd,
       },
       // For devices still on the previous build; see `SettingsResponse`.
@@ -181,6 +183,14 @@ export function settingsRoutes(app: FastifyInstance, s: Server): void {
           ? {}
           : { proposeOnPublish: input.proposeOnPublish }),
         ...(input.voiceModel === undefined ? {} : { voiceModel: input.voiceModel }),
+        ...(input.questioning
+          ? {
+              questioning: QuestioningSettings.parse({
+                ...now.ai.questioning,
+                ...stripUndefined(input.questioning),
+              }),
+            }
+          : {}),
       },
     }));
     // The art styles are a library (stage 34): these two change its usual style.

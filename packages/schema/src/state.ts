@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ModelPrice, qualifyModelId } from "./ai.js";
 import { KeepGoingSettings } from "./keepGoingSettings.js";
+import { QuestioningSettings } from "./questioning.js";
 import { TYPE_PROP_KINDS } from "./entryTypes.js";
 
 /** Ids are 12 characters from lower-case letters and digits. Draft ids are made by the browser. */
@@ -258,6 +259,8 @@ export const AiSettings = z.object({
   usualArtStyle: z.string().nullable().default(null),
   /** Propose fields for the notes of each Publish. */
   proposeOnPublish: z.boolean().default(false),
+  /** Stage 80: how Question me asks. */
+  questioning: QuestioningSettings.default({}),
   /**
    * Set once at start when the settings file still held AI keys from before they moved to each
    * device (stage 31f): the keys were deleted, and the web app says so once.
@@ -328,6 +331,7 @@ export const PersonSettings = z.object({
     usualArtStyle: true,
     proposeOnPublish: true,
     voiceModel: true,
+    questioning: true,
   }).default({}),
   keepGoing: KeepGoingSettings.default({}),
 });

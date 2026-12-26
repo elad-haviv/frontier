@@ -93,6 +93,7 @@ test("everything about AI is in one group, and Proposing fields holds the publis
     "Models",
     "Art styles",
     "Proposing fields",
+    /Question me/,
     "AI apps",
     "Spending",
   ]);

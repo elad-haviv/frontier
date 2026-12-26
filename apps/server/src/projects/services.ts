@@ -55,6 +55,8 @@ import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
 import { WorkStore } from "../studio/store.js";
 import { LoreChecks } from "../ai/checks.js";
+import { Questioner } from "../ai/questioning.js";
+import { QuestionStore } from "../ai/questions.js";
 import { LoreChecker } from "../ai/loreCheck.js";
 import { ConsultStore } from "../consults/store.js";
 import { Discoverer } from "../ai/discover.js";
@@ -140,6 +142,9 @@ export interface Services {
   loreChecks: LoreChecks;
   /** Stage 81: Studio's works, kept beside the library. */
   works: WorkStore;
+  /** Stage 80: Question me, and what it keeps for each person. */
+  questioner: Questioner;
+  questions: QuestionStore;
   /** Each person's conversations with characters (stage 27, see `ai/talks.ts`). */
   talks: Talks;
   /** Pictures made for entries, kept as each person's tries until one is inserted. */
@@ -393,6 +398,7 @@ export async function buildServices(
   const consults = new ConsultStore(stateDir, files);
   const loreChecks = new LoreChecks(stateDir, files);
   const works = new WorkStore(stateDir, files);
+  const questions = new QuestionStore(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
   const characters = new CharacterTalk({
     index,
@@ -615,6 +621,15 @@ export async function buildServices(
     legacyOwner,
     mapExists: (id) => maps.exists(id),
   });
+  const questioner = new Questioner({
+    index,
+    search,
+    provider: ai,
+    settings,
+    mayRead: (path) => quarantine.aiMayRead(path) === null,
+    git,
+    pins,
+  });
   await quarantine.load();
 
   const summary = new SummaryWriter(stateDir);
@@ -704,6 +719,8 @@ export async function buildServices(
     loreChecker,
     loreChecks,
     works,
+    questioner,
+    questions,
     talks,
     pictures,
     comments,
@@ -791,6 +808,7 @@ export async function buildServices(
       await consults.renamed(from, to);
       await loreChecks.renamed(from, to);
       await works.renamed(from, to);
+      await questions.renamed(from, to);
       await pins.renamed(from, to);
     },
   });

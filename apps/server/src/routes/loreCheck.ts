@@ -5,6 +5,7 @@ import { isEditable, isNote, passagesOf, placeOf, splitFrontmatter, stem } from 
 import { z } from "zod";
 import type { LoreCheck } from "../ai/checks.js";
 import { CHECK_LIMITS, withPassage } from "../ai/loreCheck.js";
+import { rulingsText } from "../ai/questions.js";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
 import { ApiError } from "../errors.js";
@@ -167,6 +168,7 @@ export function loreCheckRoutes(app: RouteApp, s: Services): void {
     try {
       await s.loreChecker.run(check, {
         signal: stop.signal,
+        rulings: rulingsText(await s.questions.kept(person)),
         onPassage: async (passage, r) => {
           progress(await s.loreChecks.change(person, id, (c) => withPassage(c, passage, r)));
         },
