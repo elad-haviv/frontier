@@ -20,13 +20,14 @@ async function reveal(page: Page, button: string | RegExp): Promise<void> {
   if (await open.isVisible()) await open.click();
 }
 
-async function start(page: Page, title: string): Promise<void> {
+async function start(page: Page, title: string, kind = "Story"): Promise<void> {
   await page.goto(proj("/studio"));
   await expect(page.getByRole("heading", { level: 1, name: "Studio" })).toBeVisible();
-  const field = page.getByLabel("Title", { exact: true });
-  if (!(await field.isVisible())) await page.getByRole("button", { name: "New work" }).click();
-  await field.fill(title);
-  await page.getByRole("button", { name: "Start writing" }).click();
+  await page.getByRole("button", { name: "New work" }).click();
+  const dialog = page.getByRole("dialog", { name: "What are you writing?" });
+  await dialog.getByRole("button", { name: new RegExp(`^${kind}`) }).click();
+  await dialog.getByLabel("Title").fill(title);
+  await dialog.getByRole("button", { name: "Start writing" }).click();
   await expect(page.getByLabel("Title of this part")).toBeVisible();
 }
 
@@ -54,15 +55,30 @@ test("a work is written beside the library and quotes the entries it names", asy
   await page.reload();
   await expect(page.locator(".st-paper .cm-content")).toContainText("Mira walks by the water");
   await page.goto(proj("/studio"));
-  const row = page.locator(".st-works li", { hasText: "The Lamp" });
-  await expect(row).toContainText("Outside canon");
-  await expect(row).toContainText("7 words");
+  const card = page.locator(".st-card", { hasText: "The Lamp" });
+  await expect(card).toContainText("Story");
+  await expect(card).toContainText("Outside canon");
+  await expect(card).toContainText("1 part · 7 words");
+  await expect(card.locator(".st-excerpt")).toHaveText("Mira walks by the water at dusk.");
+  await noSidewaysScroll(page);
+
+  // The card's menu renames the work and changes what it is; the card itself opens it.
+  await card.getByRole("button", { name: "More for The Lamp" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Title").fill("The Old Lamp");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  const renamed = page.locator(".st-card", { hasText: "The Old Lamp" });
+  await renamed.getByRole("button", { name: "More for The Old Lamp" }).click();
+  await page.getByRole("menuitem", { name: "Book" }).click();
+  await expect(renamed).toContainText("1 chapter");
+  await renamed.getByRole("link", { name: "The Old Lamp" }).click();
+  await expect(page.locator(".st-paper .cm-content")).toContainText("Mira walks by the water");
 
   // The entry says where it appears, apart from its backlinks; the library does not hold the work.
   await page.goto(entry("02 People/Mira.md"));
-  await expect(page.locator(".st-appears")).toContainText("The Lamp");
+  await expect(page.locator(".st-appears")).toContainText("The Old Lamp");
   const found = await page.request.get(api("/search?q=dusk"));
-  expect(JSON.stringify(await found.json())).not.toContain("The Lamp");
+  expect(JSON.stringify(await found.json())).not.toContain("The Old Lamp");
 });
 
 test("parts are added, named and deleted", async ({ page }) => {
@@ -78,9 +94,12 @@ test("parts are added, named and deleted", async ({ page }) => {
     "aria-current",
     "page",
   );
-  await outline.getByRole("button", { name: "Move this part up" }).click();
+  await expect(outline).toContainText("2 parts");
+  await outline.getByRole("button", { name: "More for this part" }).click();
+  await page.getByRole("menuitem", { name: "Move up" }).click();
   await expect(outline.getByRole("listitem").first()).toContainText("Part 1");
-  await outline.getByRole("button", { name: "Delete this part" }).click();
+  await outline.getByRole("button", { name: "More for this part" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(outline.getByRole("listitem")).toHaveCount(1);
   await expect(outline.getByRole("link", { name: "Opening" })).toBeVisible();
@@ -92,7 +111,7 @@ test("a continuity read fills the ledger and the author rules", async ({ page },
   await setUpAi(page, { conversation: "sample/writer" });
   await start(page, "The Bells");
   await write(page, "Mira walks by the harbour. The bells never ring there.");
-  await page.getByRole("button", { name: "Read for continuity" }).first().click();
+  await page.getByRole("button", { name: "Check against the lore" }).first().click();
   const margin = page.getByRole("complementary", { name: "Margin" });
   const row = margin.locator(".st-ledger-row", { hasText: "bells never ring" });
   await expect(row).toContainText("Contradicts the lore");
@@ -100,6 +119,9 @@ test("a continuity read fills the ledger and the author rules", async ({ page },
   await expect(row.getByRole("button", { name: "Propose to the lore" })).toHaveCount(0);
   await row.getByRole("button", { name: "Keep here only" }).click();
   await expect(row).toContainText("Answered: Keep here only");
+  // What needs him shows on the shelf's card, and the ruling can be taken back.
+  await row.getByRole("button", { name: "Undo" }).click();
+  await expect(row).toContainText("Contradicts the lore");
 
   await margin.getByLabel("Standing").selectOption("canon");
   await expect(row.getByRole("button", { name: "Propose to the lore" })).toBeVisible();
@@ -107,4 +129,85 @@ test("a continuity read fills the ledger and the author rules", async ({ page },
   await margin.getByRole("button", { name: "Add", exact: true }).click();
   await expect(margin.locator(".st-ledger-row", { hasText: "bronze" })).toContainText("A note");
   await resetPerson(page);
+});
+
+test("the first visit offers two ways in, and a new work is a kind and a title", async ({
+  page,
+}) => {
+  await page.goto(proj("/studio"));
+  await expect(page.getByText("Nothing on the shelf yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start something new" })).toBeVisible();
+  await page.getByRole("button", { name: "New work" }).click();
+  const dialog = page.getByRole("dialog", { name: "What are you writing?" });
+  await expect(dialog.getByRole("button", { name: /^Story/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(dialog.getByRole("button", { name: "Start writing" })).toBeDisabled();
+  await dialog.getByRole("button", { name: /^Script/ }).click();
+  await dialog.getByLabel("Title").fill("Moth Script");
+  await noSidewaysScroll(page);
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Title of this part")).toBeVisible();
+  await expect(page.locator(".st-eyebrow")).toContainText("Scene 1 of 1");
+  // The state is three steps, not a list to open.
+  await page
+    .getByRole("group", { name: "State of this part" })
+    .getByRole("button", { name: "Final" })
+    .click();
+  await expect(page.getByRole("button", { name: "Final" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("bringing in shows the files first, and leaves the notes out", async ({ page }) => {
+  // A book in the appendices: two chapters, an outline and notes that hold one flag.
+  const folder = "99 Appendices/08 Lamp Book";
+  const files: Record<string, string> = {
+    [`${folder}/chapters/01 The Shore.md`]: "# The Shore\n\nMira walks by the water at dusk.\n",
+    [`${folder}/chapters/02 The Hill.md`]: "# The Hill\n\nShe climbs the hill at dawn.\n",
+    [`${folder}/outline.md`]: "# Outline\n\nShore, then hill.\n",
+    [`${folder}/_working notes.md`]: "# Notes\n\n[H1: the lamp entry gives another colour]\n",
+  };
+  const ids: string[] = [];
+  for (const [path, text] of Object.entries(files)) {
+    const id = `lampbook${ids.length}`.padEnd(12, "0");
+    const res = await page.request.put(api("/drafts"), {
+      data: { id, path, kind: "create", text, revision: 0, baseBlob: "" },
+    });
+    // A second run on the same server finds the files there already.
+    if (res.ok()) ids.push(id);
+  }
+  if (ids.length > 0) {
+    const plan = await page.request.post(api("/publish/plan"), {
+      data: { draftIds: ids, renameIds: [] },
+    });
+    expect(plan.ok(), await plan.text()).toBe(true);
+    const { planId, merges } = (await plan.json()) as { planId: string; merges: { id: string }[] };
+    const done = await page.request.post(api("/publish/confirm"), {
+      data: { planId, confirmedMergeIds: merges.map((m) => m.id), message: "Add the lamp book" },
+    });
+    expect(done.ok(), await done.text()).toBe(true);
+  }
+
+  await page.goto(proj("/studio"));
+  await page.getByRole("button", { name: /Lamp Book/ }).click();
+  const dialog = page.getByRole("dialog", { name: /Bring in/ });
+  await expect(dialog.getByLabel("The Shore")).toBeChecked();
+  await expect(dialog.getByLabel("Outline")).not.toBeChecked();
+  await expect(dialog.getByLabel(/working notes/i)).not.toBeChecked();
+  await expect(dialog.getByText("This makes a copy you can edit.")).toBeVisible();
+  const go = dialog.getByRole("button", { name: /^Bring in/ });
+  await expect(go).toContainText("2 parts");
+  // The count on the button follows the ticks.
+  await dialog.getByLabel("The Hill").uncheck();
+  await expect(go).toContainText("1 part");
+  await dialog.getByLabel("The Hill").check();
+  await noSidewaysScroll(page);
+  await go.click();
+
+  // The work is on the shelf with its two chapters, and the flag of the notes waits in the ledger.
+  const card = page.locator(".st-card", { hasText: "Lamp Book" });
+  await expect(card).toContainText("2 parts");
+  await expect(card).toContainText("1 to rule on");
+  await card.getByRole("link", { name: "Lamp Book" }).click();
+  await expect(page.getByLabel("Title of this part")).toHaveValue("The Shore");
 });
