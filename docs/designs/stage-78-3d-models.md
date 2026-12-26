@@ -36,6 +36,9 @@ Approved by Elad on 2026-12-26. Mockup: https://claude.ai/artifact/Mbg5M3h52et4o
 
 - Desktop: model on the left, details on the right. Phone: model on top, details under it.
 - The bar fits a phone with three animations. If the names are too long for it, they become the menu.
+- In an entry the model's place is as high as the model itself (at most 20rem, 17rem on a phone), so
+  the text sits as close to it as to a picture. The canvas reaches over the text around it, so a model
+  that moves or is turned is not cut off, and the light follows the reader so its shadow stays behind it.
 - In an entry a sideways drag turns the model and an up or down swipe scrolls the page. The mouse
   wheel and a pinch stay the page's.
 - iPhones do not let a page put anything but a film in full screen, so there the button makes the

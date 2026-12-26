@@ -25,13 +25,16 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-/** The side of a still picture, in pixels. */
-const STILL = 640;
+/** The side a still picture is drawn at, in pixels; the server cuts it to the model. */
+const STILL = 960;
 /** How long one animation takes to give way to the next, in seconds. */
 const BLEND = 0.6;
 const FIELD = 32;
-/** On the page and in stills the model stands a little closer: nothing lies over its foot. */
-const CLOSER = 0.86;
+/**
+ * On a page the canvas is this many times as high as the model's place in the text, so a model
+ * that fills its place is not cut off as it moves or is turned.
+ */
+const SPILL = 1.6;
 const AROUND = new Vector3(0.66, 0.3, 0.74).normalize();
 
 export interface ModelScene {
@@ -53,6 +56,20 @@ export interface ModelScene {
 /** "Armature|Walk" is "Walk": what comes first is the skeleton's name, put there by Blender. */
 const clipName = (name: string, at: number) =>
   name.split("|").filter(Boolean).pop()?.trim() || `Animation ${at + 1}`;
+
+/** Some of the model's points where they are now, for measuring how it looks from the front. */
+function pointsOf(root: Object3D): Vector3[] {
+  const points: Vector3[] = [];
+  root.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    const count = o.geometry.getAttribute("position")?.count ?? 0;
+    const step = Math.max(1, Math.ceil(count / 4000));
+    for (let i = 0; i < count; i += step) {
+      points.push(o.getVertexPosition(i, new Vector3()).applyMatrix4(o.matrixWorld));
+    }
+  });
+  return points;
+}
 
 function free(root: Object3D): void {
   root.traverse((o) => {
@@ -120,6 +137,29 @@ export async function openModel(
   if (bounds.isEmpty()) bounds.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
   const middle = bounds.getCenter(new Vector3());
   const radius = bounds.getSize(new Vector3()).length() / 2 || 1;
+  const slope = Math.tan(((FIELD / 2) * Math.PI) / 180);
+
+  // Each point as the front view has it: to the side, up, and towards the camera.
+  const side = new Vector3(0, 1, 0).cross(AROUND).normalize();
+  const up = AROUND.clone().cross(side);
+  const seen = options.turnOnly
+    ? pointsOf(model.scene).map((p) => {
+        p.sub(middle);
+        return [p.dot(side), p.dot(up), p.dot(AROUND)] as const;
+      })
+    : [];
+  /** The model's edges in the front view from `far` away, as slopes from the line of sight. */
+  const edges = (far: number) => {
+    let [left, right, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, y, z] of seen) {
+      const away = far - z;
+      left = Math.min(left, x / away);
+      right = Math.max(right, x / away);
+      low = Math.min(low, y / away);
+      high = Math.max(high, y / away);
+    }
+    return { left, right, low, high };
+  };
 
   const sun = new DirectionalLight(0xffffff, 2.2);
   sun.castShadow = true;
@@ -127,7 +167,8 @@ export async function openModel(
   sun.shadow.radius = 6;
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = radius * 0.012;
-  sun.position.copy(middle).add(new Vector3(1.2, 2.6, 1.5).multiplyScalar(radius));
+  const above = new Vector3(1.2, 2.6, 1.5).multiplyScalar(radius);
+  sun.position.copy(middle).add(above);
   sun.target.position.copy(middle);
   const reach = radius * 1.5;
   Object.assign(sun.shadow.camera, {
@@ -148,20 +189,50 @@ export async function openModel(
   scene.add(ground);
 
   const camera = new PerspectiveCamera(FIELD, 1, radius / 50, radius * 50);
-  const controls = new OrbitControls(camera, canvas);
+  // On a page the canvas lies over the text around it, so the model's place takes the pointer.
+  const controls = new OrbitControls(camera, options.turnOnly ? box : canvas);
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.enableZoom = !options.turnOnly;
   controls.autoRotateSpeed = 1;
   // An up or down swipe still scrolls the page an entry's model stands on.
-  canvas.style.touchAction = options.turnOnly ? "pan-y pinch-zoom" : "none";
+  if (options.turnOnly) box.style.touchAction = "pan-y pinch-zoom";
 
   let dirty = true;
   const distance = () =>
-    (radius / Math.sin(((FIELD / 2) * Math.PI) / 180)) *
-    Math.max(options.turnOnly ? CLOSER : 1, 0.85 / camera.aspect);
+    (radius / Math.sin(((FIELD / 2) * Math.PI) / 180)) * Math.max(1, 0.85 / camera.aspect);
+  /** On a page: just far enough that the model, seen from the front, fills its place. */
+  const fill = (width: number, height: number): number => {
+    const fits = (far: number) => {
+      const e = edges(far);
+      return (
+        e.high - e.low <= (2 * slope) / SPILL &&
+        e.right - e.left <= ((2 * slope) / SPILL) * (width / height)
+      );
+    };
+    let near = radius;
+    let far = radius * 40;
+    for (let i = 0; i < 30; i++) {
+      const half = (near + far) / 2;
+      if (fits(half)) far = half;
+      else near = half;
+    }
+    // The picture is moved, not the point it turns around: that stays in the model's middle.
+    const e = edges(far);
+    const pixels = (height * SPILL) / (2 * slope);
+    camera.setViewOffset(
+      width,
+      height * SPILL,
+      ((e.left + e.right) / 2) * pixels,
+      (-(e.low + e.high) / 2) * pixels,
+      width,
+      height * SPILL,
+    );
+    return far;
+  };
   const home = () => {
-    const far = distance();
+    const far =
+      seen.length && box.clientHeight ? fill(box.clientWidth, box.clientHeight) : distance();
     controls.target.copy(middle);
     // The viewer's bar lies over the foot of the picture: the model stands a little above it.
     if (!options.turnOnly) controls.target.y -= radius * 0.12;
@@ -175,8 +246,9 @@ export async function openModel(
     const width = box.clientWidth;
     const height = box.clientHeight;
     if (!width || !height) return;
-    renderer.setSize(width, height);
-    camera.aspect = width / height;
+    const high = options.turnOnly ? height * SPILL : height;
+    renderer.setSize(width, high);
+    camera.aspect = width / high;
     camera.updateProjectionMatrix();
     dirty = true;
   };
@@ -185,10 +257,25 @@ export async function openModel(
   home();
   const watch = new ResizeObserver(() => {
     fit();
+    // A place of another size: the model fills it again, from the side it was turned to.
+    if (seen.length && box.clientHeight) {
+      const from = camera.position.clone().sub(controls.target).normalize();
+      const far = fill(box.clientWidth, box.clientHeight);
+      camera.position.copy(controls.target).addScaledVector(from, far);
+    }
     // Drawn at once: resizing empties the canvas.
     renderer.render(scene, camera);
   });
   watch.observe(box);
+
+  // On a page the light turns with the reader, so the shadow stays behind the model, off the text.
+  const upright = new Vector3(0, 1, 0);
+  const front = Math.atan2(AROUND.x, AROUND.z);
+  const follow = () => {
+    if (!options.turnOnly) return;
+    const turned = controls.getAzimuthalAngle() - front;
+    sun.position.copy(above).applyAxisAngle(upright, turned).add(middle);
+  };
 
   let last: number | null = null;
   let drawn = false;
@@ -201,6 +288,7 @@ export async function openModel(
     // A still model nobody turns costs nothing.
     if (!moving && !turned && !dirty) return;
     dirty = false;
+    follow();
     renderer.render(scene, camera);
     if (!drawn) {
       drawn = true;
@@ -256,13 +344,15 @@ export async function openModel(
       const target = controls.target.clone();
       const ratio = renderer.getPixelRatio();
       const { aspect } = camera;
+      const view = camera.view ? { ...camera.view } : null;
+      camera.clearViewOffset();
       renderer.setPixelRatio(1);
       renderer.setSize(STILL, STILL, false);
       camera.aspect = 1;
       camera.updateProjectionMatrix();
       camera.position
         .copy(middle)
-        .addScaledVector(AROUND, (radius * CLOSER) / Math.sin(((FIELD / 2) * Math.PI) / 180));
+        .addScaledVector(AROUND, radius / Math.sin(((FIELD / 2) * Math.PI) / 180));
       camera.lookAt(middle);
       renderer.render(scene, camera);
       // The picture is taken as it is asked for, before the canvas is put back.
@@ -271,6 +361,10 @@ export async function openModel(
       );
       renderer.setPixelRatio(ratio);
       camera.aspect = aspect;
+      if (view) {
+        const { fullWidth, fullHeight, offsetX, offsetY, width, height } = view;
+        camera.setViewOffset(fullWidth, fullHeight, offsetX, offsetY, width, height);
+      }
       camera.position.copy(place);
       controls.target.copy(target);
       camera.lookAt(target);

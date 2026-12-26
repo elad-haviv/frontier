@@ -22,15 +22,13 @@
 .model-canvas:focus-visible {
   outline-offset: -3px;
 }
-.model-canvas canvas,
-.model-in-entry canvas {
+.model-canvas canvas {
   position: absolute;
   inset: 0;
   display: block;
   cursor: grab;
 }
-.model-canvas canvas:active,
-.model-in-entry canvas:active {
+.model-canvas canvas:active {
   cursor: grabbing;
 }
 .model-note {
@@ -171,20 +169,38 @@
   position: relative;
   display: grid;
   place-items: center;
-  height: 24rem;
+  min-height: 20rem;
   max-width: 100%;
   margin: 0.75em 0;
   border-radius: 10px;
   color: var(--ink-faint);
   user-select: none;
+  cursor: grab;
+}
+.model-in-entry:active {
+  cursor: grabbing;
+}
+/* The still is cut to the model and gives the place its height; the live model fills the same. */
+.model-in-entry.has-still {
+  min-height: 0;
 }
 .model-in-entry > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  display: block;
+  max-width: 100%;
+  max-height: 20rem;
   margin: 0;
-  object-fit: contain;
+}
+/* Higher than its place (SPILL in modelScene.ts), over the text around it and out of its way. */
+.model-in-entry canvas {
+  position: absolute;
+  top: -30%;
+  left: 0;
+  display: block;
+  pointer-events: none;
+}
+.model-in-entry.has-still > img {
+  border-radius: 0;
+  background: none;
 }
 .model-in-entry.is-ready > img {
   visibility: hidden;
@@ -198,6 +214,10 @@
   place-items: center;
   color: var(--accent);
 }
+.media-tile.is-model .media-face img {
+  padding: 12%;
+  object-fit: contain;
+}
 .media-tile.is-model .media-face.has-still {
   background: radial-gradient(circle at 50% 42%, #3a352d, #15130f 78%);
 }
@@ -206,6 +226,9 @@
     min-height: 25rem;
   }
   .model-in-entry {
-    height: 20rem;
+    min-height: 17rem;
+  }
+  .model-in-entry > img {
+    max-height: 17rem;
   }
 }

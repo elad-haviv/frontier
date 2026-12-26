@@ -416,7 +416,7 @@ export function ModelInEntry({
   const failed = near && stage.state === "failed" ? stage.reason : null;
   return (
     <span
-      className={`model-in-entry${scene ? " is-ready" : ""}`}
+      className={`model-in-entry${still === "shown" ? " has-still" : ""}${scene ? " is-ready" : ""}`}
       style={width ? { maxWidth: `${width}px` } : undefined}
       ref={box}
       tabIndex={0}

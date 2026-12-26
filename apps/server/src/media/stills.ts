@@ -66,7 +66,12 @@ export class ModelStills {
   async keep(file: string, sent: Buffer): Promise<string | null> {
     let picture: Buffer;
     try {
-      picture = await sharp(sent, { limitInputPixels: 4096 * 4096 })
+      const drawn = sharp(sent, { limitInputPixels: 4096 * 4096 });
+      // Cut to the model, so an entry gives it no more room than it needs.
+      const cut = (await drawn.metadata()).hasAlpha
+        ? await drawn.clone().trim().png().toBuffer()
+        : await drawn.png().toBuffer();
+      picture = await sharp(cut)
         .resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: true })
         .webp({ quality: 82 })
         .toBuffer();

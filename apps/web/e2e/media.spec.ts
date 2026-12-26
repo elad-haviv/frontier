@@ -476,6 +476,11 @@ test("stage 78: a 3D model is added, turned, played, and stands on the page of a
   await expect(model.locator("button")).toHaveCount(0);
   await expect(model).toHaveText("");
   await model.scrollIntoViewIfNeeded();
+  // Its place is only as high as the model: the text sits close above and below it.
+  const place = (await model.boundingBox())!;
+  await expect(model).toHaveClass(/has-still/);
+  const picture = (await model.locator("img").boundingBox())!;
+  expect(Math.abs(place.height - picture.height)).toBeLessThan(2);
   const still = await look(model);
   const at = (await model.boundingBox())!;
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
