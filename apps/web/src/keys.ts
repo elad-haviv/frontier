@@ -33,6 +33,7 @@ export const SCOPES = [
   "chronicle",
   "map",
   "maps",
+  "media",
   "typeTable",
   "graph",
   "trees",
@@ -51,6 +52,7 @@ export const SCOPE_NAMES: Record<Scope, string> = {
   chronicle: "Chronicle",
   map: "Map",
   maps: "List of maps",
+  media: "Media library",
   typeTable: "Table",
   graph: "Graph",
   trees: "List of trees",
@@ -1002,6 +1004,23 @@ keys.register(
   { id: "maps.pin", keys: ["p"], scope: "maps", label: "Pin or unpin the map, or the selection" },
   { id: "maps.tags", keys: ["t"], scope: "maps", label: "Tags for the map, or the selection" },
   { id: "maps.endSelect", keys: ["Escape"], scope: "maps", label: "End the selection" },
+
+  // The Media library (stage 79): what a selection of files does.
+  {
+    id: "media.selectAll",
+    keys: ["Mod-a"],
+    scope: "media",
+    label: "Select every file shown (while selecting)",
+  },
+  { id: "media.tags", keys: ["t"], scope: "media", label: "Tags for the selected files" },
+  { id: "media.playlists", keys: ["l"], scope: "media", label: "Playlists for the selected files" },
+  {
+    id: "media.delete",
+    keys: ["Delete"],
+    scope: "media",
+    label: "Delete the selected files, or take them out of the playlist",
+  },
+  { id: "media.endSelect", keys: ["Escape"], scope: "media", label: "End the selection" },
 
   // A type's entries as a table (stage 36). The table is a grid: one tab stop, the arrows inside.
   { id: "typeTable.find", keys: ["/"], scope: "typeTable", label: "Find in the table" },

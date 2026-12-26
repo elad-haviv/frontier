@@ -757,3 +757,160 @@ a.media-small {
   padding: 1rem;
   color: var(--warn);
 }
+
+/* Stage 79: selecting many. The ticks, the bar, the phone's bars and the panel are the maps' own
+   (Maps.css); here is what differs. */
+.media-select[aria-pressed="true"],
+.media-select[aria-pressed="true"]:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.media-head > .media-select {
+  min-height: 2.5rem;
+}
+.media-tile {
+  position: relative;
+}
+.media-tick {
+  z-index: 2;
+}
+.media-tick:has(input:focus-visible) {
+  opacity: 1;
+}
+.media-tile .media-kind {
+  transition: transform 0.15s;
+}
+.selecting .media-kind {
+  transform: translateX(1.95rem);
+}
+@media (hover: hover) {
+  .media-tile:hover .media-tick {
+    opacity: 1;
+  }
+  .media-tile:hover .media-kind {
+    transform: translateX(1.95rem);
+  }
+}
+.media-page.selecting :is(.media-tile, .media-rows li) {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.media-page.selecting .gallery-more {
+  visibility: hidden;
+}
+.media-page.selecting .media-play {
+  opacity: 0.45;
+}
+.media-page.selecting .gallery-used a {
+  color: inherit;
+  text-decoration: none;
+}
+/* The ring of a file just added would look like a tick's. */
+.media-page.selecting .media-tile.is-fresh .media-face {
+  outline: none;
+}
+.media-tile.is-ticked .media-face {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.media-tile.is-ticked .gallery-name {
+  font-weight: 600;
+}
+.media-rows .media-tick {
+  position: relative;
+  left: auto;
+  top: auto;
+  flex: none;
+}
+.media-rows li.is-ticked {
+  background: var(--accent-soft);
+}
+.media-drag-words {
+  position: fixed;
+  top: -10rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--paper-raised);
+  font: 600 0.9rem var(--sans);
+}
+.media-selbar {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.media-selbar .count small,
+.maps-phone-selhead b small {
+  font-weight: 400;
+  opacity: 0.8;
+}
+.media-selbar .act[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--paper) 14%, var(--ink));
+}
+/* Too narrow for the words, as with the Library pane open: the icons alone, named on hover. */
+@container media (max-width: 57rem) {
+  .media-selbar .act span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* The count covers the phone's top line, which is as high as the bar and the notch above it. */
+.maps-phone-selhead.media-selhead {
+  height: calc(var(--bar) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+/* A message shows above the bar, not over it. */
+body:has(.media-selbar) .ui-toasts {
+  bottom: 5.2rem;
+}
+body:has(.media-selbar):has(.player-bar) .ui-toasts {
+  bottom: 9rem;
+}
+body:has(.media-actbar) .ui-toasts {
+  bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 47.99rem) {
+  .media-page :is(.media-tile, .media-rows li) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .media-page.selecting {
+    padding-bottom: 5rem;
+  }
+}
+/* On a phone Select is its icon beside Add, and the line about the page goes under all three. */
+@container media (max-width: 30rem) {
+  .media-head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.5rem;
+  }
+  .media-head > div {
+    display: contents;
+  }
+  .media-head h1 {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.7rem;
+  }
+  .media-head .lede {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .media-head > .media-select {
+    justify-content: center;
+    width: 2.75rem;
+    min-height: 2.5rem;
+    padding: 0;
+  }
+  .media-head > .media-select span {
+    display: none;
+  }
+}

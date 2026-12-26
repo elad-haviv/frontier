@@ -563,6 +563,21 @@ test("Escape in a dialog, a context menu or the switcher leaves a floating pane 
   await expect(pane(page)).toHaveCount(0);
 });
 
+test("Escape closes the switcher when a menu closing late has taken the focus from it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await open(page);
+  await toggle(page).click();
+  await expect(pane(page)).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByLabel("Name or words to search for")).toBeFocused();
+  await row(page, "02 People").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(pane(page)).toBeVisible();
+});
+
 test("the pane's edge drags it wider or narrower, and the device keeps the width", async ({
   page,
 }) => {
