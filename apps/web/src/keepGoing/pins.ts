@@ -115,10 +115,32 @@ export async function pinMaps(ids: string[], on: boolean): Promise<void> {
   }
 }
 
+let orderAsked = 0;
+
+/**
+ * Puts the pins in the order given. The new order shows at once, everywhere the pins do; when the
+ * save fails the server's own list is read again and this rejects.
+ */
 export async function reorderPins(paths: string[]): Promise<void> {
   const work = projectWork();
-  const answer = await work.api.reorderPins(paths);
-  if (work.open()) set(answer.pins);
+  const mine = ++orderAsked;
+  const before = pins;
+  const place = new Map(paths.map((path, i) => [path, i]));
+  const at = (p: Pin) => place.get(p.path) ?? paths.length;
+  // A load asked before this change would put the old order back.
+  loading = null;
+  set([...pins].sort((a, b) => at(a) - at(b)));
+  try {
+    const answer = await work.api.reorderPins(paths);
+    // Of several moves in a row, only the last one's answer has the order now shown.
+    if (work.open() && mine === orderAsked) set(answer.pins);
+  } catch (err) {
+    if (work.open() && mine === orderAsked) {
+      set(before);
+      void loadPins(true);
+    }
+    throw err;
+  }
 }
 
 /** How long the page is hidden before showing it again reloads the pins. */

@@ -39,6 +39,7 @@ import {
   stemOf,
 } from "../keepGoing/homeModel.ts";
 import { type Pin, togglePin, usePins } from "../keepGoing/pins.ts";
+import { usePinOrder } from "../keepGoing/usePinOrder.ts";
 import { RANDOM_KINDS, type RandomKind } from "../keepGoing/random.ts";
 import { useRecents } from "../keepGoing/recents.ts";
 import { useRandom } from "../keepGoing/useRandom.ts";
@@ -497,6 +498,7 @@ function DiceCard({ dice, lastFolder }: { dice: Dice; lastFolder: string | null 
 
 function Pins({ pins }: { pins: readonly Pin[] }) {
   const toast = useToast();
+  const order = usePinOrder(pins);
   async function unpin(pin: Pin) {
     try {
       const on = await togglePin(pin.path);
@@ -513,10 +515,15 @@ function Pins({ pins }: { pins: readonly Pin[] }) {
       {pins.length === 0 ? (
         <p className="home-empty">Pin an entry from its page, or press p on it, to keep it here.</p>
       ) : (
-        <ul className="home-mini">
+        <ul ref={order} className="home-mini drag-order">
           {pins.map((p) => (
             <li key={p.path}>
-              <Link to={p.map ? mapUrl(p.map) : entryUrl(p.path)} className="home-lnk">
+              <Link
+                to={p.map ? mapUrl(p.map) : entryUrl(p.path)}
+                className="home-lnk"
+                draggable={false}
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              >
                 {p.title}
               </Link>
               {p.map && <span className="home-tag">map</span>}

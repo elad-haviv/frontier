@@ -6640,3 +6640,30 @@ button[data-offline] {
 .talk-hint {
   align-items: center;
 }
+
+/* A list whose rows are dragged into another order (hooks/useDragOrder.ts). */
+.drag-order > li {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.drag-order.is-ordering > li {
+  transition: transform 140ms ease;
+}
+.drag-order.is-ordering,
+.drag-order.is-ordering * {
+  cursor: grabbing;
+}
+.drag-order.is-ordering > li.is-held {
+  position: relative;
+  z-index: 1;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: 0 2px 10px rgba(35, 32, 27, 0.25);
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drag-order.is-ordering > li {
+    transition: none;
+  }
+}
