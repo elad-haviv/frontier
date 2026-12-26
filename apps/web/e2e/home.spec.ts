@@ -322,8 +322,9 @@ test("pins: dragged into another order, with a mouse, a finger or the keys", asy
   page,
   isMobile,
 }) => {
-  // As tall as the installed app, where the phone's menu has room for the pins.
-  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+  // As tall as the installed app, where the phone's menu has room for the pins. On a desktop the
+  // side bar gained a place (Studio, stage 81), so three pins need a window a little taller.
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1280, height: 900 });
   try {
     for (const path of [HARBOR, MIRA, SALT_FLATS]) {
       const res = await page.request.post(api("/pins"), { data: { path } });

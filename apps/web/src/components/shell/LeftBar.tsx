@@ -19,6 +19,7 @@ import {
   ScrollText,
   Search,
   Waypoints,
+  PenLine,
 } from "lucide-react";
 import { type ReactNode, type Ref, type TouchEvent, useEffect, useRef, useState } from "react";
 import { NavLink } from "../../nav.tsx";
@@ -44,12 +45,13 @@ import "./DrawerLibrary.css";
 import "./KeepGoing.css";
 
 /** The main places, in a fixed order. */
-export const PLACES: { to: string; label: string; icon: LucideIcon }[] = [
+export const PLACES: { to: string; label: string; icon: LucideIcon; writers?: true }[] = [
   { to: "/maps", label: "Maps", icon: MapIcon },
   { to: "/chronicles", label: "Chronicles", icon: ScrollText },
   { to: "/trees", label: "Trees", icon: Network },
   { to: "/graph", label: "Graph", icon: Waypoints },
   { to: "/media", label: "Media", icon: Images },
+  { to: "/studio", label: "Studio", icon: PenLine, writers: true },
   { to: "/ask", label: "Ask", icon: MessagesSquare },
 ];
 
@@ -370,7 +372,7 @@ export function LeftBar({
   const places = (
     <nav className="left-places" aria-label="Places">
       <SideLink to="/" end icon={House} label="Home" />
-      {PLACES.map((p) => (
+      {PLACES.filter((p) => canWrite || !p.writers).map((p) => (
         <SideLink key={p.to} to={p.to} icon={p.icon} label={p.label} />
       ))}
       {!drawer && onLibraryToggle && (

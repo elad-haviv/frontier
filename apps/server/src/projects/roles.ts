@@ -298,6 +298,23 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /notes/:id/move": "writer",
   "DELETE /notes/:id": "writer",
   "POST /notes/:id/restore": "writer",
+  // Studio (stage 81): works are the writers'. A reader has none; "appears" answers a reader with nothing.
+  "GET /studio/works": "writer",
+  "POST /studio/works": "writer",
+  "POST /studio/bring-in": "writer",
+  "GET /studio/works/:id": "writer",
+  "PATCH /studio/works/:id": "writer",
+  "DELETE /studio/works/:id": "writer",
+  "POST /studio/works/:id/parts": "writer",
+  "GET /studio/works/:id/parts/:part": "writer",
+  "PATCH /studio/works/:id/parts/:part": "writer",
+  "DELETE /studio/works/:id/parts/:part": "writer",
+  "POST /studio/works/:id/parts/:part/fine": "writer",
+  "POST /studio/works/:id/parts/:part/read": "writer",
+  "POST /studio/works/:id/ledger": "writer",
+  "PATCH /studio/works/:id/ledger/:row": "writer",
+  "DELETE /studio/works/:id/ledger/:row": "writer",
+  "GET /studio/appears": "reader",
 };
 
 /** The role a route needs, by method and the path after `/api`; HEAD needs what GET needs. */

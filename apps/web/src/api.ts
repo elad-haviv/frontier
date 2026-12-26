@@ -15,6 +15,21 @@ import {
   type PrivateNoteMove,
   type PrivateNotesResponse,
 } from "@frontier/schema";
+import type {
+  AppearsIn,
+  LedgerChange,
+  MarginEntry,
+  NewLedgerRow,
+  NewPart,
+  NewWork,
+  PartChange,
+  Work,
+  WorkChange,
+  WorkOffer,
+  WorkPart,
+  WorkStanding,
+  WorkSummary,
+} from "@frontier/schema";
 import { keysHeaderValue, recordCheck } from "./aiKeys.ts";
 import { currentSlug } from "./project.ts";
 import { connection } from "./sync/connection.ts";
@@ -196,7 +211,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|keep-going\/(?:whats-missing|question|spark)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|studio\/works\/[^/?]+\/parts\/[^/?]+\/read|keep-going\/(?:whats-missing|question|spark)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -265,6 +280,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/lore\/draft/.test(url)) return "Drafting an entry";
   if (/^\/api\/lore\/[^/]+\/turns/.test(url)) return "Adding to an entry";
   if (/^\/api\/lore\/checks/.test(url)) return "Checking a text";
+  if (/^\/api\/studio\//.test(url)) return "Reading for continuity";
   if (/^\/api\/lore/.test(url)) return "Ask";
   if (/^\/api\/write/.test(url)) return "Writing help";
   if (/^\/api\/characters/.test(url)) return "Talking with a character";
@@ -1337,6 +1353,56 @@ function projectCalls(slugOf: () => string) {
     restoreNote: (id: string) => post<PrivateNotesResponse>(`/notes/${id}/restore`, {}),
     searchNotes: (query: string) =>
       call<{ results: PrivateNoteHit[] }>(`/notes/search?q=${encodeURIComponent(query)}`),
+    // ---- Studio (stage 81) ---------------------------------------------------------------
+    works: () => call<{ works: WorkSummary[]; offers: WorkOffer[] }>("/studio/works"),
+    newWork: (body: NewWork) => post<{ work: Work }>("/studio/works", body),
+    /** Copies a folder of writing out of the appendices: one work, or a work for each file. */
+    bringInWork: (body: { folder: string; each: boolean; standing: WorkStanding }) =>
+      post<{ works: Work[] }>("/studio/bring-in", body),
+    work: (id: string) => call<{ work: Work }>(`/studio/works/${id}`),
+    changeWork: (id: string, change: WorkChange) =>
+      send<{ work: Work }>("PATCH", `/studio/works/${id}`, change),
+    deleteWork: (id: string) => send<{ ok: true }>("DELETE", `/studio/works/${id}`),
+    addWorkPart: (id: string, body: NewPart) =>
+      post<WorkPartAnswer>(`/studio/works/${id}/parts`, body),
+    workPart: (id: string, part: string) =>
+      call<WorkPartAnswer>(`/studio/works/${id}/parts/${part}`),
+    changeWorkPart: (id: string, part: string, change: PartChange) =>
+      send<WorkPartAnswer>("PATCH", `/studio/works/${id}/parts/${part}`, change),
+    deleteWorkPart: (id: string, part: string) =>
+      send<{ work: Work }>("DELETE", `/studio/works/${id}/parts/${part}`),
+    /** "Still fine": the part is written against the entry as it is today. */
+    workPartFine: (id: string, part: string, path: string) =>
+      post<{ work: Work; lore: MarginEntry[] }>(`/studio/works/${id}/parts/${part}/fine`, {
+        path,
+      }),
+    /** Reads a part against the lore into the ledger. Aborting stops it. */
+    readWorkPart: (
+      id: string,
+      part: string,
+      onProgress: (p: { done: number; passages: number }) => void,
+      signal: AbortSignal,
+    ) =>
+      streamed<{ work: Work; found: number }>(
+        `/studio/works/${id}/parts/${part}/read`,
+        {},
+        (type, data) =>
+          type === "progress" && onProgress(data as { done: number; passages: number }),
+        signal,
+      ),
+    addLedgerRow: (id: string, body: NewLedgerRow) =>
+      post<{ work: Work }>(`/studio/works/${id}/ledger`, body),
+    changeLedgerRow: (id: string, row: string, change: LedgerChange) =>
+      send<{ work: Work; noted: string | null }>(
+        "PATCH",
+        `/studio/works/${id}/ledger/${row}`,
+        change,
+      ),
+    deleteLedgerRow: (id: string, row: string) =>
+      send<{ work: Work }>("DELETE", `/studio/works/${id}/ledger/${row}`),
+    /** The works an entry appears in; nothing for a reader. */
+    appearsIn: (path: string) =>
+      call<{ works: AppearsIn[] }>(`/studio/appears?path=${encodeURIComponent(path)}`),
     comments: (path: string) =>
       call<{ comments: PassageComment[] }>(`/comments?path=${encodeURIComponent(path)}`),
     commentCount: (path: string) =>
@@ -2004,6 +2070,16 @@ export interface LoreCheckSummary {
 }
 
 /** The Check a text tab, one check, or the tab with an entry chosen. */
+/** Studio (stage 81): the shelf, a work, or one part of it. */
+export const studioUrl = (work?: string, part?: string): string =>
+  work ? `/studio/${work}${part ? `/${part}` : ""}` : "/studio";
+/** What a part's page gets: the work, the part, its text and the entries it names. */
+export interface WorkPartAnswer {
+  work: Work;
+  part: WorkPart;
+  text: string;
+  lore: MarginEntry[];
+}
 export const checkUrl = (id?: string): string => (id ? `/ask/check/${id}` : "/ask/check");
 export const checkEntryUrl = (path: string): string =>
   `/ask/check?entry=${encodeURIComponent(path)}`;

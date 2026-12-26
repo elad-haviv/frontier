@@ -1,0 +1,622 @@
+/* Studio (stage 81): works made from the lore. A cooler paper and a slate accent set the room
+   apart from the library; what comes from the lore keeps the library's colours. */
+.st-shelf,
+.st-work {
+  --st-paper: color-mix(in srgb, var(--paper) 88%, #b9c6cf);
+  --st-raised: color-mix(in srgb, var(--paper-raised) 92%, #c9d4db);
+  --st-accent: #2c5f7c;
+  --st-accent-soft: color-mix(in srgb, #2c5f7c 14%, transparent);
+  --st-amber: #9a6a12;
+}
+@media (prefers-color-scheme: dark) {
+  .st-shelf,
+  .st-work {
+    --st-paper: color-mix(in srgb, var(--paper) 90%, #33475a);
+    --st-raised: color-mix(in srgb, var(--paper-raised) 90%, #3a5166);
+    --st-accent: #8fbdd6;
+    --st-accent-soft: color-mix(in srgb, #8fbdd6 18%, transparent);
+    --st-amber: #d9a441;
+  }
+}
+
+.st-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+}
+.st-chip {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font: 600 0.68rem/1.5 var(--sans);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.st-chip.st-canon {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.st-chip.st-in-world {
+  border-color: var(--st-accent);
+  color: var(--st-accent);
+}
+.st-chip.st-changed {
+  border-color: var(--st-amber);
+  color: var(--st-amber);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ---- The shelf ---- */
+.st-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.st-shelf-head h1 {
+  margin: 0;
+}
+.st-shelf-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+.st-new {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.6rem 0.8rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--st-raised);
+}
+.st-new label {
+  display: grid;
+  gap: 0.2rem;
+  font: 0.8rem var(--sans);
+  color: var(--ink-soft);
+}
+.st-new input,
+.st-new select {
+  font-size: 1rem;
+  min-height: 2.4rem;
+}
+.st-new .st-means,
+.st-new .st-row {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.st-offers {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+}
+.st-offers h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+.st-offers ul,
+.st-works {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.st-offers li {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.st-works li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.15rem 0.6rem;
+  align-items: center;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--rule);
+}
+.st-work-title {
+  font: 600 1.15rem var(--serif);
+}
+.st-work-facts {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 0.85rem;
+}
+.st-works li > .ui-icon-button {
+  grid-row: 1;
+  grid-column: 3;
+}
+.st-open {
+  color: var(--st-amber);
+  font-weight: 600;
+}
+
+/* ---- A work ---- */
+.st-work {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--st-paper);
+  container: studio / inline-size;
+}
+.st-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--sans);
+}
+.st-crumb {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+.st-room {
+  margin-right: 0.35rem;
+  color: var(--st-accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+.st-saving {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+.st-saving.st-failed {
+  color: var(--accent);
+  font-weight: 600;
+}
+.st-spark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--st-accent);
+  border-radius: 6px;
+  background: none;
+  color: var(--st-accent);
+}
+.st-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr) 20rem;
+  flex: 1;
+  min-height: 0;
+}
+.st-outline {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: 0.88rem;
+}
+.st-outline-title {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.7rem 0.8rem 0.4rem;
+  font-weight: 700;
+}
+.st-outline ol {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0.4rem;
+  overflow-y: auto;
+  list-style: none;
+}
+.st-outline ol a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.35rem 0.45rem;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.st-outline ol a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-outline ol a.on {
+  background: var(--st-accent-soft);
+  font-weight: 600;
+}
+.st-outline ol small {
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--st-amber);
+  color: var(--paper);
+  font-weight: 700;
+}
+.st-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 50%;
+}
+.st-dot-final {
+  background: var(--ink-soft);
+}
+.st-dot-draft {
+  background: linear-gradient(90deg, var(--ink-soft) 50%, transparent 50%);
+}
+.st-outline-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.st-outline-tools .quiet {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  text-align: left;
+}
+.st-legend {
+  margin: 0;
+  padding: 0.3rem 0.8rem 0.7rem;
+  font-size: 0.72rem;
+}
+
+.st-page {
+  min-width: 0;
+  overflow-y: auto;
+}
+.st-paper {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 8rem;
+}
+.st-part-title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 1.7rem/1.25 var(--serif);
+}
+.st-part-title:focus {
+  outline: none;
+  box-shadow: 0 2px 0 var(--st-accent);
+}
+.st-part-facts {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.3rem 0 1rem;
+  font: 0.8rem var(--sans);
+}
+.st-paper .cm-editor {
+  font-family: var(--serif);
+  font-size: 1.08rem;
+}
+
+.st-margin {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--rule);
+  background: var(--st-raised);
+  font-family: var(--sans);
+  font-size: 0.88rem;
+}
+.st-tabs {
+  display: flex;
+  gap: 0.2rem;
+  padding: 0.4rem 0.6rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.st-tabs [role="tab"] {
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.st-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--st-accent);
+  color: var(--ink);
+}
+.st-tabs b,
+.st-fab b {
+  margin-left: 0.2rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--st-amber);
+  color: var(--paper);
+  font-size: 0.72rem;
+}
+.st-tabs .ui-icon-button {
+  margin-left: auto;
+}
+.st-margin-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0.7rem;
+  overflow-y: auto;
+}
+.st-note,
+.st-empty {
+  margin: 0 0 0.6rem;
+  font-size: 0.8rem;
+}
+.st-card {
+  margin: 0 0 0.7rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--st-paper);
+}
+.st-card p {
+  margin: 0.35rem 0 0;
+}
+.st-card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font: 600 1rem var(--serif);
+}
+.st-card-facts {
+  font-size: 0.75rem;
+}
+.st-card blockquote {
+  margin: 0.45rem 0 0;
+  padding: 0.1rem 0 0.1rem 0.6rem;
+  border-left: 3px solid var(--accent);
+  font: 0.9rem/1.45 var(--serif);
+}
+.st-card blockquote small {
+  display: block;
+  font: 600 0.68rem var(--sans);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+/* What comes from the lore is drawn in the library's colours. */
+.st-lore-card {
+  background: var(--paper-raised);
+}
+.st-card blockquote.st-yours {
+  border-left-color: var(--st-accent);
+}
+.st-anchor {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-anchor:hover {
+  text-decoration: underline;
+}
+.st-kind {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--st-accent);
+}
+.st-kind-lore {
+  color: var(--st-amber);
+}
+.st-answered {
+  opacity: 0.75;
+}
+.st-answered .st-kind {
+  color: var(--ink-soft);
+}
+.st-ledger-row .st-row {
+  margin-top: 0.5rem;
+}
+.st-ledger-row .st-row button {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.8rem;
+}
+.st-ledger-row .st-row button[aria-pressed="true"] {
+  border-color: var(--st-accent);
+  background: var(--st-accent-soft);
+  font-weight: 600;
+}
+.st-ledger-row .st-row .ui-icon-button {
+  margin-left: auto;
+}
+.st-avoid {
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--st-amber);
+  border-radius: 6px;
+}
+.st-avoid ul {
+  margin: 0.3rem 0;
+  padding: 0;
+  list-style: none;
+}
+.st-avoid li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.st-avoid input,
+.st-add-note input {
+  width: 100%;
+  min-height: 2.2rem;
+  font-size: 1rem;
+}
+.st-add-note {
+  display: flex;
+  gap: 0.4rem;
+}
+.st-add-note input {
+  flex: 1;
+  min-width: 0;
+}
+.st-card progress {
+  width: 100%;
+}
+.st-read-again {
+  margin: 0.7rem 0 0;
+}
+.st-read-again button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.st-fab,
+.st-only-small,
+.st-only-sheet {
+  display: none;
+}
+
+/* ---- Phone and narrow windows: the outline slides in, the margin is a bottom sheet ---- */
+/* By the room the work has, not the window: the library pane beside it can take a third. */
+@container studio (max-width: 900px) {
+  .st-only-small {
+    display: inline-flex;
+  }
+  .st-only-large,
+  .st-path {
+    display: none;
+  }
+  .st-body {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+  }
+  .st-outline {
+    position: absolute;
+    z-index: 6;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(18rem, 86vw);
+    background: var(--st-raised);
+    box-shadow: 4px 0 18px rgb(0 0 0 / 18%);
+    transform: translateX(-105%);
+    transition: transform 0.18s ease;
+  }
+  .st-outline-open .st-outline {
+    transform: none;
+  }
+  .st-paper {
+    padding: 1rem 1rem 7rem;
+  }
+}
+/* Narrower still, a phone: the margin is a sheet from the bottom. */
+@container studio (max-width: 640px) {
+  .st-only-sheet {
+    display: inline-flex;
+  }
+  .st-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .st-margin {
+    position: absolute;
+    z-index: 7;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: min(72%, 34rem);
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -6px 22px rgb(0 0 0 / 20%);
+    transform: translateY(105%);
+    transition: transform 0.2s ease;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .st-margin-open .st-margin {
+    transform: none;
+  }
+  .st-fab {
+    position: absolute;
+    z-index: 5;
+    right: 0.9rem;
+    bottom: calc(0.9rem + env(safe-area-inset-bottom));
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.75rem;
+    padding: 0 0.9rem;
+    border: 1px solid var(--st-accent);
+    border-radius: 999px;
+    background: var(--st-raised);
+    color: var(--st-accent);
+    font: 600 0.9rem var(--sans);
+    box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
+  }
+  .st-margin-open .st-fab {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .st-new {
+    grid-template-columns: 1fr 1fr;
+  }
+  .st-new label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-outline,
+  .st-margin {
+    transition: none;
+  }
+}
+
+/* ---- "Appears in" on an entry ---- */
+.st-appears {
+  margin: 0.5rem 0 0;
+  font: 0.85rem var(--sans);
+  color: var(--ink-soft);
+}
+.st-appears a {
+  margin-right: 0.25rem;
+}
+.st-standing-pick {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+  margin: 0 0 0.8rem;
+}
+.st-standing-pick select {
+  min-height: 2.2rem;
+  font-size: 1rem;
+}
+.st-standing-pick .muted {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+}

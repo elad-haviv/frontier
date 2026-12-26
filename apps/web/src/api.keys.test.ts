@@ -67,11 +67,15 @@ describe("which requests carry the keys", () => {
       "/api/comments/c1/work",
       "/api/write/review",
       "/api/keep-going/whats-missing",
+      // Studio (stage 81): only the continuity read reaches a model.
+      "/api/studio/works/w1/parts/p1/read",
       "/api/keep-going/question?tz=60",
     ]) {
       expect(needsAiKeys(url), url).toBe(true);
     }
     for (const url of [
+      "/api/studio/works",
+      "/api/studio/works/w1/parts/p1",
       "/api/tree",
       "/api/entries?path=a.md",
       "/api/settings",
