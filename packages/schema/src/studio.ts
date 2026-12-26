@@ -122,6 +122,14 @@ export const WorkSummary = z.object({
   open: z.number(),
   from: z.string().nullable(),
   editedAt: z.string(),
+  /** The part last worked on, where a card's click goes on (stage 83). */
+  last: z.object({ part: PartId, title: z.string() }).nullable(),
+  /** How many parts are in each state. */
+  statuses: z.object({ sketch: z.number(), draft: z.number(), final: z.number() }),
+  /** The work's first words. */
+  excerpt: z.string(),
+  /** Parts that name an entry published again since they were written. */
+  changed: z.number(),
 });
 export type WorkSummary = z.infer<typeof WorkSummary>;
 
@@ -173,11 +181,30 @@ export const LedgerChange = z.object({
 export type LedgerChange = z.infer<typeof LedgerChange>;
 
 /** A library folder that looks like a work, offered on the empty shelf. */
+/** What a file found in a folder looks like: a piece of the work, something beside it, or notes. */
+export const OFFER_ROLES = ["chapter", "other", "notes"] as const;
+export type OfferRole = (typeof OFFER_ROLES)[number];
+
 export const WorkOffer = z.object({
   folder: z.string(),
   title: z.string(),
+  /** The files that look like the work itself, and their words. */
   parts: z.number(),
   words: z.number(),
+  /** Every file, in reading order (stage 83), for the review before bringing in. */
+  files: z.array(
+    z.object({
+      path: z.string(),
+      title: z.string(),
+      words: z.number(),
+      role: z.enum(OFFER_ROLES),
+    }),
+  ),
+  /** The flags found in the notes files, which can become ledger rows. */
+  flags: z.number(),
+  /** The guess: a work for each file (loose pieces), or one work of them all. */
+  each: z.boolean(),
+  kind: z.enum(WORK_KINDS),
 });
 export type WorkOffer = z.infer<typeof WorkOffer>;
 
