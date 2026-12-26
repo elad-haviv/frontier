@@ -9,6 +9,7 @@ import {
   PLAYLISTS,
   type Playlist,
   type PlaylistsFile,
+  withTagOn,
   withTags,
 } from "@frontier/schema";
 import { mediaKind } from "@frontier/vault";
@@ -34,6 +35,9 @@ export function useMediaTags() {
       return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
     }, [value]),
     set: (path: string, tags: string[]) => file.client.change((f) => withTags(f, path, tags)),
+    /** Puts a tag on every file given, or takes it off them, as one change. */
+    setOn: (paths: string[], tag: string, on: boolean) =>
+      file.client.change((f) => withTagOn(f, paths, tag, on)),
     /** After a file was renamed at once (an unpublished upload): its tags go with it. */
     move: (from: string, to: string) =>
       file.client.change((f) => {
@@ -70,6 +74,15 @@ export function usePlaylists() {
     remove: (id: string) => change((lists) => lists.filter((p) => p.id !== id)),
     add: (id: string, paths: string[]) =>
       update(id, (p) => ({ ...p, items: [...p.items, ...paths] })),
+    /** Adds the files that are not in the playlist yet, at its end, in the order given. */
+    addMissing: (id: string, paths: string[]) =>
+      update(id, (p) => ({
+        ...p,
+        items: [...p.items, ...paths.filter((path) => !p.items.includes(path))],
+      })),
+    /** Takes every place of these files out of the playlist. */
+    takeOutPaths: (id: string, paths: string[]) =>
+      update(id, (p) => ({ ...p, items: p.items.filter((i) => !paths.includes(i)) })),
     /** Takes the item at `index` out of the playlist (not out of the library). */
     takeOut: (id: string, index: number) =>
       update(id, (p) => ({ ...p, items: p.items.filter((_, i) => i !== index) })),

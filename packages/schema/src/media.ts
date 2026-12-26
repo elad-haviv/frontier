@@ -135,6 +135,26 @@ export function withTags(file: MediaTagsFile, path: string, tags: string[]): Med
   };
 }
 
+/** The file with one tag put on, or taken off, every path given, in one pass. */
+export function withTagOn(
+  file: MediaTagsFile,
+  paths: readonly string[],
+  tag: string,
+  on: boolean,
+): MediaTagsFile {
+  const clean = cleanTag(tag);
+  if (clean === null) return file;
+  const left = new Set(paths);
+  const files = file.files.flatMap((f) => {
+    if (!left.delete(f.path) || f.tags.includes(clean) === on) return [f];
+    const tags = on ? [...f.tags, clean] : f.tags.filter((t) => t !== clean);
+    return tags.length ? [{ ...f, tags }] : [];
+  });
+  if (!on) return { ...file, files };
+  const added = [...left].map((path) => ({ path, tags: [clean] }));
+  return { ...file, files: [...files, ...added].sort((a, b) => a.path.localeCompare(b.path)) };
+}
+
 export const parseMediaTags = (text: string): ParsedLibraryFile<MediaTagsFile> =>
   parseLibraryFile(MEDIA_TAGS, text);
 export const serialiseMediaTags = (file: MediaTagsFile): string =>

@@ -11,7 +11,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "../../nav.tsx";
 import { mapUrl } from "../../api.ts";
 import {
@@ -25,6 +25,7 @@ import {
 } from "../../map/mapsList.ts";
 import { useCanWrite } from "../projectContext.ts";
 import { usePhone } from "../Shell.tsx";
+import { useLongPress } from "../ui/useLongPress.ts";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { MapArt } from "./MapArt.tsx";
@@ -225,47 +226,6 @@ export function MapMenu({
   );
 }
 
-/** How long a press on a phone's card lasts before it selects. */
-const LONG_PRESS_MS = 450;
-
-/**
- * A long press on a phone's card selects it and starts selecting; the click that ends the press
- * does not then open the map. Moving the finger, as in a scroll, cancels it.
- */
-function useLongPress(row: MapRow, marks: MapMarks, phone: boolean) {
-  const timer = useRef<number | undefined>(undefined);
-  const start = useRef<[number, number] | null>(null);
-  const latest = useRef(marks);
-  latest.current = marks;
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (!phone) return {};
-  const cancel = () => {
-    window.clearTimeout(timer.current);
-    start.current = null;
-  };
-  return {
-    onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if ((e.target as Element).closest(".maps-card-menu, .map-tick")) return;
-      start.current = [e.clientX, e.clientY];
-      const li = e.currentTarget;
-      delete li.dataset.pressed;
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => {
-        li.dataset.pressed = "1";
-        latest.current.onLongPress(row);
-      }, LONG_PRESS_MS);
-    },
-    onPointerUp: cancel,
-    onPointerCancel: cancel,
-    onPointerLeave: cancel,
-    onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      const at = start.current;
-      if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 8) cancel();
-    },
-    onContextMenu: (e: MouseEvent<HTMLElement>) => e.preventDefault(),
-  };
-}
-
 /**
  * While selecting, a click on the card's link selects instead of opening; the click that ends a
  * long press does nothing more.
@@ -306,7 +266,12 @@ export function MapCard({
   const phone = usePhone();
   const depth = deckDepth(row.id, rows);
   const stack = stackText(row, rows);
-  const press = useLongPress(row, marks, phone);
+  const press = useLongPress(
+    () => marks.onLongPress(row),
+    phone,
+    "[data-id]",
+    ".maps-card-menu, .map-tick",
+  );
   const classes = [
     "map-card",
     depth ? `deck deck-${depth}` : "",
@@ -372,7 +337,12 @@ export function MapRowItem({
 }) {
   const phone = usePhone();
   const stack = stackText(row, rows);
-  const press = useLongPress(row, marks, phone);
+  const press = useLongPress(
+    () => marks.onLongPress(row),
+    phone,
+    "[data-id]",
+    ".maps-card-menu, .map-tick",
+  );
   const classes = [
     "map-row",
     marks.selected ? "selected" : "",

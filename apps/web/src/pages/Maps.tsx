@@ -41,6 +41,7 @@ import { Icon } from "../components/ui/Icon.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
+import { toolbarArrows } from "../components/ui/toolbarArrows.ts";
 import { pinMaps, pinnedMaps, usePins } from "../keepGoing/pins.ts";
 import { useScope, useShortcut } from "../keys.ts";
 import {
@@ -1011,16 +1012,6 @@ export function MapsPage() {
       {making && canWrite && <NewMapDialog initialKind={making} onClose={() => setMaking(null)} />}
     </article>
   );
-}
-
-/** The selection bar is a toolbar: the arrows move between its buttons. */
-function toolbarArrows(e: KeyboardEvent<HTMLElement>) {
-  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-  const at = items.indexOf(e.target as HTMLButtonElement);
-  if (at < 0) return;
-  e.preventDefault();
-  items[(at + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length]?.focus();
 }
 
 /**

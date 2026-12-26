@@ -4,15 +4,21 @@
  * folders; a grid of tiles, or a playlist's ordered list. Writers add files (Add ▾, a drop
  * anywhere, a paste), tag them, keep playlists, rename and delete. A film or a sound opens in a
  * viewer or plays in the bar at the foot of the page, which keeps playing as the person moves on.
+ *
+ * Stage 79: Select ticks many files, kept while the tab, the search or a filter changes, to tag
+ * them, put them in playlists, play them, copy their links or delete them together. In a playlist
+ * it takes them out of that playlist instead.
  */
 import * as Popover from "@radix-ui/react-popover";
 import {
   ChevronDown,
   Box,
+  Check,
   ClipboardPaste,
   Globe,
   GripVertical,
   Info,
+  ListChecks,
   ListMusic,
   Pencil,
   Play,
@@ -24,6 +30,8 @@ import {
 } from "lucide-react";
 import {
   type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -51,18 +59,26 @@ import {
   useMediaTags,
   usePlaylists,
 } from "../components/media/mediaFiles.ts";
+import { canDelete, deleteQuestion, filesInWords } from "../components/media/mediaSelect.ts";
 import { takeStill } from "../components/media/ModelStage.tsx";
 import { type QueueItem, usePlayer } from "../components/media/Player.tsx";
+import { SelectionBar } from "../components/media/SelectionBar.tsx";
+import { SelectionPanel } from "../components/media/SelectionPanel.tsx";
 import { WebPageView } from "../components/media/WebPage.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
+import { usePhone } from "../components/Shell.tsx";
 import { Icon } from "../components/ui/Icon.tsx";
 import { Loading } from "../components/ui/Loading.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Progress } from "../components/ui/Progress.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
+import { useLongPress } from "../components/ui/useLongPress.ts";
+import { useScope, useShortcut } from "../keys.ts";
+import { clickSelect } from "../map/mapsList.ts";
 import { Link } from "../nav.tsx";
 import { projectWork } from "../projectWork.ts";
+import { useNeedsConnection } from "../sync/connection.ts";
 import { failureOf, useAsync } from "../useAsync.ts";
 import "../components/images/LibraryView.css";
 import "./Gallery.css";
@@ -91,8 +107,57 @@ const MOST_LINKS = 3;
 const ACCEPT =
   "image/*,video/*,audio/*,.html,.htm,.zip,.mp4,.webm,.mov,.m4v,.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac,.glb";
 const carriesFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
-/** The drag of a tile onto a playlist, inside the page. */
+/** The drag of a tile, or of every selected one, onto a playlist, inside the page: their paths. */
 const TILE_DRAG = "application/x-frontier-media";
+
+/** The words that go with the pointer when many files are dragged at once. */
+function dragWords(e: ReactDragEvent, words: string) {
+  const el = document.createElement("div");
+  el.className = "media-drag-words";
+  el.textContent = words;
+  document.body.append(el);
+  e.dataTransfer.setDragImage(el, 0, 0);
+  window.setTimeout(() => el.remove());
+}
+
+/** What a tile or a row needs to know of the selection. */
+interface Picking {
+  selecting: boolean;
+  has: (path: string) => boolean;
+  pick: (path: string, shift: boolean) => void;
+}
+
+/**
+ * While selecting, a click anywhere on a file ticks it and does nothing else; so does the click
+ * that ends a long press, which has ticked it already.
+ */
+function pickClick(picking: Picking, path: string) {
+  return (e: ReactMouseEvent<HTMLElement>) => {
+    const pressed = e.currentTarget.dataset.pressed !== undefined;
+    delete e.currentTarget.dataset.pressed;
+    if (!pressed && !picking.selecting) return;
+    if ((e.target as Element).closest(".library-undo")) return;
+    // The tick is a checkbox of its own: it hears its own click.
+    if (!pressed && (e.target as Element).closest(".media-tick")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!pressed) picking.pick(path, e.shiftKey);
+  };
+}
+
+function Tick({ picking, path, label }: { picking: Picking; path: string; label: string }) {
+  return (
+    <span className="map-tick media-tick">
+      <input
+        type="checkbox"
+        aria-label={`Select ${label}`}
+        checked={picking.has(path)}
+        onChange={(e) => picking.pick(path, (e.nativeEvent as globalThis.MouseEvent).shiftKey)}
+      />
+      <Icon icon={Check} size="sm" />
+    </span>
+  );
+}
 
 const queueItem = (i: MediaItem): QueueItem => ({ path: i.path, kind: i.kind, name: i.name });
 
@@ -118,6 +183,16 @@ export function MediaPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const phone = usePhone();
+  const offline = useNeedsConnection();
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{
+    what: "tags" | "playlists";
+    near: HTMLElement | null;
+  } | null>(null);
+  const asking = useRef(false);
   const files = useRef<HTMLInputElement>(null);
   const busyNow = useRef(false);
   const reload = useRef(media.retry);
@@ -152,33 +227,37 @@ export function MediaPage() {
     return [...by.entries()].sort(([x], [y]) => x.localeCompare(y, undefined, { numeric: true }));
   }, [items]);
 
-  const shown = useMemo(() => {
-    const words = find.trim().toLowerCase().replace(/^#/, "");
-    return items
-      .filter((i) => {
-        if (kind !== "all" && i.kind !== kind) return false;
-        if (show === "used" && i.usedBy.length === 0) return false;
-        if (show === "unused" && (i.usedBy.length > 0 || i.icon)) return false;
-        if (show === "icons" && !i.icon) return false;
-        if (pane.type === "folder" && folderOf(i.path) !== pane.folder) return false;
-        const t = tags.tagsOf(i.path);
-        if (pane.type === "tag" && !t.includes(pane.tag)) return false;
-        if (chosenTags.some((c) => !t.includes(c))) return false;
-        if (!words) return true;
-        return (
-          i.name.toLowerCase().includes(words) ||
-          i.usedBy.some((e) => e.title.toLowerCase().includes(words)) ||
-          t.some((x) => x.includes(words))
-        );
-      })
-      .sort(
+  // Every file in the page's order, which is also the order a selection acts in.
+  const sorted = useMemo(
+    () =>
+      [...items].sort(
         (x, y) =>
           Number(fresh.has(y.path)) - Number(fresh.has(x.path)) ||
           Number(y.usedBy.length > 0) - Number(x.usedBy.length > 0) ||
           x.name.localeCompare(y.name, undefined, { numeric: true }),
+      ),
+    [items, fresh],
+  );
+  const shown = useMemo(() => {
+    const words = find.trim().toLowerCase().replace(/^#/, "");
+    return sorted.filter((i) => {
+      if (kind !== "all" && i.kind !== kind) return false;
+      if (show === "used" && i.usedBy.length === 0) return false;
+      if (show === "unused" && (i.usedBy.length > 0 || i.icon)) return false;
+      if (show === "icons" && !i.icon) return false;
+      if (pane.type === "folder" && folderOf(i.path) !== pane.folder) return false;
+      const t = tags.tagsOf(i.path);
+      if (pane.type === "tag" && !t.includes(pane.tag)) return false;
+      if (chosenTags.some((c) => !t.includes(c))) return false;
+      if (!words) return true;
+      return (
+        i.name.toLowerCase().includes(words) ||
+        i.usedBy.some((e) => e.title.toLowerCase().includes(words)) ||
+        t.some((x) => x.includes(words))
       );
+    });
     // `tags.tagsOf` changes with the tags file.
-  }, [items, kind, show, pane, chosenTags, find, fresh, tags]);
+  }, [sorted, kind, show, pane, chosenTags, find, tags]);
 
   // ---- Adding ------------------------------------------------------------------------------------
 
@@ -459,9 +538,196 @@ export function MediaPage() {
     else setOpen(item.path);
   };
 
-  // ---- Drawing -----------------------------------------------------------------------------------
+  // ---- Selecting ---------------------------------------------------------------------------------
 
   const playlist = pane.type === "playlist" ? lists.lists.find((l) => l.id === pane.id) : undefined;
+  const inPlaylist = pane.type === "playlist";
+  // What the page shows, in its order; a file that is in a playlist twice is one file.
+  const order = playlist
+    ? [...new Set(playlist.items)].filter((p) => byPath.has(p))
+    : inPlaylist
+      ? []
+      : shown.map((i) => i.path);
+  const chosen = inPlaylist
+    ? order.filter((p) => selected.has(p)).map((p) => byPath.get(p)!)
+    : sorted.filter((i) => selected.has(i.path));
+  const paths = chosen.map((i) => i.path);
+  const inSight = new Set(order);
+  const outOfSight = new Set(paths.filter((p) => !inSight.has(p)));
+
+  function endSelect() {
+    setSelecting(false);
+    setSelected(new Set());
+    setAnchor(null);
+    setPanel(null);
+  }
+  const picking: Picking = {
+    selecting,
+    has: (path) => selected.has(path),
+    pick: (path, shift) => {
+      const next = clickSelect(selected, order, anchor, path, shift);
+      setSelected(next.selected);
+      setAnchor(next.anchor);
+      setSelecting(true);
+    },
+  };
+  const selectAll = () => setSelected(new Set([...selected, ...order]));
+  const press = useLongPress(
+    (el) => {
+      const path = el.dataset.path;
+      if (!path || selecting) return;
+      setSelected(new Set([path]));
+      setAnchor(path);
+      setSelecting(true);
+    },
+    phone && !selecting,
+    "[data-path]",
+    ".gallery-more, .media-row-out, .library-undo",
+  );
+
+  // A playlist's selection is of its own: opening one, or leaving it, ends the selection.
+  const openList = pane.type === "playlist" ? pane.id : null;
+  useEffect(endSelect, [openList]);
+  // Files that are gone are no longer selected.
+  useEffect(() => {
+    if (media.state !== "ready") return;
+    setSelected((now) => {
+      const left = [...now].filter((p) => byPath.has(p));
+      return left.length === now.size ? now : new Set(left);
+    });
+  }, [media.state, byPath]);
+
+  const openPanel = (what: "tags" | "playlists", near: HTMLElement | null) => {
+    if (!canWrite || !chosen.length) return;
+    setPanel((p) => (p?.what === what ? null : { what, near }));
+  };
+
+  function playChosen() {
+    const queue = chosen.filter((i) => i.kind === "audio" || i.kind === "video").map(queueItem);
+    if (!queue.length) return;
+    player.play(queue);
+    endSelect();
+  }
+
+  async function copyLinks() {
+    try {
+      await navigator.clipboard.writeText(paths.map((p) => `![[${nameOf(p)}]]`).join("\n"));
+      toast({
+        message:
+          paths.length === 1
+            ? "Copied a link. Paste it into an entry to show the file."
+            : `Copied ${paths.length} links. Paste them into an entry to show the files.`,
+      });
+    } catch {
+      toast({ message: "The browser did not let Frontier copy the links." });
+    }
+  }
+
+  function takeOutChosen() {
+    if (!playlist || !paths.length) return;
+    const { id, name, items: before } = playlist;
+    void lists.takeOutPaths(id, paths);
+    const n = paths.length;
+    endSelect();
+    toast({
+      message: `Took ${filesInWords(n)} out of ${name}. ${n === 1 ? "It stays" : "They stay"} in the library.`,
+      action: { label: "Undo", run: () => void lists.order(id, before) },
+    });
+  }
+
+  async function removeChosen() {
+    const going = chosen.filter(canDelete);
+    if (!going.length || offline || busy || asking.current) return;
+    setPanel(null);
+    asking.current = true;
+    const ok = await dialogs.confirm({ ...deleteQuestion(chosen, outOfSight), danger: true });
+    asking.current = false;
+    if (!ok) return;
+    setProblem(null);
+    setDone(null);
+    endSelect();
+    const work = projectWork();
+    const later: string[] = [];
+    let now = 0;
+    const kept: string[] = [];
+    let reason = "";
+    for (const [i, item] of going.entries()) {
+      if (going.length > 1) setBusy(`Deleting ${i + 1} of ${going.length}…`);
+      try {
+        const gone = await work.api.deleteImage(item.path);
+        if (gone.gone === "on_publish") later.push(item.path);
+        else now++;
+      } catch (err) {
+        kept.push(item.name);
+        reason = err instanceof ApiFailure ? ` ${err.message}` : "";
+      }
+    }
+    setBusy(null);
+    if (!work.open()) return;
+    reload.current();
+    if (kept.length) setProblem(`Could not delete ${kept.join(", ")}.${reason}`);
+    if (!later.length && !now) return;
+    toast({
+      message: later.length
+        ? `${filesInWords(later.length)} ${later.length === 1 ? "goes" : "go"} when you publish${now ? `, ${now} deleted now` : ""}.`
+        : `${filesInWords(now)} deleted.`,
+      ...(later.length
+        ? {
+            action: {
+              label: "Undo",
+              run: () =>
+                void (async () => {
+                  try {
+                    for (const path of later) await work.api.restoreMedia(path);
+                  } catch (err) {
+                    failed(err, "Could not undo the delete.");
+                  }
+                  reload.current();
+                })(),
+            },
+          }
+        : {}),
+    });
+  }
+
+  useScope("media");
+  // Behind a question box, or with nothing selected, the keys are not the selection's.
+  const acts = () => selecting && !asking.current && chosen.length > 0;
+  const buttonOf = (label: string) =>
+    document.querySelector<HTMLElement>(`.media-selbar [aria-label="${label}"]`);
+  useShortcut("media.selectAll", () => (selecting && !asking.current ? selectAll() : false));
+  useShortcut("media.tags", () =>
+    acts() && canWrite ? openPanel("tags", buttonOf("Tags…")) : false,
+  );
+  useShortcut("media.playlists", () =>
+    acts() && canWrite ? openPanel("playlists", buttonOf("Playlists…")) : false,
+  );
+  useShortcut("media.delete", () => {
+    if (!acts() || !canWrite) return false;
+    if (inPlaylist) takeOutChosen();
+    else void removeChosen();
+  });
+  useShortcut("media.endSelect", () => {
+    if (asking.current || !selecting) return false;
+    if (panel) setPanel(null);
+    else endSelect();
+  });
+
+  const selectButton = (
+    <button
+      type="button"
+      className="pill-outline media-select"
+      aria-pressed={selecting}
+      aria-label="Select"
+      onClick={() => (selecting ? endSelect() : setSelecting(true))}
+    >
+      <ListChecks size={16} aria-hidden="true" />
+      <span>Select</span>
+    </button>
+  );
+
+  // ---- Drawing -----------------------------------------------------------------------------------
+
   const opened = open ? byPath.get(open) : undefined;
   const webItem = web ? byPath.get(web) : undefined;
 
@@ -515,12 +781,17 @@ export function MediaPage() {
           }}
           onDragLeave={(e) => e.currentTarget.classList.remove("is-drop")}
           onDrop={(e) => {
-            const path = e.dataTransfer.getData(TILE_DRAG);
+            const data = e.dataTransfer.getData(TILE_DRAG);
             e.currentTarget.classList.remove("is-drop");
-            if (!path) return;
+            if (!data) return;
             e.preventDefault();
-            void lists.add(l.id, [path]);
-            toast({ message: `Added to ${l.name}.` });
+            const paths = (JSON.parse(data) as string[]).filter((p) => !l.items.includes(p));
+            if (paths.length) void lists.addMissing(l.id, paths);
+            toast({
+              message: paths.length
+                ? `Added ${filesInWords(paths.length)} to ${l.name}.`
+                : `Already in ${l.name}.`,
+            });
           }}
         >
           <ListMusic size={14} aria-hidden="true" /> {l.name}
@@ -565,7 +836,7 @@ export function MediaPage() {
   );
 
   return (
-    <article className="entry wide gallery media-page">
+    <article className={`entry wide gallery media-page${selecting ? " selecting" : ""}`}>
       <header className="entry-head media-head">
         <div>
           <h1>Media library</h1>
@@ -573,6 +844,7 @@ export function MediaPage() {
             The pictures, films, sounds, 3D models and interactive pages of your world.
           </p>
         </div>
+        {!inPlaylist && items.length > 0 && selectButton}
         {canWrite && (
           <Menu
             label="Add files"
@@ -702,13 +974,15 @@ export function MediaPage() {
           <div className="media-body">
             {column}
             {browse && <div className="media-col-scrim" onClick={() => setBrowse(false)} />}
-            <div className="media-main">
+            <div className="media-main" {...press}>
               {pane.type === "playlist" ? (
                 playlist ? (
                   <PlaylistView
                     playlist={playlist}
                     byPath={byPath}
                     canWrite={canWrite}
+                    picking={picking}
+                    selectButton={selectButton}
                     onBack={() => setPane({ type: "all" })}
                     onBrowse={() => setBrowse(true)}
                     onOpen={openItem}
@@ -771,6 +1045,14 @@ export function MediaPage() {
                       tags={tags.tagsOf(item.path)}
                       fresh={fresh.has(item.path)}
                       canWrite={canWrite}
+                      picking={picking}
+                      draggable={canWrite && !phone}
+                      onDrag={(e) => {
+                        const many = selected.has(item.path) ? paths : [item.path];
+                        e.dataTransfer.setData(TILE_DRAG, JSON.stringify(many));
+                        e.dataTransfer.effectAllowed = "copy";
+                        if (many.length > 1) dragWords(e, filesInWords(many.length));
+                      }}
                       onOpen={() => openItem(item)}
                       onDetails={() => setOpen(item.path)}
                       onPlay={() => player.play([queueItem(item)])}
@@ -783,6 +1065,61 @@ export function MediaPage() {
               )}
             </div>
           </div>
+          {selecting && (
+            <SelectionBar
+              count={chosen.length}
+              hidden={outOfSight.size}
+              shown={order.length}
+              allShown={order.length > 0 && order.every((p) => selected.has(p))}
+              phone={phone}
+              panel={panel?.what ?? null}
+              canPlay={chosen.some((i) => i.kind === "audio" || i.kind === "video")}
+              canWrite={canWrite}
+              canDelete={chosen.some(canDelete)}
+              inPlaylist={inPlaylist}
+              offline={offline}
+              onAll={selectAll}
+              onNone={() => setSelected(new Set(paths.filter((p) => !inSight.has(p))))}
+              onEnd={endSelect}
+              onPanel={openPanel}
+              onPlay={playChosen}
+              onCopy={() => void copyLinks()}
+              onTakeOut={takeOutChosen}
+              onDelete={() => void removeChosen()}
+            />
+          )}
+          {panel && chosen.length > 0 && (
+            <SelectionPanel
+              key={panel.what}
+              what={panel.what}
+              count={chosen.length}
+              lines={
+                panel.what === "tags"
+                  ? tags.all.map(([t]) => ({
+                      id: t,
+                      name: t,
+                      has: paths.filter((p) => tags.tagsOf(p).includes(t)).length,
+                    }))
+                  : lists.lists.map((l) => ({
+                      id: l.id,
+                      name: l.name,
+                      has: paths.filter((p) => l.items.includes(p)).length,
+                    }))
+              }
+              near={panel.near}
+              sheet={phone}
+              onToggle={(id, on) => {
+                if (panel.what === "tags") void tags.setOn(paths, id, on);
+                else if (on) void lists.addMissing(id, paths);
+                else void lists.takeOutPaths(id, paths);
+              }}
+              onMake={(name) => {
+                if (panel.what === "tags") void tags.setOn(paths, name, true);
+                else lists.make(name.slice(0, 120), paths);
+              }}
+              onClose={() => setPanel(null)}
+            />
+          )}
         </LightboxProvider>
       )}
 
@@ -881,6 +1218,9 @@ function Tile({
   tags,
   fresh,
   canWrite,
+  picking,
+  draggable,
+  onDrag,
   onOpen,
   onDetails,
   onPlay,
@@ -892,6 +1232,9 @@ function Tile({
   tags: string[];
   fresh: boolean;
   canWrite: boolean;
+  picking: Picking;
+  draggable: boolean;
+  onDrag: (e: ReactDragEvent) => void;
   onOpen: () => void;
   onDetails: () => void;
   onPlay: () => void;
@@ -905,19 +1248,21 @@ function Tile({
   const size =
     item.width && item.height ? `${item.width} × ${item.height}` : bytesInWords(item.bytes);
   const label = item.bundle ? item.name : nameOf(item.path);
+  const ticked = picking.has(item.path);
   return (
     <li
-      className={`gallery-tile media-tile is-${item.kind}${fresh ? " is-fresh" : ""}`}
-      draggable={canWrite}
-      onDragStart={(e: ReactDragEvent) => {
-        e.dataTransfer.setData(TILE_DRAG, item.path);
-        e.dataTransfer.effectAllowed = "copy";
-      }}
+      className={`gallery-tile media-tile is-${item.kind}${fresh ? " is-fresh" : ""}${ticked ? " is-ticked" : ""}`}
+      data-path={item.path}
+      draggable={draggable}
+      onDragStart={onDrag}
+      onClickCapture={pickClick(picking, item.path)}
     >
+      <Tick picking={picking} path={item.path} label={label} />
       <button
         type="button"
         className={`media-face${item.still ? " has-still" : ""}`}
         aria-label={`Open ${label}`}
+        tabIndex={picking.selecting ? -1 : 0}
         onClick={() => (item.kind === "image" && src ? lightbox(src) : onOpen())}
       >
         {item.kind === "image" && src && (
@@ -1051,6 +1396,8 @@ function PlaylistView({
   playlist,
   byPath,
   canWrite,
+  picking,
+  selectButton,
   onBack,
   onBrowse,
   onOpen,
@@ -1060,6 +1407,8 @@ function PlaylistView({
   playlist: { id: string; name: string; items: string[] };
   byPath: Map<string, MediaItem>;
   canWrite: boolean;
+  picking: Picking;
+  selectButton: ReactNode;
   onBack: () => void;
   onBrowse: () => void;
   onOpen: (item: MediaItem) => void;
@@ -1121,6 +1470,7 @@ function PlaylistView({
         >
           <Shuffle size={14} aria-hidden="true" /> Shuffle
         </button>
+        {present.length > 0 && selectButton}
         {canWrite && (
           <Menu label={`More for the playlist ${playlist.name}`} className="plain">
             <MenuItem icon={Pencil} onSelect={onRename}>
@@ -1134,7 +1484,7 @@ function PlaylistView({
       </div>
       <p className="muted media-playlist-note">
         {plural(present.length, "item")}
-        {canWrite && present.length > 1
+        {canWrite && present.length > 1 && !picking.selecting
           ? ". Drag the rows (or Alt+↑ and Alt+↓) to change the order."
           : "."}
       </p>
@@ -1143,8 +1493,8 @@ function PlaylistView({
           <p>This playlist is empty.</p>
           {canWrite && (
             <p className="muted">
-              Add files with “Tags and playlists…” in a file’s ⋯ menu, or drag tiles onto the
-              playlist’s name.
+              Select files in the library and choose Playlists, or drag them onto the playlist’s
+              name.
             </p>
           )}
         </div>
@@ -1155,9 +1505,11 @@ function PlaylistView({
             return (
               <li
                 key={`${at}:${item.path}`}
-                className={`${now ? "is-now" : ""}${over === k ? " is-over" : ""}`}
-                draggable={canWrite}
-                tabIndex={canWrite ? 0 : -1}
+                className={`${now ? "is-now" : ""}${over === k ? " is-over" : ""}${picking.has(item.path) ? " is-ticked" : ""}`}
+                data-path={item.path}
+                draggable={canWrite && !picking.selecting}
+                tabIndex={canWrite && !picking.selecting ? 0 : -1}
+                onClickCapture={pickClick(picking, item.path)}
                 aria-label={`${k + 1}. ${item.name}`}
                 onDragStart={(e) => {
                   setDragFrom(at);
@@ -1182,7 +1534,7 @@ function PlaylistView({
                   setOver(null);
                 }}
                 onKeyDown={(e) => {
-                  if (!canWrite) return;
+                  if (!canWrite || picking.selecting) return;
                   if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                     e.preventDefault();
                     const to = present[k + (e.key === "ArrowUp" ? -1 : 1)];
@@ -1198,7 +1550,8 @@ function PlaylistView({
                   }
                 }}
               >
-                {canWrite && (
+                {picking.selecting && <Tick picking={picking} path={item.path} label={item.name} />}
+                {canWrite && !picking.selecting && (
                   <span className="media-grip" aria-hidden="true">
                     <GripVertical size={16} />
                   </span>
@@ -1228,7 +1581,7 @@ function PlaylistView({
                     {item.kind === "image" || item.kind === "web" ? " · waits for Next" : ""}
                   </span>
                 </button>
-                {canWrite && (
+                {canWrite && !picking.selecting && (
                   <button
                     type="button"
                     className="plain media-row-out"
