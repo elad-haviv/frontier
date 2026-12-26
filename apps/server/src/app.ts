@@ -409,6 +409,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     .map((kind) => new URL(config.providerUrls[kind] ?? DEFAULT_BASE_URL[kind]))
     .flatMap((u) => [u.origin, `${u.protocol === "http:" ? "ws:" : "wss:"}//${u.host}`])
     .join(" ");
+  // Stage 78: a 3D model's pictures are read out of the file through blob: addresses, and its
+  // meshopt decoder is WebAssembly; 'wasm-unsafe-eval' allows that and no script from text.
   app.addHook("onSend", async (request, reply) => {
     // An interactive page (stage 73) carries its own policy: a sandbox, on its own files only.
     const webPage = request.routeOptions.config?.webPage;
@@ -419,8 +421,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     }
     reply.header(
       "content-security-policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-        `media-src 'self' blob:; connect-src 'self' ${voiceHosts}; worker-src 'self'; manifest-src 'self'; ` +
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        `media-src 'self' blob:; connect-src 'self' blob: ${voiceHosts}; worker-src 'self'; manifest-src 'self'; ` +
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     if (isApiRequest(request)) reply.header("frontier-build", build.build);

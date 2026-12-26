@@ -1,0 +1,211 @@
+/* Stage 78: a 3D model, in the Media viewer (a dark stage with a bar) and in an entry (only the
+   model, on the page itself). */
+.model-player {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 35rem;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #3a352d, #15130f 78%);
+  color: #ebe4d6;
+}
+.model-player.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-dialog);
+}
+.model-canvas {
+  position: absolute;
+  inset: 0;
+}
+.model-canvas:focus-visible {
+  outline-offset: -3px;
+}
+.model-canvas canvas,
+.model-in-entry canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: grab;
+}
+.model-canvas canvas:active,
+.model-in-entry canvas:active {
+  cursor: grabbing;
+}
+.model-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  pointer-events: none;
+}
+.model-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(0.9rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  margin-inline: auto;
+  max-width: calc(100% - 1.25rem);
+  padding: 4px;
+  border: 1px solid #4a4338;
+  border-radius: 12px;
+  background: rgb(31 28 24 / 0.92);
+}
+.model-bar button {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #ebe4d6;
+}
+.model-bar button .ui-icon {
+  color: inherit;
+}
+.model-bar button:hover,
+.model-bar button[data-state="open"].model-clip {
+  background: #3a342b;
+}
+.model-bar button[aria-pressed="true"] {
+  background: #4a4338;
+}
+.model-bar button:focus-visible {
+  outline: 2px solid #f3c98c;
+  outline-offset: 1px;
+}
+.model-bar .model-clip {
+  min-width: 0;
+  padding: 0 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.model-bar .model-clip[aria-pressed="true"] {
+  background: #e08a5f;
+  color: #1b1206;
+}
+.model-clip > span:first-child {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-bar-rule {
+  width: 1px;
+  margin: 6px 3px;
+  background: #4a4338;
+}
+
+/* The menu of animations, with a slim bar of its own when the list is long. */
+.model-clips {
+  min-width: 11rem;
+  max-width: 18rem;
+  max-height: var(--radix-dropdown-menu-content-available-height, 20rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid #4a4338;
+  border-radius: 10px;
+  background: #1f1c18;
+  color: #ebe4d6;
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+.model-clips-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-height: 2.4rem;
+  padding: 0.2rem 0.75rem;
+  border-radius: 7px;
+  outline: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.model-clips-item[data-highlighted] {
+  background: #3a342b;
+}
+.model-clips-item[data-state="checked"] {
+  background: #e08a5f;
+  color: #1b1206;
+}
+.model-clips-item[data-state="checked"][data-highlighted] {
+  background: #eaa07a;
+}
+.model-clips::-webkit-scrollbar {
+  width: 10px;
+}
+.model-clips::-webkit-scrollbar-track {
+  margin: 6px 0;
+  background: none;
+}
+.model-clips::-webkit-scrollbar-thumb {
+  border: 3px solid #1f1c18;
+  border-radius: 99px;
+  background: #6b6255;
+}
+.model-clips::-webkit-scrollbar-thumb:hover {
+  background: #a3978a;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .model-clips {
+    scrollbar-width: thin;
+    scrollbar-color: #6b6255 transparent;
+  }
+}
+
+/* In an entry: no frame, no ground, no controls. */
+.model-in-entry {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 24rem;
+  max-width: 100%;
+  margin: 0.75em 0;
+  border-radius: 10px;
+  color: var(--ink-faint);
+  user-select: none;
+}
+.model-in-entry > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: contain;
+}
+.model-in-entry.is-ready > img {
+  visibility: hidden;
+}
+
+/* A tile without a still picture yet. */
+.media-cube {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.media-tile.is-model .media-face.has-still {
+  background: radial-gradient(circle at 50% 42%, #3a352d, #15130f 78%);
+}
+@media (max-width: 640px) {
+  .model-player {
+    min-height: 25rem;
+  }
+  .model-in-entry {
+    height: 20rem;
+  }
+}

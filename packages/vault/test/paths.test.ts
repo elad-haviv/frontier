@@ -136,6 +136,7 @@ describe("media kinds (stage 73)", () => {
     expect(mediaKind("a/Map.PNG")).toBe("image");
     expect(mediaKind("a/Ships leaving.mp4")).toBe("video");
     expect(mediaKind("Tide song.mp3")).toBe("audio");
+    expect(mediaKind("Models/Menti Elder.GLB")).toBe("model");
     expect(mediaKind("Toys/Tide clock.html")).toBe("web");
     expect(mediaKind("Notes/Harbor.md")).toBeNull();
     expect(mediaKind("data.csv")).toBeNull();

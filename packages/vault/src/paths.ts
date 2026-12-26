@@ -12,6 +12,8 @@ const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "a
 /** Films and sounds the Media library keeps and plays (stage 73). */
 const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "webm", "mov", "ogv"]);
 const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac"]);
+/** 3D models: a whole model in one file (stage 78). */
+const MODEL_EXTENSIONS = new Set(["glb"]);
 /** Interactive pages: one HTML file, alone or the front page of a bundle folder. */
 const WEB_EXTENSIONS = new Set(["html", "htm"]);
 /** The ending of a bundle's folder: `Tide clock.site/` holds `Tide clock.html` and its files. */
@@ -93,6 +95,10 @@ export function isAudio(path: string): boolean {
   return AUDIO_EXTENSIONS.has(extension(path));
 }
 
+export function isModel(path: string): boolean {
+  return MODEL_EXTENSIONS.has(extension(path));
+}
+
 /**
  * The folder of the bundle a path is inside, such as `Uploads/Tide clock.site`, or null. Every file
  * of a bundle is part of its interactive page, never an item of its own.
@@ -116,7 +122,7 @@ export function isWebPage(path: string): boolean {
   return dirname(path) === site && basename(site).slice(0, -SITE_SUFFIX.length) === stem(path);
 }
 
-export type MediaKind = "image" | "video" | "audio" | "web";
+export type MediaKind = "image" | "video" | "audio" | "model" | "web";
 
 /**
  * What kind of item a path is in the Media library, or null when it is none: a note, another
@@ -128,6 +134,7 @@ export function mediaKind(path: string): MediaKind | null {
   if (isImage(path)) return "image";
   if (isVideo(path)) return "video";
   if (isAudio(path)) return "audio";
+  if (isModel(path)) return "model";
   return null;
 }
 

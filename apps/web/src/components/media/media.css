@@ -67,6 +67,9 @@
   align-items: center;
   gap: 0.3rem;
 }
+a.media-small {
+  text-decoration: none;
+}
 .pill-outline.is-danger {
   color: var(--warn);
 }

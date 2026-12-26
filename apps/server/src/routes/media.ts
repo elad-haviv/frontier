@@ -1,5 +1,5 @@
 /**
- * The Media library (stage 73): every picture, film, sound and interactive page of the library,
+ * The Media library (stage 73): every picture, film, sound, 3D model and interactive page,
  * uploads of any of them, films and sounds served in parts so they can seek, and interactive pages
  * served sandboxed at an address of their own. Renaming and deleting stay in `images.ts`, which
  * takes any media file.
@@ -17,6 +17,7 @@ import {
   isAudio,
   isExcluded,
   isImage,
+  isModel,
   isVideo,
   isWebPage,
   type MediaKind,
@@ -35,6 +36,7 @@ import { PUBLIC } from "../auth/openness.js";
 import { ApiError } from "../errors.js";
 import type { Services } from "../app.js";
 import { cleanImageName } from "../images/save.js";
+import { whyNotAModel } from "../media/model.js";
 import { contentTypeOf, sendFile } from "../media/serveFile.js";
 import { makeWebToken, readWebToken } from "../media/webToken.js";
 import { asPerson, asSavedView } from "../projects/view.js";
@@ -46,6 +48,7 @@ const MB = 1024 * 1024;
 export const UPLOAD_LIMITS = {
   video: 200 * MB,
   audio: 50 * MB,
+  model: 50 * MB,
   image: 25 * MB,
   web: 25 * MB,
 } as const;
@@ -68,6 +71,8 @@ export interface MediaItem {
   icon: boolean;
   /** A bundle (a folder of files around its page), not one HTML file. */
   bundle?: boolean;
+  /** A 3D model's still picture, when one is kept: a mark that changes with the file. */
+  still?: string;
   usedBy: { path: string; title: string }[];
   unpublished?: boolean;
   pending?: { kind: "rename" | "delete"; id: string; to?: string };
@@ -87,6 +92,7 @@ function uploadKind(name: string): MediaKind | "zip" | null {
   if (isImage(name)) return "image";
   if (isVideo(name)) return "video";
   if (isAudio(name)) return "audio";
+  if (isModel(name)) return "model";
   if (isWebPage(name)) return "web";
   return null;
 }
@@ -151,6 +157,11 @@ export async function listMedia(s: Services): Promise<MediaItem[]> {
   items.sort((x, y) => x.path.localeCompare(y.path));
   return Promise.all(
     items.map(async (item) => {
+      if (item.kind === "model") {
+        const file = fileOnDisk(s, item.path);
+        const still = file ? await s.stills.markOf(file) : null;
+        return still ? { ...item, still } : item;
+      }
       if (item.kind !== "image") return item;
       const draft = item.unpublished ? s.drafts.byPath(item.path) : undefined;
       const size = await s.images.size(
@@ -337,9 +348,43 @@ export function mediaRoutes(app: RouteApp, s: Services): void {
     });
   });
 
+  /** The model a still picture is asked for, on disk. */
+  const modelFile = (path: string): string => {
+    const file = mediaKind(path) === "model" ? fileOnDisk(s, path) : null;
+    if (!file) throw new ApiError("not_found", `There is no 3D model at "${path}".`);
+    return file;
+  };
+
+  /** A 3D model's still picture (stage 78), as a tile and an entry show it before the model. */
+  app.get("/api/media/still", async (request, reply) => {
+    const { path, v } = PathQuery.extend({ v: z.string().max(80).optional() }).parse(request.query);
+    const picture = await s.stills.get(modelFile(path));
+    if (!picture) throw new ApiError("not_found", "This model has no picture yet.");
+    // With its mark the address changes with the file, so the browser may keep the picture.
+    return reply
+      .header("cache-control", v ? "private, max-age=604800" : "private, no-cache")
+      .type("image/webp")
+      .send(picture);
+  });
+
+  /**
+   * Keeps a model's still picture, which a writer's browser takes when it first shows the model:
+   * the server cannot draw 3D. It is made again from its pixels, never kept as sent.
+   */
+  app.post("/api/media/still", async (request) => {
+    const { path } = PathQuery.parse(request.query);
+    const file = modelFile(path);
+    const part = await request.file({ limits: { fileSize: 4 * MB, files: 1 } });
+    if (!part) throw new ApiError("invalid", "No picture was sent.");
+    const sent = await part.toBuffer().catch(() => null);
+    const still = sent ? await s.stills.keep(file, sent) : null;
+    if (!still) throw new ApiError("invalid", "This file is not an image Frontier can read.");
+    return { still };
+  });
+
   /**
    * Takes an uploaded file of any kind the library shows and keeps it as an unpublished upload:
-   * a picture, a film, a sound, an HTML page, or a .zip of a page and its files.
+   * a picture, a film, a sound, a 3D model, an HTML page, or a .zip of a page and its files.
    */
   app.post("/api/media", async (request) => {
     const github = /github\.com/i.test(s.config.remoteUrl);
@@ -353,7 +398,7 @@ export function mediaRoutes(app: RouteApp, s: Services): void {
       if (kind === null) {
         throw new ApiError(
           "invalid",
-          `Frontier does not keep "${name}": add pictures, films (.mp4, .webm, .mov), sounds (.mp3, .m4a, .ogg, .wav, .flac), web pages (.html) or a .zip of a page.`,
+          `Frontier does not keep "${name}": add pictures, films (.mp4, .webm, .mov), sounds (.mp3, .m4a, .ogg, .wav, .flac), 3D models (.glb), web pages (.html) or a .zip of a page.`,
         );
       }
       if (bytes === 0) throw new ApiError("invalid", `"${name}" is empty.`);
@@ -364,6 +409,10 @@ export function mediaRoutes(app: RouteApp, s: Services): void {
         } catch {
           throw new ApiError("invalid", "This file is not an image Frontier can read.");
         }
+      }
+      if (kind === "model") {
+        const wrong = whyNotAModel(await readFile(file));
+        if (wrong) throw new ApiError("invalid", `"${name}" ${wrong}`);
       }
       const taken = takenPaths(s);
       const free = nextFreeName(name, taken);

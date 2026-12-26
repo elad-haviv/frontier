@@ -1,5 +1,5 @@
 /**
- * A film, a sound, an interactive page or a playlist of the Media library in an entry (stage 73):
+ * A film, a sound, a 3D model, an interactive page or a playlist of the Media library in an entry (stage 73):
  * `![[Ships leaving.mp4]]`, `![[Tide song.mp3]]`, `![[Tide clock.html]]`, `![[Playlist: Sea
  * shanties]]`. A plain link to one (`[[Tide song.mp3]]`) plays it in the bar or opens the page.
  */
@@ -7,6 +7,7 @@ import { ListMusic, Maximize2, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { mediaUrl } from "../../api.ts";
 import { kindOfPath, KIND_WORDS, usePlaylists } from "./mediaFiles.ts";
+import { ModelInEntry, ModelView } from "./ModelStage.tsx";
 import { type QueueItem, usePlayer } from "./Player.tsx";
 import { WebPageFrame, WebPageView } from "./WebPage.tsx";
 import "./media.css";
@@ -48,6 +49,9 @@ export function MediaEmbed({
     );
   }
   if (kind === "audio") return <SoundEmbed path={target} />;
+  if (kind === "model") {
+    return <ModelInEntry key={target} path={target} name={shownName(target)} width={width} />;
+  }
   if (kind === "web") return <PageEmbed path={target} width={width} />;
   return <span className="link link-unresolved">{children}</span>;
 }
@@ -57,17 +61,21 @@ function MediaLink({ path, children }: { path: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const item = asQueued(path);
   if (!item) return <span className="link link-unresolved">{children}</span>;
+  const opens = item.kind === "web" || item.kind === "model";
+  const Full = item.kind === "model" ? ModelView : WebPageView;
   return (
     <>
       <button
         type="button"
         className="link link-resolved link-media"
-        title={item.kind === "web" ? "Open the page" : "Play it in the bar"}
-        onClick={() => (item.kind === "web" ? setOpen(true) : player.play([item]))}
+        title={
+          item.kind === "web" ? "Open the page" : opens ? "Open the 3D model" : "Play it in the bar"
+        }
+        onClick={() => (opens ? setOpen(true) : player.play([item]))}
       >
         {children}
       </button>
-      {open && <WebPageView path={path} name={item.name} onClose={() => setOpen(false)} />}
+      {open && <Full path={path} name={item.name} onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -3,12 +3,13 @@
  * beside it (under it on a phone) its tags, the playlists it is in, the entries that show it, and
  * what can be done with it.
  */
-import { ListMusic, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { Download, ListMusic, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { entryUrl, imageUrl, type MediaItem, mediaUrl } from "../../api.ts";
 import { Link } from "../../nav.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { bytesInWords, KIND_WORDS, useMediaTags, usePlaylists } from "./mediaFiles.ts";
+import { inClipMenu, ModelPlayer } from "./ModelStage.tsx";
 import { usePlayer } from "./Player.tsx";
 import { TagEditor } from "./TagEditor.tsx";
 import { WebPageFrame } from "./WebPage.tsx";
@@ -23,6 +24,7 @@ export function MediaViewer({
   onRename,
   onDelete,
   onNewPlaylist,
+  onStill,
 }: {
   item: MediaItem;
   canWrite: boolean;
@@ -30,6 +32,8 @@ export function MediaViewer({
   onRename?: (item: MediaItem) => void;
   onDelete?: (item: MediaItem) => void;
   onNewPlaylist: (paths: string[]) => void;
+  /** A 3D model's still picture was taken: the page can show it. */
+  onStill?: () => void;
 }) {
   const tags = useMediaTags();
   const lists = usePlaylists();
@@ -67,7 +71,12 @@ export function MediaViewer({
       className="media-viewer-scrim"
       onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !(e.target as HTMLElement).closest(".tag-editor")) onClose();
+        if (
+          e.key === "Escape" &&
+          !inClipMenu(e.target) &&
+          !(e.target as HTMLElement).closest(".tag-editor")
+        )
+          onClose();
         // Tab stays inside.
         if (e.key === "Tab" && box.current) {
           const all = [
@@ -105,6 +114,14 @@ export function MediaViewer({
             </div>
           )}
           {item.kind === "image" && <img src={imageUrl(item.path, 1280)} alt={item.name} />}
+          {item.kind === "model" && (
+            <ModelPlayer
+              path={item.path}
+              name={item.name}
+              needsStill={!item.still}
+              {...(onStill ? { onStill } : {})}
+            />
+          )}
           {item.kind === "web" && <WebPageFrame path={item.path} title={item.name} />}
           <IconButton
             ref={close}
@@ -185,6 +202,15 @@ export function MediaViewer({
               >
                 <Play size={13} aria-hidden="true" /> Play in the bar
               </button>
+            )}
+            {item.kind === "model" && (
+              <a
+                className="pill-outline media-small"
+                href={mediaUrl(item.path)}
+                download={item.name}
+              >
+                <Download size={13} aria-hidden="true" /> Download
+              </a>
             )}
             {canWrite && onRename && !item.bundle && !item.pending && (
               <button

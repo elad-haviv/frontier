@@ -105,7 +105,7 @@ export interface GalleryImage {
 }
 
 /** What a file of the Media library is (stage 73). */
-export type MediaKind = "image" | "video" | "audio" | "web";
+export type MediaKind = "image" | "video" | "audio" | "model" | "web";
 
 /** A file of the Media library, as its page shows it. */
 export interface MediaItem {
@@ -118,6 +118,8 @@ export interface MediaItem {
   height?: number;
   icon: boolean;
   bundle?: boolean;
+  /** A 3D model's still picture, when the server holds one: a mark that changes with the file. */
+  still?: string;
   usedBy: { path: string; title: string }[];
   unpublished?: boolean;
   pending?: { kind: "rename" | "delete"; id: string; to?: string };
@@ -1058,6 +1060,15 @@ function projectCalls(slugOf: () => string) {
     media: () => call<{ items: MediaItem[] }>("/media/list"),
     /** The address an interactive page opens at, for some hours. */
     webPageLink: (path: string) => post<{ url: string }>("/media/web-link", { path }),
+    /** Keeps a 3D model's still picture, taken by this browser (stage 78). */
+    keepStill: (path: string, picture: Blob) => {
+      const form = new FormData();
+      form.append("file", picture, "still");
+      return call<{ still: string }>(`/media/still?path=${encodeURIComponent(path)}`, {
+        method: "POST",
+        body: form,
+      });
+    },
     /** Takes back a delete waiting to be published, of a file or of a whole bundle. */
     restoreMedia: (path: string) => post<{ restored: number }>("/media/restore", { path }),
     history: (path?: string) =>
@@ -1709,6 +1720,13 @@ export function uploadMedia(
 /** The address of a film, a sound or a picture as it is, which plays and seeks. */
 export function mediaUrl(path: string, slug?: string): string {
   return projectUrl(`/media/file?path=${encodeURIComponent(path)}`, slug);
+}
+
+/** A 3D model's still picture (stage 78). With its mark (`MediaItem.still`) the browser keeps it. */
+export function stillUrl(path: string, mark?: string): string {
+  return projectUrl(
+    `/media/still?path=${encodeURIComponent(path)}${mark ? `&v=${encodeURIComponent(mark)}` : ""}`,
+  );
 }
 
 /** A new draft id: 12 lower-case letters and digits, made in the browser. */

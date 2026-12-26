@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { imageUrl, type MediaKind, mediaUrl } from "../../api.ts";
+import { imageUrl, type MediaKind, mediaUrl, stillUrl } from "../../api.ts";
 import { IconButton } from "../ui/IconButton.tsx";
 import { lengthInWords } from "./mediaFiles.ts";
 import "./Player.css";
@@ -213,6 +213,8 @@ export function PlayerBar() {
           />
         ) : current.kind === "image" ? (
           <img src={imageUrl(current.path, 320)} alt="" />
+        ) : current.kind === "model" ? (
+          <img src={stillUrl(current.path)} alt="" />
         ) : (
           <span className="player-web-mark" aria-hidden="true">
             &lt;/&gt;
