@@ -314,7 +314,8 @@ test("live preview folds the frontmatter into one line that opens the Properties
     page.locator(".props-field", { hasText: "Other names" }).locator("input"),
   ).toHaveValue("Book, The Ledger");
   // The cursor on its lines shows the frontmatter as written.
-  await page.locator(".cm-content").click();
+  // Focused, not clicked: on a phone the Properties sheet lies over the middle of the text.
+  await page.locator(".cm-content").focus();
   await page.keyboard.press("Control+Home");
   await expect(page.locator(".cm-content")).toContainText("aliases: [Book, The Ledger]");
 });
