@@ -1,6 +1,7 @@
 import type { ArtStyle, ArtStylesResponse, PictureShape, PictureTry } from "@frontier/schema";
 import { Link } from "../../nav.tsx";
 import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
+import { subjectOf } from "../looks/prompt.ts";
 import { api, ApiFailure, pictureUrl } from "../../api.ts";
 import { useNeedsConnection } from "../../sync/connection.ts";
 import { failureOf, useAsync } from "../../useAsync.ts";
@@ -59,6 +60,12 @@ export function GeneratePanel({
   onChange: (ready: boolean) => void;
 }) {
   const status = useAsync(() => api.pictures(subject.path), `pictures:${subject.path}`);
+  /** Stage 81b: the entry's look sheet, when it has one; a reader has none. */
+  const look = useAsync(
+    () => api.lookSheet(subject.path).catch(() => null),
+    `look-for-picture:${subject.path}`,
+  );
+  const sheet = look.state === "ready" ? (look.value?.sheet ?? null) : null;
   /** Stage 43: the prompt is kept as one of the person's private notes on the entry. */
   const [keepNote, setKeepNote] = useState(true);
   const offline = useNeedsConnection();
@@ -254,6 +261,26 @@ export function GeneratePanel({
                   }}
                 >
                   {from === "selection" ? "Use the opening instead" : "Use the selection"}
+                </button>
+              </>
+            )}
+            {sheet && sheet.lines.length > 0 && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    const subjectText = subjectOf(subject.title, sheet, null);
+                    const avoid = sheet.never.length ? ` Avoid: ${sheet.never.join(", ")}.` : "";
+                    setPrompt(
+                      from === "selection" && subject.selection
+                        ? `${subjectText} ${subject.selection}${avoid}`
+                        : `${subjectText}${avoid}`,
+                    );
+                  }}
+                >
+                  Use the look sheet (version {sheet.version})
                 </button>
               </>
             )}

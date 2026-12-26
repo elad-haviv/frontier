@@ -69,6 +69,9 @@ describe("which requests carry the keys", () => {
       "/api/keep-going/whats-missing",
       // Studio (stage 81): only the continuity read reaches a model.
       "/api/studio/works/w1/parts/p1/read",
+      // Look sheets (stage 81b): drafting a sheet and the scene parts of a prompt.
+      "/api/studio/looks/draft",
+      "/api/studio/looks/scene",
       "/api/keep-going/question?tz=60",
     ]) {
       expect(needsAiKeys(url), url).toBe(true);
@@ -76,6 +79,8 @@ describe("which requests carry the keys", () => {
     for (const url of [
       "/api/studio/works",
       "/api/studio/works/w1/parts/p1",
+      "/api/studio/looks",
+      "/api/studio/looks/sheet?path=a.md",
       "/api/tree",
       "/api/entries?path=a.md",
       "/api/settings",

@@ -75,6 +75,12 @@ const AskPage = lazy(() => import("./pages/Ask.tsx").then((m) => ({ default: m.A
 const StudioPage = lazy(() =>
   import("./pages/Studio.tsx").then((m) => ({ default: m.StudioPage })),
 );
+const LookBookPage = lazy(() =>
+  import("./pages/LookBook.tsx").then((m) => ({ default: m.LookBookPage })),
+);
+const LookSheetPage = lazy(() =>
+  import("./pages/LookBook.tsx").then((m) => ({ default: m.LookSheetPage })),
+);
 const WorkPage = lazy(() => import("./pages/WorkPage.tsx").then((m) => ({ default: m.WorkPage })));
 const CheckTextPage = lazy(() =>
   import("./pages/CheckText.tsx").then((m) => ({ default: m.CheckTextPage })),
@@ -252,6 +258,8 @@ function ProjectPages() {
         <Route path="/talk/*" element={<TalkPage />} />
         <Route path="/export" element={<ExportPage />} />
         <Route path="/studio" element={<StudioPage />} />
+        <Route path="/studio/looks" element={<LookBookPage />} />
+        <Route path="/studio/looks/sheet" element={<LookSheetPage />} />
         <Route path="/studio/:work" element={<WorkPage />} />
         <Route path="/studio/:work/:part" element={<WorkPage />} />
         <Route path="/media" element={<MediaPage />} />

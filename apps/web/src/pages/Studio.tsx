@@ -12,6 +12,7 @@ import {
 import { useMemo, useRef, useState } from "react";
 import { api, ApiFailure, studioUrl } from "../api.ts";
 import { DialogFrame, useDialogs } from "../components/Dialogs.tsx";
+import { StudioTabs } from "../components/looks/StudioTabs.tsx";
 import { ActionButton } from "../components/ui/ActionButton.tsx";
 import { Icon } from "../components/ui/Icon.tsx";
 import { Menu, MenuHeading, MenuItem, MenuLink, MenuSeparator } from "../components/ui/Menu.tsx";
@@ -131,6 +132,7 @@ export function StudioPage() {
           Write stories, books and scripts from your lore. They stay out of the library, search and
           what readers see.
         </p>
+        <StudioTabs at="works" />
         <p className="st-nothing">Nothing on the shelf yet.</p>
         <div className="st-ways">
           <section className="st-way">
@@ -187,6 +189,7 @@ export function StudioPage() {
           </button>
         </div>
       </header>
+      <StudioTabs at="works" />
       {rulings + changed > 0 && (
         <p className="st-needs">
           Waiting for you: {rulings > 0 && count(rulings, "ruling")}
