@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isDraggingRow } from "../../hooks/useDragOrder.ts";
 import { overlayOpen } from "../overlay.ts";
 
 /** From this close to the left edge a swipe to the right opens the drawer over anything. */
@@ -143,6 +144,11 @@ export function useDrawerSwipe({
       if (!g) return;
       const t = touchOf(e, g.id);
       if (!t) return;
+      // A pinned row picked up under the finger is being put in order.
+      if (!g.committed && isDraggingRow()) {
+        g = null;
+        return;
+      }
       if (e.touches.length > 1) {
         if (g.committed) settle(e);
         g = null;

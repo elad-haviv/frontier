@@ -111,6 +111,41 @@ describe("togglePin", () => {
   });
 });
 
+describe("reorderPins", () => {
+  const paths = () => store.getPinsForTest().map((p) => p.path);
+  beforeEach(async () => {
+    server.list = [pin("a.md"), pin("b.md"), pin("c.md")];
+    server.reorderPins.mockReset().mockImplementation(async (order: string[]) => {
+      server.list = order.map(pin);
+      return answer();
+    });
+    await loadPins();
+  });
+
+  it("shows the new order at once, before the server answers", async () => {
+    const saved = store.reorderPins(["c.md", "a.md", "b.md"]);
+    expect(paths()).toEqual(["c.md", "a.md", "b.md"]);
+    await saved;
+    expect(paths()).toEqual(["c.md", "a.md", "b.md"]);
+  });
+
+  it("an earlier move's late answer does not undo a later one", async () => {
+    let release: (v: Pins) => void = () => undefined;
+    server.reorderPins.mockImplementationOnce(() => new Promise<Pins>((r) => (release = r)));
+    const first = store.reorderPins(["b.md", "a.md", "c.md"]);
+    await store.reorderPins(["b.md", "c.md", "a.md"]);
+    release({ pins: ["b.md", "a.md", "c.md"].map(pin) });
+    await first;
+    expect(paths()).toEqual(["b.md", "c.md", "a.md"]);
+  });
+
+  it("puts the old order back when it cannot be saved", async () => {
+    server.reorderPins.mockRejectedValueOnce(new Error("no"));
+    await expect(store.reorderPins(["c.md", "b.md", "a.md"])).rejects.toThrow("no");
+    expect(paths()).toEqual(["a.md", "b.md", "c.md"]);
+  });
+});
+
 describe("loadPins", () => {
   it("loads once, and again when forced", async () => {
     await loadPins();
