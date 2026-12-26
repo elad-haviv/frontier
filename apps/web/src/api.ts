@@ -1061,7 +1061,7 @@ function projectCalls(slugOf: () => string) {
     /** The address an interactive page opens at, for some hours. */
     webPageLink: (path: string) => post<{ url: string }>("/media/web-link", { path }),
     /** Keeps a 3D model's still picture, taken by this browser (stage 78). */
-    keepStill: (path: string, picture: Blob) => {
+    keepStill: async (path: string, picture: Blob) => {
       const form = new FormData();
       form.append("file", picture, "still");
       return call<{ still: string }>(`/media/still?path=${encodeURIComponent(path)}`, {
