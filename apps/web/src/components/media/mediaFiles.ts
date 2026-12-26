@@ -103,6 +103,7 @@ export const KIND_WORDS: Record<MediaKind, [string, string]> = {
   image: ["Image", "Images"],
   video: ["Video", "Videos"],
   audio: ["Audio", "Audio"],
+  model: ["3D model", "3D models"],
   web: ["Interactive", "Interactive"],
 };
 

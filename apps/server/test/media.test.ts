@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import yazl from "yazl";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeWebToken, readWebToken } from "../src/media/webToken.js";
@@ -79,6 +80,77 @@ describe("the Media library (stage 73)", () => {
     expect(part.statusCode).toBe(206);
     expect(part.headers["content-range"]).toBe("bytes 100-199/1000");
     expect(part.rawPayload.equals(FILM.subarray(100, 200))).toBe(true);
+  });
+
+  const glb = (json: object, cut = 0) => {
+    const text = Buffer.from(JSON.stringify(json).padEnd(400));
+    const head = Buffer.alloc(20);
+    head.write("glTF", 0, "latin1");
+    head.writeUInt32LE(2, 4);
+    head.writeUInt32LE(20 + text.length, 8);
+    head.writeUInt32LE(text.length, 12);
+    head.writeUInt32LE(0x4e4f534a, 16);
+    const whole = Buffer.concat([head, text]);
+    return whole.subarray(0, whole.length - cut);
+  };
+
+  it("keeps a 3D model, and the still picture a browser takes of it (stage 78)", async () => {
+    const res = await upload(
+      "Menti Elder.glb",
+      glb({ asset: { version: "2.0" }, extensionsRequired: ["EXT_texture_webp"] }),
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    const path = "99 Appendices/Media/Menti Elder.glb";
+    expect(res.json()).toEqual({ path, embed: "![[Menti Elder.glb]]", kind: "model" });
+    const file = await t.get(`/api/media/file?path=${encodeURIComponent(path)}`);
+    expect(file.headers["content-type"]).toBe("model/gltf-binary");
+
+    const still = `/api/media/still?path=${encodeURIComponent(path)}`;
+    expect((await t.get(still)).statusCode).toBe(404);
+    const send = (bytes: Buffer, to = still) => {
+      const mark = "----still";
+      return t.app.inject({
+        method: "POST",
+        url: to,
+        headers: { cookie: t.cookie, "content-type": `multipart/form-data; boundary=${mark}` },
+        payload: Buffer.concat([
+          Buffer.from(
+            `--${mark}\r\nContent-Disposition: form-data; name="file"; filename="still"\r\n\r\n`,
+          ),
+          bytes,
+          Buffer.from(`\r\n--${mark}--\r\n`),
+        ]),
+      });
+    };
+    expect((await send(Buffer.from("<svg onload=x>"))).statusCode).toBe(400);
+    const png = await sharp({
+      create: { width: 900, height: 900, channels: 4, background: "#000" },
+    })
+      .png()
+      .toBuffer();
+    expect((await send(png)).statusCode).toBe(200);
+    const kept = await t.get(still);
+    expect(kept.headers["content-type"]).toBe("image/webp");
+    expect((await sharp(kept.rawPayload).metadata()).width).toBe(640);
+    expect(await list()).toContainEqual(
+      expect.objectContaining({ path, kind: "model", still: expect.any(String) }),
+    );
+    const film = encodeURIComponent("99 Appendices/Media/Ships leaving.mp4");
+    expect((await send(png, `/api/media/still?path=${film}`)).statusCode).toBe(404);
+  });
+
+  it("refuses a model the player could not open, and says why", async () => {
+    const why = async (bytes: Buffer) => {
+      const res = await upload("Bad.glb", bytes);
+      expect(res.statusCode).toBe(400);
+      return res.json().error.message as string;
+    };
+    expect(await why(Buffer.from("not a model at all, only text"))).toMatch(/not a whole \.glb/);
+    expect(await why(glb({}, 100))).toMatch(/not a whole \.glb/);
+    expect(await why(glb({ extensionsRequired: ["KHR_draco_mesh_compression"] }))).toMatch(
+      /Draco compression/,
+    );
+    expect(await why(glb({ images: [{ uri: "skin.png" }] }))).toMatch(/other files/);
   });
 
   it("refuses a file it does not keep", async () => {

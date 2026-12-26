@@ -47,7 +47,7 @@ function fileName(asked: string | undefined, format: string): string {
 
 interface MediaListed {
   path: string;
-  kind: "image" | "video" | "audio" | "web";
+  kind: "image" | "video" | "audio" | "model" | "web";
   name: string;
   bytes: number | null;
   icon: boolean;
@@ -101,14 +101,16 @@ const listMediaTool = (name: string, title: string, legacy: boolean): Tool => ({
   name,
   title,
   description: legacy
-    ? "The library's images: each path, the entries that show or link it, and whether it is an unsaved upload. Icons for map markers are left out unless asked. list_media lists films, sounds and interactive pages too."
-    : "The Media library: its pictures, films (video), sounds (audio) and interactive pages (web), each with its path, kind, tags, the playlists it is in and the entries that show it. Filter by kind, tag, playlist or folder. Icons for map markers are left out unless asked.",
+    ? "The library's images: each path, the entries that show or link it, and whether it is an unsaved upload. Icons for map markers are left out unless asked. list_media lists films, sounds, 3D models and interactive pages too."
+    : "The Media library: its pictures, films (video), sounds (audio), 3D models (model) and interactive pages (web), each with its path, kind, tags, the playlists it is in and the entries that show it. Filter by kind, tag, playlist or folder. Icons for map markers are left out unless asked.",
   input: z.object({
     project: projectArg,
     kind: z
-      .enum(["image", "video", "audio", "web"])
+      .enum(["image", "video", "audio", "model", "web"])
       .optional()
-      .describe("Only this kind: image, video, audio or web (an interactive page)."),
+      .describe(
+        "Only this kind: image, video, audio, model (a 3D model) or web (an interactive page).",
+      ),
     tag: z.string().max(40).optional().describe("Only files with this tag."),
     playlist: z.string().max(120).optional().describe("Only this playlist's files, in its order."),
     folder: z.string().max(400).optional().describe("Only files under this folder."),

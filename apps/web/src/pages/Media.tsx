@@ -8,6 +8,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import {
   ChevronDown,
+  Box,
   ClipboardPaste,
   Globe,
   GripVertical,
@@ -37,6 +38,7 @@ import {
   type MediaItem,
   type MediaKind,
   mediaUrl,
+  stillUrl,
   uploadMedia,
 } from "../api.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
@@ -49,6 +51,7 @@ import {
   useMediaTags,
   usePlaylists,
 } from "../components/media/mediaFiles.ts";
+import { takeStill } from "../components/media/ModelStage.tsx";
 import { type QueueItem, usePlayer } from "../components/media/Player.tsx";
 import { WebPageView } from "../components/media/WebPage.tsx";
 import { useCanWrite } from "../components/projectContext.ts";
@@ -73,7 +76,7 @@ type Pane =
   | { type: "tag"; tag: string }
   | { type: "folder"; folder: string };
 
-const KINDS: Kind[] = ["all", "image", "video", "audio", "web"];
+const KINDS: Kind[] = ["all", "image", "video", "audio", "model", "web"];
 const SHOW_WORDS: Record<Show, string> = {
   all: "Everything",
   used: "In entries",
@@ -86,7 +89,7 @@ const stemOf = (name: string) => name.replace(/\.[^.]+$/, "");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const MOST_LINKS = 3;
 const ACCEPT =
-  "image/*,video/*,audio/*,.html,.htm,.zip,.mp4,.webm,.mov,.m4v,.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac";
+  "image/*,video/*,audio/*,.html,.htm,.zip,.mp4,.webm,.mov,.m4v,.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac,.glb";
 const carriesFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 /** The drag of a tile onto a playlist, inside the page. */
 const TILE_DRAG = "application/x-frontier-media";
@@ -136,7 +139,7 @@ export function MediaPage() {
   }, [fresh]);
 
   const counts = useMemo(() => {
-    const c: Record<Kind, number> = { all: 0, image: 0, video: 0, audio: 0, web: 0 };
+    const c: Record<Kind, number> = { all: 0, image: 0, video: 0, audio: 0, model: 0, web: 0 };
     for (const i of items) {
       c.all++;
       c[i.kind]++;
@@ -196,6 +199,10 @@ export function MediaPage() {
           }
         });
         added.push(saved.path);
+        if (saved.kind === "model") {
+          setBusy(`Taking a picture of ${file.name}…`);
+          await takeStill(file, saved.path);
+        }
       } catch (err) {
         refused.push(err instanceof ApiFailure ? err.message : `${file.name} could not be added.`);
       }
@@ -563,7 +570,7 @@ export function MediaPage() {
         <div>
           <h1>Media library</h1>
           <p className="muted lede">
-            The pictures, films, sounds and interactive pages of your world.
+            The pictures, films, sounds, 3D models and interactive pages of your world.
           </p>
         </div>
         {canWrite && (
@@ -603,7 +610,8 @@ export function MediaPage() {
       </header>
       {canWrite && (
         <p className="gallery-add-hint muted media-hint">
-          Drop pictures, films, sounds, .html pages or a .zip of a page anywhere on this page.
+          Drop pictures, films, sounds, .glb models, .html pages or a .zip of a page anywhere on
+          this page.
         </p>
       )}
       {busy && (
@@ -714,7 +722,7 @@ export function MediaPage() {
                 <div className="media-empty">
                   <p className="media-empty-big">
                     {canWrite
-                      ? "Add pictures, films, sounds or interactive pages."
+                      ? "Add pictures, films, sounds, 3D models or interactive pages."
                       : "Nothing has been added yet."}
                   </p>
                   {canWrite && (
@@ -747,7 +755,9 @@ export function MediaPage() {
                       </button>
                     </>
                   ) : kind !== "all" && counts[kind] === 0 ? (
-                    <p>No {KIND_WORDS[kind][1].toLowerCase()} yet.</p>
+                    <p>
+                      No {kind === "model" ? "3D models" : KIND_WORDS[kind][1].toLowerCase()} yet.
+                    </p>
                   ) : (
                     <p>Nothing here.</p>
                   )}
@@ -784,6 +794,7 @@ export function MediaPage() {
           onRename={(i) => void rename(i)}
           onDelete={(i) => void remove(i)}
           onNewPlaylist={(paths) => void newPlaylist(paths)}
+          onStill={() => reload.current()}
         />
       )}
       {webItem && (
@@ -905,7 +916,7 @@ function Tile({
     >
       <button
         type="button"
-        className="media-face"
+        className={`media-face${item.still ? " has-still" : ""}`}
         aria-label={`Open ${label}`}
         onClick={() => (item.kind === "image" && src ? lightbox(src) : onOpen())}
       >
@@ -940,6 +951,14 @@ function Tile({
             />
           </>
         )}
+        {item.kind === "model" &&
+          (item.still ? (
+            <img src={stillUrl(item.path, item.still)} alt="" loading="lazy" decoding="async" />
+          ) : (
+            <span className="media-cube" aria-hidden="true">
+              <Box size={48} strokeWidth={1.3} />
+            </span>
+          ))}
         {item.kind === "web" && (
           <span className="media-webcard" aria-hidden="true">
             <span className="media-code">&lt;/&gt;</span>

@@ -68,6 +68,7 @@ import { Quarantine, REVIEW_FILE } from "../quarantine/quarantine.js";
 import type { Config } from "../config.js";
 import { appTokenSource } from "../git/appAuth.js";
 import { ImageServer } from "../images/serve.js";
+import { ModelStills } from "../media/stills.js";
 import { BranchInbox } from "../inbox/branches.js";
 import { Publisher } from "../publish/publish.js";
 import { Authors } from "../publish/authors.js";
@@ -93,6 +94,8 @@ export interface Services {
   /** Where the project's files are. */
   paths: ProjectPaths;
   images: ImageServer;
+  /** The still pictures of 3D models (stage 78). */
+  stills: ModelStills;
   /** Takes images from web addresses, with the safeguards that keep the server's network safe. */
   imageFetcher: ImageFetcher;
   drafts: DraftStore;
@@ -295,6 +298,7 @@ export async function buildServices(
   const files = new StateFiles();
   const { settings, ai, aiLog, models, imageFetcher } = server;
   const images = new ImageServer(vaultDir, paths.root);
+  const stills = new ModelStills(paths.root);
   // The accounts and the project's members are read before anything asks who the first owner is (see
   // `firstOwner`): an empty list of members that is only not read yet must never name anyone.
   await server.people.all();
@@ -655,6 +659,7 @@ export async function buildServices(
     project: record,
     paths,
     images,
+    stills,
     imageFetcher,
     drafts,
     presence,
@@ -721,6 +726,7 @@ export async function buildServices(
       // First of all: a request still running must not write into a folder about to be moved.
       files.close();
       images.close();
+      stills.close();
       backup.retire();
       stopPolling();
       if (sweep) clearInterval(sweep);

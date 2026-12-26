@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
 import sharp from "sharp";
 import yazl from "yazl";
@@ -21,6 +21,7 @@ const PICTURES = Number(process.env.E2E_PORT ?? 3987) + 100;
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FILM = readFileSync(join(fixtures, "harbour-film.webm"));
 const SOUND = readFileSync(join(fixtures, "sea-shanty.ogg"));
+const MODEL = readFileSync(join(fixtures, "turning-box.glb"));
 
 function zipOf(files: Record<string, string>): Promise<Buffer> {
   const zip = new yazl.ZipFile();
@@ -409,4 +410,89 @@ test("stage 73: films, sounds and interactive pages are added, tagged, put in a 
   await cleanUp(page, tag);
   await cleanUp(page, ".frontier/");
   await cleanUp(page, "Media Tour");
+});
+
+test("stage 78: a 3D model is added, turned, played, and stands on the page of an entry", async ({
+  page,
+}, info) => {
+  const tag = `m${info.project.name}`;
+  const name = `Box ${tag}.glb`;
+  await page.goto(proj("/media"));
+  await expect(page.getByRole("heading", { name: "Media library" })).toBeVisible();
+  await addFiles(page, [{ name, mimeType: "model/gltf-binary", buffer: MODEL }]);
+  // The browser takes its picture for the tile.
+  await expect(page.locator(".media-tile.is-model .media-face img")).toBeVisible();
+  await page.getByRole("tab", { name: "3D models (1)" }).click();
+  await expect(page.locator(".media-tile")).toHaveCount(1);
+  // A model the player could not open is refused with the reason.
+  await addFiles(page, [{ name: "Bad.glb", mimeType: "", buffer: Buffer.from("not a model") }]);
+  await expect(page.getByRole("alert")).toContainText("is not a whole .glb file");
+
+  await page.getByRole("button", { name: `Open ${name}` }).click();
+  const viewer = page.getByRole("dialog", { name });
+  const bar = viewer.getByRole("toolbar", { name: "3D model" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
+  // A button for each animation where there is room, else a menu that opens inside the player.
+  const glide = bar.getByRole("button", { name: "Glide", exact: true });
+  if (await glide.count()) {
+    await glide.click();
+    await expect(glide).toHaveAttribute("aria-pressed", "true");
+  } else {
+    await bar.getByRole("button", { name: "Animation: Idle" }).click();
+    await viewer.getByRole("menuitemradio", { name: "Glide" }).click();
+    await expect(bar.getByRole("button", { name: "Animation: Glide" })).toBeVisible();
+  }
+  await bar.getByRole("button", { name: "Pause" }).click();
+  await expect(bar.getByRole("button", { name: "Play" })).toBeVisible();
+
+  const look = async (box: Locator) => (await box.screenshot()).toString("base64");
+  const canvas = viewer.locator(".model-canvas");
+  const before = await look(canvas);
+  await canvas.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => look(canvas)).not.toBe(before);
+  await noSidewaysScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+
+  // In an entry: only the model, with no controls, turned by dragging it.
+  const path = `01 Places/Model Tour ${tag}.md`;
+  const draft = await page.request.put(api("/drafts"), {
+    data: {
+      id: `modeltour${tag}`.slice(0, 12),
+      path,
+      kind: "create",
+      text: `# Model Tour\n\n![[${name}]]\n\nAnd a link: [[${name}]]\n`,
+      revision: 0,
+    },
+  });
+  expect(draft.ok(), await draft.text()).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(entry(path));
+  const model = page.locator(".model-in-entry");
+  await expect(model).toHaveClass(/is-ready/);
+  await expect(model.locator("button")).toHaveCount(0);
+  await expect(model).toHaveText("");
+  await model.scrollIntoViewIfNeeded();
+  // Its place is only as high as the model: the text sits close above and below it.
+  const place = (await model.boundingBox())!;
+  await expect(model).toHaveClass(/has-still/);
+  const picture = (await model.locator("img").boundingBox())!;
+  expect(Math.abs(place.height - picture.height)).toBeLessThan(2);
+  const still = await look(model);
+  const at = (await model.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 90, at.y + at.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => look(model)).not.toBe(still);
+
+  await page.locator("button.link-media").click();
+  await expect(page.getByRole("dialog", { name }).getByRole("toolbar")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name })).toHaveCount(0);
+
+  await cleanUp(page, tag);
 });

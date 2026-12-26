@@ -70,6 +70,8 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   // The Media library (stage 73): what it holds, and a film or sound in parts.
   "GET /media/list": "reader",
   "GET /media/file": "reader",
+  // A 3D model's still picture (stage 78), taken by a writer's browser.
+  "GET /media/still": "reader",
   // The address an interactive page opens at: a reader's shows the saved page only.
   "POST /media/web-link": "reader",
   // Reader for the library's images; with `?branch=` (an inbox branch, not yet published) the route
@@ -180,6 +182,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /types/rename": "owner",
   "POST /images": "writer",
   "POST /media": "writer",
+  "POST /media/still": "writer",
   "POST /media/restore": "writer",
   "POST /images/from-url": "writer",
   "PUT /images": "writer",
