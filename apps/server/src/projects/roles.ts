@@ -315,6 +315,13 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "PATCH /studio/works/:id/ledger/:row": "writer",
   "DELETE /studio/works/:id/ledger/:row": "writer",
   "GET /studio/appears": "reader",
+  // Look sheets and picture prompts (stage 81b): the writers', as works are.
+  "GET /studio/looks": "writer",
+  "GET /studio/looks/sheet": "writer",
+  "PUT /studio/looks/sheet": "writer",
+  "DELETE /studio/looks/sheet": "writer",
+  "POST /studio/looks/draft": "writer",
+  "POST /studio/looks/scene": "writer",
 };
 
 /** The role a route needs, by method and the path after `/api`; HEAD needs what GET needs. */
