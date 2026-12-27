@@ -93,8 +93,9 @@ function Highlight({ text, at }: { text: string; at: number[] }) {
 const price = (n: number | null) =>
   n === null ? "?" : n === 0 ? "free" : `$${n >= 10 ? n.toFixed(0) : Math.round(n * 100) / 100}`;
 
+const dollars = (n: number) => `$${Number(n.toFixed(3))}`;
 /** What one picture costs, for the models priced that way. */
-export const perPicture = (n: number) => `$${Number(n.toFixed(3))} a picture`;
+export const perPicture = (n: number) => `${dollars(n)} a picture`;
 
 const size = (n: number | null) =>
   n === null
@@ -150,7 +151,7 @@ function Details({
   const answers = [
     m.abilities.structuredOutput
       ? "fixed-form answers"
-      : m.abilities.structuredOutput === false
+      : m.abilities.structuredOutput === false && !m.abilities.imageOut
         ? "free text only"
         : null,
     m.abilities.imageOut ? "pictures" : null,
@@ -552,7 +553,7 @@ export function ModelPicker({
                     </span>
                     <span className="mp-price">
                       {m.imagePrice !== null
-                        ? perPicture(m.imagePrice)
+                        ? dollars(m.imagePrice)
                         : m.promptPrice === null && !m.costReported
                           ? "price unknown"
                           : m.promptPrice === null
