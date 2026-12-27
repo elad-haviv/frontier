@@ -5,10 +5,11 @@ import { api, edit, entry, proj } from "./helpers.ts";
 // works in its own folder, last in the library, so other tests do not meet its entries.
 const pathOf = (project: string, name: string) => `Zz Motion ${project}/${name} ${project}.md`;
 
-async function draft(page: Page, path: string, text: string): Promise<void> {
+async function draft(page: Page, path: string, text: string): Promise<string> {
+  const id = `mo${Date.now().toString(36)}`.slice(0, 12).padEnd(12, "0");
   const res = await page.request.put(api("/drafts"), {
     data: {
-      id: `mo${Date.now().toString(36)}`.slice(0, 12).padEnd(12, "0"),
+      id,
       path,
       kind: "create",
       text,
@@ -17,6 +18,7 @@ async function draft(page: Page, path: string, text: string): Promise<void> {
     },
   });
   expect(res.ok(), await res.text()).toBe(true);
+  return id;
 }
 
 test("the browser's tab has the page's name, and a link to a heading marks where it landed", async ({
@@ -26,7 +28,7 @@ test("the browser's tab has the page's name, and a link to a heading marks where
   const long = Array.from({ length: 30 }, (_, i) => `Line ${i} of the market.`).join("\n\n");
   await page.goto(proj("/"));
   await expect(page).toHaveTitle("Home · Frontier");
-  await draft(page, path, `# Landing\n\n${long}\n\n## The eel market\n\n${long}\n`);
+  const id = await draft(page, path, `# Landing\n\n${long}\n\n## The eel market\n\n${long}\n`);
 
   await page.goto(`${entry(path)}#The%20eel%20market`);
   const heading = page.locator(".prose h2", { hasText: "The eel market" });
@@ -35,6 +37,8 @@ test("the browser's tab has the page's name, and a link to a heading marks where
   await expect(heading).toBeInViewport();
   await expect(page).toHaveTitle(`Landing ${info.project.name} · Frontier`);
   await expect(heading).not.toHaveClass(/is-landed/);
+  // Never published: it must not wait among the changes other tests look at.
+  expect((await page.request.delete(api(`/drafts/${id}`))).ok()).toBe(true);
 });
 
 test("what was just published dries to ink, and a stub that has grown says so once", async ({

@@ -36,6 +36,19 @@ export function animate(
   return el.animate(frames, { duration, easing: EASE_OUT, ...options });
 }
 
+/** The copies on their way out, each under the kind of thing it shows. */
+const going = new Map<HTMLElement, string>();
+const kindOf = (el: HTMLElement): string => el.classList[0] ?? el.tagName;
+
+/** Something new has come: a copy of the same kind still leaving makes way for it at once. */
+function makeWay(el: HTMLElement): void {
+  for (const [copy, kind] of going) {
+    if (kind !== kindOf(el)) continue;
+    going.delete(copy);
+    copy.remove();
+  }
+}
+
 /**
  * Shows an element leaving after it has gone: a copy that nothing can press or read takes its
  * place, plays `frames` and is removed. The page itself has already moved on, so the focus and
@@ -54,20 +67,28 @@ export function leave(el: HTMLElement, frames: Keyframe[]): HTMLElement | null {
     e.removeAttribute("id");
     e.removeAttribute("role");
     e.removeAttribute("aria-modal");
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) e.readOnly = true;
   }
   copy.setAttribute("aria-hidden", "true");
   copy.inert = true;
   copy.style.pointerEvents = "none";
   copy.style.animation = "none";
+  going.set(copy, kindOf(el));
+  const done = () => {
+    going.delete(copy);
+    copy.remove();
+  };
   queueMicrotask(() => {
+    // Something of its kind has already taken its place.
+    if (!going.has(copy)) return;
     // Still there: it did not go after all (React runs effects twice in development).
-    if (el.isConnected || !parent.isConnected) return;
+    if (el.isConnected || !parent.isConnected) return done();
     parent.append(copy);
     [...copy.getElementsByTagName("*")].forEach((e, i) => {
       if (scrolled[i]) e.scrollTop = scrolled[i];
     });
     const gone = copy.animate(frames, { duration: MOTION.exit, easing: EASE_IN, fill: "forwards" });
-    gone.onfinish = gone.oncancel = () => copy.remove();
+    gone.onfinish = gone.oncancel = done;
   });
   return copy;
 }
@@ -81,6 +102,7 @@ export function useLeave(
 ): void {
   useLayoutEffect(() => {
     const el = ref.current;
+    if (el) makeWay(el);
     return () => {
       if (el && when()) leave(el, frames);
     };
