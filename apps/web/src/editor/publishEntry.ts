@@ -16,6 +16,8 @@ export type PublishOutcome =
       published: string[];
       /** The rename or move that went out with it, for the entries read lately to follow. */
       renames: { from: string; to: string }[];
+      /** The entry's text before and after, when its text went in; `before` is null for a new one. */
+      change?: { before: string | null; text: string };
     }
   /** Nothing differs from the saved version. */
   | { kind: "nothing" }
@@ -119,6 +121,9 @@ export async function publishEntry(
       commit: r.commit,
       published: r.published,
       renames: moveReady ? plan.renames.filter((x) => x.id === move!.id) : [],
+      ...(textReady && !mine!.binary
+        ? { change: { before: mine!.mainText, text: mine!.text } }
+        : {}),
     };
   } catch (err) {
     // Another save landed between the plan and the confirm: plan again, once.

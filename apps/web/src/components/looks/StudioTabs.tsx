@@ -1,3 +1,4 @@
+import "../../pages/Looks.css";
 import { lookUrl, studioUrl } from "../../api.ts";
 import { Link } from "../../nav.tsx";
 

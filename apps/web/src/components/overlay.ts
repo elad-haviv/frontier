@@ -3,4 +3,4 @@
  * its keys keep out. The switcher is a dialog without a scrim of its own.
  */
 export const overlayOpen = (): boolean =>
-  document.querySelector(".dialog-scrim, .lightbox, .switcher") !== null;
+  document.querySelector(":is(.dialog-scrim, .lightbox, .switcher):not([inert])") !== null;

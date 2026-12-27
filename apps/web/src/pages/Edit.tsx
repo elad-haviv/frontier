@@ -1,4 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { leaveInk } from "../editor/freshInk.ts";
+import { sparkArrives } from "../keepGoing/sparkTravel.ts";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "../nav.tsx";
 import { api, ApiFailure, entryUrl, fromServer, newDraftId, type PassageComment } from "../api.ts";
 import type { EditorView } from "@codemirror/view";
@@ -151,6 +153,11 @@ export function EditPage() {
   const askedForComments = new URLSearchParams(search).get("comments") === "1";
   // Stage 75: a spark's question, shown above the text while writing from it; never saved.
   const [sparked, setSparked] = useState(() => sparkFromQuery(search));
+  const sparkQuestion = useRef<HTMLParagraphElement>(null);
+  // The question comes from its place on the card that was pressed (stage 84).
+  useLayoutEffect(() => {
+    if (sparkQuestion.current) sparkArrives(sparkQuestion.current);
+  }, [initial === null]);
   // Stage 38: opened from a proposed value on the entry's page, at that property.
   const askedForProp = new URLSearchParams(search).get("props");
   const commentsNow = useRef<PassageComment[]>([]);
@@ -555,6 +562,11 @@ export function EditPage() {
           (made) => made > 0 && work.open() && refresh(),
         );
         toast({ message: words.own ? "Saved as a new version." : "Published." });
+        const v = view.current;
+        if (outcome.change) {
+          const line = v ? v.state.doc.lineAt(v.state.selection.main.head).text : "";
+          leaveInk({ path, ...outcome.change, line });
+        }
       }
       refresh();
       navigate(entryUrl(path));
@@ -987,7 +999,9 @@ export function EditPage() {
           <Icon icon={Sparkles} />
           <div>
             <div className="editor-spark-kind">Writing from a spark</div>
-            <p className="editor-spark-q">{sparked.question}</p>
+            <p className="editor-spark-q" ref={sparkQuestion}>
+              {sparked.question}
+            </p>
             <p className="editor-spark-see">
               {sparked.see.length > 0 && (
                 <>

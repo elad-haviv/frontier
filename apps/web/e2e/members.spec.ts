@@ -190,9 +190,7 @@ test("an owner link is made on purpose, and a waiting link can be cancelled", as
   await page.getByRole("button", { name: "Make an invite link" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Make an owner link" }).click();
   await expect(page.getByTestId("invite-link")).toBeVisible();
-  await expect(
-    page.getByText("who joins as an Owner").or(page.getByText("joins as an Owner")),
-  ).toBeVisible();
+  await expect(page.getByText("who joins as an Owner")).toBeVisible();
   await expect(page.getByText("A link for one owner")).toBeVisible();
   // Cancelled, it stops working at once.
   const url = (await page.getByTestId("invite-link").textContent())!.trim();

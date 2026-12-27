@@ -47,6 +47,7 @@ import {
   readList,
   writeList,
 } from "./sparkModel.ts";
+import { sparkLeaves } from "./sparkTravel.ts";
 import "./Spark.css";
 
 type StartWriting = NonNullable<SparkResponse["startWriting"]>;
@@ -448,6 +449,7 @@ export function Spark({ onNewEntry }: { onNewEntry: (ask: NewEntryAsk) => void }
       }
       return;
     }
+    sparkLeaves();
     navigate(`${editUrl(spark.write)}?${query}`);
   }
 
@@ -521,8 +523,10 @@ export function Spark({ onNewEntry }: { onNewEntry: (ask: NewEntryAsk) => void }
           ? {
               text: "Start writing",
               icon: PenLine,
-              go: () =>
-                navigate(`${editUrl(spark.entry!.path)}?${editorSparkQuery(spark.question, [])}`),
+              go: () => {
+                sparkLeaves();
+                navigate(`${editUrl(spark.entry!.path)}?${editorSparkQuery(spark.question, [])}`);
+              },
             }
           : {
               text: "Open the chronicle",

@@ -1,3 +1,4 @@
+import { usePointed } from "../../hooks/usePointed.ts";
 import {
   hiddenWithin,
   layerTree,
@@ -126,6 +127,8 @@ export interface LayerTreeProps {
   selected: string | null;
   /** Selects a feature on the map, and centres it. */
   onSelect: (id: string) => void;
+  /** A feature's or group's row is pointed at, or no longer: its shape is lit on the map. */
+  onPoint?: (id: string | null) => void;
   titleOf: (feature: MapFeature) => string;
   /** The words a group goes by: its name, its entry's title, or "Group". */
   groupTitle?: (group: MapGroup) => string;
@@ -172,6 +175,7 @@ export type GroupTreeProps = Pick<
   | "onDeleteGroup"
   | "onSelectLayer"
   | "featureMenu"
+  | "onPoint"
   | "onDeleteItems"
 >;
 
@@ -886,13 +890,28 @@ export function LayerTree(props: LayerTreeProps) {
   const firstKey = rows[0]?.key ?? null;
   const tabKey = focusKey && rows.some((r) => r.key === focusKey) ? focusKey : firstKey;
 
+  const pointed = usePointed<string>(props.onPoint);
+  const lights = (row: Row) =>
+    row.type === "feature"
+      ? pointed.row(row.feature.id)
+      : row.type === "group"
+        ? pointed.row(row.group.id)
+        : null;
+
   const rowProps = (row: Row, at: number, label: string) => ({
     "data-key": row.key,
     role: "treeitem",
     "aria-level": row.depth + 1,
     "aria-label": label,
     tabIndex: row.key === tabKey ? 0 : -1,
-    onFocus: (e: React.FocusEvent) => e.target === e.currentTarget && setFocusKey(row.key),
+    onFocus: (e: React.FocusEvent) => {
+      if (e.target !== e.currentTarget) return;
+      setFocusKey(row.key);
+      lights(row)?.onFocus(e);
+    },
+    onBlur: pointed.leave,
+    onPointerEnter: lights(row)?.onPointerEnter,
+    onPointerLeave: pointed.leave,
     onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => onRowKey(e, row, at),
     onPointerDown: (e: ReactPointerEvent) => startPress(e, row, false),
     style: { "--depth": row.depth } as React.CSSProperties,

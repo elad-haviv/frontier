@@ -120,6 +120,8 @@ export function GraphPage() {
     () => (model && shown ? searchSet(model, shown, query) : null),
     [model, shown, query],
   );
+  /** The entry pointed at in the Entries list. */
+  const [pointed, setPointed] = useState<number | null>(null);
   const highlight = useMemo(() => {
     if (found) return found;
     if (!colour || lit === null) return null;
@@ -232,6 +234,7 @@ export function GraphPage() {
               selected={selected}
               onSelect={selectAndCentre}
               onOpen={open}
+              onPoint={setPointed}
             />
           ),
         }
@@ -354,6 +357,7 @@ export function GraphPage() {
             colours={colours}
             hollow={colour.hollow}
             highlight={highlight}
+            pointed={pointed}
           />
         )}
         <div className="graph-tools">

@@ -198,6 +198,12 @@ describe("what each role may do to a comment, its own and another person's", () 
     expect(await list(owner())).toHaveLength(3);
     // Own: each role.
     expect((await rhea.del(`${base}/comments/${byRhea}`)).statusCode).toBe(200);
+    // Stage 84: only who deleted it can undo that, not another reader and not even an owner.
+    const undo = `${base}/comments/${byRhea}/restore`;
+    expect((await rae.post(undo, {})).statusCode).toBe(404);
+    expect((await owner().post(undo, {})).statusCode).toBe(404);
+    expect((await rhea.post(undo, {})).statusCode).toBe(200);
+    expect((await rhea.del(`${base}/comments/${byRhea}`)).statusCode).toBe(200);
     expect((await wren.del(`${base}/comments/${byWren}`)).statusCode).toBe(200);
     // An owner removes anyone's.
     const again = await made(rhea);

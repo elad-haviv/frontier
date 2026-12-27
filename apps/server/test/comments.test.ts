@@ -81,6 +81,20 @@ describe("comments on a passage", () => {
     expect(await list()).toEqual([]);
   });
 
+  it("come back with Undo, once, to who deleted them", async () => {
+    await start();
+    const { id } = (await add({ for: "me" })).json().comment;
+    await t.post(`/api/comments/${id}/replies`, { text: "Agreed" });
+    expect((await t.post(`/api/comments/${id}/restore`, {})).statusCode).toBe(404);
+    await t.del(`/api/comments/${id}`);
+    const back = await t.post(`/api/comments/${id}/restore`, {});
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await list()).toMatchObject([
+      { id, text: "Make it shorter", replies: [{ text: "Agreed" }] },
+    ]);
+    expect((await t.post(`/api/comments/${id}/restore`, {})).statusCode).toBe(404);
+  });
+
   it("refuses empty words, files that are not entries, and more than the limit", async () => {
     await start();
     expect((await add({ text: "  " })).statusCode).toBe(400);

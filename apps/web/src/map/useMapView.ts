@@ -14,6 +14,7 @@ import { type MapFeature, type MapFile, planarSpace } from "@frontier/schema";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "../nav.tsx";
 import { mapUrl } from "../api.ts";
+import { between, glide } from "../glide.ts";
 import type { TimeState } from "./useMapTime.ts";
 import { readView, writeView } from "./viewUrl.ts";
 
@@ -50,6 +51,35 @@ export function pointOn(
   return { x: e.clientX - box.left, y: e.clientY - box.top };
 }
 
+/** The way from one view to another of the same kind; null where the two have none between them. */
+function wayTo(
+  from: ViewState,
+  to: ViewState,
+  { width, height }: { width: number; height: number },
+): { ms: number; at: (t: number) => ViewState } | null {
+  if (from.kind === "projected" || to.kind === "projected" || from.kind !== to.kind) return null;
+  const flat = (v: typeof from) =>
+    v.kind === "flat" ? { x: v.x, y: v.y, k: v.k } : { x: v.lon, y: v.lat, k: v.k };
+  const a = flat(from);
+  const b = flat(to);
+  // Round a globe the shorter way.
+  if (to.kind !== "flat") b.x = a.x + ((((b.x - a.x + 180) % 360) + 360) % 360) - 180;
+  // A globe's zoom is its radius in pixels; the others' is pixels for each unit.
+  const unit = to.kind === "globe" ? Math.PI / 180 : 1;
+  const way = between({ ...a, k: a.k * unit }, { ...b, k: b.k * unit }, width, height);
+  return {
+    ms: way.ms,
+    at(t) {
+      if (t >= 1) return to;
+      const c = way.at(t);
+      const k = c.k / unit;
+      return to.kind === "flat"
+        ? { kind: "flat", x: c.x, y: c.y, k }
+        : { kind: to.kind, lon: c.x, lat: c.y, k };
+    },
+  };
+}
+
 export function useMapView(
   map: MapFile | null,
   {
@@ -82,15 +112,30 @@ export function useMapView(
   sizeRef.current = size;
   const spaceRef = useRef(map?.space);
   spaceRef.current = map?.space;
-  /** Every view goes through here: a flat map is kept on the screen (F-46). */
-  const setView = useCallback((next: ViewState | null) => {
+  const stopGlide = useRef<() => void>(() => undefined);
+  const kept = (next: ViewState): ViewState => {
     const space = spaceRef.current;
     const { width, height } = sizeRef.current;
-    setShown(next && space?.kind === "flat" ? keepOnMap(next, space, width, height) : next);
+    return space?.kind === "flat" ? keepOnMap(next, space, width, height) : next;
+  };
+  /** Every view goes through here: a flat map is kept on the screen (F-46). */
+  const setView = useCallback((next: ViewState | null) => {
+    stopGlide.current();
+    setShown(next && kept(next));
   }, []);
   const frame = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ViewState | null>(null);
   viewRef.current = view;
+  /** Goes to a view the app chose, so that the eye can follow (stage 84). */
+  const glideTo = useCallback((next: ViewState) => {
+    stopGlide.current();
+    const from = viewRef.current;
+    const to = kept(next);
+    const way = from && wayTo(from, to, sizeRef.current);
+    if (!way) return setShown(to);
+    stopGlide.current = glide(frame.current, way.ms, (t) => setShown(way.at(t)));
+  }, []);
+  useEffect(() => () => stopGlide.current(), []);
   const placeRef = useRef(placeOf);
   placeRef.current = placeOf;
   /** The first view, centred on the feature the address asked for, until the year is known. */
@@ -187,7 +232,7 @@ export function useMapView(
   const zoom = (factor: number) =>
     view && setView(zoomAt(view, size.width, size.height, size.width / 2, size.height / 2, factor));
 
-  return { view, setView, viewRef, size, frame, goLayer, zoom, placeLink, viewLink };
+  return { view, setView, glideTo, viewRef, size, frame, goLayer, zoom, placeLink, viewLink };
 }
 
 /**

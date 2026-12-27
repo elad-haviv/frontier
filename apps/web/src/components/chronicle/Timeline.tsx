@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { glide, glideTime } from "../../glide.ts";
 import type { ChronicleFile, ChronicleSpan } from "@frontier/schema";
 import { type SpanPoints, allSpanPoints, formatYears } from "@frontier/time";
 import { useShortcut } from "../../keys.ts";
@@ -123,6 +124,8 @@ export function Timeline(p: Props) {
   const RULER = narrow ? 40 : 46;
 
   const scroller = useRef<HTMLDivElement>(null);
+  const stopGlide = useRef<() => void>(() => undefined);
+  useEffect(() => () => stopGlide.current(), []);
   const [viewport, setViewport] = useState(0);
   const [perYear, setPerYear] = useState<number | null>(null);
   const anchor = useRef<{ year: number; offset: number } | null>(null);
@@ -204,6 +207,7 @@ export function Timeline(p: Props) {
   });
 
   const zoomAround = (next: number, year: number, offset: number) => {
+    stopGlide.current();
     anchor.current = { year, offset };
     setPerYear(clampZoom(next));
   };
@@ -229,18 +233,29 @@ export function Timeline(p: Props) {
       const el = scroller.current;
       const row = rowOf.get(id);
       if (!el) return;
+      const [left, top] = [el.scrollLeft, el.scrollTop];
+      let [toLeft, toTop] = [left, top];
       if (s && Number.isFinite(s.lo)) {
         const x = LIST + xOf(s.lo);
         if (x - el.scrollLeft < LIST || x - el.scrollLeft > el.clientWidth - 40) {
-          el.scrollLeft = x - LIST - 40;
+          toLeft = Math.min(Math.max(0, x - LIST - 40), el.scrollWidth - el.clientWidth);
         }
       }
       if (row !== undefined) {
         const y = RULER + row * ROW;
         if (y < el.scrollTop + RULER || y + ROW > el.scrollTop + el.clientHeight) {
-          el.scrollTop = Math.max(0, y - el.clientHeight / 3);
+          toTop = Math.max(0, y - el.clientHeight / 3);
+          toTop = Math.min(toTop, el.scrollHeight - el.clientHeight);
         }
       }
+      stopGlide.current();
+      const pixels = Math.hypot(toLeft - left, toTop - top);
+      if (pixels < 1) return;
+      const far = pixels > 2 * Math.max(el.clientWidth, el.clientHeight);
+      stopGlide.current = glide(el, far ? 0 : glideTime(pixels), (t) => {
+        if (toLeft !== left) el.scrollLeft = left + (toLeft - left) * t;
+        if (toTop !== top) el.scrollTop = top + (toTop - top) * t;
+      });
     },
   }));
 
@@ -1097,12 +1112,18 @@ function BarView({ span, bar, r }: { span: ChronicleSpan; bar: Bar; r: RowProps 
     });
   };
 
+  /** Picked up: by a finger once it has held it, by a mouse once it moves. */
+  const held =
+    r.dragging?.kind === "bars" && r.dragging.ids.includes(span.id) && r.dragging.armed
+      ? " is-held"
+      : "";
+
   if (bar.kind === "none") {
     const placing = r.dragging?.kind === "place" && r.dragging.id === span.id && r.dragging.moved;
     return (
       <button
         type="button"
-        className={`tl-nodates${sel ? " is-selected" : ""}`}
+        className={`tl-nodates${sel ? " is-selected" : ""}${placing ? " is-held" : ""}`}
         data-bar={span.id}
         aria-label={`${name}, no dates yet`}
         style={
@@ -1143,7 +1164,7 @@ function BarView({ span, bar, r }: { span: ChronicleSpan; bar: Bar; r: RowProps 
     return (
       <button
         type="button"
-        className={`tl-moment${sel ? " is-selected" : ""}${red ? " is-red" : ""}${bar.open ? " is-open" : ""}`}
+        className={`tl-moment${sel ? " is-selected" : ""}${red ? " is-red" : ""}${bar.open ? " is-open" : ""}${held}`}
         data-bar={span.id}
         aria-label={describe()}
         aria-pressed={sel}
@@ -1172,7 +1193,7 @@ function BarView({ span, bar, r }: { span: ChronicleSpan; bar: Bar; r: RowProps 
   return (
     <button
       type="button"
-      className={`tl-bar${sel ? " is-selected" : ""}${red ? " is-red" : ""}${bar.unknownStart ? " is-unknown-start" : ""}${bar.openStart ? " is-open-start" : ""}${bar.unknownEnd ? " is-unknown-end" : ""}`}
+      className={`tl-bar${sel ? " is-selected" : ""}${red ? " is-red" : ""}${bar.unknownStart ? " is-unknown-start" : ""}${bar.openStart ? " is-open-start" : ""}${bar.unknownEnd ? " is-unknown-end" : ""}${held}`}
       data-bar={span.id}
       aria-label={describe()}
       aria-pressed={sel}

@@ -33,6 +33,15 @@
   --layer-tooltip: 105;
   --layer-toast: 110;
 
+  /* Motion (stage 84), the same as in motion.ts: a press or a lift, arriving, leaving, and
+     something large or rare. With reduced motion they are all nothing (below). */
+  --motion-quick: 100ms;
+  --motion-base: 180ms;
+  --motion-exit: 120ms;
+  --motion-slow: 260ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
   /* Spacing steps */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -84,6 +93,15 @@
     --project-5: #bb4f78;
     --project-6: #5f778c;
     --project-7: #8c6c14;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-quick: 0ms;
+    --motion-base: 0ms;
+    --motion-exit: 0ms;
+    --motion-slow: 0ms;
   }
 }
 
@@ -1176,6 +1194,13 @@ button.big {
   font-style: normal;
   line-height: 1.4;
   animation: lightbox-in 140ms ease-out;
+}
+
+.lightbox-ghost {
+  position: fixed;
+  z-index: 101;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 @keyframes lightbox-in {
@@ -2963,8 +2988,20 @@ input.map-title {
   place-items: center;
   padding: 1rem;
   background: rgb(20 16 12 / 0.45);
+  animation: dialog-shade var(--motion-base) var(--ease-out);
+}
+@keyframes dialog-shade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-rise {
+  from {
+    transform: translateY(0.4rem);
+  }
 }
 .dialog {
+  animation: dialog-rise var(--motion-base) var(--ease-out);
   width: min(26rem, 100%);
   max-height: 100%;
   overflow-y: auto;
@@ -4387,6 +4424,9 @@ input.map-title {
 .comment-hint {
   margin-left: auto;
   font-size: 0.78rem;
+}
+.comment-thread:focus:not(:focus-visible) {
+  outline: none;
 }
 .comment-thread.is-resolved {
   opacity: 0.75;
@@ -6745,10 +6785,95 @@ button[data-offline] {
   border-radius: 4px;
   background: var(--paper);
   box-shadow: 0 2px 10px rgba(35, 32, 27, 0.25);
+  scale: 1.02;
   transition: none;
+  animation: drag-lift var(--motion-quick) var(--ease-out);
+}
+@keyframes drag-lift {
+  from {
+    scale: 1;
+    box-shadow: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .drag-order.is-ordering > li {
     transition: none;
+  }
+}
+
+/* A link jumped to this heading (stage 84): it is washed for a moment, then the page is as it was. */
+.prose :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus {
+  outline: none;
+}
+.prose .is-landed {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--accent) 22%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prose .is-landed {
+    animation: landed 1200ms linear forwards;
+  }
+}
+@keyframes landed {
+  50% {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 0.3rem transparent;
+  }
+}
+
+/* Just published (stage 84): the new passages arrive in colour and dry to ink. */
+.prose .is-wet-ink {
+  animation: ink-dries 1000ms ease-in;
+}
+@keyframes ink-dries {
+  from,
+  25% {
+    color: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prose .is-wet-ink {
+    position: relative;
+    animation: none;
+  }
+  .prose .is-wet-ink::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -0.75rem;
+    width: 3px;
+    background: var(--accent);
+    content: "";
+  }
+}
+
+/* The publish that took an entry past the length of a stub: a line is drawn under its title. */
+.entry-grown {
+  margin: 0.2rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+.entry-grown::before {
+  display: block;
+  width: min(14rem, 60%);
+  height: 2px;
+  margin-bottom: 0.35rem;
+  background: var(--accent);
+  content: "";
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .entry-grown::before {
+    animation: entry-grown 450ms var(--ease-out);
+  }
+}
+@keyframes entry-grown {
+  from {
+    transform: scaleX(0);
   }
 }

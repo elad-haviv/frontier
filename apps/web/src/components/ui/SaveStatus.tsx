@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useConnection } from "../../sync/connection.ts";
 import { type QueueKey, useRecord } from "../../sync/queue.ts";
 import "./SaveStatus.css";
@@ -32,6 +33,9 @@ export function useSaveState(key: QueueKey | null): { state: SaveState; error: s
 /**
  * The one save-state line every page shows. It keeps the class names pages had before it
  * (`save-state save-<state>`, or `ch-saving` on a chronicle), so styles and tests still find it.
+ *
+ * It is quiet while things go well (stage 84): "Saving…" is seen only when a save is slow, and is
+ * not read out. A problem shows and is read out at once, and so is the save that ends it.
  */
 export function SaveStatus({
   state,
@@ -43,13 +47,29 @@ export function SaveStatus({
   variant?: "bar" | "chronicle";
   title?: string;
 }) {
+  const live = useQuietly(state === "saved" || state === "saving" ? state : "problem");
   const className =
     variant === "chronicle"
       ? `ch-saving save-${state} ${state === "failed" || state === "offline" ? "error" : "muted"}`
       : `save-state save-${state}`;
   return (
-    <span className={`ui-save-status ${className}`} role="status" title={title ?? WORDS[state]}>
+    <span
+      className={`ui-save-status ${className}`}
+      role="status"
+      aria-live={live}
+      title={title ?? WORDS[state]}
+    >
       {WORDS[state]}
     </span>
   );
+}
+
+/** Whether a save line is read out: a problem, and the save that ends it. The rest is silent. */
+export function useQuietly(state: "saved" | "saving" | "problem"): "polite" | "off" {
+  const troubled = useRef(false);
+  const speaks = state === "problem" || (state === "saved" && troubled.current);
+  useEffect(() => {
+    if (state !== "saving") troubled.current = state === "problem";
+  }, [state]);
+  return speaks ? "polite" : "off";
 }

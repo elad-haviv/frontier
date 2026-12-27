@@ -281,6 +281,7 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "POST /comments": "reader",
   "PATCH /comments/:id": "reader",
   "DELETE /comments/:id": "reader",
+  "POST /comments/:id/restore": "reader",
   "POST /comments/:id/resolve": "reader",
   "POST /comments/:id/reopen": "reader",
   "POST /comments/:id/replies": "reader",

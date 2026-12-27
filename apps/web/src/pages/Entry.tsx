@@ -1,3 +1,6 @@
+import { leaveInk, stoppedBeingStub, takeInk } from "../editor/freshInk.ts";
+import { dryInk, stubsLeft } from "./dryInk.ts";
+import { landOn, leaveLanding } from "./landed.ts";
 import { aliasesOf, dirname, splitFrontmatter, stem } from "@frontier/vault";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigationType } from "react-router-dom";
@@ -238,6 +241,7 @@ export function EntryPage() {
   const settled = useRef<string | null>(null);
   /** The visit and address last acted on, so the server's answer for the same visit does not scroll again. */
   const acted = useRef<string | null>(null);
+  useEffect(() => leaveLanding, []);
   /** True from the page's own scroll (a jump or a resume) until it has been drawn: not the reader's. */
   const own = useRef(false);
   const [resumed, setResumed] = useState<{ visit: string; heading: string | null } | null>(null);
@@ -273,12 +277,31 @@ export function EntryPage() {
     }
     const wanted = decodeURIComponent(hash.slice(1)).trim().toLowerCase();
     const heading = [
-      ...document.querySelectorAll(
+      ...document.querySelectorAll<HTMLElement>(
         ".prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6",
       ),
     ].find((h) => h.textContent?.trim().toLowerCase() === wanted);
     heading?.scrollIntoView({ block: "start" });
+    if (heading && !arrivedByHistory(here.navigation, here.key, loadType())) landOn(heading);
   }, [view, hash]);
+
+  // Just published: what is new arrives in colour and dries to ink, once (stage 84).
+  const [grown, setGrown] = useState<{ path: string; words: string } | null>(null);
+  const publishedText = loaded?.state === "published" && loaded.path === path ? loaded.text : null;
+  useEffect(() => {
+    const root = prose.current;
+    if (publishedText === null || !root) return;
+    const ink = takeInk(path);
+    if (!ink) return;
+    own.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => (own.current = false)));
+    dryInk(root, ink);
+    if (!stoppedBeingStub(ink)) return;
+    setGrown({ path, words: "No longer a stub." });
+    void stubsLeft(path).then(
+      (left) => left && setGrown((g) => g && { path, words: `No longer a stub. ${left}` }),
+    );
+  }, [publishedText, path]);
 
   // Opened at a passage (stage 80, from Question me): the line is found, scrolled to and shaded.
   // It comes after the jump above, which would otherwise take the page back to its top.
@@ -698,6 +721,8 @@ export function EntryPage() {
           (made) => made > 0 && work.open() && refresh(),
         );
         toast({ message: words.own ? "Saved as a new version." : "Published." });
+        if (outcome.change)
+          leaveInk({ path: outcome.renames[0]?.to ?? ent.path, ...outcome.change, line: "" });
       }
       refresh();
       const to = outcome.kind === "published" ? outcome.renames[0]?.to : undefined;
@@ -831,6 +856,11 @@ export function EntryPage() {
               </div>
             )}
           </div>
+          {grown?.path === path && (
+            <p className="entry-grown" role="status">
+              {grown.words}
+            </p>
+          )}
           {moving && (
             <MoveField
               folder={folder}

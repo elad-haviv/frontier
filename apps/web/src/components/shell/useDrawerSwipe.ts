@@ -53,8 +53,8 @@ interface Gesture {
   edge: boolean;
 }
 
-const drawerEl = () => document.querySelector<HTMLElement>(".drawer");
-const scrimEl = () => document.querySelector<HTMLElement>(".scrim");
+const drawerEl = () => document.querySelector<HTMLElement>(".drawer:not([inert])");
+const scrimEl = () => document.querySelector<HTMLElement>(".scrim:not([inert])");
 
 /** Puts the drawer where the finger has it, and the page's dimming to match. */
 function place(shown: number, width: number, settle: boolean) {

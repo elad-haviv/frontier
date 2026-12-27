@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { Async } from "../../useAsync.ts";
+import { LEAVE, useLeave } from "../../motion.ts";
 import { IconButton } from "../ui/IconButton.tsx";
 import { isEmptyTree, LibraryBody, LibraryTools } from "./LibraryBody.tsx";
 import {
@@ -64,6 +65,11 @@ export function LibraryPane({
     });
     return () => cancelAnimationFrame(frame);
   }, [focus, noRows, paneRef, onFocusTaken]);
+
+  // Only the pane that floats over the page slid in, so only that one slides out.
+  const floats = useRef(floating);
+  floats.current = floating;
+  useLeave(paneRef, LEAVE.aside, () => floats.current);
 
   return (
     <section

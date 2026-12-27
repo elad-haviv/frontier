@@ -1,4 +1,5 @@
 import { type Ref, useEffect, useRef, useState } from "react";
+import { animate, MOTION } from "../motion.ts";
 
 /** How far a mouse moves with its button down before the row is picked up rather than clicked. */
 const MOUSE_SLOP = 5;
@@ -74,6 +75,8 @@ export function useDragOrder(
     if (!list) return;
     let press: { id: number; touch: boolean; from: number; x: number; y: number } | null = null;
     let timer = 0;
+    /** The row put down last, on its way to its place; picking a row up ends it. */
+    let settling: Animation | null = null;
     let drag: {
       rows: HTMLElement[];
       boxes: RowBox[];
@@ -128,6 +131,7 @@ export function useDragOrder(
 
     const lift = (y: number) => {
       if (!press || drag) return;
+      settling?.cancel();
       const rows = [...list.children] as HTMLElement[];
       const listTop = list.getBoundingClientRect().top;
       const boxes = rows.map((row) => {
@@ -149,6 +153,19 @@ export function useDragOrder(
       window.clearTimeout(timer);
       press = null;
       if (!drag) return;
+      const row = drag.rows[drag.from]!;
+      const { top } = row.getBoundingClientRect();
+      // Before the next picture, once the list has drawn its new order.
+      requestAnimationFrame(() => {
+        if (drag || !row.isConnected) return;
+        const by = top - row.getBoundingClientRect().top;
+        if (Math.abs(by) < 1) return;
+        settling = animate(
+          row,
+          [{ transform: `translateY(${by}px)` }, { transform: "none" }],
+          MOTION.exit,
+        );
+      });
       cancelAnimationFrame(drag.frame);
       list.classList.remove("is-ordering");
       for (const row of drag.rows) {

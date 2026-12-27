@@ -105,3 +105,35 @@ test("a reader comments, a writer replies and resolves, and each sees it live", 
     await writer.context.close();
   }
 });
+
+test("a deleted or resolved comment comes back with Undo", async ({ page }) => {
+  const TEXT = `Undo me ${Date.now()}`;
+  await page.goto(entry(OLD_QUAY));
+  await expect(page.locator(".entry h1").first()).toHaveText("Old Quay");
+  const panel = await rightPanel(page, "Comments");
+  try {
+    await panel.getByRole("button", { name: "Comment on the whole entry" }).click();
+    await send(panel, "Your comment", TEXT);
+    const thread = panel.locator(".comment-thread", { hasText: TEXT });
+    const undo = page.getByRole("status").getByRole("button", { name: "Undo" });
+    await expect(thread).toBeVisible();
+
+    await thread.getByRole("button", { name: /^Delete/ }).click();
+    await expect(page.getByRole("status").getByText("Comment deleted.")).toBeVisible();
+    await expect(thread).toHaveCount(0);
+    await undo.click();
+    await expect(thread).toBeVisible();
+
+    await thread.getByRole("button", { name: /^Resolve/ }).click();
+    await expect(thread).toHaveCount(0);
+    await undo.click();
+    await expect(thread).toBeVisible();
+    await expect(thread).toHaveCSS("opacity", "1");
+  } finally {
+    const { comments } = (await (
+      await page.request.get(api(`/comments?path=${encodeURIComponent(OLD_QUAY)}`))
+    ).json()) as { comments: { id: string; text: string }[] };
+    for (const c of comments.filter((x) => x.text === TEXT))
+      await page.request.delete(api(`/comments/${c.id}`));
+  }
+});

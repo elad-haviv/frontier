@@ -272,6 +272,21 @@
   -webkit-touch-callout: none;
   -webkit-user-select: none;
 }
+/* Picked up it lifts; put down, it settles back. */
+.tl-core,
+.tl-diamond,
+.tl-nodates {
+  transition: box-shadow var(--motion-exit) var(--ease-out);
+}
+.tl-bar.is-held,
+.tl-moment.is-held {
+  z-index: 3;
+}
+.is-held .tl-core,
+.is-held .tl-diamond,
+.tl-nodates.is-held {
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--ink) 35%, transparent);
+}
 .is-narrow .tl-bar,
 .is-narrow .tl-moment {
   top: calc((var(--tl-row) - 28px) / 2);

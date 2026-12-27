@@ -1,6 +1,7 @@
 import { byName } from "@frontier/schema";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { GraphModel, Shown } from "./model.ts";
+import { usePointed } from "../hooks/usePointed.ts";
 import "./EntriesPanel.css";
 
 /**
@@ -13,15 +14,19 @@ export function EntriesPanel({
   selected,
   onSelect,
   onOpen,
+  onPoint,
 }: {
   model: GraphModel;
   shown: Shown;
   selected: number | null;
   onSelect: (i: number) => void;
   onOpen: (i: number) => void;
+  /** An entry is pointed at in the list, or no longer: its node is lit. */
+  onPoint?: (i: number | null) => void;
 }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
+  const pointed = usePointed(onPoint);
   const order = useMemo(
     () =>
       [...shown.nodes].sort(
@@ -60,6 +65,7 @@ export function EntriesPanel({
     if (to !== null) {
       e.preventDefault();
       setActive(order[to]!);
+      pointed.point(order[to]!);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (current === selected) onOpen(current);
@@ -81,6 +87,7 @@ export function EntriesPanel({
         tabIndex={0}
         aria-activedescendant={current !== null ? `${id}-${current}` : undefined}
         onKeyDown={onKey}
+        onBlur={pointed.leave}
       >
         {order.map((i) => {
           const node = model.nodes[i]!;
@@ -96,6 +103,8 @@ export function EntriesPanel({
                 setActive(i);
                 onSelect(i);
               }}
+              onPointerEnter={pointed.row(i).onPointerEnter}
+              onPointerLeave={pointed.leave}
               onDoubleClick={() => onOpen(i)}
             >
               <span className="graph-entry-name">{node.title}</span>

@@ -30,6 +30,8 @@ import {
   tapAction,
 } from "./pointer.ts";
 import { reducedMotion, runLayout } from "./runner.ts";
+import { glide, inView } from "../glide.ts";
+import { MOTION } from "../motion.ts";
 import { usePanZoom } from "./usePanZoom.ts";
 import "./GraphCanvas.css";
 
@@ -75,6 +77,8 @@ export interface GraphCanvasProps {
   hollow?: boolean[];
   /** Entries lit while a legend row is hovered or focused; the rest are dimmed. */
   highlight?: ReadonlySet<number> | null;
+  /** An entry pointed at beside the graph: its node is lit as if the mouse were on it. */
+  pointed?: number | null;
   /** Nodes can be carried by hand and stay where they are put (stage 45). */
   draggable?: boolean;
   /** A node was carried: its index (null after Re-arrange) and how many nodes are held in place. */
@@ -106,6 +110,7 @@ export function GraphCanvas({
   colours: given,
   hollow = NONE,
   highlight = null,
+  pointed = null,
   draggable = false,
   onMoved,
   ref,
@@ -130,8 +135,15 @@ export function GraphCanvas({
   const colours = given ?? byFolder;
 
   // What the drawing reads, kept current without drawing React again.
+  /** The node being carried, and how far it is lifted. */
+  const held = useRef<{ i: number; by: number } | null>(null);
+  const stopLift = useRef<() => void>(() => undefined);
+  useEffect(() => () => stopLift.current(), []);
   const scene = useRef({ model, shown, colours, hollow, highlight, hover, selected, centre });
   scene.current = { model, shown, colours, hollow, highlight, hover, selected, centre };
+
+  const pointedNow = useRef(pointed);
+  pointedNow.current = pointed;
 
   const frame = useRef<number | null>(null);
   const drawNow = useCallback(() => {
@@ -145,7 +157,16 @@ export function GraphCanvas({
     const at = new Map<number, LayoutNode>(layout.nodes.map((n) => [n.i, n]));
     drawGraph(
       ctx,
-      { ...s, at, palette: palette.current, view: view.current, width, height },
+      {
+        ...s,
+        hover: s.hover ?? pointedNow.current,
+        held: held.current,
+        at,
+        palette: palette.current,
+        view: view.current,
+        width,
+        height,
+      },
       window.devicePixelRatio || 1,
     );
     // The hover link sits over the hovered node's circle.
@@ -228,7 +249,7 @@ export function GraphCanvas({
     link.current?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
   }, []);
 
-  const { handlers, setView } = usePanZoom({
+  const { handlers, setView, glideTo } = usePanZoom({
     stage,
     view,
     size,
@@ -257,16 +278,29 @@ export function GraphCanvas({
           onDrag: (i: number, p: Point) => {
             const v = view.current;
             const { width, height } = size.current;
+            if (held.current?.i !== i) lift(i, true);
             if (scene.current.selected !== i) onSelect(i);
             layout.drag(i, (p.x - width / 2) / v.k + v.x, (p.y - height / 2) / v.k + v.y);
             index();
             run();
             redraw();
           },
-          onDrop: (i: number) => onMoved?.(i, layout.pinned.size),
+          onDrop: (i: number) => {
+            lift(i, false);
+            onMoved?.(i, layout.pinned.size);
+          },
         }
       : {}),
   });
+
+  /** Picks a node up, or puts it down. */
+  function lift(i: number, up: boolean) {
+    stopLift.current();
+    stopLift.current = glide(null, up ? MOTION.quick : MOTION.exit, (t) => {
+      held.current = !up && t === 1 ? null : { i, by: up ? t : 1 - t };
+      redraw();
+    });
+  }
 
   function hitAt(p: Point, touch: boolean): number | null {
     const v = view.current;
@@ -343,19 +377,24 @@ export function GraphCanvas({
     palette.current = null;
   }, [theme]);
 
-  useEffect(redraw, [redraw, colours, hollow, highlight, hover, selected, centre]);
+  useEffect(redraw, [redraw, colours, hollow, highlight, hover, pointed, selected, centre]);
 
   useImperativeHandle(
     ref,
     () => ({
-      fit: () => setView(fitView()),
+      fit: () => glideTo(fitView()),
       zoom: (factor) => {
         const v = view.current;
         setView({ ...v, k: clampZoom(v.k * factor) });
       },
       centre: (i, k) => {
         const n = layout.nodes.find((x) => x.i === i);
-        if (n) setView({ kind: "flat", x: n.x!, y: n.y!, k: k ?? view.current.k });
+        if (!n) return;
+        const v = view.current;
+        const { width, height } = size.current;
+        const [x, y] = [(n.x! - v.x) * v.k + width / 2, (n.y! - v.y) * v.k + height / 2];
+        if (k === undefined && inView(x, y, width, height)) return;
+        glideTo({ kind: "flat", x: n.x!, y: n.y!, k: k ?? v.k });
       },
       focus: () => stage.current?.focus(),
       rearrange: () => {
@@ -375,7 +414,7 @@ export function GraphCanvas({
         onMoved?.(i, layout.pinned.size);
       },
     }),
-    [layout, fitView, setView, index, run, redraw, onMoved],
+    [layout, fitView, setView, glideTo, index, run, redraw, onMoved],
   );
 
   const hovered = hover !== null ? model.nodes[hover] : undefined;

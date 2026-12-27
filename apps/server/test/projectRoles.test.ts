@@ -91,6 +91,8 @@ describe("the role table", () => {
         "POST /comments/:id/reopen",
         "POST /comments/:id/replies",
         "POST /comments/:id/resolve",
+        // Stage 84: Undo of a delete, only for the person who deleted it (in the store).
+        "POST /comments/:id/restore",
         "DELETE /lore/:id",
         // Stage 77: a reader checks a text with their own key and keeps the check for themselves;
         // changing an entry from one is a writer's (in the route, tried in loreCheck.test).

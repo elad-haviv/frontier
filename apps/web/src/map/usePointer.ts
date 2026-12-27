@@ -375,8 +375,11 @@ export function usePointer(p: {
 
   /** Features lit from outside the map, such as the Styles pane's row under the cursor. */
   const lit = useRef<readonly string[]>([]);
-  function lightUp(ids: readonly string[]) {
+  const litAlone = useRef(false);
+  /** `alone`: these only, not the rest of their groups. */
+  function lightUp(ids: readonly string[], alone = false) {
     lit.current = ids;
+    litAlone.current = alone;
     paintLive();
   }
 
@@ -498,7 +501,9 @@ export function usePointer(p: {
   }
   function litShapes() {
     if (lit.current.length === 0) return [];
-    const ids = new Set(lit.current.flatMap((id) => [...p.haloIds(id)]));
+    const ids = new Set(
+      litAlone.current ? lit.current : lit.current.flatMap((id) => [...p.haloIds(id)]),
+    );
     return p.shapes.current.filter((s) => ids.has(s.id));
   }
   // A point added, or taken back, moves the band with it.

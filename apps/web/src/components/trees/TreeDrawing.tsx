@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { between, glide } from "../../glide.ts";
+import { animate } from "../../motion.ts";
 import type { TreeLine } from "@frontier/schema";
 import type { AddWhere } from "../../trees/data.ts";
 import { addTitle } from "../../trees/data.ts";
@@ -46,6 +48,9 @@ interface View {
 
 /** The largest the page is shown smaller than real size when a tree opens: names stay readable. */
 const OPEN_SCALE = 1.08;
+/** Folding a branch: how long the others slide, and the most cards that do. */
+const FOLD_MS = 200;
+const MOST_SLIDING = 150;
 const MIN_W = 240;
 const MAX_W = 9000;
 
@@ -119,6 +124,27 @@ export const TreeDrawing = forwardRef<
     }
   }, []);
 
+  const stopGlide = useRef<() => void>(() => undefined);
+  useEffect(() => () => stopGlide.current(), []);
+  /** Goes to a view the app chose, so that the eye can follow (stage 84). */
+  const glideTo = useCallback(
+    (to: View) => {
+      stopGlide.current();
+      const from = view.current;
+      const { w, h } = size();
+      const camera = (v: View) => ({ x: v.x + v.w / 2, y: v.y + v.h / 2, k: w / v.w });
+      const way = from && between(camera(from), camera(to), w, h);
+      stopGlide.current = glide(svg.current, way?.ms ?? 0, (t) => {
+        const c = way && t < 1 ? way.at(t) : null;
+        view.current = c
+          ? { x: c.x - w / c.k / 2, y: c.y - h / c.k / 2, w: w / c.k, h: h / c.k }
+          : { ...to };
+        apply();
+      });
+    },
+    [apply],
+  );
+
   const size = () => {
     const r = svg.current?.getBoundingClientRect();
     return { w: r?.width || 800, h: r?.height || 500 };
@@ -126,7 +152,7 @@ export const TreeDrawing = forwardRef<
 
   /** The whole tree, or (`readable`) the part round `key` at a size whose names can be read. */
   const frame = useCallback(
-    (readable: boolean, key?: string | null) => {
+    (readable: boolean, key?: string | null): View => {
       const b = bounds(L);
       const { w: aw, h: ah } = size();
       const want = Math.max(b.w / aw, b.h / ah, 0.6);
@@ -137,18 +163,55 @@ export const TreeDrawing = forwardRef<
         const at = key && L.nodes.has(key) ? key : L.root;
         const r = L.rect(at);
         const y = L.up ? r.y + CARD_H / 2 - h / 2 : Math.max(b.y, r.y + CARD_H / 2 - h / 2);
-        view.current = { x: r.x + CARD_W / 2 - w / 2, y, w, h };
-      } else view.current = { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h };
-      apply();
+        return { x: r.x + CARD_W / 2 - w / 2, y, w, h };
+      }
+      return { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h };
     },
-    [L, apply],
+    [L],
   );
+
+  /** The card whose branch was just folded or opened, and every card's place before it. */
+  const folding = useRef<{ key: string; from: Layout } | null>(null);
+  useLayoutEffect(() => {
+    const f = folding.current;
+    if (!f || f.from === props.layout) return;
+    folding.current = null;
+    const el = svg.current;
+    if (!el || !view.current || shownSig.current !== sig) return;
+    if (!f.from.nodes.has(f.key) || !L.nodes.has(f.key)) return;
+    // The pressed card keeps its place on the screen; the page moves under the others.
+    const was = f.from.rect(f.key);
+    const is = L.rect(f.key);
+    const [dx, dy] = [is.x - was.x, is.y - was.y];
+    stopGlide.current();
+    view.current = { ...view.current, x: view.current.x + dx, y: view.current.y + dy };
+    apply();
+    if (L.nodes.size > MOST_SLIDING) return;
+    const at = (r: { x: number; y: number }) => `translate(${r.x}px, ${r.y}px)`;
+    for (const card of el.querySelectorAll<SVGGElement>(".tr-cards > [data-key]")) {
+      const key = card.dataset.key!;
+      const to = L.rect(key);
+      const from = f.from.nodes.has(key) ? f.from.rect(key) : null;
+      if (!from) animate(card, [{ opacity: 0 }, { opacity: 1 }], FOLD_MS);
+      else if (from.x + dx !== to.x || from.y + dy !== to.y)
+        animate(
+          card,
+          [{ transform: at({ x: from.x + dx, y: from.y + dy }) }, { transform: at(to) }],
+          FOLD_MS,
+        );
+    }
+    // The lines are drawn where the cards are going, so they come in with them.
+    for (const g of el.querySelectorAll(".tr-lines, .tr-overlays, .tr-marks"))
+      animate(g, [{ opacity: 0 }, { opacity: 1 }], FOLD_MS);
+  }, [props.layout]);
 
   useLayoutEffect(() => {
     if (shownSig.current !== sig || !view.current) {
       shownSig.current = sig;
-      frame(true, selected);
-    } else apply();
+      stopGlide.current();
+      view.current = frame(true, selected);
+    }
+    apply();
   });
 
   // The frame keeps its centre when the page changes size.
@@ -157,6 +220,7 @@ export const TreeDrawing = forwardRef<
     if (!el || typeof ResizeObserver === "undefined") return;
     let last = el.getBoundingClientRect();
     const ro = new ResizeObserver(() => {
+      stopGlide.current();
       const now = el.getBoundingClientRect();
       const v = view.current;
       if (v && last.width > 0 && now.width > 0) {
@@ -180,6 +244,7 @@ export const TreeDrawing = forwardRef<
       const v = view.current;
       const el = svg.current;
       if (!v || !el) return;
+      stopGlide.current();
       const r = el.getBoundingClientRect();
       const px = cx === undefined ? 0.5 : (cx - r.left) / r.width;
       const py = cy === undefined ? 0.5 : (cy - r.top) / r.height;
@@ -203,16 +268,14 @@ export const TreeDrawing = forwardRef<
       const cy = r.y + CARD_H / 2;
       const m = 40;
       if (cx < v.x + m || cx > v.x + v.w - m || cy < v.y + m || cy > v.y + v.h - m) {
-        v.x = cx - v.w / 2;
-        v.y = cy - v.h / 2;
-        apply();
+        glideTo({ ...v, x: cx - v.w / 2, y: cy - v.h / 2 });
       }
     },
-    [L, apply],
+    [L, glideTo],
   );
 
   useImperativeHandle(ref, () => ({
-    fit: () => frame(false),
+    fit: () => glideTo(frame(false)),
     zoom: (f) => zoomAt(1 / f),
     reveal,
     focus: () => svg.current?.focus(),
@@ -505,7 +568,12 @@ export const TreeDrawing = forwardRef<
         tools.push(["pair", L.down ? CARD_W + 14 : CARD_W / 2, L.down ? CARD_H / 2 : CARD_H + 14]);
     }
     return (
-      <g key={n.key} className={cls} data-key={n.key} transform={`translate(${x},${y})`}>
+      <g
+        key={n.key}
+        className={`${cls}${live?.key === n.key ? " is-lifted" : ""}`}
+        data-key={n.key}
+        transform={`translate(${x},${y})`}
+      >
         <rect className="tr-box" width={CARD_W} height={CARD_H} rx={8} />
         {!stub && (
           <>
@@ -560,7 +628,10 @@ export const TreeDrawing = forwardRef<
                 ? `translate(${CARD_W - (n.folded ? 40 : 24)},${CARD_H + 3})`
                 : `translate(${CARD_W + 3},${CARD_H - 20})`
             }
-            onClick={() => props.onFold(n.key)}
+            onClick={() => {
+              folding.current = { key: n.key, from: props.layout };
+              props.onFold(n.key);
+            }}
           >
             <rect width={n.folded ? 34 : 18} height={16} rx={8} />
             <text x={n.folded ? 17 : 9} y={12} textAnchor="middle">

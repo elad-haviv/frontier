@@ -1,3 +1,4 @@
+import { glide } from "../../glide.ts";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -122,7 +123,15 @@ export function Board({
   const view = useRef<View | null>(null);
   const places = useMemo(() => boardPlaces(tree), [tree]);
   const [live, setLive] = useState<{ key: string; x: number; y: number } | null>(null);
-  const [rubber, setRubber] = useState<{ from: string; x: number; y: number } | null>(null);
+  const [rubber, setRubber] = useState<{
+    from: string;
+    x: number;
+    y: number;
+    /** The card it would land on. */
+    over: string | null;
+    /** Let go over nothing: it goes back to where it came from. */
+    missed?: boolean;
+  } | null>(null);
   const [ask, setAsk] = useState<{ a: string; b: string } | null>(null);
   const at = (key: string) => (live?.key === key ? live : places.get(key)!);
 
@@ -242,7 +251,8 @@ export function Board({
     const r = svg.current!.getBoundingClientRect();
     const s = p.v.w / r.width;
     if (p.handle && p.card && canWrite) {
-      setRubber({ from: p.card, ...toBoard(e.clientX, e.clientY) });
+      const at = toBoard(e.clientX, e.clientY);
+      setRubber({ from: p.card, ...at, over: cardAt(at.x, at.y, p.card) });
       return;
     }
     if (p.card && canWrite && p.held) {
@@ -263,10 +273,10 @@ export function Board({
     press.current = null;
     if (!p) return;
     if (p.timer !== null) window.clearTimeout(p.timer);
-    if (rubber) {
+    if (rubber && !rubber.missed) {
       const b = toBoard(e.clientX, e.clientY);
       const to = cardAt(b.x, b.y, rubber.from);
-      setRubber(null);
+      setRubber(to ? null : { ...rubber, ...b, over: null, missed: true });
       if (to) setAsk({ a: rubber.from, b: to });
       return;
     }
@@ -448,12 +458,18 @@ export function Board({
             );
           })}
           {rubber && (
-            <line
-              className="tr-line is-rubber"
-              x1={centre(rubber.from).x}
-              y1={centre(rubber.from).y}
-              x2={rubber.x}
-              y2={rubber.y}
+            <Rubber
+              from={centre(rubber.from)}
+              to={
+                rubber.missed
+                  ? centre(rubber.from)
+                  : rubber.over
+                    ? edge(rubber.over, rubber.from)
+                    : rubber
+              }
+              hold={rubber.missed ? "missed" : (rubber.over ?? "")}
+              ms={rubber.missed ? 140 : 80}
+              onHome={rubber.missed ? () => setRubber(null) : undefined}
             />
           )}
         </g>
@@ -467,7 +483,7 @@ export function Board({
               <g
                 key={k}
                 data-key={k}
-                className={`tr-card${k === selected ? " is-selected" : ""}${stub ? " is-stub" : ""}${live?.key === k ? " is-lifted" : ""}${tieFrom === k ? " is-path" : ""}`}
+                className={`tr-card${k === selected ? " is-selected" : ""}${stub ? " is-stub" : ""}${live?.key === k ? " is-lifted" : ""}${tieFrom === k ? " is-path" : ""}${rubber?.over === k ? " is-target" : ""}`}
                 transform={`translate(${p.x},${p.y})`}
               >
                 <rect className="tr-box" width={CARD_W} height={CARD_H} rx={8} />
@@ -523,6 +539,56 @@ export function Board({
       )}
     </>
   );
+}
+
+/**
+ * The line of a tie being drawn. It follows the pointer one to one; when what it holds on to
+ * changes (a card, nothing, or a miss) its end travels to the new place instead of jumping.
+ */
+function Rubber({
+  from,
+  to,
+  hold,
+  ms,
+  onHome,
+}: {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  /** What its end is on: a card's key, "" for the pointer, or "missed". */
+  hold: string;
+  ms: number;
+  /** It has gone back after a miss. */
+  onHome: (() => void) | undefined;
+}) {
+  const line = useRef<SVGLineElement>(null);
+  const end = useRef(to);
+  const goal = useRef(to);
+  goal.current = to;
+  const moving = useRef(false);
+  const draw = (x: number, y: number) => {
+    end.current = { x, y };
+    line.current?.setAttribute("x2", String(x));
+    line.current?.setAttribute("y2", String(y));
+  };
+  useLayoutEffect(() => {
+    if (!moving.current) draw(to.x, to.y);
+  }, [to.x, to.y]);
+  useLayoutEffect(() => {
+    const start = end.current;
+    moving.current = true;
+    const stop = glide(null, ms, (t) => {
+      const { x, y } = goal.current;
+      draw(start.x + (x - start.x) * t, start.y + (y - start.y) * t);
+      if (t < 1) return;
+      moving.current = false;
+      onHome?.();
+    });
+    return () => {
+      stop();
+      moving.current = false;
+    };
+  }, [hold]);
+  return <line ref={line} className="tr-line is-rubber" x1={from.x} y1={from.y} />;
 }
 
 /** The word for a new tie on a board: one of the usual ones, or any typed. */
