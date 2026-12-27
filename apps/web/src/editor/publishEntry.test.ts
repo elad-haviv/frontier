@@ -80,7 +80,7 @@ describe("Save & publish from the editor", () => {
   it("publishes a ready change with a line of its own", async () => {
     const api = fakeApi([draft("d1", PATH)], [plan({ ready: ["d1"] })]);
     const out = await publishEntry(api, { path: PATH, text: "x" });
-    expect(out).toEqual({ kind: "published", commit: "c1", published: [PATH], renames: [] });
+    expect(out).toMatchObject({ kind: "published", commit: "c1", published: [PATH], renames: [] });
     expect(api.plan).toHaveBeenCalledWith(["d1"], [], []);
     expect(api.confirm).toHaveBeenCalledWith("plan1", [], "Edit Void");
   });

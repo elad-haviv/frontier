@@ -108,6 +108,8 @@ export function WorkPage() {
   const [saving, setSaving] = useState<Saving>("saved");
   /** Why the last save failed, in the server's words when it answered. */
   const [why, setWhy] = useState("");
+  /** The part made final just now (stage 84). */
+  const [inked, setInked] = useState<string | null>(null);
   const live = useQuietly(saving === "failed" ? "problem" : saving);
   const [reading, setReading] = useState<{ done: number; passages: number } | null>(null);
   const view = useRef<EditorView | null>(null);
@@ -398,6 +400,11 @@ export function WorkPage() {
               final: work.parts.filter((p) => p.status === "final").length,
             }}
           />
+          <p className="st-the-end" role="status">
+            {work.parts.length > 0 && work.parts.every((p) => p.status === "final") && (
+              <span className={inked ? "is-new" : undefined}>The End</span>
+            )}
+          </p>
           <ol>
             {work.parts.map((p, i) => (
               <li key={p.id}>
@@ -407,7 +414,10 @@ export function WorkPage() {
                   aria-current={p.id === partId ? "page" : undefined}
                   onClick={() => setOutline(false)}
                 >
-                  <i className={`st-dot st-dot-${p.status}`} title={STATUS_NAMES[p.status]} />
+                  <i
+                    className={`st-dot st-dot-${p.status}${inked === p.id && p.status === "final" ? " is-filling" : ""}`}
+                    title={STATUS_NAMES[p.status]}
+                  />
                   <span>{nameOf(p, i)}</span>
                   {work.ledger.some((r) => r.part === p.id && r.answer === null) ? (
                     <small className="st-open-count">
@@ -457,12 +467,14 @@ export function WorkPage() {
               key={current.id}
               part={current}
               where={`${unitOf(work.kind, 1).replace(/^./, (c) => c.toUpperCase())} ${at + 1} of ${work.parts.length}`}
-              onChange={(change) =>
+              onChange={(change) => {
+                setInked(change.status === "final" ? partId : null);
                 void act(
                   () => api.changeWorkPart(work.id, partId, change),
                   "The part could not be changed.",
-                )
-              }
+                );
+              }}
+              inked={inked === partId}
             />
             {problem && <Problem reason={problem} />}
             {part?.id === partId && (work.kind === "script" || isScript(part.text)) && (
@@ -629,8 +641,11 @@ function PartHead({
   part,
   where,
   onChange,
+  inked,
 }: {
   part: WorkPart;
+  /** It was made final just now: its dot fills. */
+  inked: boolean;
   /** "Chapter 4 of 33". */
   where: string;
   onChange: (change: { title?: string; status?: PartStatus }) => void;
@@ -659,7 +674,9 @@ function PartHead({
             aria-pressed={part.status === s}
             onClick={() => part.status !== s && onChange({ status: s })}
           >
-            <i className={`st-dot st-dot-${s}`} />
+            <i
+              className={`st-dot st-dot-${s}${inked && s === "final" && part.status === s ? " is-filling" : ""}`}
+            />
             {STATUS_NAMES[s]}
           </button>
         ))}

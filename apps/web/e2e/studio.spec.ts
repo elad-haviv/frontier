@@ -307,3 +307,13 @@ test("a script shows as shots with their timing, and as narration alone", async 
   await expect(page.getByRole("button", { name: "Copy the narration" })).toBeVisible();
   await noSidewaysScroll(page);
 });
+
+test("the last part made final closes the outline with The End", async ({ page }) => {
+  await start(page, "The Bell-Founder");
+  const state = page.getByRole("group", { name: "State of this part" });
+  await expect(page.locator(".st-the-end")).toHaveText("");
+  await state.getByRole("button", { name: "Final" }).click();
+  await expect(page.locator(".st-the-end")).toHaveText("The End");
+  await state.getByRole("button", { name: "Draft" }).click();
+  await expect(page.locator(".st-the-end")).toHaveText("");
+});

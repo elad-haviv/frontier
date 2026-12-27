@@ -6825,3 +6825,55 @@ button[data-offline] {
     box-shadow: 0 0 0 0.3rem transparent;
   }
 }
+
+/* Just published (stage 84): the new passages arrive in colour and dry to ink. */
+.prose .is-wet-ink {
+  animation: ink-dries 1000ms ease-in;
+}
+@keyframes ink-dries {
+  from,
+  25% {
+    color: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prose .is-wet-ink {
+    position: relative;
+    animation: none;
+  }
+  .prose .is-wet-ink::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -0.75rem;
+    width: 3px;
+    background: var(--accent);
+    content: "";
+  }
+}
+
+/* The publish that took an entry past the length of a stub: a line is drawn under its title. */
+.entry-grown {
+  margin: 0.2rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+.entry-grown::before {
+  display: block;
+  width: min(14rem, 60%);
+  height: 2px;
+  margin-bottom: 0.35rem;
+  background: var(--accent);
+  content: "";
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .entry-grown::before {
+    animation: entry-grown 450ms var(--ease-out);
+  }
+}
+@keyframes entry-grown {
+  from {
+    transform: scaleX(0);
+  }
+}

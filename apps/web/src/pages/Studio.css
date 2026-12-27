@@ -242,6 +242,22 @@
 }
 .st-progress i {
   display: block;
+  transition: width 300ms var(--ease-out);
+}
+.st-the-end {
+  margin: 0;
+  color: var(--ink-soft);
+  font: italic 1rem/1.4 var(--serif);
+  text-align: center;
+}
+.st-the-end span {
+  display: block;
+  padding-top: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-progress i {
+    transition: none;
+  }
 }
 .st-progress .is-final {
   background: var(--st-kind, var(--st-accent));
@@ -648,6 +664,27 @@
 }
 .st-dot-final {
   background: var(--ink-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Made final: the dot fills like a drop of ink, the bar follows, and at the last one, the end. */
+  .st-dot-final.is-filling {
+    background: radial-gradient(circle closest-side, var(--ink-soft) 96%, transparent) center / 150%
+      150% no-repeat;
+    animation: st-fill 180ms var(--ease-out);
+  }
+  .st-the-end .is-new {
+    animation: st-end 260ms 420ms var(--ease-out) backwards;
+  }
+}
+@keyframes st-fill {
+  from {
+    background-size: 0 0;
+  }
+}
+@keyframes st-end {
+  from {
+    opacity: 0;
+  }
 }
 .st-dot-draft {
   background: linear-gradient(90deg, var(--ink-soft) 50%, transparent 50%);

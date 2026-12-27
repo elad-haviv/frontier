@@ -130,7 +130,13 @@ export function LightboxProvider({ scope, children }: { scope: string; children:
     if (at === null || at !== openedAt.current || arrived.current) return;
     arrived.current = true;
     const img = box.current?.querySelector<HTMLImageElement>(".lightbox-stage img");
-    if (img && home.current) flyIn(img, home.current);
+    const from = home.current;
+    if (!img || !from) return;
+    // Until the picture is there it has no size to grow to.
+    if (img.getBoundingClientRect().width > 0) return flyIn(img, from);
+    const loaded = () => flyIn(img, from);
+    img.addEventListener("load", loaded, { once: true });
+    return () => img.removeEventListener("load", loaded);
   }, [at]);
 
   const close = useCallback(() => {

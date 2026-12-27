@@ -93,3 +93,16 @@ The ink colour fade (14) is longer than the 300 ms advice on purpose: it is colo
 2. **The ink moments?** Recommended: keep all four; each happens once and blocks nothing.
 3. **Sound?** Recommended: none.
 4. **A motion switch in Settings?** Recommended: no; follow the device's reduced-motion setting, as the app does now.
+
+## 9. As built
+
+All 17 ideas, approved on 2026-12-27.
+
+- **Shared:** speeds and easings are tokens in `styles.css` and `motion.ts`; `glide.ts` moves every camera. Leaving things are a copy that nothing can press or read, so the page itself never waits.
+- **Camera:** a place already well in view is selected without moving the map. Farther than two screens, the view jumps. A chronicle glides to an event; its zoom stays instant.
+- **Rows:** feature and group rows light their shapes; layer rows do not.
+- **Trees:** folded branches slide as cards; their lines fade in where they end up. Above 150 cards nothing slides.
+- **Ink:** passages are compared by their letters and digits, so changed formatting alone is not marked. A new entry opens at its top. "No longer a stub" is remembered on the device.
+- **Spark:** the question travels only when the button goes straight to the editor, not through the New entry dialog, and only if the editor is there within 400 ms (100 ms was planned; the editor often takes 200).
+- **Comments:** deleting can be undone for ten minutes while the server runs, by the person who deleted it. Deleting a single reply has no Undo.
+- **Dates:** lifted bars on a chronicle get a shadow but are not enlarged, since their ends are dates.

@@ -1,3 +1,5 @@
+import { leaveInk, stoppedBeingStub, takeInk } from "../editor/freshInk.ts";
+import { dryInk, stubsLeft } from "./dryInk.ts";
 import { landOn, leaveLanding } from "./landed.ts";
 import { aliasesOf, dirname, splitFrontmatter, stem } from "@frontier/vault";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -282,6 +284,24 @@ export function EntryPage() {
     heading?.scrollIntoView({ block: "start" });
     if (heading && !arrivedByHistory(here.navigation, here.key, loadType())) landOn(heading);
   }, [view, hash]);
+
+  // Just published: what is new arrives in colour and dries to ink, once (stage 84).
+  const [grown, setGrown] = useState<{ path: string; words: string } | null>(null);
+  const publishedText = loaded?.state === "published" && loaded.path === path ? loaded.text : null;
+  useEffect(() => {
+    const root = prose.current;
+    if (publishedText === null || !root) return;
+    const ink = takeInk(path);
+    if (!ink) return;
+    own.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => (own.current = false)));
+    dryInk(root, ink);
+    if (!stoppedBeingStub(ink)) return;
+    setGrown({ path, words: "No longer a stub." });
+    void stubsLeft(path).then(
+      (left) => left && setGrown((g) => g && { path, words: `No longer a stub. ${left}` }),
+    );
+  }, [publishedText, path]);
 
   // Opened at a passage (stage 80, from Question me): the line is found, scrolled to and shaded.
   // It comes after the jump above, which would otherwise take the page back to its top.
@@ -701,6 +721,8 @@ export function EntryPage() {
           (made) => made > 0 && work.open() && refresh(),
         );
         toast({ message: words.own ? "Saved as a new version." : "Published." });
+        if (outcome.change)
+          leaveInk({ path: outcome.renames[0]?.to ?? ent.path, ...outcome.change, line: "" });
       }
       refresh();
       const to = outcome.kind === "published" ? outcome.renames[0]?.to : undefined;
@@ -834,6 +856,11 @@ export function EntryPage() {
               </div>
             )}
           </div>
+          {grown?.path === path && (
+            <p className="entry-grown" role="status">
+              {grown.words}
+            </p>
+          )}
           {moving && (
             <MoveField
               folder={folder}
