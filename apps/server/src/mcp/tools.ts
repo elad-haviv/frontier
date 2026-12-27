@@ -23,7 +23,7 @@ export interface ToolContext {
   /** Calls a project route as the connected person. */
   call: (
     project: ToolProject,
-    method: "GET" | "POST" | "PUT" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     options?: { query?: Record<string, string>; body?: unknown },
   ) => Promise<unknown>;

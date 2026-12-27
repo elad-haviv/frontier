@@ -616,6 +616,183 @@ describe("images", () => {
   });
 });
 
+describe("studio", () => {
+  let token: string;
+  const json = (s: string) => JSON.parse(s);
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+  });
+
+  it("starts a work with parts, reads a part with its lore and changes it by passages", async () => {
+    const made = await tool(token, "create_work", {
+      title: "The Quay at Dusk",
+      kind: "story",
+      parts: [{ title: "One", text: "Mira walks the quay. The lamps come on." }, { title: "Two" }],
+    });
+    expect(made.isError, made.text).toBe(false);
+    const work = json(made.text);
+    expect(work.parts.map((x: { title: string }) => x.title)).toEqual(["One", "Two"]);
+    expect(work.standing).toBe("outside");
+
+    const list = json((await tool(token, "list_works")).text);
+    expect(list.works.some((w: { title: string }) => w.title === "The Quay at Dusk")).toBe(true);
+
+    const part = json(
+      (await tool(token, "get_part", { work: "the quay at dusk", part: "1" })).text,
+    );
+    expect(part.text).toContain("Mira walks the quay.");
+    expect(part.lore.some((l: { path: string }) => l.path === "02 People/Mira.md")).toBe(true);
+
+    // The whole text of a written part is not replaced unless the person asked.
+    const whole = await tool(token, "write_part", {
+      work: work.id,
+      part: "One",
+      text: "Something else entirely.",
+    });
+    expect(whole.isError).toBe(true);
+    expect(whole.text).toMatch(/no earlier versions/);
+
+    const twice = await tool(token, "write_part", {
+      work: work.id,
+      part: "One",
+      edits: [
+        { find: "The", replace: "A" },
+        { find: "nowhere", replace: "x" },
+      ],
+    });
+    expect(twice.isError).toBe(true);
+
+    const edited = await tool(token, "write_part", {
+      work: work.id,
+      part: "One",
+      edits: [{ find: "The lamps come on.", replace: "The lamps come on one by one." }],
+      add: "She counts them.",
+      status: "draft",
+    });
+    expect(edited.isError, edited.text).toBe(false);
+    const after = json((await tool(token, "get_part", { work: work.id, part: "One" })).text);
+    expect(after.text).toBe(
+      "Mira walks the quay. The lamps come on one by one.\n\nShe counts them.\n",
+    );
+    expect(after.part.status).toBe("draft");
+
+    const rewritten = await tool(token, "write_part", {
+      work: work.id,
+      part: "Two",
+      text: "An empty part takes a whole text.",
+    });
+    expect(rewritten.isError, rewritten.text).toBe(false);
+
+    const added = await tool(token, "add_part", { work: work.id, title: "Zero", after: "One" });
+    expect(added.isError, added.text).toBe(false);
+    await tool(token, "write_part", { work: work.id, part: "Zero", before: "One" });
+    const order = json((await tool(token, "get_work", { work: work.id })).text);
+    expect(order.parts.map((x: { title: string }) => x.title)).toEqual(["Zero", "One", "Two"]);
+
+    const gone = await tool(token, "delete_part", { work: work.id, part: "Zero" });
+    expect(gone.isError, gone.text).toBe(false);
+    const missing = await tool(token, "get_part", { work: work.id, part: "Zero" });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toMatch(/Its parts are/);
+  });
+
+  it("keeps a ledger the person rules on", async () => {
+    await tool(token, "create_work", { title: "Ledgered" });
+    const row = await tool(token, "add_ledger_row", {
+      work: "Ledgered",
+      about: "new",
+      work_says: "The quay has forty lamps.",
+      comment: "No entry counts the lamps.",
+    });
+    expect(row.isError, row.text).toBe(false);
+    const id = /row ([a-z0-9]{12})/.exec(row.text)![1]!;
+    const ruled = await tool(token, "rule_on_ledger_row", {
+      work: "Ledgered",
+      row: id,
+      ruling: "keep",
+    });
+    expect(ruled.text).toMatch(/Keep here only/);
+    const work = json((await tool(token, "get_work", { work: "Ledgered" })).text);
+    expect(work.ledger[0]).toMatchObject({
+      about: "New here",
+      work_says: "The quay has forty lamps.",
+      ruling: "Keep here only",
+    });
+    await tool(token, "edit_work", { work: "Ledgered", standing: "canon", keep_out: ["dragons"] });
+    const changed = json((await tool(token, "get_work", { work: "Ledgered" })).text);
+    expect(changed.standing).toBe("canon");
+    expect(changed.keep_out).toEqual(["dragons"]);
+    expect((await tool(token, "delete_work", { work: "Ledgered" })).isError).toBe(false);
+    expect((await tool(token, "get_work", { work: "Ledgered" })).isError).toBe(true);
+  });
+
+  it("reads a script as shots", async () => {
+    await tool(token, "create_work", {
+      title: "Reel",
+      kind: "script",
+      parts: [
+        {
+          title: "Open",
+          text: "**[Visual Idea: The flats at low tide.]**\n\n**[Audio: Wind.]**\n\nThe tide is sung in.\n\n[Visual: A map.]\n\nThe harbor is old.",
+        },
+      ],
+    });
+    const shots = json((await tool(token, "get_shots", { work: "Reel", part: "Open" })).text);
+    expect(shots.shots).toHaveLength(2);
+    expect(shots.shots[0]).toMatchObject({ visual: "The flats at low tide.", audio: "Wind." });
+    expect(shots.shots[1].audio).toBe("continues");
+    expect(shots.narration).toContain("The harbor is old.");
+    expect(shots.narration).not.toContain("Visual");
+  });
+
+  it("keeps a look sheet, where a lore line must be the entry's own words", async () => {
+    const mira = json((await tool(token, "get_entry", { path: "02 People/Mira.md" })).text);
+    const words = /[A-Z][^.\n[\]]{12,60}\./.exec(mira.text.split("---").pop()!)![0];
+    const none = await tool(token, "get_look_sheet", { entry: "02 People/Mira" });
+    expect(none.text).toMatch(/no look sheet yet/);
+    const saved = await tool(token, "save_look_sheet", {
+      entry: "02 People/Mira",
+      add_lines: [
+        { text: words, source: "lore" },
+        { text: "A green scarf she never wrote about", source: "lore" },
+        { text: "Tall, with a limp", source: "improvised" },
+      ],
+      never_show: ["armor"],
+    });
+    expect(saved.isError, saved.text).toBe(false);
+    const sheet = json(saved.text);
+    expect(sheet.lines.map((l: { source: string }) => l.source)).toEqual([
+      "lore",
+      "choice",
+      "improvised",
+    ]);
+    const next = json(
+      (
+        await tool(token, "save_look_sheet", {
+          entry: "02 People/Mira.md",
+          set_lines: [{ id: sheet.lines[2].id, source: "choice" }],
+          remove_lines: [sheet.lines[1].id],
+        })
+      ).text,
+    );
+    expect(next.lines).toHaveLength(2);
+    expect(next.lines[1]).toMatchObject({ text: "Tall, with a limp", source: "choice" });
+    expect(next.never_show).toEqual(["armor"]);
+    const all = json((await tool(token, "list_look_sheets")).text);
+    expect(all.looks.some((l: { path: string }) => l.path === "02 People/Mira.md")).toBe(true);
+    expect((await tool(token, "delete_look_sheet", { entry: "02 People/Mira" })).isError).toBe(
+      false,
+    );
+  });
+
+  it("is closed to a connection that may only read", async () => {
+    const ro = (await connect(writer, { [projectId]: "read" })).access_token;
+    const r = await tool(ro, "list_works");
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/only read/);
+  });
+});
+
 describe("tokens", () => {
   it("refresh tokens rotate, and changing access ends older access tokens", async () => {
     const first = await connect(writer, { [projectId]: "write" });

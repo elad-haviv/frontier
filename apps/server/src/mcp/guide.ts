@@ -52,6 +52,15 @@ you can leave \`project\` out of every tool.
     pages that run in a sandbox) in the library, shown on the Media library page with the entries that use them, their
     **tags** and the **playlists** they are in. New ones are uploaded into the library's upload
     folder and shown in entries by embeds.
+*   **Studio.** The person's works around the lore: stories, books and scripts, in parts
+    (chapters or scenes). Works are **not lore**: search, \`list_entries\` and the graph never see
+    them, and nothing in a work changes an entry. Each work has a **standing** (\`canon\`,
+    \`in-world\` for a text that exists inside the world, or \`outside\`), and a **ledger**: one
+    row per place where the work and the lore disagree or the work says something new, which only
+    the person rules on. A **look sheet** says how one entry looks, for pictures, in lines marked
+    \`lore\` (the entry's own words), \`choice\` (the person's) or \`improvised\` (a suggestion).
+    A **script** is a work whose bracketed lines are directions: \`[Visual: …]\` starts a shot.
+    Studio is saved at once and keeps no earlier versions.
 *   **Unsaved changes and versions.** Every change, a person's or yours, is first an **unsaved
     change** that belongs to that person. A **version** is saved when the person saves (in Frontier,
     or by asking you). Each entry has a history of versions, and any version can be brought back.
@@ -105,6 +114,15 @@ Writing (only where the person allowed it):
     land: a river runs downhill to the sea through enough points to bend with its valley, a
     border follows rivers and ridges, a town sits on a coast, a river or a road. Link a feature to
     its entry, and use the project's styles (River, Road, Border, Realm, Forest, Water…).
+*   Studio: \`list_works\`, \`get_work\`, \`get_part\` (a part's text with the lore it names
+    quoted beside it), \`get_shots\`, \`create_work\`, \`edit_work\`, \`add_part\`,
+    \`write_part\`, \`delete_part\`, \`delete_work\`, \`add_ledger_row\`,
+    \`rule_on_ledger_row\`, \`list_look_sheets\`, \`get_look_sheet\`, \`save_look_sheet\`,
+    \`delete_look_sheet\`. Write with the lore open: read the entries a scene names before you
+    write it, and when the work must differ from an entry, add a ledger row instead of changing
+    either. Change a part by passages; rewrite a whole part only when asked. For a picture prompt,
+    read the subject's look sheet and build the prompt from its lore and choice lines, then the
+    action, setting, camera and light of the scene, and leave out what the sheet says never to show.
 *   Unsaved changes: \`discard_change\` throws one away; \`save_version\` saves your changes
     as a version with a one-line message, only when the person asks to save. If someone else saved
     the same file meanwhile, the person compares and saves in Frontier.

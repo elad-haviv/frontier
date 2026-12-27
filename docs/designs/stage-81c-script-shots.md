@@ -50,3 +50,24 @@ the narration first. Nothing scrolls sideways.
 
 `apps/web/src/components/studio/shots.ts` (the reading, with tests), `ScriptViews.tsx`,
 `pages/WorkPage.tsx`, `pages/Studio.css` (`sc-*`), `e2e/studio.spec.ts`. No server change.
+
+## Studio in the connector (added 2026-12-27)
+
+The owner asked that all of Studio be reachable from AI apps through the connector (stage 62), to
+write together in a conversation. `apps/server/src/mcp/studioTools.ts` adds sixteen tools:
+`list_works`, `get_work`, `get_part`, `get_shots`, `create_work`, `edit_work`, `add_part`,
+`write_part`, `delete_part`, `delete_work`, `add_ledger_row`, `rule_on_ledger_row`,
+`list_look_sheets`, `get_look_sheet`, `save_look_sheet`, `delete_look_sheet`.
+
+- They go through Studio's own routes as the connected person, so roles hold. Studio is the
+  writers' own, so a connection that may only read is refused.
+- Works keep no earlier versions and have no unsaved changes. So `write_part` changes a part by
+  passages or adds at the end, and replaces the whole text only for an empty part or with
+  `replace_whole`, which the app is told to set only when the person asked.
+- The app may add ledger rows but is told never to rule on one itself: `rule_on_ledger_row`
+  records a ruling the person gave in the conversation.
+- A look sheet line marked "lore" is still checked word for word against the entry on the server.
+- Frontier's own AI features (the continuity read, look sheet drafts, scene parts) are not
+  offered as tools, as stage 62 decided: the connected app does that work itself.
+- The reading of a script as shots moved to `packages/schema/src/shots.ts` so the server uses the
+  same one as the page.

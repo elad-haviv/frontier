@@ -22,9 +22,10 @@ import {
 } from "./tools.js";
 import { IMAGE_TOOLS } from "./imageTools.js";
 import { MAP_TOOLS } from "./mapTools.js";
+import { STUDIO_TOOLS } from "./studioTools.js";
 import { WRITE_TOOLS } from "./writeTools.js";
 
-const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...IMAGE_TOOLS, ...MAP_TOOLS];
+const TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...IMAGE_TOOLS, ...MAP_TOOLS, ...STUDIO_TOOLS];
 
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
