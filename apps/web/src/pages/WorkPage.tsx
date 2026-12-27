@@ -30,7 +30,7 @@ import {
 } from "@frontier/schema";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api, ApiFailure, entryUrl, historyUrl, studioUrl } from "../api.ts";
+import { api, ApiFailure, entryUrl, historyUrl, lookUrl, studioUrl } from "../api.ts";
 import { CodeEditor } from "../components/CodeEditor.tsx";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { ActionButton } from "../components/ui/ActionButton.tsx";
@@ -40,6 +40,7 @@ import { Loading } from "../components/ui/Loading.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
 import { Menu, MenuItem } from "../components/ui/Menu.tsx";
 import { Link, Navigate, useLocation, useNavigate } from "../nav.tsx";
+import { PASSAGE_KEY } from "../components/looks/StudioTabs.tsx";
 import { ProgressBar, StandingChip, unitOf } from "./Studio.tsx";
 import "./Studio.css";
 
@@ -444,6 +445,20 @@ export function WorkPage() {
             {tab === "lore" ? (
               <LoreTab
                 lore={lore}
+                passage={() => {
+                  const v = view.current;
+                  if (!v) return "";
+                  const { from, to, head } = v.state.selection.main;
+                  if (from !== to) return v.state.sliceDoc(from, to).slice(0, 6000);
+                  // No selection: the paragraph the cursor is in.
+                  const doc = v.state.doc.toString();
+                  const start = doc.lastIndexOf("\n\n", Math.max(0, head - 1)) + 1;
+                  const end = doc.indexOf("\n\n", head);
+                  return doc
+                    .slice(Math.max(0, start), end === -1 ? doc.length : end)
+                    .trim()
+                    .slice(0, 6000);
+                }}
                 onFine={async (path) => {
                   try {
                     const r = await api.workPartFine(work.id, partId, path);
@@ -526,10 +541,14 @@ function PartHead({
 function LoreTab({
   lore,
   onFine,
+  passage,
 }: {
   lore: MarginEntry[];
   onFine: (path: string) => Promise<void>;
+  /** The words a picture prompt starts from: the selection, or the paragraph the cursor is in. */
+  passage: () => string;
 }) {
+  const navigate = useNavigate();
   if (lore.length === 0) {
     return (
       <p className="muted st-empty">
@@ -555,6 +574,19 @@ function LoreTab({
               : `as it stood ${day(l.at)}`}
           </p>
           {l.quote && <blockquote>{l.quote}</blockquote>}
+          <p className="st-row st-look-links">
+            <Link to={lookUrl(l.path)}>Look sheet</Link>
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                sessionStorage.setItem(PASSAGE_KEY, passage());
+                navigate(lookUrl(l.path, "prompt"));
+              }}
+            >
+              Picture prompt
+            </button>
+          </p>
           {l.changed && (
             <p className="st-row">
               <Link to={historyUrl(l.path)} className="button">

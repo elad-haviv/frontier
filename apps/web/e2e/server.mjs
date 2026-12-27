@@ -614,38 +614,55 @@ const ai = createServer((req, res) => {
     const lines = user.split("\n").slice(1);
     const quote = lines.find((l) => l.trim() !== "" && !l.startsWith("#")) ?? "";
     const system = typeof asked.messages[0].content === "string" ? asked.messages[0].content : "";
-    const answer = system.startsWith("You prepare questions")
-      ? questionsFor(user)
-      : system.startsWith("An author is being questioned")
-        ? questionReading(user)
-        : user.includes("=== Passage to check")
-          ? loreCheck(user)
-          : user.startsWith("Entry:")
-            ? {
-                type: null,
-                time: [{ what: "happened", when: "in the year of the test", quote }],
-                relations: relationsIn(lines),
-                props: propsIn(asked.messages[0].content, lines),
-              }
-            : user.includes("\nWhat to propose: ")
-              ? generated(user)
-              : user.startsWith("Entries about what is near")
-                ? discovery(user)
-                : user.startsWith("The character:")
-                  ? character(user)
-                  : user.startsWith("Look at this entry:")
-                    ? whatsMissing(user)
-                    : user.startsWith("A thin entry:")
-                      ? // The question of the day, named for the thin entry.
-                        {
-                          question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?`,
-                        }
-                      : asked.messages[0].content.includes("made up against the entries")
-                        ? // Stage 70: nothing a character makes up goes against the lore here.
-                          { conflicts: [] }
-                        : user.startsWith("Entries:")
-                          ? lore(user)
-                          : { reply: "ok" };
+    const answer = system.startsWith("You read one entry of an author")
+      ? // Stage 81b: a look sheet's draft quotes the entry's first sentence, invents one line that
+        // is not in it, and names one gap.
+        {
+          lines: [
+            { quote: (/\n\n([^\n#!][^\n]*?[.!?])(?:\s|$)/.exec(user)?.[1] ?? "").trim() },
+            { quote: "a silver brooch at the collar" },
+          ],
+          gaps: ["the colour of the eyes"],
+        }
+      : system.startsWith("You turn a passage")
+        ? {
+            action: "A lamp is lit",
+            setting: "The harbor at dusk",
+            camera: "",
+            light: "Warm and low",
+          }
+        : system.startsWith("You prepare questions")
+          ? questionsFor(user)
+          : system.startsWith("An author is being questioned")
+            ? questionReading(user)
+            : user.includes("=== Passage to check")
+              ? loreCheck(user)
+              : user.startsWith("Entry:")
+                ? {
+                    type: null,
+                    time: [{ what: "happened", when: "in the year of the test", quote }],
+                    relations: relationsIn(lines),
+                    props: propsIn(asked.messages[0].content, lines),
+                  }
+                : user.includes("\nWhat to propose: ")
+                  ? generated(user)
+                  : user.startsWith("Entries about what is near")
+                    ? discovery(user)
+                    : user.startsWith("The character:")
+                      ? character(user)
+                      : user.startsWith("Look at this entry:")
+                        ? whatsMissing(user)
+                        : user.startsWith("A thin entry:")
+                          ? // The question of the day, named for the thin entry.
+                            {
+                              question: `What does ${/^A thin entry: (.*)$/m.exec(user)?.[1]} smell like?`,
+                            }
+                          : asked.messages[0].content.includes("made up against the entries")
+                            ? // Stage 70: nothing a character makes up goes against the lore here.
+                              { conflicts: [] }
+                            : user.startsWith("Entries:")
+                              ? lore(user)
+                              : { reply: "ok" };
     if (asked.stream) {
       void streamAnswer(req, res, JSON.stringify(answer), user);
       return;

@@ -24,6 +24,11 @@ import type {
   NewWork,
   PartChange,
   Work,
+  LookDraft,
+  LookSheet,
+  LooksResponse,
+  LookView,
+  SceneParts,
   WorkChange,
   WorkKind,
   WorkOffer,
@@ -212,7 +217,7 @@ const OPEN =
  * needs no key, which is nearly everything, sends none.
  */
 const AI_REQUEST =
-  /^\/api\/(lore|write|characters|pictures|studio\/works\/[^/?]+\/parts\/[^/?]+\/read|keep-going\/(?:whats-missing|question|spark)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
+  /^\/api\/(lore|write|characters|pictures|studio\/works\/[^/?]+\/parts\/[^/?]+\/read|studio\/looks\/(?:draft|scene)|keep-going\/(?:whats-missing|question|spark)|ai\/models|settings\/ai\/test|settings\/art-styles\/sample|proposals\/(fields|job)|types\/[^/?]+\/unread|maps\/[^/?]+\/(discover|generate|read-names|discoveries\/[^/?]+\/art)|comments\/[^/?]+\/work)(?:[/?]|$)/;
 
 export const needsAiKeys = (url: string): boolean => AI_REQUEST.test(bareUrl(url));
 
@@ -281,6 +286,7 @@ export function featureOf(address: string): string {
   if (/^\/api\/lore\/draft/.test(url)) return "Drafting an entry";
   if (/^\/api\/lore\/[^/]+\/turns/.test(url)) return "Adding to an entry";
   if (/^\/api\/lore\/checks/.test(url)) return "Checking a text";
+  if (/^\/api\/studio\/looks/.test(url)) return "Look sheets";
   if (/^\/api\/studio\//.test(url)) return "Reading for continuity";
   if (/^\/api\/lore/.test(url)) return "Ask";
   if (/^\/api\/write/.test(url)) return "Writing help";
@@ -1412,6 +1418,17 @@ function projectCalls(slugOf: () => string) {
     /** The works an entry appears in; nothing for a reader. */
     appearsIn: (path: string) =>
       call<{ works: AppearsIn[] }>(`/studio/appears?path=${encodeURIComponent(path)}`),
+    /** Stage 81b: look sheets, one per entry, and the parts of a picture prompt. */
+    looks: () => call<LooksResponse>("/studio/looks"),
+    lookSheet: (path: string) =>
+      call<LookView>(`/studio/looks/sheet?path=${encodeURIComponent(path)}`),
+    saveLook: (body: SaveLookInput) =>
+      send<{ sheet: LookSheet }>("PUT", "/studio/looks/sheet", body),
+    deleteLook: (path: string) =>
+      send<{ ok: true }>("DELETE", `/studio/looks/sheet?path=${encodeURIComponent(path)}`),
+    draftLook: (path: string) => post<LookDraft>("/studio/looks/draft", { path }),
+    sceneParts: (body: { passage: string; paths: string[] }) =>
+      post<SceneParts>("/studio/looks/scene", body),
     comments: (path: string) =>
       call<{ comments: PassageComment[] }>(`/comments?path=${encodeURIComponent(path)}`),
     commentCount: (path: string) =>
@@ -2080,6 +2097,16 @@ export interface LoreCheckSummary {
 
 /** The Check a text tab, one check, or the tab with an entry chosen. */
 /** Studio (stage 81): the shelf, a work, or one part of it. */
+/** The look book's wall, or one entry's sheet (stage 81b). */
+export const lookUrl = (path?: string, tab?: "prompt"): string =>
+  path
+    ? `/studio/looks/sheet?entry=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`
+    : "/studio/looks";
+/** What the author saves of a sheet: the server fills in the rest. */
+export type SaveLookInput = Pick<
+  LookSheet,
+  "path" | "lines" | "never" | "variants" | "refs" | "gaps"
+>;
 export const studioUrl = (work?: string, part?: string): string =>
   work ? `/studio/${work}${part ? `/${part}` : ""}` : "/studio";
 /** What a part's page gets: the work, the part, its text and the entries it names. */

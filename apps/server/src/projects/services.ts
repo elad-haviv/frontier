@@ -53,8 +53,10 @@ import { KeepGoing } from "../keepGoing/service.js";
 import { Sparks } from "../keepGoing/spark.js";
 import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
+import { LookStore } from "../studio/looks.js";
 import { WorkStore } from "../studio/store.js";
 import { LoreChecks } from "../ai/checks.js";
+import { LookWriter } from "../ai/lookSheet.js";
 import { Questioner } from "../ai/questioning.js";
 import { QuestionStore } from "../ai/questions.js";
 import { LoreChecker } from "../ai/loreCheck.js";
@@ -142,6 +144,8 @@ export interface Services {
   loreChecks: LoreChecks;
   /** Stage 81: Studio's works, kept beside the library. */
   works: WorkStore;
+  looks: LookStore;
+  lookWriter: LookWriter;
   /** Stage 80: Question me, and what it keeps for each person. */
   questioner: Questioner;
   questions: QuestionStore;
@@ -398,6 +402,7 @@ export async function buildServices(
   const consults = new ConsultStore(stateDir, files);
   const loreChecks = new LoreChecks(stateDir, files);
   const works = new WorkStore(stateDir, files);
+  const looks = new LookStore(stateDir, files);
   const questions = new QuestionStore(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
   const characters = new CharacterTalk({
@@ -621,6 +626,13 @@ export async function buildServices(
     legacyOwner,
     mapExists: (id) => maps.exists(id),
   });
+  const lookWriter = new LookWriter({
+    index,
+    search,
+    provider: ai,
+    settings,
+    mayRead: (path) => quarantine.aiMayRead(path) === null,
+  });
   const questioner = new Questioner({
     index,
     search,
@@ -720,6 +732,8 @@ export async function buildServices(
     loreChecks,
     works,
     questioner,
+    looks,
+    lookWriter,
     questions,
     talks,
     pictures,
@@ -808,6 +822,7 @@ export async function buildServices(
       await consults.renamed(from, to);
       await loreChecks.renamed(from, to);
       await works.renamed(from, to);
+      await looks.renamed(from, to);
       await questions.renamed(from, to);
       await pins.renamed(from, to);
     },
