@@ -29,6 +29,7 @@ import { Problem } from "../components/ui/Problem.tsx";
 import { ago } from "../keepGoing/homeModel.ts";
 import { Link, useNavigate } from "../nav.tsx";
 import { failureOf, useAsync } from "../useAsync.ts";
+import { unsentParts } from "../sync/unsentParts.ts";
 import "./Studio.css";
 
 export const KIND_NAMES: Record<WorkKind, string> = {
@@ -281,6 +282,7 @@ function Card({
     onProblem(null);
     try {
       await api.deleteWork(w.id);
+      unsentParts.forget(w.id);
       onChanged();
     } catch (err) {
       onProblem(said(err, "The work could not be deleted."));
