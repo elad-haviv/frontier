@@ -252,6 +252,9 @@ div.field-ok p {
 .provider-groq {
   background: #b23d27;
 }
+.provider-fal {
+  background: #7a3ea8;
+}
 .provider-list,
 .provider-offers,
 .task-list {

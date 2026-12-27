@@ -33,7 +33,7 @@ const monthName = (month: string, withYear = true) =>
   });
 
 /** The providers whose billing page is linked, the ones most people use. */
-const BILLING: AiProviderKind[] = ["openrouter", "anthropic", "openai", "google", "xai"];
+const BILLING: AiProviderKind[] = ["openrouter", "anthropic", "openai", "google", "xai", "fal"];
 
 const dollars = (n: number) => (n > 0 && n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
 

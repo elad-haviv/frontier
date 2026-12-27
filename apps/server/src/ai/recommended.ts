@@ -43,6 +43,7 @@ export const RECOMMENDED: Record<AiTaskName, string[]> = {
     "google:gemini-2.5-flash-image",
     "openai:gpt-image-1",
     "xai:grok-2-image",
+    "fal:fal-ai/nano-banana-2",
   ],
 };
 

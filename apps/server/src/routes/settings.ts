@@ -76,8 +76,8 @@ async function checkWith(
   kind: AiProviderKind,
 ): Promise<KeyCheckResponse> {
   try {
-    // OpenRouter lists its models without a key, so its key is checked on its own first.
-    if (kind === "openrouter") await adapter.testKey(AbortSignal.timeout(20_000));
+    // OpenRouter and fal.ai list their models without a key, so a key is checked on its own first.
+    if (kind === "openrouter" || kind === "fal") await adapter.testKey(AbortSignal.timeout(20_000));
     const models = await adapter.listModels(AbortSignal.timeout(20_000));
     return {
       ok: true,

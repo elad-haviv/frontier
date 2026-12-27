@@ -93,6 +93,9 @@ function Highlight({ text, at }: { text: string; at: number[] }) {
 const price = (n: number | null) =>
   n === null ? "?" : n === 0 ? "free" : `$${n >= 10 ? n.toFixed(0) : Math.round(n * 100) / 100}`;
 
+/** What one picture costs, for the models priced that way. */
+export const perPicture = (n: number) => `$${Number(n.toFixed(3))} a picture`;
+
 const size = (n: number | null) =>
   n === null
     ? null
@@ -184,9 +187,11 @@ function Details({
       <dl>
         <dt>Price</dt>
         <dd>
-          {m.promptPrice === null
-            ? "Not known"
-            : `${price(m.promptPrice)} in, ${price(m.completionPrice)} out per million tokens`}
+          {m.imagePrice !== null
+            ? perPicture(m.imagePrice)
+            : m.promptPrice === null
+              ? "Not known"
+              : `${price(m.promptPrice)} in, ${price(m.completionPrice)} out per million tokens`}
           {m.priceFrom === "openrouter" && <span className="muted"> (OpenRouter's list)</span>}
           {m.priceFrom === "author" && <span className="muted"> (yours)</span>}
         </dd>
@@ -342,8 +347,8 @@ export function ModelPicker({
       (x.m.recommendedFor.includes(task) ? 1000 : 0) + (x.m.id === current ? 500 : 0) + x.score;
     out.sort((a, b) => {
       if (sort === "price") {
-        const pa = a.m.promptPrice ?? Infinity;
-        const pb = b.m.promptPrice ?? Infinity;
+        const pa = a.m.promptPrice ?? a.m.imagePrice ?? Infinity;
+        const pb = b.m.promptPrice ?? b.m.imagePrice ?? Infinity;
         return pa - pb || a.m.name.localeCompare(b.m.name);
       }
       if (sort === "name") return a.m.name.localeCompare(b.m.name);
@@ -546,11 +551,13 @@ export function ModelPicker({
                       {m.id === current && <span className="muted"> · in use</span>}
                     </span>
                     <span className="mp-price">
-                      {m.promptPrice === null && !m.costReported
-                        ? "price unknown"
-                        : m.promptPrice === null
-                          ? ""
-                          : `${m.costReported ? "" : "≈ "}${price(m.promptPrice)} / ${price(m.completionPrice)}`}
+                      {m.imagePrice !== null
+                        ? perPicture(m.imagePrice)
+                        : m.promptPrice === null && !m.costReported
+                          ? "price unknown"
+                          : m.promptPrice === null
+                            ? ""
+                            : `${m.costReported ? "" : "≈ "}${price(m.promptPrice)} / ${price(m.completionPrice)}`}
                     </span>
                     <span className="mp-tags">
                       {m.recommendedFor.includes(task) && (

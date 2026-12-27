@@ -171,7 +171,14 @@ export class ModelCatalogue {
         const own = prices[id];
         const listed = m.promptPrice !== null && m.completionPrice !== null;
         const priced = own ?? (listed ? m : twin && twin.promptPrice !== null ? twin : null);
-        const priceFrom = own ? "author" : listed ? "provider" : priced ? "openrouter" : null;
+        const imagePrice = m.imagePrice ?? null;
+        const priceFrom = own
+          ? "author"
+          : listed || imagePrice !== null
+            ? "provider"
+            : priced
+              ? "openrouter"
+              : null;
         const pick = (a: boolean | null, b: boolean | null | undefined) => a ?? b ?? null;
         const abilities = {
           structuredOutput: pick(m.abilities.structuredOutput, twin?.abilities.structuredOutput),
@@ -196,7 +203,7 @@ export class ModelCatalogue {
           maxOutput: m.maxOutput ?? twin?.maxOutput ?? null,
           promptPrice: priced ? priced.promptPrice : null,
           completionPrice: priced ? priced.completionPrice : null,
-          imagePrice: null,
+          imagePrice,
           priceFrom,
           // OpenRouter's own list, or one that says what models can do, counts as checked.
           checked: twin !== undefined || m.abilities.structuredOutput !== null,

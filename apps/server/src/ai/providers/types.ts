@@ -108,6 +108,8 @@ export interface ListedModel {
   /** US dollars per million tokens, when the list gives them. */
   promptPrice: number | null;
   completionPrice: number | null;
+  /** US dollars per picture, where the list prices them that way. */
+  imagePrice?: number | null;
   abilities: ModelAbilities;
   /** Whether it can write text at all; image-only models cannot do the text tasks. */
   textOut: boolean | null;
