@@ -22,6 +22,7 @@ import type { VaultIndex } from "../index/build.js";
 import { cleanTitle, type EntryDrafter } from "./draftEntry.js";
 import { bodyForAi } from "./openOnPurpose.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
+import { listen, listOf, type OnWork, sameName, valuesOf } from "./working.js";
 
 /** Changing the instructions changes this. */
 export const KEEP_GOING_PROMPT_VERSION = 1;
@@ -127,13 +128,6 @@ const safe = (text: string): string =>
     .replace(/<img\b[^>]*>/gi, "")
     .trim();
 
-/** A name as it is compared: "The Great Library" and "Great Library" are one entry's name. */
-const sameName = (name: string): string =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/^(?:the|an?)\s+(?=\S)/, "");
-
 export class KeepGoingAi {
   constructor(private readonly d: KeepGoingAiDeps) {}
 
@@ -153,23 +147,27 @@ export class KeepGoingAi {
   }
 
   /** The entries an entry is linked with, linked-to first, that the AI may read. */
-  private neighbours(path: string): { path: string; title: string; body: string }[] {
+  private linked(path: string): string[] {
     const derived = derive(this.d.index);
-    const outbound = derived.outbound.get(path) ?? [];
-    const inbound = derived.inbound.get(path) ?? [];
-    const out: { path: string; title: string; body: string }[] = [];
-    for (const other of [...outbound, ...inbound]) {
-      if (out.length >= KEEP_GOING_LIMITS.neighbours) break;
-      const note = this.d.index.note(other);
-      if (!note || !isNote(other) || isInAppendix(other) || !this.d.mayRead(other)) continue;
-      if (out.some((o) => o.path === other)) continue;
-      out.push({
-        path: other,
-        title: note.title,
-        body: bodyForAi(note.text, KEEP_GOING_LIMITS.neighbourChars),
+    const all = [...(derived.outbound.get(path) ?? []), ...(derived.inbound.get(path) ?? [])];
+    return [...new Set(all)].filter(
+      (p) =>
+        p !== path && this.d.index.note(p) && isNote(p) && !isInAppendix(p) && this.d.mayRead(p),
+    );
+  }
+
+  /** The first of them, as the AI is given them. */
+  private neighbours(path: string): { path: string; title: string; body: string }[] {
+    return this.linked(path)
+      .slice(0, KEEP_GOING_LIMITS.neighbours)
+      .map((other) => {
+        const note = this.d.index.note(other)!;
+        return {
+          path: other,
+          title: note.title,
+          body: bodyForAi(note.text, KEEP_GOING_LIMITS.neighbourChars),
+        };
       });
-    }
-    return out;
   }
 
   private entriesText(list: { path: string; title: string; body: string }[]): string {
@@ -202,7 +200,7 @@ export class KeepGoingAi {
   /** Up to five entries the text implies and two open questions. Nothing is saved. */
   async whatsMissing(
     path: string,
-    o: { signal?: AbortSignal } = {},
+    o: { signal?: AbortSignal; onWork?: OnWork } = {},
   ): Promise<WhatsMissingResponse> {
     const model = await this.d.drafter.model();
     const text = await this.d.textOf(path);
@@ -234,6 +232,15 @@ export class KeepGoingAi {
       timeoutMs: 120_000,
       retryOnTimeout: false,
       ...(o.signal ? { signal: o.signal } : {}),
+      ...(o.onWork
+        ? {
+            onStream: listen(
+              { entries: [title, ...near.map((n) => n.title)], of: this.linked(path).length + 1 },
+              o.onWork,
+              () => this.tellFound(title, o.onWork!),
+            ),
+          }
+        : {}),
     });
     const taken = this.taken().add(sameName(title));
     const proposals: MissingProposal[] = [];
@@ -254,6 +261,35 @@ export class KeepGoingAi {
       .filter((q) => q !== "")
       .slice(0, KEEP_GOING_LIMITS.questions);
     return { path, proposals, questions, model };
+  }
+
+  /** Tells each name and question as the model finishes writing it. */
+  private tellFound(title: string, tell: OnWork): (json: string) => void {
+    const taken = this.taken().add(sameName(title));
+    const told = new Set<string>();
+    let read = 0;
+    let fresh = 0;
+    let asked = -1;
+    return (json) => {
+      const names = valuesOf(json, "name");
+      for (const raw of names.slice(read)) {
+        const name = cleanTitle(raw);
+        const key = sameName(name);
+        if (name === "" || told.has(key)) continue;
+        told.add(key);
+        const exists = taken.has(key);
+        if (!exists && ++fresh > KEEP_GOING_LIMITS.proposals) continue;
+        tell({ type: "found", name, exists });
+      }
+      read = names.length;
+      const questions = listOf(json, "questions");
+      if (!questions) return;
+      const count = Math.min(
+        questions.items.filter((q) => safe(q) !== "").length,
+        KEEP_GOING_LIMITS.questions,
+      );
+      if (count > asked) tell({ type: "question", count: (asked = count) });
+    };
   }
 
   // ---- The question of the day ------------------------------------------------------------

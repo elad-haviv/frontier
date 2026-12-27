@@ -425,6 +425,19 @@ async function streamAnswer(req, res, content, user) {
   const send = (data) => open && res.write(`data: ${JSON.stringify(data)}\n\n`);
   res.writeHead(200, { "content-type": "text/event-stream" });
   res.write(": OPENROUTER PROCESSING\n\n");
+  // What's missing, asked of Mira: slow enough to see each step on the card (stage 85). It thinks
+  // of the first entry it was given, then writes the first name, waits, and writes the rest.
+  if (user.startsWith("Look at this entry: Mira\n")) {
+    const given = /=== Entry: .*\nTitle: (.*)\n/.exec(user)?.[1] ?? "";
+    send({ choices: [{ delta: { reasoning: `Now to ${given}, which comes first. ` } }] });
+    await pause(5500);
+    const cut = content.indexOf('","reason"') + 1;
+    send({ choices: [{ delta: { content: content.slice(0, cut) } }] });
+    await pause(3500);
+    send({ choices: [{ delta: { content: content.slice(cut) } }] });
+    if (open) res.end("data: [DONE]\n\n");
+    return;
+  }
   const thoughts = (
     "Looking at the entries I was given. The first one answers the question; " +
     "I will quote its opening line."

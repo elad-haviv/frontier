@@ -27,6 +27,7 @@ import {
   type LoreStep,
   type LoreTurn,
 } from "../api.ts";
+import { duration } from "../duration.ts";
 import { Icon } from "./ui/Icon.tsx";
 import "./LoreWork.css";
 
@@ -42,12 +43,6 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 const titleOf = (path: string) => path.split("/").pop()!.replace(/\.md$/i, "");
-
-/** "12s", "1 min 4s". */
-export function duration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)} min ${s % 60}s`;
-}
 
 /** The steps, in order; the one still working shows a turning mark. */
 function Steps({

@@ -433,3 +433,23 @@ export type AfterPublishStep = z.infer<typeof AfterPublishStep>;
 /** `POST /api/keep-going/after-publish`: up to three, in the order stub, missing, old. */
 export const AfterPublishResponse = z.object({ steps: z.array(AfterPublishStep).max(3) });
 export type AfterPublishResponse = z.infer<typeof AfterPublishResponse>;
+
+// ---- AI: the work as it happens (stage 85) -------------------------------------------------
+
+/**
+ * What the server tells while the AI reads and writes ("What's missing" and its drafts). Each is
+ * something that really happened; the page makes a line of words from it.
+ */
+export type AiWorkEvent =
+  /** The entries given to the AI, by title, out of `of` it could have been given. Starts afresh. */
+  | { type: "read"; entries: string[]; of: number }
+  /** The AI is thinking; `about` has the given entries its newest thought names, if any. */
+  | { type: "thinking"; about: string[] }
+  /** It wrote down a name; `exists` when the library has that entry already. */
+  | { type: "found"; name: string; exists: boolean }
+  /** It has come to the open questions, and has written this many. */
+  | { type: "question"; count: number }
+  /** The paragraph of a draft it is writing, counting from 1. */
+  | { type: "writing"; paragraph: number }
+  /** The draft's text is written; it is looking for what is left unsaid or contradicts the lore. */
+  | { type: "checking" };

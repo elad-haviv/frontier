@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ApiError } from "../errors.js";
 import { cleanTitle, DRAFT_LIMITS } from "../ai/draftEntry.js";
 import type { Services } from "../app.js";
+import { answerWithWork } from "./sse.js";
 import { whileAsked } from "./writing.js";
 
 const Paragraphs = z
@@ -41,6 +42,16 @@ export function entryDraftRoutes(app: RouteApp, s: Services): void {
   app.post("/api/lore/draft", async (request, reply) => {
     const { said } = Said.parse(request.body);
     return { draft: await s.drafter.propose(said, { signal: whileAsked(reply) }) };
+  });
+
+  /** The same, telling the work as it happens (stage 85): `work` events, then `done` or `error`. */
+  app.post("/api/lore/draft/stream", async (request, reply) => {
+    const { said } = Said.parse(request.body);
+    // Refused as a plain error while it still can be.
+    await s.drafter.model();
+    await answerWithWork(app.log, reply, async (o) => ({
+      draft: await s.drafter.propose(said, o),
+    }));
   });
 
   /** One changed paragraph checked against the lore again. Nothing is saved. */

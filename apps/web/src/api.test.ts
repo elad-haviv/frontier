@@ -9,13 +9,13 @@ import { setCurrentProject } from "./project.ts";
 setCurrentProject({ id: "avalymia01", slug: "avalymia" });
 
 /** Answers every request with `res`, and keeps what was asked. */
-function answer(res: () => Response) {
+function answer(res: (url: string) => Response) {
   const asked: { url: string; init: RequestInit }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
       asked.push({ url, init });
-      return res();
+      return res(url);
     }),
   );
   return asked;
@@ -285,12 +285,21 @@ describe("keep going", () => {
   });
 
   it("asks the AI, with a way to stop it", async () => {
-    const asked = answer(() => json(200, {}));
+    const read = { type: "read", entries: ["A"], of: 1 };
+    const asked = answer((url) =>
+      url.endsWith("/stream")
+        ? new Response(`event: work\ndata: ${JSON.stringify(read)}\n\nevent: done\ndata: {}\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          })
+        : json(200, {}),
+    );
     const stop = new AbortController();
-    await api.whatsMissing("A.md", stop.signal);
+    const told: unknown[] = [];
+    await api.whatsMissing("A.md", (e) => told.push(e), stop.signal);
+    expect(told).toEqual([read]);
     expect(last(asked)).toEqual({
       method: "POST",
-      url: "/api/p/avalymia/keep-going/whats-missing",
+      url: "/api/p/avalymia/keep-going/whats-missing/stream",
       body: { path: "A.md" },
     });
     expect(asked.at(-1)!.init.signal).toBe(stop.signal);

@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 import type { Services } from "../app.js";
 import { personOf } from "../auth/session.js";
+import { answerWithWork } from "./sse.js";
 import { whileAsked } from "./writing.js";
 
 /** Minutes east of UTC, which decides what "today" is for the reader. */
@@ -83,6 +84,14 @@ export function keepGoingRoutes(app: RouteApp, s: Services): void {
       return s.keepGoingAi.whatsMissing(path, { signal: whileAsked(reply) });
     },
   );
+
+  /** The same, telling the work as it happens (stage 85): `work` events, then `done` or `error`. */
+  app.post("/api/keep-going/whats-missing/stream", async (request, reply) => {
+    const { path } = WhatsMissingRequest.parse(request.body);
+    // Refused as a plain error while it still can be.
+    await s.drafter.model();
+    await answerWithWork(app.log, reply, (o) => s.keepGoingAi.whatsMissing(path, o));
+  });
 
   /** Today's question, if one was made. Never makes one. */
   app.get("/api/keep-going/question", async (request): Promise<QuestionResponse> => {

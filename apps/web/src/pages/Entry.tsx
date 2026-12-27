@@ -1003,7 +1003,7 @@ export function EntryPage() {
         )}
 
         {/* Keyed by the entry, so what was done in one (a Link it, an AI answer) is not carried to the next. */}
-        <FromHere key={path} path={path} title={name} data={here} ai={canTalk} />
+        <FromHere key={path} path={path} title={name} data={here} ai={canTalk} notes={notesOf} />
         <FolderNeighbours path={path} data={here} />
         <BacklinksLine backlinks={ent.backlinks} />
         {canWrite && !offline && <AppearsIn key={`in:${path}`} path={path} />}

@@ -1,0 +1,130 @@
+/* Stage 85: the AI at work, step by step. */
+.aiw-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+.aiw-steps i {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.aiw-steps .is-done {
+  background: var(--accent);
+}
+.aiw-steps .is-on::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  background: var(--accent);
+  animation: aiw-run 1.2s ease-in-out infinite;
+}
+@keyframes aiw-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(230%);
+  }
+}
+/* Two lines of room, so the card does not jump as the words change. */
+.aiw-line {
+  min-height: 3em;
+  margin: 0;
+  line-height: 1.5;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.aiw-line span {
+  display: block;
+  animation: aiw-in var(--motion-slow) var(--ease-out);
+}
+.aiw-line b,
+.aiw-found b,
+.aiw-found s {
+  font-family: var(--serif);
+}
+.aiw-line b,
+.aiw-found b {
+  font-weight: 650;
+}
+@keyframes aiw-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.aiw-label {
+  margin: var(--space-2) 0;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}
+.aiw-chips,
+.aiw-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aiw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.aiw-chips li {
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  transition:
+    color var(--motion-slow),
+    border-color var(--motion-slow),
+    background-color var(--motion-slow);
+}
+.aiw-chips .is-seen {
+  color: var(--ink);
+}
+.aiw-chips .is-now {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.aiw-found li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0.25rem 0;
+  animation: aiw-in var(--motion-slow) var(--ease-out);
+}
+.aiw-found s,
+.aiw-found small {
+  color: var(--ink-faint);
+}
+.aiw-found small {
+  flex: none;
+  font-size: 0.8rem;
+}
+.aiw-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aiw-steps .is-on::after {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
