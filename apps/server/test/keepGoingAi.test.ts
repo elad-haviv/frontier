@@ -124,6 +124,36 @@ describe("What's missing here?", () => {
     expect(made.questions).toEqual([]);
   });
 
+  it("does not offer an entry that exists with or without a leading The, A or An", async () => {
+    await start([
+      {
+        proposals: [
+          { name: "The Wardens", reason: "Exists as Wardens.", folder: "" },
+          { name: "The Salt Road", reason: "A neighbour.", folder: "" },
+          { name: "Great Library", reason: "Exists as The Great Library.", folder: "" },
+          { name: "Brand New", reason: "Waiting as The Brand New.", folder: "" },
+          { name: "Tide Bell", reason: "Free.", folder: "" },
+          { name: "The Tide Bell", reason: "A repeat.", folder: "" },
+          { name: "Theatre", reason: "No article in it.", folder: "" },
+        ],
+        questions: [],
+      },
+    ]);
+    t.repo.pushFromOutside({
+      "20 Elsewhere/The Great Library.md": "# The Great Library\n\nBooks.\n",
+    });
+    await t.services.sync();
+    await t.put("/api/drafts", {
+      id: "brandnew0002",
+      path: "10 Test/The Brand New.md",
+      kind: "create",
+      text: "# The Brand New\n",
+      revision: 0,
+    });
+    const made = WhatsMissingResponse.parse((await missing()).json());
+    expect(made.proposals.map((p) => p.name)).toEqual(["Tide Bell", "Theatre"]);
+  });
+
   it("reads the author's draft of the entry, not only what is published", async () => {
     const p = await start([{ proposals: [], questions: [] }]);
     await t.put("/api/drafts", {

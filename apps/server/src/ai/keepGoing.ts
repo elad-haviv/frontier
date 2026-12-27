@@ -127,6 +127,13 @@ const safe = (text: string): string =>
     .replace(/<img\b[^>]*>/gi, "")
     .trim();
 
+/** A name as it is compared: "The Great Library" and "Great Library" are one entry's name. */
+const sameName = (name: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:the|an?)\s+(?=\S)/, "");
+
 export class KeepGoingAi {
   constructor(private readonly d: KeepGoingAiDeps) {}
 
@@ -173,18 +180,14 @@ export class KeepGoingAi {
       : "(none)";
   }
 
-  /** Whether a name is an entry already, published or waiting as a new draft. */
-  private exists(name: string): boolean {
-    if (this.d.drafter.existing(name) !== null) return true;
-    const lower = name.toLowerCase();
-    return this.d.drafts
-      .list()
-      .some(
-        (draft) =>
-          draft.kind === "create" &&
-          isNote(draft.path) &&
-          (draft.path.split("/").pop() ?? "").replace(/\.md$/i, "").toLowerCase() === lower,
-      );
+  /** The names taken already: every entry's title and other names, and the new drafts waiting. */
+  private taken(): Set<string> {
+    const names = this.d.index.allNotes().flatMap((n) => [n.title, ...n.aliases]);
+    for (const draft of this.d.drafts.list()) {
+      if (draft.kind !== "create" || !isNote(draft.path)) continue;
+      names.push((draft.path.split("/").pop() ?? "").replace(/\.md$/i, ""));
+    }
+    return new Set(names.map(sameName));
   }
 
   /** The folder to suggest: the model's when an entry is in it and one may be made there. */
@@ -232,14 +235,13 @@ export class KeepGoingAi {
       retryOnTimeout: false,
       ...(o.signal ? { signal: o.signal } : {}),
     });
-    const given = new Set([title.toLowerCase(), ...near.map((n) => n.title.toLowerCase())]);
-    const seen = new Set<string>();
+    const taken = this.taken().add(sameName(title));
     const proposals: MissingProposal[] = [];
     for (const p of answer.proposals) {
       const name = cleanTitle(p.name);
-      const key = name.toLowerCase();
-      if (name === "" || seen.has(key) || given.has(key) || this.exists(name)) continue;
-      seen.add(key);
+      const key = sameName(name);
+      if (name === "" || taken.has(key)) continue;
+      taken.add(key);
       proposals.push({
         name,
         reason: safe(p.reason).slice(0, KEEP_GOING_LIMITS.reasonChars),
