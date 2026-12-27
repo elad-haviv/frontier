@@ -1,3 +1,4 @@
+import { landOn, leaveLanding } from "./landed.ts";
 import { aliasesOf, dirname, splitFrontmatter, stem } from "@frontier/vault";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigationType } from "react-router-dom";
@@ -238,6 +239,7 @@ export function EntryPage() {
   const settled = useRef<string | null>(null);
   /** The visit and address last acted on, so the server's answer for the same visit does not scroll again. */
   const acted = useRef<string | null>(null);
+  useEffect(() => leaveLanding, []);
   /** True from the page's own scroll (a jump or a resume) until it has been drawn: not the reader's. */
   const own = useRef(false);
   const [resumed, setResumed] = useState<{ visit: string; heading: string | null } | null>(null);
@@ -273,11 +275,12 @@ export function EntryPage() {
     }
     const wanted = decodeURIComponent(hash.slice(1)).trim().toLowerCase();
     const heading = [
-      ...document.querySelectorAll(
+      ...document.querySelectorAll<HTMLElement>(
         ".prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6",
       ),
     ].find((h) => h.textContent?.trim().toLowerCase() === wanted);
     heading?.scrollIntoView({ block: "start" });
+    if (heading && !arrivedByHistory(here.navigation, here.key, loadType())) landOn(heading);
   }, [view, hash]);
 
   // Opened at a passage (stage 80, from Question me): the line is found, scrolled to and shaded.

@@ -17,6 +17,14 @@ export const isStill = (): boolean =>
   typeof window === "undefined" ||
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
+let keyed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => (keyed = true), true);
+  window.addEventListener("pointerdown", () => (keyed = false), true);
+}
+/** Whether the last thing done was with the keyboard: what that starts is instant. */
+export const byKey = (): boolean => keyed;
+
 /** Animates an element; null when nothing should move, so the caller goes straight to the end. */
 export function animate(
   el: Element,
@@ -32,13 +40,14 @@ export function animate(
  * Shows an element leaving after it has gone: a copy that nothing can press or read takes its
  * place, plays `frames` and is removed. The page itself has already moved on, so the focus and
  * the next press never wait for it. Called while the element is still in the page, as it goes.
+ * Returns the copy, or null when nothing plays.
  */
-function leave(el: HTMLElement, frames: Keyframe[]): void {
+export function leave(el: HTMLElement, frames: Keyframe[]): HTMLElement | null {
   const parent = el.parentElement;
-  if (!parent || !el.isConnected || isStill() || typeof el.animate !== "function") return;
+  if (!parent || !el.isConnected || isStill() || typeof el.animate !== "function") return null;
   // Copying a very long list would cost more than the motion gives.
   const inside = el.getElementsByTagName("*");
-  if (inside.length > MOST_COPIED) return;
+  if (inside.length > MOST_COPIED) return null;
   const copy = el.cloneNode(true) as HTMLElement;
   const scrolled = [...inside].map((e) => e.scrollTop);
   for (const e of [copy, ...copy.getElementsByTagName("*")]) {
@@ -59,6 +68,7 @@ function leave(el: HTMLElement, frames: Keyframe[]): void {
     const gone = copy.animate(frames, { duration: MOTION.exit, easing: EASE_IN, fill: "forwards" });
     gone.onfinish = gone.oncancel = () => copy.remove();
   });
+  return copy;
 }
 
 /** Plays `frames` on a copy of the element when the component that draws it goes away. */

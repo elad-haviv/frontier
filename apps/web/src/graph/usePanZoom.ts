@@ -11,6 +11,7 @@ import {
   useEffect,
   useRef,
 } from "react";
+import { between, glide } from "../glide.ts";
 import {
   applyEffect,
   doubleClickOpens,
@@ -70,15 +71,35 @@ export function usePanZoom(options: PanZoomOptions) {
   const grab = useRef<{ i: number; active: boolean } | null>(null);
   const hold = useRef<number | undefined>(undefined);
 
-  const setView = useCallback((next: FlatView) => {
+  const stopGlide = useRef<() => void>(() => undefined);
+  const show = useCallback((next: FlatView) => {
     o.current.view.current = next;
     o.current.onView();
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => o.current.onSettle(next), SETTLE_MS);
   }, []);
+  const setView = useCallback(
+    (next: FlatView) => {
+      stopGlide.current();
+      show(next);
+    },
+    [show],
+  );
+  /** Goes to a view the app chose, so that the eye can follow (stage 84). */
+  const glideTo = useCallback(
+    (next: FlatView) => {
+      stopGlide.current();
+      const { stage, view, size } = o.current;
+      const way = between(view.current, next, size.current.width, size.current.height);
+      o.current.onMoveStart();
+      stopGlide.current = glide(stage.current, way.ms, (t) => show({ kind: "flat", ...way.at(t) }));
+    },
+    [show],
+  );
 
   useEffect(
     () => () => {
+      stopGlide.current();
       window.clearTimeout(timer.current);
       window.clearTimeout(hold.current);
     },
@@ -187,5 +208,5 @@ export function usePanZoom(options: PanZoomOptions) {
     },
   };
 
-  return { handlers, setView };
+  return { handlers, setView, glideTo };
 }

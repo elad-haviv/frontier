@@ -1,4 +1,5 @@
 import { findAgain } from "../map/findAgain.ts";
+import { inView } from "../glide.ts";
 import {
   centreOn,
   extentMiddle,
@@ -418,9 +419,8 @@ export function MapPage() {
   });
   // A picked corner lasts while its shape stays on screen.
   useEffect(() => setVertex(null), [onScreen?.shape]);
-  const { view, setView, viewRef, size, frame, goLayer, zoom, placeLink, viewLink } = useMapView(
-    map,
-    {
+  const { view, setView, glideTo, viewRef, size, frame, goLayer, zoom, placeLink, viewLink } =
+    useMapView(map, {
       params,
       setParams,
       editing,
@@ -433,8 +433,7 @@ export function MapPage() {
         const drawn = shown.resolved.find((r) => r.feature.id === f.id)?.feature ?? f;
         return drawn.kind === "route" ? [0, 0] : !isLined(drawn) ? drawn.at : drawn.points[0]!;
       },
-    },
-  ); /** Turn is on (stage 51): only a projection turns beneath a drag. */
+    }); /** Turn is on (stage 51): only a projection turns beneath a drag. */
   const turning = turningWanted && view?.kind === "projected";
   /** Editing shapes freely (stage 58): the frame, points, turn, size and flip. */
   const titleRef = useRef<(f: MapFeature) => string>(() => "");
@@ -761,7 +760,11 @@ export function MapPage() {
     change(takeOut(deleteFeature(now, selected), []));
     setSelected(null);
   };
-  const whole = () => map && setView(initialView(planarSpace(map.space), size.width, size.height));
+  const wholeView = () => map && initialView(planarSpace(map.space), size.width, size.height);
+  const whole = () => {
+    const to = wholeView();
+    if (to) glideTo(to);
+  };
   // Fitted once the frame has its new size, after the side bar folds.
   const fitSoon = useRef(false);
   const wholeRef = useRef(whole);
@@ -769,7 +772,8 @@ export function MapPage() {
   useEffect(() => {
     if (!fitSoon.current) return;
     fitSoon.current = false;
-    whole();
+    const to = wholeView();
+    if (to) setView(to);
   }, [size.width, size.height]);
   // Leaving the page while editing gives the side bar back.
   const editingNow = useRef(editing);
@@ -803,7 +807,7 @@ export function MapPage() {
         const middle = extentMiddle(image.extent);
         const at = v.project(middle);
         const off = !at || at[0] < 0 || at[1] < 0 || at[0] > size.width || at[1] > size.height;
-        if (off || phone) setView(centreOn(view, middle));
+        if (off || phone) glideTo(centreOn(view, middle));
       }
     }
     setFramed(id);
@@ -1447,7 +1451,9 @@ export function MapPage() {
     const sheet = document.querySelector(".bottom-sheet")?.getBoundingClientRect();
     const box = frame.current?.getBoundingClientRect();
     const covered = sheet && box ? Math.max(0, Math.min(box.bottom - sheet.top, box.height)) : 0;
-    setView(panBy(centreOn(view, at), 0, -covered / 2));
+    const spot = makeView(view, size.width, size.height).project(at);
+    if (spot && inView(spot[0], spot[1], size.width, size.height - covered)) return;
+    glideTo(panBy(centreOn(view, at), 0, -covered / 2));
   };
 
   /** Turns exploring on or off; on, the Explore tab opens beside the map (not over it on a phone). */
@@ -1485,7 +1491,10 @@ export function MapPage() {
         const ys = path.line.map((p) => p[1]);
         centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
       }
-      if (centre) setView(panBy(centreOn(v, centre), 0, -covered / 2));
+      if (!centre) return;
+      const spot = at && makeView(v, box.width, box.height).project(at);
+      if (spot && inView(spot[0], spot[1], box.width, box.height - covered)) return;
+      glideTo(panBy(centreOn(v, centre), 0, -covered / 2));
     }, 60);
   }
   // On a phone the card of what was found is a sheet of its own: the Explore sheet steps aside.
@@ -1865,6 +1874,12 @@ export function MapPage() {
       }}
       selected={selected}
       onSelect={selectFromLayers}
+      onPoint={(id) =>
+        pointer.lightUp(
+          id === null ? [] : groupById(map, id) ? membersOf(map, id).map((f) => f.id) : [id],
+          true,
+        )
+      }
       titleOf={titleOf}
       groupTitle={groups.titleOfGroup}
       onPickSeveral={(ids) => {

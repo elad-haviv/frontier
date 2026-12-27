@@ -1196,6 +1196,13 @@ button.big {
   animation: lightbox-in 140ms ease-out;
 }
 
+.lightbox-ghost {
+  position: fixed;
+  z-index: 101;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 @keyframes lightbox-in {
   from {
     opacity: 0;
@@ -6778,10 +6785,43 @@ button[data-offline] {
   border-radius: 4px;
   background: var(--paper);
   box-shadow: 0 2px 10px rgba(35, 32, 27, 0.25);
+  scale: 1.02;
   transition: none;
+  animation: drag-lift var(--motion-quick) var(--ease-out);
+}
+@keyframes drag-lift {
+  from {
+    scale: 1;
+    box-shadow: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .drag-order.is-ordering > li {
     transition: none;
+  }
+}
+
+/* A link jumped to this heading (stage 84): it is washed for a moment, then the page is as it was. */
+.prose :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus {
+  outline: none;
+}
+.prose .is-landed {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--accent) 22%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prose .is-landed {
+    animation: landed 1200ms linear forwards;
+  }
+}
+@keyframes landed {
+  50% {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 0.3rem transparent;
   }
 }

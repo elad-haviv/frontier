@@ -1220,13 +1220,20 @@
 .tr-board .tr-card {
   cursor: grab;
 }
-.tr-board .tr-card.is-lifted {
+.tr-card .tr-box {
+  transition: stroke-width var(--motion-exit) var(--ease-out);
+}
+.tr-svg .tr-card.is-lifted {
   cursor: grabbing;
   filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--ink) 18%, transparent));
 }
 .tr-board.is-tying,
 .tr-board.is-tying .tr-card {
   cursor: crosshair;
+}
+.tr-card.is-target .tr-box {
+  stroke: var(--accent);
+  stroke-width: 2.5;
 }
 .tr-line.is-rubber {
   stroke: var(--accent);

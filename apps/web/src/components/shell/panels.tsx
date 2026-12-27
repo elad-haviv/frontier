@@ -400,6 +400,19 @@ export function usePageTitle(title: ReactNode, extra?: ReactNode, lead?: ReactNo
   }, [store]);
 }
 
+/** Names the browser's tab after the page: its own title when that is words, or its usual name. */
+export function TabTitle({ usual }: { usual: string }) {
+  const store = useStore();
+  useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.snapshot ?? noSnapshot);
+  const own = store?.title?.title;
+  const name = typeof own === "string" && own ? own : usual;
+  useEffect(() => {
+    document.title = name && name !== "Frontier" ? `${name} · Frontier` : "Frontier";
+  }, [name]);
+  useEffect(() => () => void (document.title = "Frontier"), []);
+  return null;
+}
+
 /**
  * The page's main action (Edit, Done). On a desktop it stays where the page puts it; on a phone
  * it moves into the top line, beside the title.

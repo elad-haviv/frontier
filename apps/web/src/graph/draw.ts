@@ -33,6 +33,8 @@ export interface Scene {
   width: number;
   height: number;
   hover: number | null;
+  /** A node being carried, and how far it is lifted, 0 to 1. */
+  held?: { i: number; by: number } | null;
   selected: number | null;
   centre: number | null;
 }
@@ -112,7 +114,8 @@ export function drawGraph(ctx: CanvasRenderingContext2D, s: Scene, dpr: number):
     ctx.globalAlpha = key[0] === "1" ? 1 : DIM;
     ctx.beginPath();
     for (const n of list) {
-      const r = screenRadius(n.r, view.k) - (ring ? 0.75 : 0);
+      const lift = s.held?.i === n.i ? 1 + 0.18 * s.held.by : 1;
+      const r = screenRadius(n.r, view.k) * lift - (ring ? 0.75 : 0);
       ctx.moveTo(sx(n.x!) + r, sy(n.y!));
       ctx.arc(sx(n.x!), sy(n.y!), r, 0, 2 * Math.PI);
     }
