@@ -41,6 +41,8 @@ import { Problem } from "../components/ui/Problem.tsx";
 import { Menu, MenuItem } from "../components/ui/Menu.tsx";
 import { Link, Navigate, useLocation, useNavigate } from "../nav.tsx";
 import { PASSAGE_KEY } from "../components/looks/StudioTabs.tsx";
+import { NarrationOnly, ShotTable } from "../components/studio/ScriptViews.tsx";
+import { isScript } from "../components/studio/shots.ts";
 import { ProgressBar, StandingChip, unitOf } from "./Studio.tsx";
 import "./Studio.css";
 
@@ -102,6 +104,11 @@ export function WorkPage() {
   const [saving, setSaving] = useState<Saving>("saved");
   const [reading, setReading] = useState<{ done: number; passages: number } | null>(null);
   const view = useRef<EditorView | null>(null);
+  /** Stage 81c: a script shows as its page, as a table of shots, or as its narration alone. */
+  const [shows, setShows] = useState<{ as: "page" | "shots" | "narration"; text: string }>({
+    as: "page",
+    text: "",
+  });
   const pending = useRef<{ part: string; text: string; timer: number } | null>(null);
   const stop = useRef<AbortController | null>(null);
 
@@ -136,6 +143,7 @@ export function WorkPage() {
       };
     }
     setPart(null);
+    setShows({ as: "page", text: "" });
     void flush().then(() =>
       api.workPart(workId, partId).then(
         (r) => {
@@ -402,14 +410,82 @@ export function WorkPage() {
               }
             />
             {problem && <Problem reason={problem} />}
+            {part?.id === partId && (work.kind === "script" || isScript(part.text)) && (
+              <div className="st-pill sc-switch" role="group" aria-label="Show the script as">
+                {(
+                  [
+                    ["page", "Page"],
+                    ["shots", "Shots"],
+                    ["narration", "Narration"],
+                  ] as const
+                ).map(([as, name]) => (
+                  <button
+                    key={as}
+                    type="button"
+                    aria-pressed={shows.as === as}
+                    onClick={() =>
+                      setShows({ as, text: view.current?.state.doc.toString() ?? part.text })
+                    }
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
             {part?.id === partId ? (
-              <CodeEditor
-                key={part.id}
-                initial={part.text}
-                preview
-                viewRef={view}
-                onChange={typed}
-              />
+              <>
+                {/* The page stays open behind the other views, so nothing typed is lost. */}
+                <div hidden={shows.as !== "page"}>
+                  <CodeEditor
+                    key={part.id}
+                    initial={part.text}
+                    preview
+                    viewRef={view}
+                    onChange={typed}
+                  />
+                </div>
+                {shows.as === "shots" && (
+                  <ShotTable
+                    text={shows.text}
+                    entries={lore.map((l) => ({ path: l.path, title: l.title }))}
+                    onShow={(shot) => {
+                      setShows({ as: "page", text: "" });
+                      const v = view.current;
+                      if (!v) return;
+                      const at = Math.min(shot.from, v.state.doc.length);
+                      window.setTimeout(() => {
+                        v.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+                        v.focus();
+                      });
+                    }}
+                    onPrompt={(path, shot) => {
+                      sessionStorage.setItem(
+                        PASSAGE_KEY,
+                        [shot.visual, shot.narration].filter(Boolean).join("\n\n").slice(0, 6000),
+                      );
+                      navigate(lookUrl(path, "prompt"));
+                    }}
+                    onAdd={() => {
+                      setShows({ as: "page", text: "" });
+                      const v = view.current;
+                      if (!v) return;
+                      const end = v.state.doc.length;
+                      const lead =
+                        end === 0 ? "" : v.state.doc.toString().endsWith("\n\n") ? "" : "\n\n";
+                      const insert = `${lead}[Visual: ]\n\n`;
+                      window.setTimeout(() => {
+                        v.dispatch({
+                          changes: { from: end, insert },
+                          selection: { anchor: end + lead.length + "[Visual: ".length },
+                          scrollIntoView: true,
+                        });
+                        v.focus();
+                      });
+                    }}
+                  />
+                )}
+                {shows.as === "narration" && <NarrationOnly text={shows.text} />}
+              </>
             ) : (
               <Loading label="Opening the part" />
             )}

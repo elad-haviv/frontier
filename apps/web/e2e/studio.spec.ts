@@ -211,3 +211,52 @@ test("bringing in shows the files first, and leaves the notes out", async ({ pag
   await card.getByRole("link", { name: "Lamp Book" }).click();
   await expect(page.getByLabel("Title of this part")).toHaveValue("The Shore");
 });
+
+test("a script shows as shots with their timing, and as narration alone", async ({ page }) => {
+  await start(page, "Moth Script", "Script");
+  const views = page.getByRole("group", { name: "Show the script as" });
+  // An empty script says how a shot is written, and starts one.
+  await views.getByRole("button", { name: "Shots" }).click();
+  await expect(page.getByRole("heading", { name: "No shots yet" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a shot" }).click();
+  await expect(page.locator(".st-paper .cm-content")).toContainText("[Visual: ]");
+  await page.keyboard.insertText("Slow pan over the salt flats.");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(
+    "[Audio: Wind and one low drum.]\n\nMira walks by the water at dusk, and the lamps come on one by one along the quay.\n\n**[Visual Idea: A map of the harbor.]**\n\n### Part 1\nThe harbor is older than the road.",
+  );
+  await expect(page.locator(".st-saving")).toHaveText("Saved");
+
+  await views.getByRole("button", { name: "Shots" }).click();
+  const shots = page.getByRole("list", { name: "Shots" }).locator(".sc-shot");
+  await expect(shots).toHaveCount(2);
+  await expect(shots.nth(0)).toContainText("Slow pan over the salt flats.");
+  await expect(shots.nth(0)).toContainText("♪ Wind and one low drum.");
+  await expect(shots.nth(0)).toContainText("Mira walks by the water at dusk");
+  await expect(shots.nth(0)).toContainText("0:00");
+  await expect(shots.nth(1)).toContainText("Part 1");
+  await expect(shots.nth(1)).toContainText("A map of the harbor.");
+  await expect(shots.nth(1)).toContainText("♪ continues");
+  await expect(page.locator(".sc-sum")).toContainText("2 shots");
+  // A slower voice makes it longer.
+  const before = await page.locator(".sc-sum b").textContent();
+  await page.getByLabel("Words a minute").fill("60");
+  await expect(page.locator(".sc-sum b")).not.toHaveText(before!);
+  await page.getByLabel("Words a minute").fill("150");
+  await noSidewaysScroll(page);
+
+  // A shot opens on the page where it is written.
+  await shots.nth(1).getByRole("button", { name: "Show on the page" }).click();
+  await expect(views.getByRole("button", { name: "Page" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".st-paper .cm-content")).toBeVisible();
+
+  // The narration alone leaves the bracketed lines and headings out.
+  await views.getByRole("button", { name: "Narration" }).click();
+  const narration = page.locator(".sc-narr-text");
+  await expect(narration).toContainText("Mira walks by the water at dusk");
+  await expect(narration).toContainText("The harbor is older than the road.");
+  await expect(narration).not.toContainText("Visual");
+  await expect(narration).not.toContainText("Part 1");
+  await expect(page.getByRole("button", { name: "Copy the narration" })).toBeVisible();
+  await noSidewaysScroll(page);
+});

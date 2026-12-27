@@ -1078,3 +1078,154 @@
     padding: 1.2rem 1rem 6rem;
   }
 }
+
+/* ---- A script as shots (stage 81c): a table on a wide page, a card per shot on a narrow one ---- */
+.sc-switch {
+  margin-top: 0;
+}
+.sc-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.8rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: 0.88rem var(--sans);
+}
+.sc-sum label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink-soft);
+}
+.sc-sum input {
+  width: 4.6rem;
+  min-height: 2rem;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.sc-table {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  font-family: var(--sans);
+}
+.sc-head,
+.sc-shot {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1.25fr) minmax(0, 1fr) 4.6rem;
+  gap: 0.2rem 0.9rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--rule);
+}
+.sc-head {
+  padding: 0.4rem 0;
+  border-top: 0;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.sc-shot p {
+  margin: 0;
+}
+.sc-n {
+  color: var(--ink-faint);
+  font: 700 0.95rem var(--serif);
+}
+.sc-narration p {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 0.98rem/1.5 var(--serif);
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+.sc-narration small,
+.sc-time small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+}
+.sc-narration small:first-child {
+  margin-bottom: 0.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sc-visual {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.sc-audio {
+  margin-top: 0.35rem !important;
+  color: var(--ink-soft);
+}
+.sc-missing {
+  color: var(--st-amber);
+}
+.sc-time {
+  font-size: 0.86rem;
+}
+.sc-time b,
+.sc-time span {
+  display: block;
+}
+.sc-time span {
+  color: var(--ink-soft);
+}
+.sc-time small {
+  color: var(--st-amber);
+}
+.sc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2 / -1;
+  align-items: center;
+  gap: 0.2rem 0.9rem;
+  font-size: 0.82rem;
+}
+.sc-first pre {
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  font-size: 0.84rem;
+  white-space: pre-wrap;
+}
+.sc-narr-text {
+  font: 1.08rem/1.7 var(--serif);
+}
+.sc-narr-text p {
+  margin: 0 0 1em;
+}
+.sc-shots {
+  container: shots / inline-size;
+}
+@container shots (max-width: 620px) {
+  .sc-head {
+    display: none;
+  }
+  .sc-shot {
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+  }
+  .sc-visual,
+  .sc-time,
+  .sc-tools {
+    grid-column: 2;
+  }
+  .sc-time {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}
