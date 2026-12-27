@@ -105,6 +105,53 @@ test("parts are added, named and deleted", async ({ page }) => {
   await expect(outline.getByRole("link", { name: "Opening" })).toBeVisible();
 });
 
+test("text whose save failed survives opening another part", async ({ page }) => {
+  await start(page, "The Lamp");
+  await write(page, "Kept before.");
+  const first = page.url();
+  const [work, part] = new URL(first).pathname.split("/").slice(-2);
+  const added = await page.request.post(api(`/studio/works/${work}/parts`), {
+    data: { after: part },
+  });
+  expect(added.ok(), await added.text()).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Next part" }).click();
+  await expect(page).not.toHaveURL(first);
+  const second = page.url();
+  const editor = page.locator(".st-paper .cm-content");
+  const status = page.locator(".st-saving");
+  await write(page, "Two.");
+
+  // Saves fail from here on; everything else still answers.
+  let cut = true;
+  await page.route("**/studio/works/*/parts/*", (route) =>
+    cut && route.request().method() === "PATCH" ? route.abort() : route.continue(),
+  );
+  await editor.click();
+  await page.keyboard.insertText("Typed while cut. ");
+  await expect(status).toHaveText("Not saved");
+  await page.getByRole("button", { name: "Previous part" }).click();
+  await expect(page).toHaveURL(first);
+  await expect(editor).toContainText("Kept before.");
+  await expect(status).toHaveText("Another part is not saved");
+  await editor.click();
+  await page.keyboard.insertText("Also cut. ");
+  await expect(status).toHaveText("Not saved");
+
+  // Back in the second part, its own unsent text is on the page.
+  await page.getByRole("button", { name: "Next part" }).click();
+  await expect(page).toHaveURL(second);
+  await expect(editor).toContainText("Typed while cut.");
+
+  // It is tried again without a key pressed, and both parts reach the server.
+  cut = false;
+  await expect(status).toHaveText("Saved", { timeout: 20_000 });
+  await page.reload();
+  await expect(editor).toContainText("Typed while cut.");
+  await page.goto(first);
+  await expect(editor).toContainText("Also cut.");
+});
+
 test("a continuity read fills the ledger and the author rules", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "This changes the person's AI settings.");
   await resetPerson(page);

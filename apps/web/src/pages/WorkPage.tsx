@@ -43,6 +43,7 @@ import { Link, Navigate, useLocation, useNavigate } from "../nav.tsx";
 import { PASSAGE_KEY } from "../components/looks/StudioTabs.tsx";
 import { NarrationOnly, ShotTable } from "../components/studio/ScriptViews.tsx";
 import { isScript } from "../components/studio/shots.ts";
+import { unsentParts } from "../sync/unsentParts.ts";
 import { ProgressBar, StandingChip, unitOf } from "./Studio.tsx";
 import "./Studio.css";
 
@@ -73,6 +74,8 @@ const ANSWER_MEANS: Record<LedgerAnswer, string> = {
   author: "The author of this work says so. Later checks stay quiet.",
 };
 type Saving = "saved" | "saving" | "failed";
+/** How long after a failed save it is tried again, in milliseconds. */
+const RETRY_MS = 5000;
 
 /**
  * A work in Studio (stage 81): its parts in an outline, the page in the middle, and a margin with
@@ -109,26 +112,50 @@ export function WorkPage() {
     as: "page",
     text: "",
   });
-  const pending = useRef<{ part: string; text: string; timer: number } | null>(null);
+  /** The next send of what was typed. */
+  const timer = useRef<number | undefined>(undefined);
+  /** The work and part on the page now; null once the page is left. */
+  const here = useRef<{ work: string; part: string | undefined } | null>(null);
   const stop = useRef<AbortController | null>(null);
 
-  /** Sends what was typed and not saved yet. */
+  /**
+   * Sends what was typed and not saved yet, in this part and in any left with a failed save. What
+   * fails is kept and tried again, by itself and with the next change, so nothing typed is lost.
+   */
   const flush = useCallback(async () => {
-    const p = pending.current;
-    if (!p) return;
-    window.clearTimeout(p.timer);
-    pending.current = null;
-    try {
-      const r = await api.changeWorkPart(workId, p.part, { text: p.text });
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    await unsentParts.send(workId, async (id, text) => {
+      const r = await api.changeWorkPart(workId, id, { text });
+      if (here.current?.work !== workId) return;
       setWork(r.work);
-      setLore((had) => (pending.current ? had : r.lore));
-      setSaving(pending.current ? "saving" : "saved");
-    } catch {
-      // Kept to try again with the next change, so nothing typed is lost.
-      pending.current ??= { ...p, timer: 0 };
-      setSaving("failed");
+      if (here.current.part === id && unsentParts.text(workId, id) === text) setLore(r.lore);
+    });
+    // Left meanwhile, or typed in again: the next send says how it went.
+    if (here.current?.work !== workId || timer.current !== undefined) return;
+    if (!unsentParts.has(workId)) {
+      setSaving("saved");
+      return;
     }
+    setSaving("failed");
+    timer.current = window.setTimeout(() => void flush(), RETRY_MS);
   }, [workId]);
+
+  useEffect(() => {
+    here.current = { work: workId, part: partId };
+    return () => {
+      here.current = null;
+    };
+  }, [workId, partId]);
+
+  // A connection that is back is reason enough to try again at once.
+  useEffect(() => {
+    const again = () => {
+      if (unsentParts.has(workId)) void flush();
+    };
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [workId, flush]);
 
   useEffect(() => {
     let live = true;
@@ -149,9 +176,10 @@ export function WorkPage() {
         (r) => {
           if (!live) return;
           setWork(r.work);
-          setPart({ id: r.part.id, text: r.text });
+          // Text that never reached the server is newer than what the server has.
+          setPart({ id: r.part.id, text: unsentParts.text(workId, partId) ?? r.text });
           setLore(r.lore);
-          setSaving("saved");
+          setSaving(unsentParts.has(workId) ? "failed" : "saved");
         },
         (err: unknown) => live && setFailed(said(err, "The part could not be opened.")),
       ),
@@ -199,8 +227,9 @@ export function WorkPage() {
   const changed = lore.filter((l) => l.changed).length;
 
   const typed = (text: string) => {
-    if (pending.current) window.clearTimeout(pending.current.timer);
-    pending.current = { part: partId, text, timer: window.setTimeout(() => void flush(), 900) };
+    window.clearTimeout(timer.current);
+    unsentParts.keep(workId, partId, text);
+    timer.current = window.setTimeout(() => void flush(), 900);
     setSaving("saving");
   };
 
@@ -223,8 +252,11 @@ export function WorkPage() {
       danger: true,
     });
     if (!ok) return;
-    pending.current = null;
-    await act(() => api.deleteWorkPart(work!.id, partId!), "The part could not be deleted.");
+    await act(async () => {
+      const r = await api.deleteWorkPart(work!.id, partId!);
+      unsentParts.forget(work!.id, partId!);
+      return r;
+    }, "The part could not be deleted.");
   }
 
   const move = (by: -1 | 1) => {
@@ -287,7 +319,13 @@ export function WorkPage() {
           <b>{nameOf(current, at)}</b>
         </p>
         <span className={`st-saving st-${saving}`} aria-live="polite">
-          {saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved" : "Saved"}
+          {saving === "saving"
+            ? "Saving…"
+            : saving === "saved"
+              ? "Saved"
+              : unsentParts.text(work.id, partId) === undefined
+                ? "Another part is not saved"
+                : "Not saved"}
         </span>
         <span className="st-only-large">
           <StandingChip standing={work.standing} />
