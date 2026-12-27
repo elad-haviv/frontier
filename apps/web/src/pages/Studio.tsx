@@ -1,4 +1,13 @@
-import { Download, Plus } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  Clapperboard,
+  Download,
+  Feather,
+  type LucideIcon,
+  NotebookPen,
+  Plus,
+} from "lucide-react";
 import {
   STANDING_MEANS,
   STANDING_NAMES,
@@ -33,6 +42,12 @@ const KIND_MEANS: Record<WorkKind, string> = {
   book: "Chapters in order.",
   script: "Scenes for a video.",
   other: "Notes, a poem, a letter.",
+};
+const KIND_ICONS: Record<WorkKind, LucideIcon> = {
+  story: Feather,
+  book: BookOpen,
+  script: Clapperboard,
+  other: NotebookPen,
 };
 
 /** What a work's parts are called: a book has chapters, a script scenes. */
@@ -386,6 +401,10 @@ function NewWork({ onClose }: { onClose: () => void }) {
               field.current?.focus();
             }}
           >
+            <i className="st-tile-icon">
+              <Icon icon={KIND_ICONS[k]} size="lg" />
+            </i>
+            {kind === k && <Icon icon={Check} size="sm" className="st-tile-check" />}
             <b>{k === "other" ? "Something else" : KIND_NAMES[k]}</b>
             <span>{KIND_MEANS[k]}</span>
           </button>

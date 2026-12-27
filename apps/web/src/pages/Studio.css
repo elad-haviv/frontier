@@ -348,24 +348,57 @@
   margin: 0.7rem 0 0.4rem;
 }
 .st-tile {
-  padding: 0.8rem 0.7rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.75rem 0.75rem 0.8rem;
   border: 1.5px solid var(--rule);
   border-radius: 10px;
   background: var(--paper-raised);
   text-align: left;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.st-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  margin-bottom: 0.5rem;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--st-kind) 16%, var(--paper-raised));
+  color: var(--st-kind);
+}
+.st-tile-check {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  color: var(--st-kind);
 }
 .st-tile b {
-  display: block;
   color: var(--st-kind);
-  font: 700 1.02rem var(--serif);
+  font: 700 1.02rem/1.3 var(--serif);
 }
 .st-tile span {
+  margin-top: 0.1rem;
   color: var(--ink-soft);
   font-size: 0.8rem;
+  line-height: 1.35;
+}
+@media (hover: hover) {
+  .st-tile:hover {
+    border-color: color-mix(in srgb, var(--st-kind) 55%, var(--rule));
+  }
 }
 .st-tile[aria-pressed="true"] {
   border-color: var(--st-kind);
   background: color-mix(in srgb, var(--st-kind) 10%, var(--paper-raised));
+}
+.st-tile[aria-pressed="true"] .st-tile-icon {
+  background: var(--st-kind);
+  color: var(--paper-raised);
 }
 .st-hint {
   margin: 0 0 0.9rem;
