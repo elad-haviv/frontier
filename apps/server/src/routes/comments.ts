@@ -251,6 +251,14 @@ export function commentRoutes(app: RouteApp, s: Services): void {
     return { ok: true as const };
   });
 
+  /** Undo of a delete: the comment and its replies come back, for who deleted it. */
+  app.post("/api/comments/:id/restore", async (request) => {
+    const me = who(request);
+    const { id } = Id.parse(request.params);
+    limit.attempt(me.id);
+    return { comment: shown(await s.comments.restore(id), me) };
+  });
+
   app.post("/api/comments/:id/resolve", async (request) => {
     const { c, me } = await visible(request, Id.parse(request.params).id);
     if (!canResolve(c, me))

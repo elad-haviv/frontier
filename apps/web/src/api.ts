@@ -1439,6 +1439,9 @@ function projectCalls(slugOf: () => string) {
     /** Gives an old, writers-only comment to everyone. */
     shareComment: (id: string) => post<{ comment: PassageComment }>(`/comments/${id}/share`, {}),
     removeComment: (id: string) => send<{ ok: true }>("DELETE", `/comments/${id}`),
+    /** Undo of a delete, for a few minutes, by who deleted it. */
+    restoreComment: (id: string) =>
+      post<{ comment: PassageComment }>(`/comments/${id}/restore`, {}),
     /** Resolves a thread, or opens it again. */
     resolveComment: (id: string, resolved: boolean) =>
       post<{ comment: PassageComment }>(`/comments/${id}/${resolved ? "resolve" : "reopen"}`, {}),

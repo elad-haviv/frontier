@@ -44,6 +44,7 @@ import { PASSAGE_KEY } from "../components/looks/StudioTabs.tsx";
 import { NarrationOnly, ShotTable } from "../components/studio/ScriptViews.tsx";
 import { isScript } from "../components/studio/shots.ts";
 import { unsentParts } from "../sync/unsentParts.ts";
+import { useQuietly } from "../components/ui/SaveStatus.tsx";
 import { ProgressBar, StandingChip, unitOf } from "./Studio.tsx";
 import "./Studio.css";
 
@@ -105,6 +106,9 @@ export function WorkPage() {
   const [margin, setMargin] = useState(false);
   const [outline, setOutline] = useState(false);
   const [saving, setSaving] = useState<Saving>("saved");
+  /** Why the last save failed, in the server's words when it answered. */
+  const [why, setWhy] = useState("");
+  const live = useQuietly(saving === "failed" ? "problem" : saving);
   const [reading, setReading] = useState<{ done: number; passages: number } | null>(null);
   const view = useRef<EditorView | null>(null);
   /** Stage 81c: a script shows as its page, as a table of shots, or as its narration alone. */
@@ -126,7 +130,10 @@ export function WorkPage() {
     window.clearTimeout(timer.current);
     timer.current = undefined;
     await unsentParts.send(workId, async (id, text) => {
-      const r = await api.changeWorkPart(workId, id, { text });
+      const r = await api.changeWorkPart(workId, id, { text }).catch((err: unknown) => {
+        if (here.current?.work === workId) setWhy(said(err, "No connection."));
+        throw err;
+      });
       if (here.current?.work !== workId) return;
       setWork(r.work);
       if (here.current.part === id && unsentParts.text(workId, id) === text) setLore(r.lore);
@@ -318,7 +325,11 @@ export function WorkPage() {
           <span className="st-path"> / {work.title} / </span>
           <b>{nameOf(current, at)}</b>
         </p>
-        <span className={`st-saving st-${saving}`} aria-live="polite">
+        <span
+          className={`st-saving ${saving === "saving" ? "is-busy" : `st-${saving}`}`}
+          aria-live={live}
+          title={saving === "failed" ? `${why} Your text is kept here and tried again.` : undefined}
+        >
           {saving === "saving"
             ? "Saving…"
             : saving === "saved"
@@ -327,6 +338,12 @@ export function WorkPage() {
                 ? "Another part is not saved"
                 : "Not saved"}
         </span>
+        {saving === "failed" && why && <span className="st-why st-only-large">{why}</span>}
+        {saving === "failed" && (
+          <button type="button" className="plain st-retry" onClick={() => void flush()}>
+            Retry
+          </button>
+        )}
         <span className="st-only-large">
           <StandingChip standing={work.standing} />
         </span>

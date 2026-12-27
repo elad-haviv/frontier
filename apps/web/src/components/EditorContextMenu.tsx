@@ -2,7 +2,7 @@ import type { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Brackets, ClipboardPaste, Copy, ImagePlus, Pilcrow, Scissors } from "lucide-react";
 import { type ReactElement, useRef, useState, useSyncExternalStore } from "react";
-import { shortcutText } from "../keys.ts";
+import { displayKey, shortcutText } from "../keys.ts";
 import { useNeedsConnection } from "../sync/connection.ts";
 import { BLOCK_STYLES, run, setBlockStyle } from "./editCommands.ts";
 import { FORMATS, STYLE_ICONS, type ToolHandlers, tools } from "./editorTools.ts";
@@ -12,6 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuSub,
 } from "./ui/ContextMenu.tsx";
+import { useToast } from "./ui/Toast.tsx";
 import "./EditorContextMenu.css";
 
 const canRead = () => typeof navigator !== "undefined" && !!navigator.clipboard?.read;
@@ -48,6 +49,7 @@ export function EditorContextMenu({
   children: ReactElement;
 } & ToolHandlers) {
   const phone = useTouch();
+  const toast = useToast();
   const kept = useRef<EditorSelection | null>(null);
   // Once the browser has refused to let the page read the clipboard, Paste says to use the keys.
   const [pasteRefused, setPasteRefused] = useState(() => !canRead());
@@ -72,6 +74,8 @@ export function EditorContextMenu({
     try {
       await navigator.clipboard.writeText(v.state.sliceDoc(from, to));
     } catch {
+      toast({ message: `Could not cut. Press ${displayKey("Mod-x")}.` });
+      v.focus();
       return;
     }
     // Deleted only once the words are safely on the clipboard, in one undo step.
@@ -81,7 +85,11 @@ export function EditorContextMenu({
 
   async function copy(v: EditorView) {
     const { from, to } = v.state.selection.main;
-    await navigator.clipboard.writeText(v.state.sliceDoc(from, to)).catch(() => undefined);
+    try {
+      await navigator.clipboard.writeText(v.state.sliceDoc(from, to));
+    } catch {
+      toast({ message: `Could not copy. Press ${displayKey("Mod-c")}.` });
+    }
     v.focus();
   }
 

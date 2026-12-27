@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { LEAVE, useLeave } from "../motion.ts";
 import { useLocation, useNavigate } from "../nav.tsx";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { X } from "lucide-react";
@@ -171,13 +172,16 @@ function Drawer({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const shade = useRef<HTMLDivElement>(null);
+  useLeave(box, LEAVE.left);
+  useLeave(shade, LEAVE.fade);
   // Opened by a finger, it never plays its slide-in, even after the finger lets go.
   const [byFinger] = useState(pulled);
   useFocusTrap(box, true, onEscape);
   const kind = `${byFinger ? " by-finger" : ""}${pulled ? " is-pulled" : ""}`;
   return (
     <>
-      <div className={`scrim${kind}`} aria-hidden="true" onClick={onClose} />
+      <div ref={shade} className={`scrim${kind}`} aria-hidden="true" onClick={onClose} />
       <div
         ref={box}
         className={`drawer${kind}`}

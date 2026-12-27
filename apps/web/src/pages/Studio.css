@@ -559,6 +559,19 @@
   color: var(--accent);
   font-weight: 600;
 }
+.st-why {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-retry {
+  font-size: 0.78rem;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
 .st-spark {
   display: inline-flex;
   align-items: center;

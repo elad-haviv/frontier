@@ -33,6 +33,15 @@
   --layer-tooltip: 105;
   --layer-toast: 110;
 
+  /* Motion (stage 84), the same as in motion.ts: a press or a lift, arriving, leaving, and
+     something large or rare. With reduced motion they are all nothing (below). */
+  --motion-quick: 100ms;
+  --motion-base: 180ms;
+  --motion-exit: 120ms;
+  --motion-slow: 260ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
   /* Spacing steps */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -84,6 +93,15 @@
     --project-5: #bb4f78;
     --project-6: #5f778c;
     --project-7: #8c6c14;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-quick: 0ms;
+    --motion-base: 0ms;
+    --motion-exit: 0ms;
+    --motion-slow: 0ms;
   }
 }
 
@@ -2963,8 +2981,20 @@ input.map-title {
   place-items: center;
   padding: 1rem;
   background: rgb(20 16 12 / 0.45);
+  animation: dialog-shade var(--motion-base) var(--ease-out);
+}
+@keyframes dialog-shade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-rise {
+  from {
+    transform: translateY(0.4rem);
+  }
 }
 .dialog {
+  animation: dialog-rise var(--motion-base) var(--ease-out);
   width: min(26rem, 100%);
   max-height: 100%;
   overflow-y: auto;
@@ -4387,6 +4417,9 @@ input.map-title {
 .comment-hint {
   margin-left: auto;
   font-size: 0.78rem;
+}
+.comment-thread:focus:not(:focus-visible) {
+  outline: none;
 }
 .comment-thread.is-resolved {
   opacity: 0.75;

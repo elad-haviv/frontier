@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { isFree } from "../keys.ts";
+import { LEAVE, useLeave } from "../motion.ts";
 
 export interface ConfirmOptions {
   title: string;
@@ -79,6 +80,8 @@ export function DialogFrame({
   children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
+  useLeave(scrim, LEAVE.fade);
   // Its own id: one dialog may open over another (the image dialog over Terrain).
   const titleId = useId();
   const before = useRef<Element | null>(document.activeElement);
@@ -96,6 +99,7 @@ export function DialogFrame({
 
   return (
     <div
+      ref={scrim}
       className="dialog-scrim"
       onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
       onKeyDown={(e) => {

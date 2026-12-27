@@ -1,5 +1,6 @@
 import { ChevronDown, PanelRightClose } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef } from "react";
+import { LEAVE, useLeave } from "../../motion.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { type PanelSpec, useShellStore } from "./panels.tsx";
@@ -97,11 +98,16 @@ export function RightBar() {
  */
 export function BottomSheet() {
   const store = useShellStore();
+  const spec = store.panels().find((p) => p.id === store.open);
+  return spec ? <Sheet spec={spec} /> : null;
+}
+
+function Sheet({ spec }: { spec: PanelSpec }) {
+  const store = useShellStore();
   const sheet = useRef<HTMLElement>(null);
   const panels = store.panels();
-  const spec = panels.find((p) => p.id === store.open);
-  useFocusTrap(sheet, spec !== undefined, () => store.hide());
-  if (!spec) return null;
+  useFocusTrap(sheet, true, () => store.hide());
+  useLeave(sheet, LEAVE.down);
   return (
     <section
       ref={sheet}

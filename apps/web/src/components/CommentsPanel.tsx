@@ -7,6 +7,8 @@ import { type Anchor, locate } from "./anchor.ts";
 import { useDialogs } from "./Dialogs.tsx";
 import { splitThreads } from "./comments/model.ts";
 import { Message, sendsWith, Words } from "./comments/Thread.tsx";
+import { animate, MOTION } from "../motion.ts";
+import { useToast } from "./ui/Toast.tsx";
 
 const failed = (err: unknown, fallback: string) =>
   err instanceof ApiFailure ? err.message : fallback;
@@ -50,6 +52,7 @@ export function CommentsPanel(p: {
   onClose: () => void;
 }) {
   const dialogs = useDialogs();
+  const toast = useToast();
   const [text, setText] = useState("");
   const [forWhom, setForWhom] = useState<"me" | "ai">("me");
   const [adding, setAdding] = useState(p.adding);
@@ -61,6 +64,47 @@ export function CommentsPanel(p: {
   const doc = () => (p.view ? p.view.state.doc.toString() : (p.text ?? ""));
   const list = useRef<HTMLUListElement>(null);
   const { open, resolved } = splitThreads(p.comments);
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** The rows folded away before the list is read again, and what gets the focus then. */
+  const folding = useRef<Animation[]>([]);
+  const focusNext = useRef<string | null>(null);
+
+  // The list was read again: a row that is still in it, as after Undo, shows whole.
+  useEffect(() => {
+    for (const fold of folding.current) fold.cancel();
+    folding.current = [];
+    const next = focusNext.current;
+    focusNext.current = null;
+    if (next === null) return;
+    const row = next && document.querySelector<HTMLElement>(`[data-id="${CSS.escape(next)}"]`);
+    (row || heading.current)?.focus({ preventScroll: !row });
+  }, [p.comments]);
+
+  /** Closes the gap a comment leaves, and passes the focus on if it was on that comment. */
+  function fold(id: string) {
+    const row = document.querySelector<HTMLElement>(
+      `.comments-panel [data-id="${CSS.escape(id)}"]`,
+    );
+    if (!row) return;
+    if (row.contains(document.activeElement) || document.activeElement === document.body) {
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      focusNext.current = next?.getAttribute("data-id") ?? "";
+    }
+    const { height, marginBottom, paddingTop, paddingBottom } = getComputedStyle(row);
+    const whole = { height, marginBottom, paddingTop, paddingBottom, overflow: "hidden" };
+    const shut = { height: "0", marginBottom: "0", paddingTop: "0", paddingBottom: "0" };
+    const gone = animate(
+      row,
+      [
+        { ...whole, opacity: 1 },
+        { ...whole, opacity: 0, offset: 0.4 },
+        { ...shut, overflow: "hidden", opacity: 0 },
+      ],
+      MOTION.slow,
+      { fill: "forwards" },
+    );
+    if (gone) folding.current.push(gone);
+  }
 
   // A comment asked for is brought into view in the list, and its passage shown.
   useEffect(() => {
@@ -81,11 +125,17 @@ export function CommentsPanel(p: {
   }, [p.adding]);
 
   /** Runs a change on the server, and says why when it fails. */
-  async function run(id: string, work: () => Promise<unknown>, fallback: string): Promise<boolean> {
+  async function run(
+    id: string,
+    work: () => Promise<unknown>,
+    fallback: string,
+    leaves = false,
+  ): Promise<boolean> {
     setBusy(id);
     setError(null);
     try {
       await work();
+      if (leaves) fold(id);
       p.onChanged();
       return true;
     } catch (err) {
@@ -157,7 +207,45 @@ export function CommentsPanel(p: {
       });
       if (!ok) return;
     }
-    await run(c.id, () => api.removeComment(c.id), "The comment could not be deleted.");
+    const ok = await run(
+      c.id,
+      () => api.removeComment(c.id),
+      "The comment could not be deleted.",
+      true,
+    );
+    if (!ok) return;
+    toast({
+      message: "Comment deleted.",
+      action: {
+        label: "Undo",
+        run: () => void restore(c),
+      },
+    });
+  }
+
+  /** Undo. The panel may be closed by now, so a failure is said where Undo was. */
+  async function restore(c: PassageComment) {
+    try {
+      await api.restoreComment(c.id);
+      p.onChanged();
+    } catch (err) {
+      toast({ message: failed(err, "The comment could not be brought back.") });
+    }
+  }
+
+  /** Resolves a thread, or opens it again; resolving can be undone from the message. */
+  async function resolve(c: PassageComment, resolved: boolean) {
+    const ok = await run(
+      c.id,
+      () => api.resolveComment(c.id, resolved),
+      resolved ? "The comment could not be resolved." : "The comment could not be reopened.",
+      true,
+    );
+    if (!ok || !resolved) return;
+    toast({
+      message: "Resolved.",
+      action: { label: "Undo", run: () => void resolve(c, false) },
+    });
   }
 
   function suggest(c: PassageComment) {
@@ -175,6 +263,7 @@ export function CommentsPanel(p: {
       <li
         key={c.id}
         data-id={c.id}
+        tabIndex={-1}
         aria-label={`Comment by ${c.author.name}${c.resolved ? ", resolved" : ""}`}
         className={`comment-thread${c.quote && !at ? " comment-lost" : ""}${
           c.resolved ? " is-resolved" : ""
@@ -329,15 +418,7 @@ export function CommentsPanel(p: {
                 className="plain"
                 disabled={busy !== null}
                 aria-label={`${c.resolved ? "Reopen" : "Resolve"} the comment by ${c.author.name}`}
-                onClick={() =>
-                  void run(
-                    c.id,
-                    () => api.resolveComment(c.id, !c.resolved),
-                    c.resolved
-                      ? "The comment could not be reopened."
-                      : "The comment could not be resolved.",
-                  )
-                }
+                onClick={() => void resolve(c, !c.resolved)}
               >
                 {c.resolved ? "Reopen" : "Resolve"}
               </ActionButton>
@@ -351,7 +432,9 @@ export function CommentsPanel(p: {
   return (
     <aside className="writing-panel comments-panel" aria-label="Comments">
       <header>
-        <h2>Comments</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          Comments
+        </h2>
         <button type="button" className="quiet" onClick={p.onClose}>
           Close
         </button>

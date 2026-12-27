@@ -100,6 +100,9 @@ const newId = (): string => {
 export const isShared = (c: Pick<Comment, "for" | "legacy">): boolean =>
   c.for !== "ai" && !c.legacy;
 
+/** How long Undo can bring a deleted comment back, in milliseconds. */
+export const UNDO_MS = 10 * 60 * 1000;
+
 export class CommentStore {
   private readonly file: string;
   /** The comments, read once; every change goes through `queue`, one after another. */
@@ -109,6 +112,11 @@ export class CommentStore {
   private queue: Promise<unknown> = Promise.resolve();
   /** The entries whose shared comments the change being made touches, told when it is kept. */
   private readonly pending = new Set<string>();
+  /** Comments deleted lately, kept in memory for Undo, by id, with who deleted them. */
+  private readonly removed = new Map<
+    string,
+    { person: string | null; comment: Comment; at: number }
+  >();
 
   constructor(
     stateDir: string,
@@ -311,11 +319,29 @@ export class CommentStore {
     });
   }
 
-  async remove(id: string): Promise<void> {
+  /** Deletes a comment and its replies; Undo (`restore`) brings them back for a while. */
+  async remove(id: string, now = Date.now()): Promise<void> {
     await this.apply(async (all) => {
       const found = all.find((c) => c.id === id);
+      for (const [key, r] of this.removed) if (now - r.at > UNDO_MS) this.removed.delete(key);
+      if (found) this.removed.set(id, { person: this.actor(), comment: found, at: now });
       this.tell(found);
       return { next: found ? all.filter((c) => c.id !== id) : null, value: undefined };
+    });
+  }
+
+  /** Brings back a comment that the person whose request this is deleted lately. */
+  restore(id: string, now = Date.now()): Promise<Comment> {
+    return this.apply(async (all) => {
+      const r = this.removed.get(id);
+      if (!r || r.person !== this.actor() || now - r.at > UNDO_MS) {
+        throw new ApiError("not_found", "That comment can no longer be brought back.");
+      }
+      if (isShared(r.comment) && !r.comment.resolved) this.checkEntryRoom(all, r.comment.path);
+      this.removed.delete(id);
+      this.tell(r.comment);
+      const next = [...all, r.comment].sort((a, b) => a.at.localeCompare(b.at));
+      return { next, value: this.read(r.comment) };
     });
   }
 
@@ -375,6 +401,10 @@ export class CommentStore {
   /** A saved rename: comments follow their entry, or the entries of a renamed folder. */
   async renamed(from: string, to: string): Promise<void> {
     await this.apply(async (all) => {
+      for (const r of this.removed.values()) {
+        const path = movedPath(r.comment.path, from, to);
+        if (path !== null) r.comment = { ...r.comment, path };
+      }
       let changed = false;
       const next = all.map((c) => {
         const moved = movedPath(c.path, from, to);

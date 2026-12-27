@@ -8,3 +8,22 @@
   content: "! ";
   font-weight: 600;
 }
+/* While it saves the words wait: they are seen only when it takes long (stage 84). */
+.ui-save-status.save-saving,
+.st-saving.is-busy {
+  animation: ui-save-slow 0s 2s both;
+}
+.ui-save-status.save-saved,
+.st-saving.st-saved {
+  animation: ui-save-done var(--motion-base) var(--ease-out);
+}
+@keyframes ui-save-slow {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-save-done {
+  from {
+    opacity: 0;
+  }
+}
