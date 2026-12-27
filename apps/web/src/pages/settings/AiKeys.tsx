@@ -16,7 +16,7 @@ import { useNeedsConnection } from "../../sync/connection.ts";
 import { ago, kindLabel, ProviderMark, taskTitle, useSettingsData } from "./shared.tsx";
 
 /** The providers always listed; the others show once they hold a key or a task uses them. */
-const MAIN: AiProviderKind[] = ["openrouter", "anthropic", "openai", "google", "xai"];
+const MAIN: AiProviderKind[] = ["openrouter", "anthropic", "openai", "google", "xai", "fal"];
 
 function KeyRow({ kind, tasks }: { kind: AiProviderKind; tasks: string[] }) {
   const dialogs = useDialogs();

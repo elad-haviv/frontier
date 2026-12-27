@@ -16,7 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "../../nav.tsx";
 import { api } from "../../api.ts";
 import { useDeviceKeys } from "../../aiKeys.ts";
-import { ModelPicker, needsPrice, type Price } from "../../components/ModelPicker.tsx";
+import { ModelPicker, needsPrice, perPicture, type Price } from "../../components/ModelPicker.tsx";
 import { useDialogs } from "../../components/Dialogs.tsx";
 import { useRefresh } from "../../components/Shell.tsx";
 import { ActionButton } from "../../components/ui/ActionButton.tsx";
@@ -53,9 +53,11 @@ function Chip({ id, m }: { id: string; m: CatalogModel | undefined }) {
         {m.contextLength !== null && `${tokens(m.contextLength)} · `}
         {m.promptPrice !== null
           ? `${m.costReported ? "" : "≈ "}${perMillion(m.promptPrice)} in, ${perMillion(m.completionPrice)} out`
-          : m.costReported
-            ? "cost reported"
-            : "price unknown"}
+          : m.imagePrice !== null
+            ? perPicture(m.imagePrice)
+            : m.costReported
+              ? "cost reported"
+              : "price unknown"}
       </span>
     </span>
   );

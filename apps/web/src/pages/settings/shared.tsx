@@ -158,6 +158,7 @@ const MARKS: Record<AiProviderKind, string> = {
   mistral: "Mi",
   deepseek: "DS",
   groq: "Gq",
+  fal: "fa",
 };
 
 export function ProviderMark({ kind, size = "md" }: { kind: AiProviderKind; size?: "sm" | "md" }) {

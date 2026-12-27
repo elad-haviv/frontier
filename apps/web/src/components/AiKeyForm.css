@@ -9,6 +9,7 @@
 }
 .ai-key-fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
   margin: 0.8rem 0 0.9rem;
 }

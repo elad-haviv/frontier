@@ -4,8 +4,9 @@
  */
 import { ProviderError, type ProviderAdapter, type StreamEvent } from "./types.js";
 
-/** The shapes of the providers' keys: sk-…, sk-ant-…, sk-or-…, xai-…, gsk_…, AIza…. */
-const KEYLIKE = /\b(?:sk|xai|gsk)[-_][-_A-Za-z0-9*.…]{6,}|\bAIza[-_A-Za-z0-9*.…]{10,}/g;
+/** The shapes of the providers' keys: sk-…, sk-ant-…, sk-or-…, xai-…, gsk_…, AIza…, and fal.ai's id:secret. */
+const KEYLIKE =
+  /\b(?:sk|xai|gsk)[-_][-_A-Za-z0-9*.…]{6,}|\bAIza[-_A-Za-z0-9*.…]{10,}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9a-f*.…]{6,}/g;
 
 export function scrub(text: string, key: string | null): string {
   let out = text;

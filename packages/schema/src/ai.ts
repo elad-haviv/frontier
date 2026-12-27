@@ -14,6 +14,7 @@ export const AiProviderKind = z.enum([
   "mistral",
   "deepseek",
   "groq",
+  "fal",
 ]);
 export type AiProviderKind = z.infer<typeof AiProviderKind>;
 
@@ -87,6 +88,14 @@ export const AI_PROVIDER_KINDS: Record<AiProviderKind, AiProviderKindInfo> = {
     keyPrefix: "gsk_",
     billingUrl: "https://console.groq.com/settings/billing",
     reportsCost: false,
+  },
+  fal: {
+    label: "fal.ai",
+    blurb:
+      "Hundreds of picture models, for concept art. It writes no text. Keys at fal.ai/dashboard/keys.",
+    keyPrefix: "",
+    billingUrl: "https://fal.ai/dashboard/billing",
+    reportsCost: true,
   },
 };
 
