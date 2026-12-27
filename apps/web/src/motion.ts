@@ -53,6 +53,7 @@ export function leave(el: HTMLElement, frames: Keyframe[]): HTMLElement | null {
   for (const e of [copy, ...copy.getElementsByTagName("*")]) {
     e.removeAttribute("id");
     e.removeAttribute("role");
+    e.removeAttribute("aria-modal");
   }
   copy.setAttribute("aria-hidden", "true");
   copy.inert = true;

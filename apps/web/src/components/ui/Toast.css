@@ -11,6 +11,10 @@
   max-width: calc(100vw - 2rem);
   pointer-events: none;
 }
+/* Above the media player, whose buttons would be under it. */
+body:has(.player-bar) .ui-toasts {
+  bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
 .ui-toast {
   grid-area: 1 / 1;
   animation: ui-toast-in var(--motion-base) var(--ease-out);

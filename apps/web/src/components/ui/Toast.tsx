@@ -38,6 +38,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   /** The plain message that waits for the one with an action to go; the latest only. */
   const next = useRef<Shown | null>(null);
   const counter = useRef(0);
+  /** The last message went because its time was up: then it fades. */
+  const timedOut = useRef(false);
   const over = useRef({ pointer: false, focus: false });
 
   const put = useCallback((shown: Shown | null) => {
@@ -45,6 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     over.current = { pointer: false, focus: false };
     setHeld(false);
     setToast(shown);
+    if (shown) timedOut.current = false;
   }, []);
 
   const close = useCallback(() => {
@@ -69,7 +72,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!toast || held) return;
     const wait = toast.duration ?? (toast.action ? 8000 : 4000);
-    const timer = window.setTimeout(close, wait);
+    const timer = window.setTimeout(() => {
+      timedOut.current = next.current === null;
+      close();
+    }, wait);
     return () => window.clearTimeout(timer);
   }, [toast, held, close]);
 
@@ -83,7 +89,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Always in the page, so screen readers hear each new message in it. */}
       <div className="ui-toasts" role="status" aria-live="polite">
-        {toast && <Bubble key={toast.id} toast={toast} onHold={hold} onClose={close} />}
+        {toast && (
+          <Bubble
+            key={toast.id}
+            toast={toast}
+            onHold={hold}
+            onClose={close}
+            fades={() => timedOut.current}
+          />
+        )}
       </div>
     </Context.Provider>
   );
@@ -93,14 +107,17 @@ function Bubble({
   toast,
   onHold,
   onClose,
+  fades,
 }: {
   toast: ToastOptions;
   /** The pointer or the focus is on it, or no longer. */
   onHold: (what: "pointer" | "focus", on: boolean) => void;
   onClose: () => void;
+  /** Asked as it goes: whether its time was up, not pressed away or followed by another. */
+  fades: () => boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  useLeave(box, LEAVE.fade);
+  useLeave(box, LEAVE.fade, fades);
   return (
     <div
       className="ui-toast"

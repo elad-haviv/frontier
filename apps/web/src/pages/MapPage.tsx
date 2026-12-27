@@ -1448,7 +1448,7 @@ export function MapPage() {
     const at = drawn.at ?? drawn.points?.[0];
     if (!at || !view) return;
     // On a phone the sheet covers the foot of the map: the feature goes in the middle of the rest.
-    const sheet = document.querySelector(".bottom-sheet")?.getBoundingClientRect();
+    const sheet = document.querySelector(".bottom-sheet:not([inert])")?.getBoundingClientRect();
     const box = frame.current?.getBoundingClientRect();
     const covered = sheet && box ? Math.max(0, Math.min(box.bottom - sheet.top, box.height)) : 0;
     const spot = makeView(view, size.width, size.height).project(at);
@@ -1474,7 +1474,7 @@ export function MapPage() {
     // Once the sheet is drawn; measured without its sliding in, where it will come to rest.
     window.setTimeout(() => {
       const v = viewRef.current;
-      const sheet = document.querySelector<HTMLElement>(".bottom-sheet");
+      const sheet = document.querySelector<HTMLElement>(".bottom-sheet:not([inert])");
       const box = frame.current?.getBoundingClientRect();
       if (!v || !box) return;
       const top = sheet
