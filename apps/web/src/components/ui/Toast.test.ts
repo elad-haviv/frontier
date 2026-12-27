@@ -11,7 +11,8 @@ const Grab = () => {
   show = useToast();
   return null;
 };
-const words = () => document.querySelector(".ui-toast:not([inert]) .ui-toast-message")?.textContent ?? null;
+const words = () =>
+  document.querySelector(".ui-toast:not([inert]) .ui-toast-message")?.textContent ?? null;
 const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
 const put = (options: ToastOptions) => act(async () => show(options));
 
