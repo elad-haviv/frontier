@@ -1,10 +1,14 @@
 /**
  * Stage 43: private notes on entries. Each person reads and changes only their own; the person is
  * the session's, never the request's. Writers and owners keep notes; a reader has none.
+ *
+ * An AI app (stage 62) reaches only the notes whose switch lets the AI read them; the others are
+ * answered as not there, and the switch itself is the person's alone.
  */
 import type { FastifyRequest } from "fastify";
 import {
   NewPrivateNote,
+  type PrivateNote,
   PrivateNoteChange,
   PrivateNoteId,
   PrivateNoteMove,
@@ -44,10 +48,19 @@ export function noteRoutes(app: RouteApp, s: Services): void {
     return request.person.id;
   };
 
+  /** The notes this caller may read: all of them for the person, the open ones for an AI app. */
+  const readable = (request: FastifyRequest, notes: PrivateNote[]): PrivateNote[] => {
+    if (!request.aiTicket) return notes;
+    const open = notes.filter((n) => n.ai);
+    const ids = new Set(open.map((n) => n.id));
+    // A follow-up of a note that is left out stands on its own, without naming it.
+    return open.map((n) => (n.parent && !ids.has(n.parent) ? { ...n, parent: null } : n));
+  };
+
   app.get("/api/notes", async (request) => {
     const person = me(request);
     const { path } = PathQuery.parse(request.query);
-    return { notes: await s.notes.forPath(person, path) };
+    return { notes: readable(request, await s.notes.forPath(person, path)) };
   });
 
   /** The entries whose notes (those search may read) hold the words. */
@@ -71,6 +84,10 @@ export function noteRoutes(app: RouteApp, s: Services): void {
     const path = VaultPath.parse(input.path);
     if (!isNote(path)) throw new ApiError("invalid", "Only an entry can have notes.");
     limit.attempt(person);
+    if (request.aiTicket) {
+      if (input.parent) await s.notes.openToAi(person, input.parent);
+      delete input.ai;
+    }
     return { note: await s.notes.add(person, { ...input, path }) };
   });
 
@@ -79,6 +96,10 @@ export function noteRoutes(app: RouteApp, s: Services): void {
     const { id } = Id.parse(request.params);
     const change = PrivateNoteChange.parse(request.body);
     limit.attempt(person);
+    if (request.aiTicket) {
+      await s.notes.openToAi(person, id);
+      delete change.ai;
+    }
     return { note: await s.notes.change(person, id, change) };
   });
 
@@ -87,13 +108,17 @@ export function noteRoutes(app: RouteApp, s: Services): void {
     const { id } = Id.parse(request.params);
     const to = PrivateNoteMove.parse(request.body);
     limit.attempt(person);
-    return { notes: await s.notes.move(person, id, to) };
+    if (request.aiTicket) {
+      for (const n of [id, to.parent, to.before]) if (n) await s.notes.openToAi(person, n);
+    }
+    return { notes: readable(request, await s.notes.move(person, id, to)) };
   });
 
   app.delete("/api/notes/:id", async (request) => {
     const person = me(request);
     const { id } = Id.parse(request.params);
     limit.attempt(person);
+    if (request.aiTicket) await s.notes.openToAi(person, id, true);
     await s.notes.remove(person, id);
     return { ok: true as const };
   });
@@ -103,6 +128,6 @@ export function noteRoutes(app: RouteApp, s: Services): void {
     const person = me(request);
     const { id } = Id.parse(request.params);
     limit.attempt(person);
-    return { notes: await s.notes.restore(person, id) };
+    return { notes: readable(request, await s.notes.restore(person, id)) };
   });
 }

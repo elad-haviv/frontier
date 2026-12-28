@@ -180,3 +180,16 @@ ChatGPT render), and listing Frontier in the public connector directories.
     upload; with `entry` it adds `![[name]]`, an optional width and a caption line under a heading).
     The upload is the person's draft marked via the app. `/mcp` takes bodies up to 36 MB for the
     data. Moving or removing an image in an entry is an `edit_entry` of its embed line.
+
+## Added after release: private notes
+
+*   Elad asked for the connector to handle private notes on entries (2026-12-28). Tools
+    (`apps/server/src/mcp/noteTools.ts`): `get_notes`, `search_notes`, `add_note` (with
+    `follow_up_of`), `edit_note` (exact passages, text at the end, title), `delete_note` and
+    `restore_note` (the app's ten-minute Undo). `get_entry` says how many there are
+    (`privateNotes`), never what they say.
+*   Only the connected person's own notes, and only with read and write access. A note whose "Use in
+    search and AI help" switch is off is answered as not there; the note routes keep this rule for
+    every call that carries an AI ticket. An app cannot turn the switch, and cannot delete a note
+    that has a switched-off follow-up.
+*   Notes are outside the library, so a change is saved at once rather than as an unsaved change.

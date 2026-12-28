@@ -120,6 +120,22 @@ export class PrivateNoteStore {
     return out;
   }
 
+  /**
+   * Refuses, as not there, a note the person keeps from the AI (its switch is off), for a call an
+   * AI app makes. With `whole`, also when a follow-up under it is kept from the AI.
+   */
+  async openToAi(person: string, id: string, whole = false): Promise<void> {
+    const all = await this.all();
+    const note = this.own(all, person, id);
+    if (!note.ai) throw new ApiError("not_found", NOT_THERE);
+    if (whole && subtree(all, note).some((n) => !n.ai)) {
+      throw new ApiError(
+        "not_allowed",
+        "This note has a follow-up kept from AI help, so only its writer can delete it, in Frontier.",
+      );
+    }
+  }
+
   /** How many notes the person has on each entry that has any. */
   async counts(person: string): Promise<Map<string, number>> {
     const out = new Map<string, number>();
