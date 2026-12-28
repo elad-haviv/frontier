@@ -17,6 +17,7 @@ import { useWriteIt } from "../WriteIt.tsx";
 import { ActionButton } from "../ui/ActionButton.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { useToast } from "../ui/Toast.tsx";
+import type { EntryNotes } from "./OpenQuestions.tsx";
 import { WhatsMissing } from "./WhatsMissing.tsx";
 import "./FromHere.css";
 
@@ -162,12 +163,15 @@ export function FromHere({
   title,
   data,
   ai,
+  notes,
 }: {
   path: string;
   title: string;
   data: FromHereResponse | null;
   /** Whether a model is chosen for lore conversations; "What's missing" needs one. */
   ai: boolean;
+  /** The person's own notes on the entry, where an open question can be kept. */
+  notes: EntryNotes;
 }) {
   const { write, dialog } = useWriteIt();
   // Writing, linking and asking the AI what is missing change or draft the project: writers'.
@@ -263,7 +267,7 @@ export function FromHere({
             </ul>
           </section>
         )}
-        {ai && canWrite && <WhatsMissing path={path} title={title} />}
+        {ai && canWrite && <WhatsMissing path={path} title={title} notes={notes} />}
       </div>
       {dialog}
     </section>

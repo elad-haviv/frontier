@@ -533,7 +533,26 @@ test.describe("What's missing (AI)", () => {
     await expect(card.locator(".fh-mention")).toHaveCount(2);
     await expect(card).toContainText("Salt Road Keeper");
     await expect(card).toContainText("Salt Road Festival");
-    await expect(card).toContainText("Open questions.");
+    // The questions are a list, and each can be kept as a private note on the entry.
+    const questions = card.locator(".fh-questions li");
+    await expect(questions).toHaveText([/^What is Salt Road like/, /^Who first settled/]);
+    await questions
+      .first()
+      .getByRole("button", { name: /^Save as a note/ })
+      .click();
+    await expect(questions.first()).toContainText("Saved in your notes");
+    const notes = async () =>
+      (
+        (await (
+          await page.request.get(api(`/notes?path=${encodeURIComponent(SALT_ROAD)}`))
+        ).json()) as {
+          notes: { title: string; text: string }[];
+        }
+      ).notes.map((n) => [n.title, n.text]);
+    expect(await notes()).toEqual([["Open question", "What is Salt Road like at night?"]]);
+    await questions.first().getByRole("button", { name: /^Undo/ }).click();
+    await expect(questions.first().getByRole("button", { name: /^Save as a note/ })).toBeVisible();
+    expect(await notes()).toEqual([]);
 
     // "Draft this entry" goes through the ordinary draft of an entry.
     await card.getByRole("button", { name: "Draft this entry" }).first().click();
@@ -543,20 +562,44 @@ test.describe("What's missing (AI)", () => {
     await noSidewaysScroll(page);
   });
 
+  test("says what it is doing while it works", async ({ page }) => {
+    // The stand-in AI takes its time with Mira.
+    await page.goto(entry("02 People/Mira.md"));
+    const card = page.locator(".fh-card", { hasText: "What's missing" });
+    await card.getByRole("button", { name: "What's missing here?" }).click();
+    const line = card.locator(".aiw-line");
+    await expect(line).toHaveText(/^Reading Mira and \d+ linked entr(y|ies)$/);
+    const chips = card.locator(".aiw-chips li");
+    await expect(chips.first()).toHaveText("Mira");
+    const near = await chips.nth(1).innerText();
+    await expect(line).toHaveText(`Thinking about ${near}`);
+    await expect(card.locator(".aiw-chips .is-now")).toHaveText(near);
+    await expect(card).toContainText("Step 2 of 4");
+    await noSidewaysScroll(page);
+    await expect(line).toHaveText("Mira Keeper has no entry yet");
+    await expect(card.locator(".aiw-found")).toContainText("Mira Keeper");
+    await expect(card.locator(".fh-mention")).toHaveCount(2);
+    await expect(card.locator(".aiw")).toHaveCount(0);
+  });
+
   test("can be stopped, and says why it failed", async ({ page }) => {
     await page.goto(entry(SALT_ROAD));
     const card = page.locator(".fh-card", { hasText: "What's missing" });
 
     // Held up: Stop puts the button back.
-    await page.route("**/api/p/*/keep-going/whats-missing", () => new Promise(() => undefined));
+    await page.route(
+      "**/api/p/*/keep-going/whats-missing/stream",
+      () => new Promise(() => undefined),
+    );
     await card.getByRole("button", { name: "What's missing here?" }).click();
-    await expect(card).toContainText("Reading this entry and its neighbours");
+    await expect(card).toContainText("Looking up what Salt Road is linked with");
+    await expect(card).toContainText("Step 1 of 4");
     await card.getByRole("button", { name: "Stop" }).click();
     await expect(card.getByRole("button", { name: "What's missing here?" })).toBeVisible();
 
     // No model, with where to put it right.
-    await page.unroute("**/api/p/*/keep-going/whats-missing");
-    await page.route("**/api/p/*/keep-going/whats-missing", (route) =>
+    await page.unroute("**/api/p/*/keep-going/whats-missing/stream");
+    await page.route("**/api/p/*/keep-going/whats-missing/stream", (route) =>
       route.fulfill({
         status: 409,
         json: {

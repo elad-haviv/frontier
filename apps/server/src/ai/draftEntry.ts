@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ApiError } from "../errors.js";
 import { entriesText, lookUp, plainForQuotes, type Given, type LoreDeps } from "./lore.js";
 import type { AnswerSchema } from "./provider.js";
+import { listen, listOf, type OnWork } from "./working.js";
 
 /** Changing the instructions changes this. */
 export const DRAFT_PROMPT_VERSION = 1;
@@ -155,6 +156,22 @@ const safe = (text: string): string =>
     .replace(/<img\b[^>]*>/gi, "")
     .trim();
 
+/** Tells the paragraph being written, and when the text is done and only the checking is left. */
+function tellWriting(tell: OnWork): (json: string) => void {
+  let on = 0;
+  let done = false;
+  return (json) => {
+    const text = done ? null : listOf(json, "paragraphs");
+    if (!text) return;
+    if (text.closed) {
+      done = true;
+      tell({ type: "checking" });
+    } else if (text.begun > on && text.begun <= DRAFT_LIMITS.paragraphs) {
+      tell({ type: "writing", paragraph: (on = text.begun) });
+    }
+  };
+}
+
 export class EntryDrafter {
   constructor(private readonly d: LoreDeps) {}
 
@@ -241,7 +258,7 @@ export class EntryDrafter {
   /** A draft from what the author said. */
   async propose(
     said: string,
-    o: { entry?: string; signal?: AbortSignal } = {},
+    o: { entry?: string; signal?: AbortSignal; onWork?: OnWork } = {},
   ): Promise<EntryProposal> {
     const model = await this.model();
     const words = said.trim().slice(0, DRAFT_LIMITS.said);
@@ -263,6 +280,15 @@ export class EntryDrafter {
       timeoutMs: 120_000,
       retryOnTimeout: false,
       ...(o.signal ? { signal: o.signal } : {}),
+      ...(o.onWork
+        ? {
+            onStream: listen(
+              { entries: given.map((g) => g.title), of: given.length },
+              o.onWork,
+              () => tellWriting(o.onWork!),
+            ),
+          }
+        : {}),
     });
     const paragraphs = drafted.paragraphs
       .map(safe)

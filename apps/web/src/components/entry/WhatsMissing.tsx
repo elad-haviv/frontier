@@ -1,20 +1,22 @@
-import type { MissingProposal, WhatsMissingResponse } from "@frontier/schema";
+import type { AiWorkEvent, MissingProposal, WhatsMissingResponse } from "@frontier/schema";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure, type EntryProposal } from "../../api.ts";
 import { EntryDraft } from "../EntryDraft.tsx";
 import { ActionButton } from "../ui/ActionButton.tsx";
 import { Problem } from "../ui/Problem.tsx";
-import { Progress } from "../ui/Progress.tsx";
+import { AiWork } from "./AiWork.tsx";
+import { began, type Work, worked } from "./aiWork.ts";
+import { type EntryNotes, OpenQuestions } from "./OpenQuestions.tsx";
 
 type Reading =
   | { state: "idle" }
-  | { state: "working" }
+  | { state: "working"; work: Work }
   | { state: "ready"; answer: WhatsMissingResponse }
   | { state: "failed"; reason: string; href: string | undefined };
 
 /** One proposal's draft, as far as it has got. */
 type Drafting =
-  | { name: string; said: string; state: "working" }
+  | { name: string; said: string; state: "working"; work: Work }
   | { name: string; said: string; state: "ready"; proposal: EntryProposal }
   | { name: string; said: string; state: "failed"; reason: string; href: string | undefined };
 
@@ -33,7 +35,15 @@ const saidOf = (p: MissingProposal, title: string) =>
  * entry" goes through the same drafting as Ask the lore, and the draft is kept as an unsaved
  * change only when the author keeps it.
  */
-export function WhatsMissing({ path, title }: { path: string; title: string }) {
+export function WhatsMissing({
+  path,
+  title,
+  notes,
+}: {
+  path: string;
+  title: string;
+  notes: EntryNotes;
+}) {
   const [reading, setReading] = useState<Reading>({ state: "idle" });
   const [drafting, setDrafting] = useState<Drafting | null>(null);
   const run = useRef<AbortController | null>(null);
@@ -44,9 +54,15 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
     run.current?.abort();
     const mine = new AbortController();
     run.current = mine;
-    setReading({ state: "working" });
+    setReading({ state: "working", work: began("missing", title, Date.now()) });
+    const onWork = (e: AiWorkEvent) => {
+      if (mine.signal.aborted) return;
+      setReading((r) =>
+        r.state === "working" ? { ...r, work: worked(r.work, e, Date.now()) } : r,
+      );
+    };
     try {
-      const answer = await api.whatsMissing(path, mine.signal);
+      const answer = await api.whatsMissing(path, onWork, mine.signal);
       setReading({ state: "ready", answer });
     } catch (err) {
       // Stop puts the button back; it is not a failure.
@@ -63,9 +79,20 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
     const mine = new AbortController();
     run.current = mine;
     const said = saidOf(p, title);
-    setDrafting({ name: p.name, said, state: "working" });
+    setDrafting({
+      name: p.name,
+      said,
+      state: "working",
+      work: began("draft", p.name, Date.now()),
+    });
+    const onWork = (e: AiWorkEvent) => {
+      if (mine.signal.aborted) return;
+      setDrafting((d) =>
+        d?.state === "working" ? { ...d, work: worked(d.work, e, Date.now()) } : d,
+      );
+    };
     try {
-      const { draft: proposal } = await api.draftEntry(said, mine.signal);
+      const { draft: proposal } = await api.draftEntryLive(said, onWork, mine.signal);
       setDrafting({ name: p.name, said, state: "ready", proposal });
     } catch (err) {
       setDrafting(
@@ -76,7 +103,6 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
     }
   }
 
-  const working = reading.state === "working";
   const drafted = drafting?.state === "working";
   return (
     <>
@@ -84,21 +110,13 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
         <h3 id="fh-ai">
           What's missing<span className="fh-ai-tag">AI</span>
         </h3>
-        {reading.state === "idle" || reading.state === "failed" || working ? (
+        {reading.state === "idle" || reading.state === "failed" || reading.state === "working" ? (
           <>
             {reading.state === "failed" && (
               <Problem reason={reading.reason} href={reading.href} onRetry={() => void read()} />
             )}
-            {working ? (
-              <>
-                <Progress label="Reading this entry and its neighbours" />
-                <p className="fh-working muted" role="status">
-                  Reading this entry and its neighbours…{" "}
-                  <button type="button" className="quiet" onClick={() => run.current?.abort()}>
-                    Stop
-                  </button>
-                </p>
-              </>
+            {reading.state === "working" ? (
+              <AiWork work={reading.work} onStop={() => run.current?.abort()} />
             ) : (
               <>
                 <p className="muted fh-note">
@@ -141,10 +159,7 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
               ))}
             </ul>
             {reading.answer.questions.length > 0 && (
-              <div className="fh-questions">
-                <b>Open {reading.answer.questions.length === 1 ? "question" : "questions"}.</b>{" "}
-                {reading.answer.questions.join(" ")}
-              </div>
+              <OpenQuestions path={path} questions={reading.answer.questions} notes={notes} />
             )}
             <button type="button" className="plain fh-more" onClick={() => void read()}>
               Read it again
@@ -153,15 +168,9 @@ export function WhatsMissing({ path, title }: { path: string; title: string }) {
         )}
       </section>
       {drafting?.state === "working" && (
-        <div className="fh-wide">
-          <Progress label="Drafting" />
-          <p className="fh-working muted" role="status">
-            Drafting “{drafting.name}”…{" "}
-            <button type="button" className="quiet" onClick={() => run.current?.abort()}>
-              Stop
-            </button>
-          </p>
-        </div>
+        <section className="fh-card fh-wide" aria-label={`Drafting “${drafting.name}”`}>
+          <AiWork work={drafting.work} onStop={() => run.current?.abort()} />
+        </section>
       )}
       {drafting?.state === "failed" && (
         <div className="fh-wide">

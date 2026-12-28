@@ -1,4 +1,6 @@
-import type { FastifyReply } from "fastify";
+import type { FastifyBaseLogger, FastifyReply } from "fastify";
+import type { AiWorkEvent } from "@frontier/schema";
+import { ApiError } from "../errors.js";
 
 /** An answer sent as server-sent events while the work goes on. */
 export interface EventAnswer {
@@ -40,4 +42,33 @@ export function answerWithEvents(reply: FastifyReply, onClose: () => void): Even
       if (open) res.end();
     },
   };
+}
+
+/**
+ * Runs AI work and answers with events: `work` for each thing that happens, last `done` with the
+ * answer or `error`. The work stops when the browser goes away.
+ */
+export async function answerWithWork(
+  log: Pick<FastifyBaseLogger, "error">,
+  reply: FastifyReply,
+  work: (o: { signal: AbortSignal; onWork: (e: AiWorkEvent) => void }) => Promise<unknown>,
+): Promise<void> {
+  const stop = new AbortController();
+  const events = answerWithEvents(reply, () => stop.abort());
+  try {
+    const onWork = (e: AiWorkEvent) => events.send("work", e);
+    events.send("done", await work({ signal: stop.signal, onWork }));
+  } catch (err) {
+    if (err instanceof ApiError) {
+      events.send("error", { code: err.code, message: err.message, ...err.extra });
+    } else {
+      log.error(err);
+      events.send("error", {
+        code: "merge_failed",
+        message: "The server hit an unexpected error.",
+      });
+    }
+  } finally {
+    events.end();
+  }
 }

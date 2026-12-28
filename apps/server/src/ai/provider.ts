@@ -75,8 +75,9 @@ export interface CompleteInput<T> {
   /**
    * When given, the answer is streamed: each piece of the model's reasoning, and of the answer as
    * it is written, is passed here as it arrives. The reasoning of models that reason is asked for.
+   * `again` comes alone when a failed call is sent again: what came before it is void.
    */
-  onStream?: (piece: { reasoning?: string; content?: string }) => void;
+  onStream?: (piece: { reasoning?: string; content?: string; again?: true }) => void;
   /** Stops the call, as the author's Stop button does. A stopped call is not sent again. */
   signal?: AbortSignal;
   /** How much the model thinks first, where it can; brief ("low") when not given. */
@@ -489,6 +490,7 @@ export class AiProvider {
       !(result.timedOut && input.retryOnTimeout === false) &&
       !input.signal?.aborted
     ) {
+      input.onStream?.({ again: true });
       result = await send();
     }
     if (result instanceof ProviderError) {

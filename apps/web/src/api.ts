@@ -82,6 +82,7 @@ import type {
   VoicesResponse,
   MeResponse,
   InboxResponse,
+  AiWorkEvent,
   KeepGoingSettings,
   KeepGoingSettingsRequest,
   CreateProjectRequest,
@@ -1337,6 +1338,14 @@ function projectCalls(slugOf: () => string) {
     /** A new entry drafted from what the author said; nothing is saved. `signal` stops it. */
     draftEntry: (said: string, signal?: AbortSignal) =>
       post<{ draft: EntryProposal }>("/lore/draft", { said }, signal),
+    /** The same, telling the work as it happens (stage 85). */
+    draftEntryLive: (said: string, onWork: (e: AiWorkEvent) => void, signal?: AbortSignal) =>
+      streamed<{ draft: EntryProposal }>(
+        "/lore/draft/stream",
+        { said },
+        (type, data) => type === "work" && onWork(data as AiWorkEvent),
+        signal,
+      ),
     /** One changed paragraph of a draft entry, checked against the lore again. */
     checkEntryDraft: (
       body: { title: string; paragraphs: string[]; changed: number },
@@ -1720,8 +1729,13 @@ function projectCalls(slugOf: () => string) {
     afterPublish: (paths: string[]) =>
       post<AfterPublishResponse>("/keep-going/after-publish", { paths }),
     /** The entries an entry implies and the questions it leaves open (AI; nothing is saved). */
-    whatsMissing: (path: string, signal?: AbortSignal) =>
-      post<WhatsMissingResponse>("/keep-going/whats-missing", { path }, signal),
+    whatsMissing: (path: string, onWork: (e: AiWorkEvent) => void, signal?: AbortSignal) =>
+      streamed<WhatsMissingResponse>(
+        "/keep-going/whats-missing/stream",
+        { path },
+        (type, data) => type === "work" && onWork(data as AiWorkEvent),
+        signal,
+      ),
     /** Today's question if one was made; never makes one (AI). */
     todaysQuestion: (tz = -new Date().getTimezoneOffset()) =>
       call<QuestionResponse>(`/keep-going/question?tz=${tz}`),
