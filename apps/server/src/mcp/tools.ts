@@ -297,7 +297,7 @@ export const TOOLS: Tool[] = [
     name: "get_entry",
     title: "Read an entry",
     description:
-      "One entry: its text (frontmatter and body), fields, links out, backlinks, headings, the maps and chronicles it is on, and its last saved version. Pass the path (from search or list_entries).",
+      "One entry: its text (frontmatter and body), fields, links out, backlinks, headings, the maps and chronicles it is on, its last saved version, and how many private notes the person has on it (privateNotes, when there are any: get_notes reads them). Pass the path (from search or list_entries).",
     input: z.object({
       project: projectArg,
       path: z.string().min(1).max(400).describe('The entry\'s path, such as "Places/Merrow.md".'),
@@ -307,9 +307,14 @@ export const TOOLS: Tool[] = [
       const p = pickProject(ctx, args.project);
       let path = String(args.path);
       if (!/\.md$/i.test(path)) path = `${path}.md`;
-      return entryAnswer(
+      const entry = entryAnswer(
         (await ctx.call(p, "GET", "/entries", { query: { path } })) as Record<string, unknown>,
       );
+      if (p.access !== "write" || p.role === "reader") return entry;
+      const { notes } = (await ctx.call(p, "GET", "/notes", {
+        query: { path: String(entry.path) },
+      })) as { notes: unknown[] };
+      return notes.length > 0 ? { ...entry, privateNotes: notes.length } : entry;
     },
   },
   {

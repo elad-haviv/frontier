@@ -71,9 +71,10 @@ export async function saveText(ctx: ToolContext, p: ToolProject, now: EntryNow, 
 }
 
 /** The one place `find` occurs in `text`, or a refusal saying how many there are. */
-function onlyPlace(text: string, find: string): number {
+export function onlyPlace(text: string, find: string, what = "entry"): number {
   const first = text.indexOf(find);
-  if (first < 0) throw new ToolError(`"${find.slice(0, 80)}" is not in the entry. Read it again.`);
+  if (first < 0)
+    throw new ToolError(`"${find.slice(0, 80)}" is not in the ${what}. Read it again.`);
   if (text.indexOf(find, first + 1) >= 0) {
     throw new ToolError(
       `"${find.slice(0, 80)}" occurs more than once. Give more of the passage so it is one place.`,

@@ -61,6 +61,11 @@ you can leave \`project\` out of every tool.
     \`lore\` (the entry's own words), \`choice\` (the person's) or \`improvised\` (a suggestion).
     A **script** is a work whose bracketed lines are directions: \`[Visual: …]\` starts a shot.
     Studio is saved at once and keeps no earlier versions.
+*   **Private notes.** The person's own notes on an entry (plans, secrets, prompts, things to
+    check), with follow-ups. They are **not lore** and nobody else in the project sees them. You
+    get only the notes the person lets AI read, and only with read and write access. Use them as
+    background; never copy what they say into an entry, a work, a comment or anything others read
+    unless the person asks. They are saved at once and keep no earlier versions.
 *   **Unsaved changes and versions.** Every change, a person's or yours, is first an **unsaved
     change** that belongs to that person. A **version** is saved when the person saves (in Frontier,
     or by asking you). Each entry has a history of versions, and any version can be brought back.
@@ -97,6 +102,9 @@ Writing (only where the person allowed it):
 *   Entries: \`create_entry\` (the whole Markdown, frontmatter first), \`edit_entry\` (replace
     exact passages, add text under a heading, set fields; prefer it to a full rewrite),
     \`rename_entry\` (links are rewritten when the version is saved), \`delete_entry\`.
+*   Private notes: \`get_notes\` (one entry's; \`get_entry\` says how many there are),
+    \`search_notes\`, \`add_note\` (or a follow-up), \`edit_note\`, \`delete_note\`,
+    \`restore_note\` (within ten minutes). Lore goes in the entry, not in a note.
 *   Trees: \`create_tree\`, \`edit_tree\`, \`add_tie\` and \`remove_tie\` (each names the
     Tree; entries are never changed by them). Ask which Tree when it is not clear, or make one.
 *   Chronicles: \`create_chronicle\`, \`add_span\`, \`edit_span\`, \`delete_span\`.
@@ -127,6 +135,7 @@ Writing (only where the person allowed it):
     as a version with a one-line message, only when the person asks to save. If someone else saved
     the same file meanwhile, the person compares and saves in Frontier.
 
-Every change you make is the person's unsaved change, marked as coming from you, until a version
-is saved. Delete or discard only when the person asked for it.
+Except in Studio and private notes, which are saved at once, every change you make is the person's
+unsaved change, marked as coming from you, until a version is saved. Delete or
+discard only when the person asked for it.
 `;

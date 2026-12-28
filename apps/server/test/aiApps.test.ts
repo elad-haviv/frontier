@@ -913,3 +913,115 @@ describe("tokens", () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe("private notes (stage 43) through the connector", () => {
+  let token: string;
+  let id: string;
+  let hidden: string;
+  const base = () => `/api/p/${slug}`;
+  const json = (s: string) => JSON.parse(s);
+  const mine = async () =>
+    (await writer.get(`${base()}/notes?path=${encodeURIComponent(MIRA)}`)).json().notes as {
+      id: string;
+      parent: string | null;
+      title: string;
+      text: string;
+      ai: boolean;
+    }[];
+  const post = async (body: Record<string, unknown>) =>
+    (await writer.post(`${base()}/notes`, { path: MIRA, ...body })).json().note.id as string;
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+    id = await post({ title: "Twist", text: "She skims the weights." });
+    hidden = await post({ title: "Cellar", text: "Never tell the AI.", ai: false });
+  });
+
+  it("reads the person's notes that allow it, and never the others", async () => {
+    const got = await tool(token, "get_notes", { path: "02 People/Mira" });
+    expect(got.isError, got.text).toBe(false);
+    expect(json(got.text).notes.map((n: { id: string }) => n.id)).toEqual([id]);
+    expect(got.text).not.toContain("Never tell");
+    const entry = json((await tool(token, "get_entry", { path: MIRA })).text);
+    expect(entry.privateNotes).toBe(1);
+    const found = json((await tool(token, "search_notes", { query: "skims" })).text);
+    expect(found[0].path).toBe(MIRA);
+    expect(json((await tool(token, "search_notes", { query: "Never" })).text)).toEqual([]);
+  });
+
+  it("shows an open follow-up of a hidden note without naming that note", async () => {
+    const open = await post({ parent: hidden, text: "Open one.", ai: true });
+    const { text } = await tool(token, "get_notes", { path: MIRA });
+    expect(text).toContain("Open one.");
+    expect(text).not.toContain(hidden);
+    await writer.del(`${base()}/notes/${open}`);
+  });
+
+  it("adds, follows up and edits, saved at once", async () => {
+    const r = await tool(token, "add_note", {
+      path: MIRA,
+      text: "Only Ruun knows.",
+      follow_up_of: id,
+    });
+    expect(r.isError, r.text).toBe(false);
+    expect((await mine()).find((n) => n.text === "Only Ruun knows.")).toMatchObject({
+      parent: id,
+      ai: true,
+    });
+    const e = await tool(token, "edit_note", {
+      path: MIRA,
+      note: id,
+      title: "The twist",
+      edits: [{ find: "weights", replace: "scales" }],
+      add: "Since the war.",
+    });
+    expect(e.isError, e.text).toBe(false);
+    expect((await mine()).find((n) => n.id === id)).toMatchObject({
+      title: "The twist",
+      text: "She skims the scales.\n\nSince the war.",
+    });
+    const nowhere = await tool(token, "add_note", { path: "Nowhere/Nobody", text: "x" });
+    expect(nowhere.isError).toBe(true);
+  });
+
+  it("cannot change, follow up or delete a hidden note, nor delete one above it", async () => {
+    const tries = [
+      await tool(token, "edit_note", { path: MIRA, note: hidden, text: "x" }),
+      await tool(token, "add_note", { path: MIRA, text: "x", follow_up_of: hidden }),
+      await tool(token, "delete_note", { note: hidden }),
+    ];
+    expect(tries.every((r) => r.isError)).toBe(true);
+    const under = await post({ parent: id, text: "Kept from AI.", ai: false });
+    expect((await tool(token, "delete_note", { note: id })).isError).toBe(true);
+    expect((await mine()).map((n) => n.id)).toEqual(expect.arrayContaining([id, hidden, under]));
+    await writer.del(`${base()}/notes/${under}`);
+  });
+
+  it("deletes a note with its follow-ups and brings them back", async () => {
+    const before = await mine();
+    expect((await tool(token, "delete_note", { note: id })).isError).toBe(false);
+    expect((await mine()).map((n) => n.id)).toEqual([hidden]);
+    expect((await tool(token, "restore_note", { note: id })).isError).toBe(false);
+    expect(await mine()).toEqual(before);
+  });
+
+  it("are nobody else's, and closed to a connection that only reads", async () => {
+    const other = await addPerson(t, "Nell Writer", "nell@example.com");
+    await addMember(t, projectId, other.id, "writer");
+    const theirs = (await connect(other, { [projectId]: "write" })).access_token;
+    expect(json((await tool(theirs, "get_notes", { path: MIRA })).text).notes).toEqual([]);
+    expect((await tool(theirs, "edit_note", { path: MIRA, note: id, text: "x" })).isError).toBe(
+      true,
+    );
+    expect((await tool(theirs, "delete_note", { note: id })).isError).toBe(true);
+    const read = (await connect(writer, { [projectId]: "read" })).access_token;
+    for (const [name, args] of [
+      ["get_notes", { path: MIRA }],
+      ["search_notes", { query: "skims" }],
+      ["add_note", { path: MIRA, text: "x" }],
+    ] as const) {
+      expect((await tool(read, name, args)).isError).toBe(true);
+    }
+    const entry = json((await tool(read, "get_entry", { path: MIRA })).text);
+    expect(entry.privateNotes).toBeUndefined();
+  });
+});
