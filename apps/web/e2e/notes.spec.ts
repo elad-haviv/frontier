@@ -72,7 +72,7 @@ test("keeps private notes with follow-ups on an entry", async ({ page }, info) =
 
 test("a Hebrew note goes right to left, and an English line in it left to right", async ({
   page,
-}, info) => {
+}) => {
   // An entry the test above leaves alone, as its menu counts the notes.
   const path = "01 Places/Harbor/Harbor.md";
   await page.goto(entry(path));
