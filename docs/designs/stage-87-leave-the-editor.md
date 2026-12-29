@@ -1,4 +1,4 @@
-# Stage 86: Leave the editor, and private notes in it
+# Stage 87: Leave the editor, and private notes in it
 
 Asked by Elad on 2026-12-29: private notes could not be opened while editing, and there was no way
 to leave the editor taking back only what was changed on this visit. Discard draft threw the whole

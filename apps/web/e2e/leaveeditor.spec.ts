@@ -96,18 +96,33 @@ test("a new entry that is discarded is gone", async ({ page }, info) => {
   await expect(page.getByText(`Never ${info.project.name}`)).toHaveCount(0);
 });
 
-test("private notes open and are written in the editor", async ({ page }) => {
+test("private notes are written in the editor, and saving one publishes nothing", async ({
+  page,
+}, info) => {
+  const text = "Who owns the ledger?";
   await openEditor(page, PATH);
   await openMenu(page, "More actions");
   await page.getByRole("menuitem", { name: /^Private notes/ }).click();
   const panel = page.getByRole("complementary", { name: "Private notes" });
   await panel.getByRole("button", { name: "Add a note" }).click();
-  await panel.getByRole("textbox", { name: "Note", exact: true }).fill("Who owns the ledger?");
-  await panel.getByRole("button", { name: "Save" }).click();
-  await expect(panel.locator(".note-card", { hasText: "Who owns the ledger?" })).toBeVisible();
-  // The note is no change to the entry.
+  // A phone writes in the full editor at once; a desktop goes there from the small box.
+  if (info.project.name === "desktop") {
+    await panel.getByRole("button", { name: "Full editor" }).click();
+  }
+  const editor = page.locator(".note-editor");
+  await expect(editor).toBeVisible();
+  // It covers the entry's own way back, so there is only one.
+  if (info.project.name === "phone") {
+    await expect.poll(async () => (await editor.boundingBox())?.y).toBe(0);
+  }
+  await editor.locator(".cm-content").click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Control+Enter");
+  const card = panel.locator(".note-card", { hasText: text });
+  await expect(card).toBeVisible();
+  // Still in the entry's editor, and the note is no change to the entry.
+  await expect(page).toHaveURL(edit(PATH));
   expect(await isDraft(page)).toBe(false);
-  const card = panel.locator(".note-card", { hasText: "Who owns the ledger?" });
   await card.getByRole("button", { name: /^More for/ }).click();
   await page.getByRole("menuitem", { name: /^Delete/ }).click();
   await expect(card).toHaveCount(0);
