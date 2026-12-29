@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link } from "../../nav.tsx";
 import { ApiFailure, downloadExport, type ExportKind } from "../../api.ts";
 import { useNeedsConnection } from "../../sync/connection.ts";
-import { useWords } from "../Shell.tsx";
 import "./ExportPanel.css";
 
 /** The forms one entry can be exported in. JSON is for other tools, on the Export page. */
@@ -29,7 +28,6 @@ export function ExportPanel({
   /** Whether the entry has changes not yet in a saved version. */
   unsaved: boolean;
 }) {
-  const words = useWords();
   const offline = useNeedsConnection();
   const [busy, setBusy] = useState<ExportKind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +48,8 @@ export function ExportPanel({
     <div className="export-panel">
       {unsaved && (
         <p className="export-panel-note">
-          This entry has {words.waiting.toLowerCase()} changes, which are not exported. The export
-          is of the last saved version. <Link to="/unpublished">{words.review}</Link>
+          This entry has unpublished changes, which are not exported. The export is of the last
+          published version. <Link to="/unpublished">Review and publish</Link>
         </p>
       )}
       <ul className="export-panel-kinds">

@@ -22,11 +22,17 @@ import { openCount } from "../components/comments/model.ts";
 import { CommentBubbles, useMargin } from "../components/comments/CommentBubbles.tsx";
 import { type Anchor, anchorAt, locate, MIN_QUOTE } from "../components/anchor.ts";
 import { setCommentMarks } from "../components/commentMarks.ts";
+import { LeaveEditor } from "../components/LeaveEditor.tsx";
+import { NotesPanel } from "../components/notes/NotesPanel.tsx";
+import { useNotes } from "../components/notes/useNotes.ts";
+import { useCanWrite } from "../components/projectContext.ts";
+import { IconButton } from "../components/ui/IconButton.tsx";
 import { Properties } from "../components/Properties.tsx";
 import { changesOf } from "../components/comments/model.ts";
-import { usePhone, useRefresh, useStatus, useWords } from "../components/Shell.tsx";
+import { usePhone, useRefresh, useStatus } from "../components/Shell.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { publishEntry } from "../editor/publishEntry.ts";
+import { forgetOpening, keepOpening, type Opening, resumeOpening } from "../editor/opening.ts";
 import { followPublish } from "../keepGoing/strip.ts";
 import { proposeAfterPublish } from "../proposeAfterPublish.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
@@ -44,9 +50,11 @@ import { NotOnDevice } from "../components/NotOnDevice.tsx";
 import type { DraftKind, FolderFile } from "@frontier/schema";
 import { setFrontmatterKey } from "@frontier/vault";
 import {
+  ArrowLeft,
   ChevronDown,
   CloudUpload,
   FilePen,
+  Lock,
   Save,
   MessageSquare,
   Scale,
@@ -58,7 +66,7 @@ import {
 } from "lucide-react";
 import { Icon } from "../components/ui/Icon.tsx";
 import { sparkFromQuery } from "../keepGoing/sparkModel.ts";
-import { PageAction, usePanel, useRightBar } from "../components/shell/panels.tsx";
+import { PageAction, usePageTitle, usePanel, useRightBar } from "../components/shell/panels.tsx";
 import { useEditorOutline } from "../components/entry/EditorOutline.tsx";
 import { WideMenuItem } from "../components/entry/WideMenuItem.tsx";
 import { useWide } from "../width.ts";
@@ -97,7 +105,6 @@ export function EditPage() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const refresh = useRefresh();
-  const words = useWords();
   const toast = useToast();
   const path = pathFrom(pathname);
   const creating = new URLSearchParams(search).get("new") === "1";
@@ -124,6 +131,8 @@ export function EditPage() {
     baseBlob: "",
   });
   const latest = useRef("");
+  /** The entry as this visit to the editor found it, for leaving without what was changed since. */
+  const opening = useRef<Opening | null>(null);
   const view = useRef<EditorView | null>(null);
   /** When the text was opened from this device's copy, the time that copy was stored. */
   const [offlineAt, setOfflineAt] = useState<number | null>(null);
@@ -259,6 +268,7 @@ export function EditPage() {
     setNotOnDevice(false);
     (async () => {
       let text = "";
+      let hadDraft = false;
       try {
         const entry = await work.api.entry(path);
         if (entry.readOnly) {
@@ -266,6 +276,7 @@ export function EditPage() {
           return;
         }
         text = entry.text;
+        hadDraft = !!entry.draft && entry.draft.kind !== "delete";
         if (live) setOfflineAt(servedFromDevice(entry));
         openedFrom.current = {
           id: entry.draft?.id ?? "",
@@ -330,6 +341,7 @@ export function EditPage() {
       const unsent = await work.queue.get(key);
       if (unsent && unsent.kind !== "delete") {
         text = String(unsent.value);
+        hadDraft = true;
         draft.current = {
           id: unsent.draftId || draft.current.id,
           revision: unsent.revision,
@@ -339,12 +351,25 @@ export function EditPage() {
       }
       if (!live) return;
       latest.current = text;
+      opening.current = resumeOpening(path, text) ?? { text, hadDraft };
+      keepOpening(path, opening.current, text);
       setInitial(text);
     })();
     return () => {
       live = false;
+      opening.current = null;
+      forgetOpening();
     };
   }, [path, creating, newType, key, attempt]);
+
+  /** The server's newer text took the place of the one opened: changes are counted from it. */
+  const reopened = useCallback(
+    (text: string, hadDraft: boolean) => {
+      opening.current = { text, hadDraft };
+      keepOpening(path, opening.current, text);
+    },
+    [path],
+  );
 
   // Opened: kept on this device among the recent entries.
   useEffect(() => markOpened(`entry:${path}`), [path]);
@@ -384,7 +409,8 @@ export function EditPage() {
           : { id: newDraftId(), revision: 0, kind: "edit", baseBlob: entry.blob };
       latest.current = entry.text;
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: entry.text } });
-      // The line above reports a change like typing does; this text is the server's already.
+      reopened(entry.text, !!entry.draft && entry.draft.kind !== "delete");
+      // The change above is reported like typing is; this text is the server's already.
       await work.queue.drop(key);
       setMessage("Updated from the server.");
     })();
@@ -417,6 +443,7 @@ export function EditPage() {
   const onChange = useCallback(
     (text: string) => {
       latest.current = text;
+      if (opening.current) keepOpening(path, opening.current, text);
       // Kept on this device at once; sent to the server after a second without typing.
       const { id, revision, kind, baseBlob } = draft.current;
       void work.queue.put(key, text, { kind, draftId: id, revision, baseBlob });
@@ -426,7 +453,7 @@ export function EditPage() {
         setTextTick((n) => n + 1);
       }, 500);
     },
-    [key, placeMarks],
+    [key, path, placeMarks],
   );
 
   useEffect(() => () => window.clearTimeout(marksTimer.current), []);
@@ -512,7 +539,8 @@ export function EditPage() {
       draft.current.revision = entry.draft.revision;
       latest.current = entry.text;
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: entry.text } });
-      // The line above reports a change like typing does; this text is the server's already.
+      reopened(entry.text, true);
+      // The change above is reported like typing is; this text is the server's already.
       await work.queue.drop(key);
     };
     const onVisible = () => void check();
@@ -522,12 +550,66 @@ export function EditPage() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [path, key]);
+  }, [path, key, reopened]);
 
   async function done() {
     // What waits is sent now; without a connection it stays on this device and goes later.
     await work.queue.sendNow(key);
     navigate(entryUrl(path));
+  }
+
+  /** The back arrow: out at once when nothing was changed on this visit, else it asks. */
+  const [leaving, setLeaving] = useState(false);
+  const goingBack = useRef(false);
+  function leave() {
+    const from = opening.current;
+    // With two texts to compare, both are kept already and nothing here is the one to take back.
+    if (!from || stale) void done();
+    else if (latest.current !== from.text) setLeaving(true);
+    else void putBack();
+  }
+
+  /** Leaves with the entry as this visit found it: an earlier draft as it was, or no draft. */
+  async function putBack() {
+    const from = opening.current;
+    if (!from || goingBack.current) return;
+    goingBack.current = true;
+    setLeaving(false);
+    try {
+      if (from.hadDraft) {
+        if (latest.current !== from.text) {
+          const { id, revision, kind, baseBlob } = draft.current;
+          await work.queue.put(key, from.text, { kind, draftId: id, revision, baseBlob });
+        }
+        await work.queue.sendNow(key);
+      } else {
+        const typed = latest.current;
+        // As when discarding a draft: a send on its way is waited for, so what it makes goes too.
+        await work.queue.drop(key);
+        if (draft.current.revision > 0) {
+          try {
+            await work.api.discardDraft(draft.current.id);
+          } catch (err) {
+            // Gone already is as good as discarded.
+            if (!(err instanceof ApiFailure && err.status === 404)) {
+              const { id, revision, kind, baseBlob } = draft.current;
+              await work.queue.put(key, typed, { kind, draftId: id, revision, baseBlob });
+              setMessage(
+                `Your changes are still here: they could not be discarded. ${err instanceof ApiFailure ? err.message : ""}`.trim(),
+              );
+              return;
+            }
+          }
+        }
+      }
+      refresh();
+      // A new entry that was never kept: there is no page to go to.
+      const gone = draft.current.kind === "create" && !from.hadDraft;
+      if (gone) recents.forget(path);
+      navigate(gone ? "/" : entryUrl(path));
+    } finally {
+      goingBack.current = false;
+    }
   }
 
   /**
@@ -543,7 +625,7 @@ export function EditPage() {
       return;
     }
     setPublishing(true);
-    setMessage(words.acting);
+    setMessage("Publishing…");
     try {
       await work.queue.sendNow(key);
       if (await work.queue.get(key)) {
@@ -561,7 +643,7 @@ export function EditPage() {
         void proposeAfterPublish(work.ref, outcome.published).then(
           (made) => made > 0 && work.open() && refresh(),
         );
-        toast({ message: words.own ? "Saved as a new version." : "Published." });
+        toast({ message: "Published." });
         const v = view.current;
         if (outcome.change) {
           const line = v ? v.state.doc.lineAt(v.state.selection.main.head).text : "";
@@ -579,7 +661,18 @@ export function EditPage() {
 
   /** The main button: publish, or without a connection keep the draft (publishing needs one). */
   const phone = usePhone();
-  const finishLabel = offline !== undefined ? "Done" : words.act;
+  const back = (
+    <IconButton
+      label="Leave the editor"
+      icon={ArrowLeft}
+      size="sm"
+      tipSide="bottom"
+      className={phone ? "phone-last" : "editor-back"}
+      onClick={leave}
+    />
+  );
+  usePageTitle(title, undefined, phone && initial !== null ? back : undefined);
+  const finishLabel = offline !== undefined ? "Done" : "Publish";
   function finish() {
     if (offline !== undefined) void done();
     else void saveAndPublish();
@@ -686,6 +779,32 @@ export function EditPage() {
                 onClose={() => bar.hide()}
               />
             ),
+        },
+  );
+
+  // The writer's private notes on the entry, as on its page. They are saved on their own, apart
+  // from the draft.
+  const canWriteHere = useCanWrite();
+  const notesOf = useNotes(path, canWriteHere);
+  usePanel(
+    initial === null || !canWriteHere
+      ? null
+      : {
+          id: "notes",
+          title: "Notes",
+          icon: Lock,
+          ...(notesOf.notes.length > 0 ? { badge: notesOf.notes.length } : {}),
+          render: () => (
+            <NotesPanel
+              key={path}
+              path={path}
+              notes={notesOf.notes}
+              fromDevice={notesOf.fromDevice}
+              onNotes={notesOf.set}
+              onChanged={notesOf.reload}
+              onClose={() => bar.hide()}
+            />
+          ),
         },
   );
 
@@ -850,6 +969,7 @@ export function EditPage() {
         }}
       />
       <div className="editor-bar">
+        {!phone && back}
         <span className="editor-path" title={path}>
           {path.split("/").pop()?.replace(/\.md$/i, "")}
         </span>
@@ -910,7 +1030,7 @@ export function EditPage() {
                       disabledReason={offline}
                       onSelect={() => void saveAndPublish()}
                     >
-                      {words.own ? "Save as a new version" : "Publish changes"}
+                      Publish changes
                     </MenuItem>
                     <MenuItem icon={FilePen} onSelect={() => void done()}>
                       Save as a draft
@@ -965,6 +1085,16 @@ export function EditPage() {
           </PageAction>
           {/* Taking things back and away sit apart from Done, behind one more press. */}
           <Menu label="More actions" className="editor-more">
+            {canWriteHere && (
+              <>
+                <MenuItem icon={Lock} onSelect={() => bar.show("notes")}>
+                  {notesOf.notes.length > 0
+                    ? `Private notes (${notesOf.notes.length})`
+                    : "Private notes"}
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            )}
             <MenuItem
               icon={Undo2}
               disabled={offline !== undefined}
@@ -1065,6 +1195,30 @@ export function EditPage() {
         canWrite={canWrite}
         onCommentDone={() => void loadComments()}
       />
+      {leaving && (
+        <LeaveEditor
+          back={
+            opening.current?.hadDraft
+              ? "Discarding puts your draft back as it was when you opened the editor."
+              : draft.current.kind === "create"
+                ? "Discarding removes this new entry."
+                : "Discarding takes back what you changed since you opened the editor."
+          }
+          // An earlier draft is put back on this device and sent later; taking back a draft the
+          // server has already needs the server.
+          blocked={
+            !opening.current?.hadDraft && draft.current.revision > 0 && offline !== undefined
+              ? offline
+              : undefined
+          }
+          onKeep={() => void done()}
+          onDiscard={() => void putBack()}
+          onStay={() => {
+            setLeaving(false);
+            view.current?.focus();
+          }}
+        />
+      )}
       {linking && view.current && (
         <LinkToEntry view={view.current} onClose={() => setLinking(false)} />
       )}

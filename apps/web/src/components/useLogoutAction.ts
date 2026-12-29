@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { resetAccess } from "../access.ts";
 import { api, ApiFailure } from "../api.ts";
+import { forgetOpening } from "../editor/opening.ts";
 import { clearMe } from "../me.ts";
 import { wipeDevice } from "../offline/wipe.ts";
 import { clearProjects } from "../projects.ts";
@@ -42,6 +43,7 @@ export function useLogoutAction(after = "/login"): () => void {
       // A borrowed device keeps nothing: the queues and this device's id go, then the app's caches
       // and its service worker. The other tabs hear it and reload too.
       await queue.clear();
+      forgetOpening();
       clearMe();
       clearProjects();
       resetAccess();

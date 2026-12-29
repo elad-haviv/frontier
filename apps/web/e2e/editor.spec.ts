@@ -571,13 +571,13 @@ test("the editor's main button publishes at once, without the review", async ({
   if (isMobile) {
     // On a phone it is a save icon; held down, it lists both ways to finish.
     const icon = page.locator(".phone-bar .editor-save-icon");
-    await expect(icon).toHaveAccessibleName(/^(Publish|Save a version), hold for more$/);
+    await expect(icon).toHaveAccessibleName("Publish, hold for more");
     await icon.click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Save as a draft" })).toBeVisible();
-    await page.getByRole("menuitem", { name: /^(Publish changes|Save as a new version)$/ }).click();
+    await page.getByRole("menuitem", { name: "Publish changes", exact: true }).click();
   } else {
     const main = page.locator(".editor-done button.primary");
-    await expect(main).toHaveText(/^(Publish|Save a version)$/);
+    await expect(main).toHaveText("Publish");
     await main.click();
   }
   await expect(page.locator(".prose")).toContainText(line);
