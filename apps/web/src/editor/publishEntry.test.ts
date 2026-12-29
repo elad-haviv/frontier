@@ -6,6 +6,7 @@ import {
   embeddedNames,
   entryVersionLine,
   publishEntry,
+  publishOne,
   versionLine,
 } from "./publishEntry.ts";
 
@@ -168,5 +169,41 @@ describe("Save & publish from the editor", () => {
       const api = fakeApi([], [], undefined, [move]);
       expect(await publishEntry(api, { path: PATH, text: "x" })).toEqual({ kind: "nothing" });
     });
+  });
+});
+
+describe("Approve on the list of changes", () => {
+  it("publishes the one change and leaves the others", async () => {
+    const mine = draft("d1", PATH, { text: "new", mainText: "old" });
+    const api = fakeApi([mine, draft("d2", "People/Ada.md")], [plan({ ready: ["d1"] })]);
+    const outcome = await publishOne(api, { draft: mine });
+    expect(outcome.kind).toBe("published");
+    expect(api.plan).toHaveBeenCalledWith(["d1"], [], []);
+    expect(api.confirm).toHaveBeenCalledWith("plan1", [], "Edit Void");
+  });
+
+  it("does not publish a text that changed since it was shown", async () => {
+    const api = fakeApi([draft("d1", PATH, { text: "newer" })], []);
+    const outcome = await publishOne(api, { draft: draft("d1", PATH, { text: "shown" }) });
+    expect(outcome).toMatchObject({ kind: "review", stale: true });
+    expect(api.plan).not.toHaveBeenCalled();
+  });
+
+  it("says a deletion and names a map by its title", async () => {
+    const gone = draft("d1", PATH, { kind: "delete", mainText: "old" });
+    const map = draft("d2", ".frontier/maps/abcd1234.json", { text: '{"title":"North"}' });
+    const api = fakeApi([gone, map], [plan({ ready: ["d1"] }), plan({ ready: ["d2"] })]);
+    await publishOne(api, { draft: gone });
+    await publishOne(api, { draft: map });
+    expect(api.confirm).toHaveBeenNthCalledWith(1, "plan1", [], "Delete Void");
+    expect(api.confirm).toHaveBeenNthCalledWith(2, "plan1", [], "Edit North");
+  });
+
+  it("publishes a rename by itself", async () => {
+    const move = { id: "r1", from: PATH, to: "Cosmos/The Void.md", affected: [] };
+    const api = fakeApi([], [plan({ renames: [move] })], undefined, [move]);
+    expect((await publishOne(api, { move })).kind).toBe("published");
+    expect(api.plan).toHaveBeenCalledWith([], ["r1"], []);
+    expect(api.confirm).toHaveBeenCalledWith("plan1", [], "Rename Void to The Void");
   });
 });

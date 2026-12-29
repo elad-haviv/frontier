@@ -6,7 +6,10 @@ import { chronicleIdOf, type LibraryFileName, libraryFileOf, mapIdOf } from "@fr
 import { libraryFileClient } from "../sync/libraryFile.ts";
 import { api, ApiFailure, chronicleUrl, editUrl, entryUrl, imageUrl, mapUrl } from "../api.ts";
 import { proposeAfterPublish } from "../proposeAfterPublish.ts";
-import { Diff } from "../components/Diff.tsx";
+import { Changes, ChangeViewSwitch, useChangeView } from "../components/ChangeView.tsx";
+import { changeName } from "../editor/changeName.ts";
+import { publishOne } from "../editor/publishEntry.ts";
+import { useToast } from "../components/ui/Toast.tsx";
 import { useRefresh, useWords } from "../components/Shell.tsx";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { AfterPublish } from "../components/AfterPublish.tsx";
@@ -48,6 +51,12 @@ export function UnpublishedPage() {
   const dialogs = useDialogs();
   const words = useWords();
   const refresh = useRefresh();
+  const toast = useToast();
+  const [view, setView] = useChangeView();
+  /** The change being approved, by its id. */
+  const [approving, setApproving] = useState<string | null>(null);
+  /** The changes listed so far, so that reading the list again keeps what was unticked. */
+  const known = useRef<Set<string>>(new Set());
   const [data, setData] = useState<UnpublishedResponse | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [plan, setPlan] = useState<PublishPlan | null>(null);
@@ -79,7 +88,10 @@ export function UnpublishedPage() {
     try {
       const u = await api.unpublished();
       setData(u);
-      setSelected(new Set([...u.drafts.map((d) => d.id), ...u.renames.map((r) => r.id)]));
+      const ids = [...u.drafts.map((d) => d.id), ...u.renames.map((r) => r.id)];
+      const before = known.current;
+      known.current = new Set(ids);
+      setSelected((was) => new Set(ids.filter((id) => !before.has(id) || was.has(id))));
     } catch (err) {
       setNotice({
         kind: "error",
@@ -179,7 +191,9 @@ export function UnpublishedPage() {
       // nudge goes the notice is what is left.
       setNotice({
         kind: "ok",
-        text: words.own ? "Saved as a new version." : `Published as commit ${commit.slice(0, 10)}.`,
+        text: words.own
+          ? "Published as a new version."
+          : `Published as commit ${commit.slice(0, 10)}.`,
       });
       setPartial(
         conflicts.length > 0
@@ -208,10 +222,63 @@ export function UnpublishedPage() {
         // Everything in this save was refused because someone saved newer versions first: the
         // plan is spent, so a new one is made and shows what to compare.
         setPlan(null);
-        await review(`${err.message} Nothing was saved yet.`);
+        await review(`${err.message} Nothing was published yet.`);
       } else fail(err);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Approve: publishes this one change at once and leaves the others waiting (stage 88). */
+  async function approve(
+    shown: Parameters<typeof publishOne>[1],
+    id: string,
+    name: string,
+  ): Promise<void> {
+    if (approving) return;
+    const work = projectWork();
+    const draft = "draft" in shown ? shown.draft : null;
+    if (draft?.kind === "delete") {
+      const ok = await dialogs.confirm({
+        title: `Delete ${name}?`,
+        body: "It leaves the library. Its old versions stay in the history.",
+        action: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setApproving(id);
+    setNotice(null);
+    try {
+      const outcome = await publishOne(work.api, shown);
+      if (outcome.kind === "review") {
+        toast({
+          message: `${name} is not published. ${outcome.reason}${outcome.stale ? "" : " Use the button at the end of the list."}`,
+        });
+      } else if (outcome.kind === "nothing") {
+        toast({ message: `${name} had nothing left to publish.` });
+      } else {
+        followPublish(work.ref, {
+          renames: outcome.renames,
+          deleted: draft?.kind === "delete" ? [draft.path] : [],
+        });
+        if (work.open()) void loadPins(true);
+        void proposeAfterPublish(work.ref, outcome.published).then(
+          (made) => made > 0 && work.open() && refresh(),
+        );
+        toast({
+          message: draft?.kind === "delete" ? `${name} is deleted.` : `${name} is published.`,
+        });
+      }
+      await load();
+      refresh();
+    } catch (err) {
+      toast({
+        message:
+          err instanceof ApiFailure ? err.message : "Could not publish. Nothing was published.",
+      });
+    } finally {
+      setApproving(null);
     }
   }
 
@@ -372,7 +439,7 @@ export function UnpublishedPage() {
     ) : (
       <Loading
         kind="list"
-        label="Loading your unsaved changes"
+        label="Loading your unpublished changes"
         onRetry={() => void load()}
         className="ui-loading-page"
       />
@@ -394,50 +461,72 @@ export function UnpublishedPage() {
         new Map<string, typeof own>(),
       ),
   ];
-  const draftItem = (d: UnpublishedResponse["drafts"][number]) => (
-    <li key={d.id}>
-      <label className="change-head">
-        <input
-          type="checkbox"
-          checked={selected.has(d.id)}
-          onChange={() => toggle(selected, d.id, setSelected)}
-        />
-        <span className={`tag tag-${d.kind}`}>{KIND[d.kind]}</span>
-        <span className="change-path">{libraryFileOf(d.path)?.label ?? d.path}</span>
-        {d.via && <span className="via-chip">from {d.via}</span>}
-      </label>
-      {d.origins.some((o) => o.kind === "lore") && (
-        <p className="muted">
-          Holds an addition the AI drafted in a lore conversation. Read it before saving.
-        </p>
-      )}
-      {d.binary || isImage(d.path) ? (
-        // An image to be deleted is shown as it is published, until the change is.
-        <img className="change-image" src={imageUrl(d.path, 320)} alt={d.path} />
-      ) : (
-        <details>
-          <summary>Show changes</summary>
-          <Diff before={d.mainText ?? ""} after={d.kind === "delete" ? "" : d.text} />
-        </details>
-      )}
-      <p className="change-actions">
-        {d.kind !== "delete" &&
-          !d.binary &&
-          !mapIdOf(d.path) &&
-          !chronicleIdOf(d.path) &&
-          !libraryFileOf(d.path) && <Link to={editUrl(d.path)}>Keep editing</Link>}
-        {d.kind !== "delete" && mapIdOf(d.path) && (
-          <Link to={mapUrl(mapIdOf(d.path)!) + "?edit=1"}>Open the map</Link>
-        )}
-        {d.kind !== "delete" && chronicleIdOf(d.path) && (
-          <Link to={chronicleUrl(chronicleIdOf(d.path)!)}>Open the chronicle</Link>
-        )}
-        <ActionButton type="button" className="plain danger" onClick={() => discard(d.id)}>
-          Discard
-        </ActionButton>
-      </p>
-    </li>
+  const approveButton = (shown: Parameters<typeof publishOne>[1], id: string, name: string) => (
+    <ActionButton
+      type="button"
+      className="plain approve"
+      aria-label={`Approve ${name}`}
+      disabled={approving !== null || busy}
+      onClick={() => void approve(shown, id, name)}
+    >
+      {approving === id ? words.acting : "Approve"}
+    </ActionButton>
   );
+  const draftItem = (d: UnpublishedResponse["drafts"][number]) => {
+    const { name, where } = changeName(d);
+    return (
+      <li key={d.id}>
+        <label className="change-head">
+          <input
+            type="checkbox"
+            checked={selected.has(d.id)}
+            onChange={() => toggle(selected, d.id, setSelected)}
+          />
+          <span className={`tag tag-${d.kind}`}>{KIND[d.kind]}</span>
+          <span className="change-name">
+            <span className="change-path">{name}</span>
+            {where && <small className="change-where">{where}</small>}
+          </span>
+          {d.via && <span className="via-chip">from {d.via}</span>}
+        </label>
+        {d.origins.some((o) => o.kind === "lore") && (
+          <p className="muted">
+            Holds an addition the AI drafted in a lore conversation. Read it before publishing.
+          </p>
+        )}
+        {d.binary || isImage(d.path) ? (
+          // An image to be deleted is shown as it is published, until the change is.
+          <img className="change-image" src={imageUrl(d.path, 320)} alt={d.path} />
+        ) : (
+          <details>
+            <summary>Show changes</summary>
+            <Changes
+              before={d.mainText ?? ""}
+              after={d.kind === "delete" ? "" : d.text}
+              view={view}
+            />
+          </details>
+        )}
+        <p className="change-actions">
+          {d.kind !== "delete" &&
+            !d.binary &&
+            !mapIdOf(d.path) &&
+            !chronicleIdOf(d.path) &&
+            !libraryFileOf(d.path) && <Link to={editUrl(d.path)}>Review</Link>}
+          {d.kind !== "delete" && mapIdOf(d.path) && (
+            <Link to={mapUrl(mapIdOf(d.path)!) + "?edit=1"}>Open the map</Link>
+          )}
+          {d.kind !== "delete" && chronicleIdOf(d.path) && (
+            <Link to={chronicleUrl(chronicleIdOf(d.path)!)}>Open the chronicle</Link>
+          )}
+          {approveButton({ draft: d }, d.id, name)}
+          <ActionButton type="button" className="plain danger" onClick={() => discard(d.id)}>
+            Discard
+          </ActionButton>
+        </p>
+      </li>
+    );
+  };
 
   const pathOf = (id: string) => data.drafts.find((d) => d.id === id)?.path ?? id;
 
@@ -454,31 +543,26 @@ export function UnpublishedPage() {
         <h1>{words.title}</h1>
         <p className="muted lede">
           {words.own
-            ? "Drafts are kept as you type. Saving a version records them in the library's history, with a line saying what changed. Only you see these: everyone in the project has their own."
+            ? "Drafts are kept as you type. Publishing saves them as a version in the library's history, with a line saying what changed. Only you see these: everyone in the project has their own."
             : "Drafts are saved on the server and are not part of the vault until you publish. Publishing makes one commit. Only you see these: everyone in the project has their own."}
         </p>
       </header>
 
       {nudge ? (
-        <AfterPublish
-          key={nudge.n}
-          steps={nudge.steps}
-          verb={words.own ? "Saved" : "Published"}
-          fallback={noticeLine}
-        />
+        <AfterPublish key={nudge.n} steps={nudge.steps} verb="Published" fallback={noticeLine} />
       ) : (
         noticeLine
       )}
       {partial && (
         <section className="banner" role="status" aria-label="Entries to compare">
-          <p>{partialSaveText(partial.saved, partial.waiting, words.own)}</p>
+          <p>{partialSaveText(partial.saved, partial.waiting)}</p>
           <ul className="changes">{partial.waiting.map((c) => clashItem(c, ""))}</ul>
         </section>
       )}
-      {empty && (
-        <p className="muted">
-          Nothing is waiting. Everything you wrote is {words.own ? "saved" : "published"}.
-        </p>
+      {empty && <p className="muted">Nothing is waiting. Everything you wrote is published.</p>}
+
+      {(plan ? plan.merges.length > 0 : data.drafts.some((d) => !d.binary && !isImage(d.path))) && (
+        <ChangeViewSwitch view={view} onChange={setView} />
       )}
 
       {!plan && !empty && (
@@ -541,6 +625,11 @@ export function UnpublishedPage() {
                 </label>
                 <p className="muted">Links in {r.affected.length} notes will be rewritten.</p>
                 <p className="change-actions">
+                  {approveButton(
+                    { move: r },
+                    r.id,
+                    changeName({ path: r.to, text: "", mainText: null }).name,
+                  )}
                   <ActionButton
                     type="button"
                     className="plain danger"
@@ -594,7 +683,7 @@ export function UnpublishedPage() {
 
       {plan && (
         <section className="plan">
-          <h2>{words.own ? "What will be saved" : "Review before publishing"}</h2>
+          <h2>Review before publishing</h2>
 
           {plan.ready.length > 0 && (
             <>
@@ -640,7 +729,7 @@ export function UnpublishedPage() {
                       />
                       <span className="change-path">{m.path}</span>
                     </label>
-                    <Diff before={m.mainText} after={m.mergedText} />
+                    <Changes before={m.mainText} after={m.mergedText} view={view} />
                   </li>
                 ))}
               </ul>

@@ -1,0 +1,130 @@
+/* The switch over a list of changes, and the changed words themselves (stage 88) */
+.change-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  font-size: 0.88rem;
+}
+.change-view legend {
+  float: left;
+  padding: 0;
+  color: var(--ink-soft);
+}
+.change-view-choices {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+.change-view label {
+  position: relative;
+  flex: 1 0 auto;
+  cursor: pointer;
+}
+.change-view input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.change-view label > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.1rem;
+  padding: 0 0.9rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.change-view input:checked + span {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.change-view input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 7px;
+}
+
+.changed-words {
+  margin: 0.6rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  font: 1.05rem/1.65 var(--serif);
+}
+.changed-words p {
+  margin: 0 0 0.6rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.changed-words p:last-child {
+  margin-bottom: 0;
+}
+.changed-words .changed-under,
+.changed-words .changed-gap {
+  margin-bottom: 0.25rem;
+  color: var(--ink-faint);
+  font: 600 0.8rem/1.5 var(--sans);
+}
+.changed-words .changed-gap {
+  font-weight: 400;
+  font-style: italic;
+}
+.changed-words ins,
+.changed-words del {
+  padding: 0.05em 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, #3a8a4d 32%, transparent);
+  text-decoration: none;
+}
+.changed-words del {
+  background: color-mix(in srgb, var(--warn) 26%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+/* A change's name, with where it is small below */
+.change-name {
+  flex: 1;
+  min-width: 0;
+}
+.change-where {
+  display: block;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.change-actions .approve {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+.change-actions .approve:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 47.99rem) {
+  .change-view-choices {
+    flex: 1 0 100%;
+  }
+  .change-view label > span {
+    min-height: 2.75rem;
+  }
+  .changes .change-actions > a,
+  .changes .change-actions > button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+}

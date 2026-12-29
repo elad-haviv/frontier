@@ -142,8 +142,8 @@ export function ExportPage() {
           {preview.unsaved.length > 0 && (
             <p className="banner">
               {preview.unsaved.length} of them {preview.unsaved.length === 1 ? "has" : "have"}{" "}
-              unsaved changes, which are not exported. <Link to="/unpublished">Save a version</Link>{" "}
-              first to include them.
+              unpublished changes, which are not exported.{" "}
+              <Link to="/unpublished">Publish them</Link> first to include them.
             </p>
           )}
           <details>

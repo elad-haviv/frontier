@@ -62,7 +62,7 @@ show up live for the others reading the entry. They are always on saved text. A 
 stays private to the writer who made it.
 
 Two people in one project (stage 31d, web): each has their own unsaved changes, and the app says so
-("Your unsaved changes"). An entry shows "Last version by <name>", and every saved version in its
+("Your unpublished changes"). An entry shows "Last version by <name>", and every saved version in its
 history carries its author. A writer sees a quiet notice, and a dot in the tree, when someone else
 has unsaved changes to an entry (never what they wrote), and who else is reading it. Whoever saves
 second sees the compare screen, in an own library and on GitHub alike: the other person's version
