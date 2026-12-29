@@ -86,13 +86,55 @@
   flex-direction: column;
   /* A little under half the room above the page's bottom bar, so most of a map stays in view. */
   max-height: min(28rem, calc((100dvh - var(--floor, 0px)) * 0.42));
+  /* --pull is how far it is pulled up, from 0 at half to 1 at the top of the screen, where it
+     goes under the status bar (useSheetPull). */
+  padding-top: calc(env(safe-area-inset-top) * var(--pull, 0));
   border-top: 1px solid var(--rule);
-  border-radius: 12px 12px 0 0;
+  border-radius: calc(12px * (1 - var(--pull, 0))) calc(12px * (1 - var(--pull, 0))) 0 0;
   background: var(--paper-raised);
   box-shadow: 0 -2px 12px rgb(0 0 0 / 0.12);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
   animation: sheet-in 160ms ease;
+}
+.bottom-sheet.is-full {
+  --pull: 1;
+  height: calc(100dvh - var(--floor, 0px));
+  max-height: none;
+}
+/* The head is what a finger pulls; across, the tabs still scroll. */
+.bottom-sheet > .right-head {
+  position: relative;
+  padding-top: 0.75rem;
+  touch-action: pan-x;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bottom-sheet .right-tabs {
+  touch-action: pan-x;
+}
+.sheet-grip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 6rem;
+  height: 1.1rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translateX(-50%);
+}
+.sheet-grip::before {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  left: 50%;
+  width: 2.25rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink-faint, var(--ink-soft));
+  opacity: 0.6;
+  transform: translateX(-50%);
 }
 .bottom-sheet .right-body {
   padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));

@@ -5,6 +5,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { type PanelSpec, useShellStore } from "./panels.tsx";
 import { useFocusTrap } from "./useFocusTrap.ts";
+import { useSheetPull } from "./useSheetPull.ts";
 import "./RightBar.css";
 
 /** The tabs of the screen's panels; arrows move between them, as in any tab list. */
@@ -94,7 +95,8 @@ export function RightBar() {
 /**
  * On a phone the same panels open as a sheet from the bottom of the screen, above any bar the
  * page keeps at its foot. It does not cover the rest of the page, so a map stays in reach while
- * a feature is edited; Tab stays inside it, Escape closes it, and the focus goes back.
+ * a feature is edited, until its head is pulled up to fill the screen; pulled down, it goes away.
+ * Tab stays inside it, Escape closes it, and the focus goes back.
  */
 export function BottomSheet() {
   const store = useShellStore();
@@ -108,17 +110,25 @@ function Sheet({ spec }: { spec: PanelSpec }) {
   const panels = store.panels();
   useFocusTrap(sheet, true, () => store.hide());
   useLeave(sheet, LEAVE.down);
+  const { full, toggle, head } = useSheetPull(sheet, () => store.hide());
   return (
     <section
       ref={sheet}
-      className="bottom-sheet"
+      className={`bottom-sheet${full ? " is-full" : ""}`}
       role="region"
       aria-label={`${spec.title}, in a sheet`}
       style={{ bottom: store.floor(), "--floor": `${store.floor()}px` } as CSSProperties}
     >
-      <header className="right-head">
+      <header className="right-head" {...head}>
         <Tabs panels={panels} open={spec.id} />
         <IconButton label="Hide the panel" icon={ChevronDown} onClick={() => store.hide()} />
+        <button
+          type="button"
+          className="sheet-grip"
+          aria-label="Full screen"
+          aria-pressed={full}
+          onClick={toggle}
+        />
       </header>
       <Body key={spec.id} spec={spec} />
     </section>
