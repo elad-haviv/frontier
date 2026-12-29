@@ -8,6 +8,7 @@ import { remarkUnderline } from "@frontier/vault";
 import { editUrl } from "../api.ts";
 import { useLightbox } from "../components/Lightbox.tsx";
 import { currentEntryPath } from "../components/Shell.tsx";
+import { direction } from "./direction.ts";
 import { wikilinks } from "./wikilinks.ts";
 import { useThings } from "./things.ts";
 import { ThingEmbed } from "../components/embed/ThingEmbed.tsx";
@@ -171,17 +172,20 @@ export const Markdown = memo(function Markdown({
   text,
   links,
   embeds = false,
+  bidi = false,
 }: {
   text: string;
   links: EntryLink[];
   /** A link may name a map, chronicle or tree, which `![[…]]` shows in the page (stage 44). */
   embeds?: boolean;
+  /** Each paragraph and list goes the way its own words do, right to left for Hebrew. */
+  bidi?: boolean;
 }) {
   const { things } = useThings(embeds);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkUnderline, [wikilinks, { links, things }]]}
-      rehypePlugins={[[rehypeSanitize, schema]]}
+      rehypePlugins={[[rehypeSanitize, schema], ...(bidi ? [direction] : [])]}
       components={{
         a: Anchor,
         img: Picture,
