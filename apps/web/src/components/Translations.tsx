@@ -1,3 +1,4 @@
+import type { LanguagesResponse } from "@frontier/schema";
 import {
   languageName,
   linkOf,
@@ -40,14 +41,14 @@ export function Translations({
     latest.current = list;
     show(list);
   };
-  const [used, setUsed] = useState<string[]>([]);
+  const [known, setKnown] = useState<LanguagesResponse>({ languages: [], entries: [] });
   const box = useRef<HTMLDivElement>(null);
   const heading = useId();
 
   useEffect(() => {
     let live = true;
     api.languages().then(
-      (r) => live && setUsed(r.languages),
+      (r) => live && setKnown(r),
       () => undefined,
     );
     return () => {
@@ -114,7 +115,7 @@ export function Translations({
             <div className="translation" data-row={r.key} key={r.key}>
               <LanguageCombobox
                 value={r.in}
-                used={used}
+                known={known}
                 onChange={(language) => keep(change(r.key, { in: language }))}
                 focusAfterChoice={() => focus(`[data-row="${r.key}"] .translation-name`)}
               />
@@ -159,17 +160,18 @@ export function Translations({
 const ordered = (t: Translation) => [t.in, t.name, t.means ?? "", t.extra ?? {}];
 
 /**
- * Chooses a language by typing: the languages names are in already, then entries, then the typed
- * word as it is, for a language with no entry.
+ * Chooses a language: those names are in already, then the entries of the type `language`, then
+ * the typed word as it is, for a language with no entry. While no entry has that type, every entry
+ * is offered by typing.
  */
 function LanguageCombobox({
   value,
-  used,
+  known,
   onChange,
   focusAfterChoice,
 }: {
   value: string;
-  used: string[];
+  known: LanguagesResponse;
   onChange: (language: string) => void;
   focusAfterChoice: () => void;
 }) {
@@ -181,9 +183,10 @@ function LanguageCombobox({
     entries: { path: string; title: string; folder: string | null }[];
   }>({ query: "", entries: [] });
   const wanted = query.trim();
+  const typed = known.entries.length > 0;
 
   useEffect(() => {
-    if (!wanted) {
+    if (!wanted || typed) {
       setFound({ query: "", entries: [] });
       return;
     }
@@ -210,26 +213,44 @@ function LanguageCombobox({
       live = false;
       window.clearTimeout(wait);
     };
-  }, [wanted]);
+  }, [wanted, typed]);
 
   const options = useMemo<ComboboxOption[]>(() => {
+    const holds = (label: string) => label.toLowerCase().includes(wanted.toLowerCase());
+    const titles = new Set(known.entries.map((e) => e.title.toLowerCase()));
+    // An entry chosen before the languages had their type is not offered on.
+    const used = known.languages.filter((l) => {
+      const link = linkOf(l)?.split("|")[0]!.split("/").pop();
+      return !typed || link === undefined || titles.has(link.toLowerCase());
+    });
     const languages = value && !used.includes(value) ? [value, ...used] : used;
     const out = languages
       .map((l) => ({ value: l, label: languageName(l), group: "Languages in use" }))
-      .filter((o) => o.label.toLowerCase().includes(wanted.toLowerCase()));
+      .filter((o) => holds(o.label));
     const taken = new Set(
       out.filter((o) => linkOf(o.value) !== null).map((o) => o.label.toLowerCase()),
     );
-    for (const e of found.entries) {
+    const entries = typed
+      ? known.entries
+          .map((e) => ({
+            ...e,
+            // Two languages of one name are told apart by their folder.
+            folder: known.entries.some((x) => x !== e && x.title === e.title)
+              ? e.path.split("/").slice(0, -1).join("/")
+              : null,
+          }))
+          .filter((e) => holds(e.title))
+      : found.entries;
+    for (const e of entries) {
       if (taken.has(e.title.toLowerCase()) && !e.folder) continue;
       out.push({
         value: `entry:${e.path}`,
         label: e.folder ? `${e.title} (${e.folder})` : e.title,
-        group: "Entries",
+        group: typed ? "Languages" : "Entries",
       });
     }
     return out;
-  }, [used, value, found, wanted]);
+  }, [known, typed, value, found, wanted]);
 
   return (
     <div className="translation-language">
@@ -242,17 +263,19 @@ function LanguageCombobox({
         value={value}
         placeholder="Language"
         findLabel="Find or type a language"
-        empty={wanted ? "Looking…" : "Type a language."}
+        empty={wanted && !typed ? "Looking…" : "Type a language."}
         onSearch={setQuery}
         focusAfterChoice={focusAfterChoice}
         onChange={(chosen) => {
           if (!chosen.startsWith("entry:")) return onChange(chosen);
-          const entry = found.entries.find((e) => `entry:${e.path}` === chosen);
+          const entry = (typed ? known.entries : found.entries).find(
+            (e) => `entry:${e.path}` === chosen,
+          );
           if (entry) {
             void linkTarget(entry.path, entry.title).then((to) => onChange(`[[${to}]]`));
           }
         }}
-        {...(found.query === wanted
+        {...(typed || found.query === wanted
           ? {
               create: {
                 label: (typed: string) => `Use “${typed}”, with no entry`,

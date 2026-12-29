@@ -99,8 +99,20 @@ describe("names in other languages over the API", () => {
   });
 
   it("lists the languages in use, the most used first", async () => {
-    const { languages } = LanguagesResponse.parse((await t.get("/api/languages")).json());
+    const { languages, entries } = LanguagesResponse.parse((await t.get("/api/languages")).json());
     expect(languages).toEqual(["[[Mira]]", "Hebrew"]);
+    expect(entries).toEqual([]);
+  });
+
+  it("gives the entries of the type language, by their own type or their folder's", async () => {
+    const create = async (id: string, path: string, text: string) => {
+      const res = await t.put("/api/drafts", { id, path, kind: "create", text, revision: 0 });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await create("translate003", "03 Things/Zethi.md", "---\ntype: language\n---\n");
+    await create("translate004", "05 Society & Culture/Languages/Aruan.md", "Spoken.\n");
+    const { entries } = LanguagesResponse.parse((await t.get("/api/languages")).json());
+    expect(entries.map((e) => e.title)).toEqual(["Aruan", "Zethi"]);
   });
 
   it("gives the names to the graph's find field and the device's copy", async () => {

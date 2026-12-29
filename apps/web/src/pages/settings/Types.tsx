@@ -332,7 +332,7 @@ export function Types() {
                       }))
                     }
                   >
-                    Put back the usual nine
+                    Put back the usual ten
                   </button>
                 )}
               </li>

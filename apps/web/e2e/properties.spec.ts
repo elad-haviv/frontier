@@ -187,3 +187,35 @@ test("keeps an entry's names in other languages, and lists them on the language'
   await expect.poll(() => serverText(page, path)).not.toContain("translations");
   await discardDraft(page);
 });
+
+test("offers only entries of the type language once there is one", async ({ page }, info) => {
+  const name = `Tongue house ${info.project.name}`;
+  const path = `03 Things/${name}.md`;
+  const tongue = `Zethi ${info.project.name}`;
+  const id = Math.random().toString(36).slice(2, 14).padEnd(12, "0");
+  const made = await page.request.put(api("/drafts"), {
+    data: {
+      id,
+      path: `03 Things/${tongue}.md`,
+      kind: "create",
+      text: "---\ntype: language\n---\n",
+      revision: 0,
+    },
+  });
+  expect(made.ok()).toBe(true);
+  await page.goto(`${edit(path)}?new=1`);
+  await expect(page.locator(".cm-content")).toBeVisible();
+  const panel = await rightPanel(page, "Properties");
+  const names = panel.getByRole("group", { name: "In other languages" });
+  await names.getByRole("button", { name: "Add a name" }).click();
+  await names.getByRole("combobox").click();
+  // The languages are listed before anything is typed; an entry of another type is not offered.
+  await expect(page.getByRole("option", { name: tongue })).toBeVisible();
+  await page.getByPlaceholder("Find or type a language").fill("Mira");
+  await expect(page.locator(".ui-combobox-item")).toHaveText(["Use “Mira”, with no entry"]);
+  await page.getByPlaceholder("Find or type a language").fill("Zeth");
+  await page.keyboard.press("Enter");
+  await expect(names.getByRole("combobox")).toHaveText(tongue);
+  await discardDraft(page);
+  expect((await page.request.delete(api(`/drafts/${id}`))).ok()).toBe(true);
+});

@@ -66,6 +66,9 @@ map labels in another language.
 - A language's link counts as a link in the graph and when the language's entry is renamed. It is not
   in "Linked from" on the language's page, which has its own list, and the AI does not follow it to
   the language's entry.
+- Added at Elad's request on 2026-12-29: a type `language`, one of the usual types. Once an entry has
+  it, by itself or from its folder, only such entries are offered as languages, or a plain word.
+  Until then every entry is offered by typing. A choice made before stays as it is.
 - `GET /entries/names-in` and `GET /languages` read saved entries with the person's own unsaved
   changes on top. Offline, names are still found, without saying their language, and the language's
   list is not shown.

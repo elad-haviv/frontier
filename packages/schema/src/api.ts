@@ -710,8 +710,14 @@ export const NamesInResponse = z.object({
 });
 export type NamesInResponse = z.infer<typeof NamesInResponse>;
 
-/** `GET /api/languages`: the languages entries have names in, as written, the most used first. */
-export const LanguagesResponse = z.object({ languages: z.array(z.string()) });
+/**
+ * `GET /api/languages`: the languages entries have names in, as written, the most used first, and
+ * the entries of the type `language`.
+ */
+export const LanguagesResponse = z.object({
+  languages: z.array(z.string()),
+  entries: z.array(z.object({ path: VaultPath, title: z.string() })),
+});
 export type LanguagesResponse = z.infer<typeof LanguagesResponse>;
 
 export const PreviewResponse = z.object({ path: VaultPath, text: z.string() });

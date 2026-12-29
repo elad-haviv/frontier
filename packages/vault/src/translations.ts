@@ -13,6 +13,9 @@ import { linkOf } from "./properties.js";
 
 export const TRANSLATIONS_KEY = "translations";
 
+/** The type that says an entry is a language; entries of it are offered as the language of a name. */
+export const LANGUAGE_TYPE = "language";
+
 export interface Translation {
   /** The language: "[[Common Nirani]]" for an entry, or a word such as "Hebrew". */
   in: string;

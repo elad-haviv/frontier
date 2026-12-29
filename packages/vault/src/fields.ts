@@ -35,6 +35,7 @@ types:
   people: { folders: ["04 Inhabitants/Sapient Races"] }
   creature: { folders: ["04 Inhabitants/Creatures & Beastiary"] }
   group: { folders: ["05 Society & Culture"] }
+  language: { folders: ["05 Society & Culture/Languages"] }
   item: { folders: ["06 Compendium (Items & Mechanics)"] }
   event: { folders: ["02 History & Lore"] }
   concept: { folders: ["01 Universe & Concepts", "00 Overview"] }
