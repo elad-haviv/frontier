@@ -45,7 +45,7 @@ import {
 /** What the page gives the tools that open something of its own. */
 export interface ToolHandlers {
   onLink: () => void;
-  onImage: () => void;
+  onImage?: (() => void) | undefined;
   /** Opens the image dialog on Generate, with the selection or the entry's opening (stage 29). */
   onGenerateImage?: (() => void) | undefined;
   onComment?: (() => void) | undefined;
@@ -184,15 +184,19 @@ export function tools(h: ToolHandlers): Tool[] {
       },
     },
     { id: "link", label: "Link to an entry", icon: Brackets, group: "insert", act: h.onLink },
-    {
-      id: "image",
-      label: "Add an image",
-      icon: ImagePlus,
-      group: "insert",
-      online: true,
-      offlineReason: "Images need a connection",
-      act: h.onImage,
-    },
+    ...(h.onImage
+      ? [
+          {
+            id: "image",
+            label: "Add an image",
+            icon: ImagePlus,
+            group: "insert" as const,
+            online: true,
+            offlineReason: "Images need a connection",
+            act: h.onImage,
+          },
+        ]
+      : []),
     ...(h.onGenerateImage
       ? [
           {

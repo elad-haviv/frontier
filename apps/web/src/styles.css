@@ -3054,6 +3054,18 @@ input.map-title {
   background: var(--danger-solid);
   color: #fff;
 }
+/* Several ways on: one under the other, wide enough for a finger. */
+.dialog-choices {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0;
+}
+.dialog-choices button {
+  min-height: 2.75rem;
+}
+.dialog-choices .danger {
+  color: var(--warn);
+}
 
 /* ---- Chronicles ---------------------------------------------------------------------------- */
 

@@ -2,11 +2,16 @@ import type { PrivateNote } from "@frontier/schema";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   CornerDownRight,
   CornerUpLeft,
   GripVertical,
   Lock,
+  Maximize2,
   Pencil,
   Sparkles,
   Trash2,
@@ -15,9 +20,13 @@ import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { api, ApiFailure, imageUrl } from "../../api.ts";
 import { Markdown } from "../../render/Markdown.tsx";
 import { useNeedsConnection } from "../../sync/connection.ts";
+import { usePhone } from "../Shell.tsx";
 import { ActionButton } from "../ui/ActionButton.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { IconButton } from "../ui/IconButton.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import { useToast } from "../ui/Toast.tsx";
+import { firstLine, readFolded, writeFolded } from "./folded.ts";
 import {
   canDropBefore,
   canFollowUp,
@@ -27,6 +36,7 @@ import {
   type Step,
   stepMove,
 } from "./model.ts";
+import { type NoteText, useNoteEditing } from "./noteEditing.ts";
 import "./NotesPanel.css";
 
 const failed = (err: unknown, fallback: string) =>
@@ -41,7 +51,8 @@ const when = (iso: string) =>
 /**
  * Stage 43: the person's own private notes on an entry, in the entry's side bar. Nobody else reads
  * them. Each note has a title (optional) and a text in Markdown, a Copy button, and follow-ups up
- * to three levels deep; it can be folded, moved (dragged by its handle, or with Alt and the arrow
+ * to three levels deep; it can be collapsed (alone, or
+ * all at once; the device remembers), moved (dragged by its handle, or with Alt and the arrow
  * keys) and deleted with Undo. A switch on each says whether search and the AI help may read it.
  */
 export function NotesPanel(p: {
@@ -60,12 +71,23 @@ export function NotesPanel(p: {
   const readOnly = !!offline || p.fromDevice;
   const tree = useMemo(() => noteTree(p.notes), [p.notes]);
   const [writing, setWriting] = useState<Writing | null>(null);
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [folded, setFolded] = useState(readFolded);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
+
+  function fold(change: (next: Set<string>) => void) {
+    const next = new Set(folded);
+    change(next);
+    setFolded(next);
+    writeFolded(next);
+  }
+  /** Collapses every note, or opens them all when none is open. */
+  const allFolded = p.notes.every((n) => folded.has(n.id));
+  const foldAll = () =>
+    fold((next) => p.notes.forEach((n) => (allFolded ? next.delete(n.id) : next.add(n.id))));
 
   /** Runs a change; the notes are read again after it unless it answered them. */
   async function run(work: () => Promise<PrivateNote[] | void>, fallback: string) {
@@ -83,6 +105,30 @@ export function NotesPanel(p: {
       setBusy(false);
     }
   }
+
+  const phone = usePhone();
+  const openFull = useNoteEditing();
+  /** Opens a note in the full editor, with what was already typed here, if anything. */
+  function full(w: Writing, start?: NoteText) {
+    const note = "id" in w ? p.notes.find((n) => n.id === w.id) : undefined;
+    if (!openFull || ("id" in w && !note)) return;
+    const parent = "parent" in w ? w.parent : null;
+    const above = p.notes.find((n) => n.id === parent);
+    setWriting(null);
+    openFull({
+      path: p.path,
+      note: note ?? null,
+      parent,
+      ...(start ? { start } : {}),
+      ai: above?.ai ?? true,
+      onSaved: () => {
+        if (parent) fold((next) => next.delete(parent));
+        p.onChanged();
+      },
+    });
+  }
+  /** Writes a note: in the full editor on a phone, where the small box is cramped; else here. */
+  const write = (w: Writing) => (phone && openFull ? full(w) : setWriting(w));
 
   const focusNote = (id: string) =>
     requestAnimationFrame(() =>
@@ -108,7 +154,8 @@ export function NotesPanel(p: {
     );
     if (ok) {
       setWriting(null);
-      if (w.parent) setFolded((f) => new Set([...f].filter((x) => x !== w.parent)));
+      const { parent } = w;
+      if (parent) fold((next) => next.delete(parent));
     }
   }
 
@@ -121,8 +168,13 @@ export function NotesPanel(p: {
 
   async function move(id: string, to: { parent: string | null; before: string | null } | null) {
     if (!to || readOnly) return;
-    if (await run(() => api.moveNote(id, to).then((r) => r.notes), "The note could not be moved."))
+    if (
+      await run(() => api.moveNote(id, to).then((r) => r.notes), "The note could not be moved.")
+    ) {
+      const { parent } = to;
+      if (parent) fold((next) => next.delete(parent));
       focusNote(id);
+    }
   }
 
   async function remove(node: NoteNode) {
@@ -168,7 +220,7 @@ export function NotesPanel(p: {
       void move(node.note.id, stepMove(tree, node.note.id, step));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      setWriting({ id: node.note.id });
+      write({ id: node.note.id });
     }
   }
 
@@ -184,10 +236,10 @@ export function NotesPanel(p: {
   function item(node: NoteNode) {
     const n = node.note;
     const kids = node.kids.length;
-    const isFolded = folded.has(n.id) && kids > 0;
+    const isFolded = folded.has(n.id);
     const editingThis = writing && "id" in writing && writing.id === n.id;
     const addingHere = writing && "parent" in writing && writing.parent === n.id;
-    const label = n.title.trim() || n.text.trim().split("\n")[0]!.slice(0, 60) || "Note";
+    const label = n.title.trim() || firstLine(n.text).slice(0, 60) || "Note";
     return (
       <li key={n.id}>
         {editingThis ? (
@@ -195,6 +247,7 @@ export function NotesPanel(p: {
             note={n}
             ai={n.ai}
             busy={busy}
+            onFull={(start) => full({ id: n.id }, start)}
             onSave={(t, x, ai) => void save({ id: n.id }, t, x, ai)}
             onCancel={() => {
               setWriting(null);
@@ -241,28 +294,31 @@ export function NotesPanel(p: {
                   <GripVertical size={14} />
                 </span>
               )}
-              {kids > 0 && (
+              <h3 className="note-title">
                 <button
                   type="button"
                   className="plain note-fold"
                   aria-expanded={!isFolded}
-                  aria-label={isFolded ? `Unfold ${label}` : `Fold ${label}`}
+                  aria-label={isFolded ? `Expand ${label}` : `Collapse ${label}`}
                   onClick={() =>
-                    setFolded((f) => {
-                      const next = new Set(f);
-                      if (next.has(n.id)) next.delete(n.id);
-                      else next.add(n.id);
-                      return next;
-                    })
+                    fold((next) => (isFolded ? next.delete(n.id) : void next.add(n.id)))
                   }
                 >
-                  {isFolded ? "▸" : "▾"}
+                  <Icon icon={isFolded ? ChevronRight : ChevronDown} size="sm" />
+                  <span dir="auto">{n.title.trim() || (isFolded ? label : "")}</span>
                 </button>
+              </h3>
+              {!readOnly && openFull && (
+                <IconButton
+                  className="note-full"
+                  label={`Open ${label} in the full editor`}
+                  icon={Maximize2}
+                  onClick={() => full({ id: n.id })}
+                />
               )}
-              <h3 className="note-title">{n.title}</h3>
               {!readOnly && (
                 <Menu label={`More for ${label}`}>
-                  <MenuItem icon={Pencil} onSelect={() => setWriting({ id: n.id })}>
+                  <MenuItem icon={Pencil} onSelect={() => write({ id: n.id })}>
                     Edit
                   </MenuItem>
                   <MenuItem icon={Sparkles} onSelect={() => void setAi(n, !n.ai)}>
@@ -311,17 +367,16 @@ export function NotesPanel(p: {
               )}
             </header>
             {isFolded ? (
-              <>
-                <p className="note-folded">{n.text.split("\n")[0]}</p>
+              kids > 0 && (
                 <p className="muted note-folded-count">
-                  {kids === 1 ? "1 follow-up" : `${kids} follow-ups`}, folded
+                  {kids === 1 ? "1 follow-up" : `${kids} follow-ups`}
                 </p>
-              </>
+              )
             ) : (
               <>
                 {n.text.trim() && (
                   <div className="note-text">
-                    <Markdown text={n.text} links={[]} />
+                    <Markdown text={n.text} links={[]} bidi />
                   </div>
                 )}
                 {n.picture && (
@@ -330,31 +385,27 @@ export function NotesPanel(p: {
                     <span className="muted">{n.picture.split("/").pop()}</span>
                   </p>
                 )}
+                <footer className="note-foot">
+                  <span className="muted">
+                    {when(n.editedAt ?? n.at)}
+                    {n.editedAt ? " (edited)" : ""}
+                  </span>
+                  {!n.ai && (
+                    <span className="chip chip-quiet" title="Search and the AI help do not read it">
+                      not in search or AI
+                    </span>
+                  )}
+                  <button type="button" className="plain" onClick={() => void copy(n)}>
+                    <Copy size={13} aria-hidden="true" /> Copy
+                  </button>
+                  {!readOnly && canFollowUp(node) && (
+                    <button type="button" className="plain" onClick={() => write({ parent: n.id })}>
+                      Add a follow-up
+                    </button>
+                  )}
+                </footer>
               </>
             )}
-            <footer className="note-foot">
-              <span className="muted">
-                {when(n.editedAt ?? n.at)}
-                {n.editedAt ? " (edited)" : ""}
-              </span>
-              {!n.ai && (
-                <span className="chip chip-quiet" title="Search and the AI help do not read it">
-                  not in search or AI
-                </span>
-              )}
-              <button type="button" className="plain" onClick={() => void copy(n)}>
-                <Copy size={13} aria-hidden="true" /> Copy
-              </button>
-              {!readOnly && canFollowUp(node) && (
-                <button
-                  type="button"
-                  className="plain"
-                  onClick={() => setWriting({ parent: n.id })}
-                >
-                  Add a follow-up
-                </button>
-              )}
-            </footer>
           </article>
         )}
         {(kids > 0 && !isFolded) || addingHere ? (
@@ -365,6 +416,7 @@ export function NotesPanel(p: {
                 <NoteForm
                   ai={n.ai}
                   busy={busy}
+                  onFull={(start) => full({ parent: n.id }, start)}
                   onSave={(t, x, ai) => void save({ parent: n.id }, t, x, ai)}
                   onCancel={() => setWriting(null)}
                 />
@@ -392,21 +444,26 @@ export function NotesPanel(p: {
       {readOnly && p.notes.length > 0 && (
         <p className="muted notes-offline">Notes need a connection to change.</p>
       )}
-      {!readOnly && !addingTop && (
+      {((!readOnly && !addingTop) || p.notes.length > 0) && (
         <p className="notes-add">
-          <ActionButton
-            type="button"
-            className="quiet"
-            onClick={() => setWriting({ parent: null })}
-          >
-            Add a note
-          </ActionButton>
+          {!readOnly && !addingTop && (
+            <ActionButton type="button" className="quiet" onClick={() => write({ parent: null })}>
+              Add a note
+            </ActionButton>
+          )}
+          {p.notes.length > 0 && (
+            <button type="button" className="plain notes-fold-all" onClick={foldAll}>
+              <Icon icon={allFolded ? ChevronsUpDown : ChevronsDownUp} size="sm" />
+              {allFolded ? "Expand all" : "Collapse all"}
+            </button>
+          )}
         </p>
       )}
       {addingTop && (
         <NoteForm
           ai
           busy={busy}
+          onFull={(start) => full({ parent: null }, start)}
           onSave={(t, x, ai) => void save({ parent: null }, t, x, ai)}
           onCancel={() => setWriting(null)}
         />
@@ -434,6 +491,8 @@ function NoteForm(p: {
   note?: PrivateNote;
   ai: boolean;
   busy: boolean;
+  /** Goes on in the full editor, with what is typed. */
+  onFull: (start: NoteText) => void;
   onSave: (title: string, text: string, ai: boolean) => void;
   onCancel: () => void;
 }) {
@@ -460,6 +519,7 @@ function NoteForm(p: {
     >
       <input
         aria-label="Title"
+        dir="auto"
         placeholder="Title (optional)"
         value={title}
         maxLength={200}
@@ -468,6 +528,7 @@ function NoteForm(p: {
       />
       <textarea
         aria-label="Note"
+        dir="auto"
         placeholder="Write the note (Markdown)"
         value={text}
         rows={5}
@@ -486,6 +547,9 @@ function NoteForm(p: {
         </ActionButton>
         <button type="button" className="plain" onClick={p.onCancel}>
           Cancel
+        </button>
+        <button type="button" className="plain" onClick={() => p.onFull({ title, text, ai })}>
+          Full editor
         </button>
         <span className="muted comment-hint">Ctrl+Enter saves</span>
       </p>

@@ -41,12 +41,15 @@ export function EditToolbar({
   view,
   inTable = false,
   style,
+  floor = true,
   ...handlers
 }: {
   view: Ref;
   inTable?: boolean;
   /** The style of the cursor's line, which the style picker shows. */
   style: BlockStyle;
+  /** Whether a phone's bottom sheet stops above it. */
+  floor?: boolean;
 } & ToolHandlers) {
   const act = (fn: (v: EditorView) => void) => () => {
     if (view.current) fn(view.current);
@@ -55,7 +58,7 @@ export function EditToolbar({
   const keep = (e: React.PointerEvent) => e.preventDefault();
   // On a phone the panels' sheet opens above the toolbar, so its buttons stay in reach.
   const bar = useRef<HTMLDivElement>(null);
-  useSheetFloor(bar);
+  useSheetFloor(bar, "top", floor);
   // Images, comments and writing help go straight to the server, so they wait for a connection.
   const offline = useNeedsConnection();
   const list = tools(handlers);
