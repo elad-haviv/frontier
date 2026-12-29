@@ -2,7 +2,6 @@ import { Link } from "../../nav.tsx";
 import { api, historyUrl } from "../../api.ts";
 import { failureOf, useAsync } from "../../useAsync.ts";
 import { Problem } from "../ui/Problem.tsx";
-import { useWords } from "../Shell.tsx";
 import { byText } from "../../people/model.ts";
 import "./HistoryPanel.css";
 import { Loading } from "../ui/Loading.tsx";
@@ -17,7 +16,6 @@ const when = (at: string) =>
  * not yet saved is not in it.
  */
 export function HistoryPanel({ path }: { path: string }) {
-  const words = useWords();
   const history = useAsync(() => api.history(path), `history-${path}`);
   const failed = failureOf(history);
   return (
@@ -25,10 +23,7 @@ export function HistoryPanel({ path }: { path: string }) {
       {history.state === "loading" && <Loading kind="list" label="Loading the history" rows={3} />}
       {failed && <Problem reason={failed.message} onRetry={history.retry} />}
       {history.state === "ready" && history.value.versions.length === 0 && (
-        <p className="muted">
-          No saved version yet: it is in the history once you{" "}
-          {words.own ? "save a version" : "publish"}.
-        </p>
+        <p className="muted">No saved version yet: it is in the history once you publish.</p>
       )}
       {history.state === "ready" && history.value.versions.length > 0 && (
         <ol className="history-list">

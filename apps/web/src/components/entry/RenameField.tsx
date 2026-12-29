@@ -6,7 +6,7 @@ import { useNeedsConnection } from "../../sync/connection.ts";
 import { queue } from "../../sync/queue.ts";
 import { useAsync } from "../../useAsync.ts";
 import { folderOptions } from "../folders.ts";
-import { useRefresh, useWords } from "../Shell.tsx";
+import { useRefresh } from "../Shell.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { Progress } from "../ui/Progress.tsx";
 import { useToast } from "../ui/Toast.tsx";
@@ -32,8 +32,6 @@ export function useRelocate(
   const offline = useNeedsConnection();
   const toast = useToast();
   const refresh = useRefresh();
-  const words = useWords();
-  const saving = words.own ? "save a version" : "publish";
 
   return async (to: string) => {
     // Only an entry on the page offers renaming.
@@ -77,7 +75,7 @@ export function useRelocate(
         message:
           n === 0
             ? `${what}; no other entry links to it.`
-            : `${what}; links in ${n} other ${n === 1 ? "entry" : "entries"} change when you ${saving}.`,
+            : `${what}; links in ${n} other ${n === 1 ? "entry" : "entries"} change when you publish.`,
         action: {
           label: "Undo",
           run: () =>

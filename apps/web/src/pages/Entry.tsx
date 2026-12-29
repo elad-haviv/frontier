@@ -27,13 +27,7 @@ import { CommentBubbles, useMargin } from "../components/comments/CommentBubbles
 import { passageRange } from "../components/comments/passage.ts";
 import { HoverPreview } from "../components/HoverPreview.tsx";
 import { LightboxProvider } from "../components/Lightbox.tsx";
-import {
-  currentEntryPath,
-  scrollPageToTop,
-  usePhone,
-  useRefresh,
-  useWords,
-} from "../components/Shell.tsx";
+import { currentEntryPath, scrollPageToTop, usePhone, useRefresh } from "../components/Shell.tsx";
 import {
   PageAction,
   readPrefs,
@@ -149,7 +143,6 @@ const loadType = (): string | undefined =>
   (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
 
 export function EntryPage() {
-  const words = useWords();
   const refresh = useRefresh();
   const toast = useToast();
   const navigate = useNavigate();
@@ -720,7 +713,7 @@ export function EntryPage() {
         void proposeAfterPublish(work.ref, outcome.published).then(
           (made) => made > 0 && work.open() && refresh(),
         );
-        toast({ message: words.own ? "Saved as a new version." : "Published." });
+        toast({ message: "Published." });
         if (outcome.change)
           leaveInk({ path: outcome.renames[0]?.to ?? ent.path, ...outcome.change, line: "" });
       }
@@ -746,7 +739,7 @@ export function EntryPage() {
           disabled={publishing}
           onClick={() => void publishHere()}
         >
-          {publishing ? words.acting : words.act}
+          {publishing ? "Publishing…" : "Publish"}
         </button>
         {" · "}
       </>
@@ -870,7 +863,7 @@ export function EntryPage() {
           )}
           {ent.rename && (
             <p className="draft-note">
-              Not {words.own ? "saved" : "published"} yet:{" "}
+              Not published yet:{" "}
               {[
                 renamed && `renamed from ${stem(ent.path)}`,
                 moved && `moved from ${dirname(ent.path) || "the top of the library"}`,
@@ -908,7 +901,7 @@ export function EntryPage() {
                   : "You are reading your unpublished draft. "}
               {/* With a rename waiting, its line above publishes both. */}
               {ent.draft?.kind !== "delete" && !ent.rename && publishButton}
-              <Link to="/unpublished">{words.review}</Link>
+              <Link to="/unpublished">Review and publish</Link>
             </p>
           )}
           {(view!.aliases.length > 0 || ent.readOnly) && (

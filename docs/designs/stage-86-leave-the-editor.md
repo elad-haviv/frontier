@@ -19,4 +19,5 @@ draft away. Elad chose "Back arrow that asks" on 2026-12-29.
 - **Discard draft** stays in the editor's ⋯ for the whole draft.
 - **Private notes** open from the editor's ⋯ and as a Notes tab in its side panel. They are saved on
   their own, apart from the draft.
-- The editor's main button says **Publish** in one's own library too (it said "Save a version").
+- The editor's main button says **Publish** in one's own library too (it said "Save a version"),
+  and so do the reading page, its panels and its messages. The review page keeps its words.
