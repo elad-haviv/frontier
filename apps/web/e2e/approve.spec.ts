@@ -61,7 +61,7 @@ test("shows only the changed words, approves one change and leaves the other", a
 
   await rope.getByRole("button", { name: "Discard" }).click();
   await answerDialog(page, "Discard");
-  await expect(page.getByText("Nothing is waiting.")).toBeVisible();
+  await expect(rope).toHaveCount(0);
 });
 
 test("a change written on since it was shown is not published unseen", async ({ page }) => {

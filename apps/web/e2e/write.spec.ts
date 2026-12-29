@@ -101,7 +101,7 @@ test("CUJ 4: a change elsewhere in the file is combined only after it is confirm
   changeFromOutside("02 People/Shade.md", (t) => t.replace("# Shade", "# Shade the Quiet"));
 
   await review(page);
-  await expect(page.locator(".plan .diff")).toContainText("My line at the end.");
+  await expect(page.locator(".plan .changed-words")).toContainText("My line at the end.");
   await page.fill(".field input", "Add a line to Shade");
   // Publish stays off until the combined text is ticked.
   await expect(page.locator(".plan button.big")).toBeDisabled();
