@@ -89,7 +89,7 @@ function Addition(p: {
     return (
       <p className="banner banner-ok">
         Kept as a draft of <Link to={entryUrl(p.turn.kept.path)}>{titleOf(p.turn.kept.path)}</Link>.
-        Read it among the <Link to="/unpublished">unsaved changes</Link> before you save a version.
+        Read it among the <Link to="/unpublished">unpublished changes</Link> before you publish.
       </p>
     );
   }

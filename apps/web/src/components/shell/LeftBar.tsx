@@ -58,10 +58,9 @@ export const PLACES: { to: string; label: string; icon: LucideIcon; writers?: tr
 /** The counts the side bar keeps, read from the server's status. */
 export function useCounts() {
   const { snapshot: status } = useConnection();
-  const own = status?.library === "own";
   return {
     // Each person has their own unsaved changes in a project (stage 31b).
-    waitingLabel: own ? "Your unsaved changes" : "Your unpublished changes",
+    waitingLabel: "Your unpublished changes",
     waiting: status?.unpublished ?? 0,
     inbox: status ? status.inbox.branches + status.inbox.operations + status.inbox.quarantined : 0,
     compare: status?.attention.keptCopies ?? 0,

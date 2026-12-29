@@ -92,7 +92,7 @@ export function ImportPage() {
         <h2>Notes and images</h2>
         <p className="muted">
           Markdown notes go into the folder you choose; images go with the other images. They arrive
-          as {words.own ? "unsaved" : "unpublished"} changes for you to read first.
+          as unpublished changes for you to read first.
         </p>
         <label className="field">
           <span>Files</span>

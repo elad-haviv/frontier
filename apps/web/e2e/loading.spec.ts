@@ -23,7 +23,7 @@ test("a slow first load shows bars shaped like the list, then the list", async (
   const loading = page.locator(".ui-loading-list");
   await expect(loading).toHaveAttribute("aria-busy", "true");
   await expect(loading.locator(".ui-sk-row").first()).toBeVisible();
-  await expect(page.getByText("Loading your unsaved changes")).toBeAttached();
+  await expect(page.getByText("Loading your unpublished changes")).toBeAttached();
   await shot(page, `${info.project.name}-list`);
   // A long wait says so.
   await expect(page.getByText("Still loading. The connection seems slow.")).toBeVisible({

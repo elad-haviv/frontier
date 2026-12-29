@@ -45,7 +45,7 @@ export function StatusPage() {
           {when(s.lastBackupAt)}
           {s.backupError && <span className="error"> · {s.backupError}</span>}
         </dd>
-        <dt>{s.library === "own" ? "Your unsaved changes" : "Your unpublished changes"}</dt>
+        <dt>Your unpublished changes</dt>
         <dd>{s.unpublished}</dd>
       </dl>
 

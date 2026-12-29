@@ -143,9 +143,7 @@ export function savedItems(items: readonly string[], left: readonly string[]): s
 export function partialSaveText(
   saved: string[],
   waiting: { path: string; reason?: string }[],
-  own: boolean,
 ): string {
-  const verb = own ? "saved" : "published";
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const names = (list: string[]) => list.map(shownPath).join(", ");
   const left = waiting.map((w) => w.path);
@@ -153,7 +151,7 @@ export function partialSaveText(
   const head =
     saved.length === 0
       ? "Nothing."
-      : `${saved.every(isEntry) ? count(saved.length, "entry", "entries") : count(saved.length, "change", "changes")} ${verb} (${names(saved)}).`;
+      : `${saved.every(isEntry) ? count(saved.length, "entry", "entries") : count(saved.length, "change", "changes")} published (${names(saved)}).`;
   const compares = waiting.every((w) => w.reason === undefined || TEXT_COMPARE.has(w.reason));
   const rest = compares
     ? `${count(left.length, "entry", "entries")} ${left.length === 1 ? "needs" : "need"} comparing, because someone saved a newer version first: ${names(left)}.`

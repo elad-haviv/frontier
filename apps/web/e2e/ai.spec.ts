@@ -180,7 +180,7 @@ test("CUJ 11: asks the lore, reads cited answers, and keeps a drafted addition a
   ).resolves.toBe(true);
 
   await page.goto(proj("/unpublished"));
-  const shade = page.locator(".changes li", { hasText: "02 People/Shade.md" });
+  const shade = page.locator(".changes li", { hasText: /Shade02 People/ });
   await expect(shade).toContainText("Holds an addition the AI drafted");
   await shade.getByRole("button", { name: "Discard" }).click();
   await page
@@ -449,11 +449,11 @@ test("CUJ 12: drafts a character's profile, approves it, talks, and adds a line 
 
   // The profile, the id it needed, and the line are unsaved changes; they are thrown away here.
   await page.goto(proj("/unpublished"));
-  await expect(page.locator(".changes")).toContainText(".frontier/profiles/");
+  await expect(page.locator(".changes")).toContainText(".frontier/profiles");
   await expect(
     page
       .locator(".changes li")
-      .filter({ has: page.locator(".change-path", { hasText: /^02 People\/Shade\.md$/ }) }),
+      .filter({ has: page.locator(".change-path", { hasText: /^Shade$/ }) }),
   ).toContainText("Holds an addition the AI drafted");
   await page.evaluate(async () => {
     const un = await (await fetch(`${API}/unpublished`)).json();
@@ -504,7 +504,7 @@ test("CUJ 13: explores a map, makes concept art when asked, and keeps a discover
 
   await page.goto(proj("/unpublished"));
   const changes = page.locator(".changes");
-  await expect(changes).toContainText("02 People/Test Hollow.md");
+  await expect(changes.locator(".change-path", { hasText: /^Test Hollow$/ })).toBeVisible();
   await expect(changes).toContainText("Test Hollow.png");
 
   await page.evaluate(async () => {

@@ -170,8 +170,8 @@ export function ConnectPage() {
               </li>
               <li>
                 <b>Read and write:</b> also your unsaved changes, and your private notes that are on
-                for AI help. Changes {name} makes wait in your Unsaved changes until a version is
-                saved; notes are saved at once.
+                for AI help. Changes {name} makes wait in your unpublished changes until you publish
+                them; notes are saved at once.
               </li>
               <li>You can change this or disconnect in Settings › AI apps.</li>
             </ul>

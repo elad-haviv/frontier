@@ -149,12 +149,11 @@ describe("the words", () => {
       partialSaveText(
         ["01 Places/Harbor.md", "02 People/Mira.md"],
         [{ path: "03 Things/Rope.md" }],
-        true,
       ),
     ).toBe(
-      "2 entries saved (Harbor, Mira). 1 entry needs comparing, because someone saved a newer version first: Rope.",
+      "2 entries published (Harbor, Mira). 1 entry needs comparing, because someone saved a newer version first: Rope.",
     );
-    expect(partialSaveText([], [{ path: "a.md" }, { path: "b.md" }], false)).toBe(
+    expect(partialSaveText([], [{ path: "a.md" }, { path: "b.md" }])).toBe(
       "Nothing. 2 entries need comparing, because someone saved a newer version first: a, b.",
     );
   });
@@ -166,8 +165,8 @@ describe("the words", () => {
         ["01 Places/Left.md"],
       ),
     ).toEqual(["01 Places/Old.md", "05 Images/pic.png", "a/New.md"]);
-    expect(partialSaveText(["05 Images/pic.png", "a/Old.md"], [{ path: "b.md" }], true)).toBe(
-      "2 changes saved (pic.png, Old). 1 entry needs comparing, because someone saved a newer version first: b.",
+    expect(partialSaveText(["05 Images/pic.png", "a/Old.md"], [{ path: "b.md" }])).toBe(
+      "2 changes published (pic.png, Old). 1 entry needs comparing, because someone saved a newer version first: b.",
     );
   });
 
@@ -175,9 +174,8 @@ describe("the words", () => {
     const text = partialSaveText(
       ["a.md"],
       [{ path: ".frontier/maps/abcd1234.json", reason: "map_changed_on_both" }],
-      true,
     );
-    expect(text).toBe("1 entry saved (a). 1 change waits for you: a map.");
+    expect(text).toBe("1 entry published (a). 1 change waits for you: a map.");
   });
 
   it("gives a reason for a newer version by someone else, and names who deleted an entry", () => {

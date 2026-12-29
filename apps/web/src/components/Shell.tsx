@@ -73,18 +73,18 @@ const Logout = createContext<() => void>(() => undefined);
 export const useLogout = () => useContext(Logout);
 
 /**
- * The words for keeping changes. In a library of Frontier's own a change is saved as a version;
- * where the library is shared through GitHub it is published there.
+ * The words for keeping changes: they wait unpublished, and are published. `own` is a library of
+ * Frontier's own; elsewhere the library is shared through GitHub.
  */
 export function useWords() {
   const own = useContext(Status)?.library === "own";
   return {
     own,
-    waiting: own ? "Unsaved" : "Unpublished",
-    title: own ? "Your unsaved changes" : "Your unpublished changes",
-    act: own ? "Save a version" : "Publish",
-    acting: own ? "Saving…" : "Publishing…",
-    review: own ? "Review and save" : "Review and publish",
+    waiting: "Unpublished",
+    title: "Your unpublished changes",
+    act: "Publish",
+    acting: "Publishing…",
+    review: "Review and publish",
   };
 }
 
@@ -536,7 +536,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // New entries are made in the folder of the entry in view, unless the author picks another.
   const folderInView = current.includes("/") ? current.slice(0, current.lastIndexOf("/")) : "";
-  const own = status?.library === "own";
   // What opens a dialog closes the drawer first, so the focus goes to the dialog.
   const actions = {
     onSearch: () => setSwitching(true),
@@ -566,11 +565,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const libraryShown = !phone && libraryOpen && !hidden;
   const width = readPrefs(kind).width;
 
-  const usualName = pageName(
-    pathname,
-    current,
-    own ? "Your unsaved changes" : "Your unpublished changes",
-  );
+  const usualName = pageName(pathname, current, "Your unpublished changes");
 
   const noteEditor = noteOpen && (
     <Suspense fallback={null}>

@@ -1,6 +1,7 @@
 import type { UnpublishedResponse } from "@frontier/schema";
 import { ApiFailure } from "../api.ts";
 import type { ProjectWork } from "../projectWork.ts";
+import { changeName } from "./changeName.ts";
 
 /**
  * Save & publish from the editor (stage 64): the entry's unsaved change, with the pictures its text
@@ -21,8 +22,8 @@ export type PublishOutcome =
     }
   /** Nothing differs from the saved version. */
   | { kind: "nothing" }
-  /** It needs the review page; `reason` says why, in a sentence. */
-  | { kind: "review"; reason: string };
+  /** It needs the review page; `reason` says why, in a sentence. `stale`: what was shown is old. */
+  | { kind: "review"; reason: string; stale?: true };
 
 type Api = Pick<ProjectWork["api"], "unpublished" | "plan" | "confirm">;
 
@@ -59,6 +60,7 @@ const REVIEW_MERGE =
   "Someone else saved this entry meanwhile. Look over the two texts before saving.";
 const REVIEW_GROUP =
   "This change goes out together with other unsaved changes. Review them together.";
+const CHANGED_SINCE = "This change is newer than what was shown. Read it again before publishing.";
 
 /**
  * The line for a change published from the entry page: its text, its rename or move, or both.
@@ -82,6 +84,19 @@ function stem(path: string): string {
   return path.split("/").pop()!.replace(/\.md$/i, "");
 }
 
+type Drafts = UnpublishedResponse["drafts"];
+type Renames = UnpublishedResponse["renames"];
+
+const VERB = { create: "Add", edit: "Edit", delete: "Delete" } as const;
+
+/** What to publish, out of what waits now. */
+type Picked = {
+  draft?: Drafts[number] | undefined;
+  move?: Renames[number] | undefined;
+  /** The text whose embedded pictures go along; the draft's own without it. */
+  text?: string | undefined;
+};
+
 /**
  * Publishes an entry's unsaved change at once. `text` is the editor's text (its embedded pictures
  * go with it); without it the saved draft's text is used. With `moves`, a rename or move waiting
@@ -90,13 +105,47 @@ function stem(path: string): string {
 export async function publishEntry(
   api: Api,
   { path, text, moves = false }: { path: string; text?: string | undefined; moves?: boolean },
+): Promise<PublishOutcome> {
+  return publishPicked(api, ({ drafts, renames }) => ({
+    draft: drafts.find((d) => d.path === path),
+    move: moves ? renames.find((r) => r.from === path) : undefined,
+    text,
+  }));
+}
+
+/**
+ * Approve on the list of unpublished changes (stage 88): the one change the person is looking at.
+ * A draft that was written on since the list was read is not published unseen.
+ */
+export async function publishOne(
+  api: Api,
+  shown: { draft: Drafts[number] } | { move: Renames[number] },
+): Promise<PublishOutcome> {
+  return publishPicked(api, ({ drafts, renames }) => {
+    if ("move" in shown) return { move: renames.find((r) => r.id === shown.move.id) };
+    const draft = drafts.find((d) => d.id === shown.draft.id);
+    const same =
+      !draft ||
+      (draft.text === shown.draft.text &&
+        draft.kind === shown.draft.kind &&
+        draft.mainText === shown.draft.mainText);
+    return same ? { draft } : CHANGED_SINCE;
+  });
+}
+
+/** `pick` chooses from what waits now, or says in a sentence why it needs a look first. */
+async function publishPicked(
+  api: Api,
+  pick: (now: UnpublishedResponse) => Picked | string,
   tries = 2,
 ): Promise<PublishOutcome> {
-  const { drafts, renames } = await api.unpublished();
-  const mine = drafts.find((d) => d.path === path);
-  const move = moves ? renames.find((r) => r.from === path) : undefined;
+  const now = await api.unpublished();
+  const picked = pick(now);
+  if (typeof picked === "string") return { kind: "review", reason: picked, stale: true };
+  const { draft: mine, move, text } = picked;
   if (!mine && !move) return { kind: "nothing" };
-  const ids = mine ? draftsToPublish(path, text ?? mine.text, drafts) : [];
+  const path = mine?.path ?? move!.from;
+  const ids = mine ? draftsToPublish(mine.path, text ?? mine.text, now.drafts) : [];
   const renameIds = move ? [move.id] : [];
   const plan = await api.plan(ids, renameIds, []);
   if (plan.merges.length > 0 || plan.conflicts.length > 0) {
@@ -112,7 +161,11 @@ export async function publishEntry(
   const textReady = mine !== undefined && plan.ready.includes(mine.id);
   const moveReady = move !== undefined && plan.renames.some((r) => r.id === move.id);
   if (!textReady && !moveReady) return { kind: "nothing" };
-  const line = entryVersionLine(path, textReady ? mine!.kind : null, moveReady ? move!.to : null);
+  // A map or a chronicle is named by its title, not by its file.
+  const line =
+    textReady && !moveReady
+      ? `${VERB[mine!.kind]} ${changeName(mine!).name}`
+      : entryVersionLine(path, textReady ? mine!.kind : null, moveReady ? move!.to : null);
   try {
     const r = await api.confirm(plan.planId, [], line);
     if (r.conflicts.length > 0) return { kind: "review", reason: REVIEW_MERGE };
@@ -132,7 +185,7 @@ export async function publishEntry(
       err instanceof ApiFailure &&
       (err.code === "main_moved" || err.code === "plan_expired")
     ) {
-      return publishEntry(api, { path, text, moves }, tries - 1);
+      return publishPicked(api, pick, tries - 1);
     }
     if (err instanceof ApiFailure && err.code === "saved_by_other") {
       return { kind: "review", reason: REVIEW_MERGE };
