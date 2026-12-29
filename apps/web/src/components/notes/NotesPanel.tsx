@@ -11,6 +11,7 @@ import {
   CornerUpLeft,
   GripVertical,
   Lock,
+  Maximize2,
   Pencil,
   Sparkles,
   Trash2,
@@ -19,8 +20,10 @@ import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { api, ApiFailure, imageUrl } from "../../api.ts";
 import { Markdown } from "../../render/Markdown.tsx";
 import { useNeedsConnection } from "../../sync/connection.ts";
+import { usePhone } from "../Shell.tsx";
 import { ActionButton } from "../ui/ActionButton.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { IconButton } from "../ui/IconButton.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { firstLine, readFolded, writeFolded } from "./folded.ts";
@@ -33,6 +36,7 @@ import {
   type Step,
   stepMove,
 } from "./model.ts";
+import { type NoteText, useNoteEditing } from "./noteEditing.ts";
 import "./NotesPanel.css";
 
 const failed = (err: unknown, fallback: string) =>
@@ -101,6 +105,30 @@ export function NotesPanel(p: {
       setBusy(false);
     }
   }
+
+  const phone = usePhone();
+  const openFull = useNoteEditing();
+  /** Opens a note in the full editor, with what was already typed here, if anything. */
+  function full(w: Writing, start?: NoteText) {
+    const note = "id" in w ? p.notes.find((n) => n.id === w.id) : undefined;
+    if (!openFull || ("id" in w && !note)) return;
+    const parent = "parent" in w ? w.parent : null;
+    const above = p.notes.find((n) => n.id === parent);
+    setWriting(null);
+    openFull({
+      path: p.path,
+      note: note ?? null,
+      parent,
+      ...(start ? { start } : {}),
+      ai: above?.ai ?? true,
+      onSaved: () => {
+        if (parent) fold((next) => next.delete(parent));
+        p.onChanged();
+      },
+    });
+  }
+  /** Writes a note: in the full editor on a phone, where the small box is cramped; else here. */
+  const write = (w: Writing) => (phone && openFull ? full(w) : setWriting(w));
 
   const focusNote = (id: string) =>
     requestAnimationFrame(() =>
@@ -192,7 +220,7 @@ export function NotesPanel(p: {
       void move(node.note.id, stepMove(tree, node.note.id, step));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      setWriting({ id: node.note.id });
+      write({ id: node.note.id });
     }
   }
 
@@ -219,6 +247,7 @@ export function NotesPanel(p: {
             note={n}
             ai={n.ai}
             busy={busy}
+            onFull={(start) => full({ id: n.id }, start)}
             onSave={(t, x, ai) => void save({ id: n.id }, t, x, ai)}
             onCancel={() => {
               setWriting(null);
@@ -279,9 +308,17 @@ export function NotesPanel(p: {
                   <span dir="auto">{n.title.trim() || (isFolded ? label : "")}</span>
                 </button>
               </h3>
+              {!readOnly && openFull && (
+                <IconButton
+                  className="note-full"
+                  label={`Open ${label} in the full editor`}
+                  icon={Maximize2}
+                  onClick={() => full({ id: n.id })}
+                />
+              )}
               {!readOnly && (
                 <Menu label={`More for ${label}`}>
-                  <MenuItem icon={Pencil} onSelect={() => setWriting({ id: n.id })}>
+                  <MenuItem icon={Pencil} onSelect={() => write({ id: n.id })}>
                     Edit
                   </MenuItem>
                   <MenuItem icon={Sparkles} onSelect={() => void setAi(n, !n.ai)}>
@@ -362,11 +399,7 @@ export function NotesPanel(p: {
                     <Copy size={13} aria-hidden="true" /> Copy
                   </button>
                   {!readOnly && canFollowUp(node) && (
-                    <button
-                      type="button"
-                      className="plain"
-                      onClick={() => setWriting({ parent: n.id })}
-                    >
+                    <button type="button" className="plain" onClick={() => write({ parent: n.id })}>
                       Add a follow-up
                     </button>
                   )}
@@ -383,6 +416,7 @@ export function NotesPanel(p: {
                 <NoteForm
                   ai={n.ai}
                   busy={busy}
+                  onFull={(start) => full({ parent: n.id }, start)}
                   onSave={(t, x, ai) => void save({ parent: n.id }, t, x, ai)}
                   onCancel={() => setWriting(null)}
                 />
@@ -413,11 +447,7 @@ export function NotesPanel(p: {
       {((!readOnly && !addingTop) || p.notes.length > 0) && (
         <p className="notes-add">
           {!readOnly && !addingTop && (
-            <ActionButton
-              type="button"
-              className="quiet"
-              onClick={() => setWriting({ parent: null })}
-            >
+            <ActionButton type="button" className="quiet" onClick={() => write({ parent: null })}>
               Add a note
             </ActionButton>
           )}
@@ -433,6 +463,7 @@ export function NotesPanel(p: {
         <NoteForm
           ai
           busy={busy}
+          onFull={(start) => full({ parent: null }, start)}
           onSave={(t, x, ai) => void save({ parent: null }, t, x, ai)}
           onCancel={() => setWriting(null)}
         />
@@ -460,6 +491,8 @@ function NoteForm(p: {
   note?: PrivateNote;
   ai: boolean;
   busy: boolean;
+  /** Goes on in the full editor, with what is typed. */
+  onFull: (start: NoteText) => void;
   onSave: (title: string, text: string, ai: boolean) => void;
   onCancel: () => void;
 }) {
@@ -514,6 +547,9 @@ function NoteForm(p: {
         </ActionButton>
         <button type="button" className="plain" onClick={p.onCancel}>
           Cancel
+        </button>
+        <button type="button" className="plain" onClick={() => p.onFull({ title, text, ai })}>
+          Full editor
         </button>
         <span className="muted comment-hint">Ctrl+Enter saves</span>
       </p>

@@ -11,6 +11,7 @@ import { completeLinks } from "./linkComplete.ts";
 import { notePath } from "./imageWidget.ts";
 import { editorKeymap } from "../keys.ts";
 import { frontmatterEnd, livePreview, openProperties } from "./livePreview.ts";
+import { lineDirection } from "./lineDirection.ts";
 import { inTable } from "./tableKeys.ts";
 
 const theme = EditorView.theme({
@@ -64,6 +65,7 @@ export function CodeEditor({
   onChange,
   readOnly = false,
   preview = false,
+  bidi = false,
   viewRef,
   onFiles,
   path = "",
@@ -76,6 +78,8 @@ export function CodeEditor({
   readOnly?: boolean;
   /** Hide Markdown marks away from the line being edited. */
   preview?: boolean;
+  /** Each line goes the way its own words do, right to left for Hebrew. Read once. */
+  bidi?: boolean;
   /** Receives the editor, so a toolbar can insert text into it. */
   viewRef?: { current: EditorView | null };
   /** Called with image files pasted or dropped into the editor. */
@@ -116,6 +120,7 @@ export function CodeEditor({
           editorKeymap(),
           basicSetup,
           previewSlot.current.of(preview ? livePreview : []),
+          bidi ? lineDirection : [],
           EditorView.domEventHandlers({
             paste(event) {
               return takeImages(event.clipboardData, event, files.current);
