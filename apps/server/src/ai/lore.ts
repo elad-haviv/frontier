@@ -12,7 +12,7 @@ import { collapse } from "../proposals/store.js";
 import type { SettingsStore } from "../state/settings.js";
 import type { LoreAnswer, Turn } from "./conversations.js";
 import type { AiProvider, AnswerSchema } from "./provider.js";
-import { openNote } from "./openOnPurpose.js";
+import { besideNote } from "./openOnPurpose.js";
 
 /** Changing the instructions changes this. */
 export const LORE_PROMPT_VERSION = 2;
@@ -242,7 +242,7 @@ export function lookUp(
   for (const g of first) {
     for (const link of index.note(g.path)?.links ?? []) {
       if (nearby >= LIMITS.nearby) break;
-      if (link.resolution.kind !== "note") continue;
+      if (link.resolution.kind !== "note" || link.language) continue;
       const before = picked.length;
       add(link.resolution.path, "nearby");
       if (picked.length > before) nearby += 1;
@@ -416,9 +416,9 @@ export function entriesText(given: readonly Given[]): string {
     .join("\n\n");
 }
 
-/** What an entry keeps open on purpose, as a part of what a model is given of it. */
+/** An entry's names in other languages and what it keeps open on purpose, as a part of what a model is given of it. */
 const openOf = (noteText: string): { open?: string } => {
-  const open = openNote(noteText);
+  const open = besideNote(noteText);
   return open ? { open } : {};
 };
 

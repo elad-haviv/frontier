@@ -38,8 +38,10 @@ import {
   type Resolution,
   readFields,
   readFrontmatter,
+  readTranslations,
   stem,
   typeFromFolder,
+  withTranslatedNames,
 } from "@frontier/vault";
 import type { VaultIndex } from "./build.js";
 
@@ -125,7 +127,7 @@ export function buildGraph(input: GraphInput): GraphResponse {
     if (draft.kind === "edit" && !byPath.has(draft.path)) continue;
     const text = texts.get(draft.path);
     if (text === undefined) continue;
-    const aliases = aliasesOf(text);
+    const aliases = withTranslatedNames(aliasesOf(text), readTranslations(text).items);
     const fields = readFields(text);
     byPath.set(draft.path, {
       node: {

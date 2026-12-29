@@ -34,6 +34,7 @@ export const BUILT_IN_KEYS = [
   "time",
   "aliases",
   "tags",
+  "translations",
   OPEN_ON_PURPOSE_KEY,
 ] as const;
 

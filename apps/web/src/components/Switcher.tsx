@@ -127,7 +127,7 @@ export function Switcher({ onClose }: { onClose: () => void }) {
       const byName: Row[] = names.results.slice(0, 20).map((n) => ({
         path: n.path,
         name: n.alias ?? n.title,
-        detail: `${n.alias ? `${n.title} · ` : ""}${where(n.path)}`,
+        detail: `${n.alias ? `${n.title}${n.language ? `, in ${n.language}` : ""} · ` : ""}${where(n.path)}`,
         kind: "name",
         ...(stub(n.words) ? { tag: "stub" } : {}),
       }));

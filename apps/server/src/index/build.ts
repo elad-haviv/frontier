@@ -27,22 +27,31 @@ import {
   normaliseLineEndings,
   parseSchema,
   readFields,
+  isLanguageLink,
   readRelations,
+  readTranslations,
   type Resolution,
   type Resolver,
   type Schema,
   stem,
+  type Translation,
+  withTranslatedNames,
 } from "@frontier/vault";
 
 export interface IndexedLink {
   link: Link;
   resolution: Resolution;
+  /** The language of a name in another language (stage 89), not a link of the entry's own prose. */
+  language?: true;
 }
 
 export interface IndexedNote {
   path: string;
   title: string;
+  /** The other names it goes by, its names in other languages included. */
   aliases: string[];
+  /** Its names in other languages (stage 89). */
+  translations: Translation[];
   /** The text with line endings normalised. */
   text: string;
   lineEnding: LineEnding;
@@ -139,17 +148,20 @@ export class VaultIndex {
       const headings = extractHeadings(text);
       // A note's title is its file name, as in Obsidian. Notes often use first-level headings for sections.
       const title = stem(path);
+      const translations = readTranslations(text);
       const links = findLinks(text).map((link) => ({
         link,
         resolution: resolver.resolve(link, path),
+        ...(isLanguageLink(text, link, translations.items) ? { language: true as const } : {}),
       }));
       const fields = readFields(text);
       // Relations that cannot be read are listed with the other fields that cannot be (stage 30).
-      fields.problems.push(...readRelations(text).problems);
+      fields.problems.push(...readRelations(text).problems, ...translations.problems);
       notes.set(path, {
         path,
         title,
-        aliases: aliasesOf(text),
+        aliases: withTranslatedNames(aliasesOf(text), translations.items),
+        translations: translations.items,
         text,
         lineEnding: detectLineEnding(raw),
         headings,
@@ -160,8 +172,9 @@ export class VaultIndex {
     }
 
     for (const note of notes.values()) {
-      for (const { link, resolution } of note.links) {
-        if (resolution.kind !== "note" || resolution.path === note.path) continue;
+      for (const { link, resolution, language } of note.links) {
+        // The language's page lists the names in it, so it is not also "linked from" each of them.
+        if (language || resolution.kind !== "note" || resolution.path === note.path) continue;
         const list = backlinks.get(resolution.path) ?? [];
         list.push({ path: note.path, title: note.title, line: lineOf(note.text, link.start) });
         backlinks.set(resolution.path, list);

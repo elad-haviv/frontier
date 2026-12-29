@@ -17,6 +17,8 @@ import {
 } from "@frontier/schema";
 import type {
   AppearsIn,
+  LanguagesResponse,
+  NamesInResponse,
   LedgerChange,
   MarginEntry,
   NewLedgerRow,
@@ -881,6 +883,11 @@ function projectCalls(slugOf: () => string) {
     clearRelations: (paths: string[]) =>
       post<{ ok: true; cleared: number; skipped: string[] }>("/relations/clear", { paths }),
     entry: (path: string) => call<EntryResponse>(`/entries?path=${encodeURIComponent(path)}`),
+    /** Stage 89: the entries with a name in the language this entry is. */
+    namesIn: (path: string) =>
+      call<NamesInResponse>(`/entries/names-in?path=${encodeURIComponent(path)}`),
+    /** The languages entries have names in, the most used first. */
+    languages: () => call<LanguagesResponse>("/languages"),
     status: () => call<StatusSnapshot>("/status"),
     attention: () => call<AttentionResponse>("/attention"),
     schema: () => call<SchemaResponse>("/schema"),
@@ -895,6 +902,8 @@ function projectCalls(slugOf: () => string) {
           path: string;
           title: string;
           alias?: string;
+          /** The language the alias is in (stage 89). */
+          language?: string;
           shared?: boolean;
           words?: number;
           ofType?: boolean;

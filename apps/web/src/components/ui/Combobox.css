@@ -76,3 +76,8 @@
   color: var(--ink-faint);
   font-size: 0.9rem;
 }
+.ui-combobox-group {
+  padding: 0.4rem 0.6rem 0.15rem;
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}

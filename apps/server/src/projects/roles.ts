@@ -57,6 +57,9 @@ export const ROUTE_ROLES: Record<string, ProjectRole> = {
   "GET /types/:name/unread": "writer",
   "GET /tree": "reader",
   "GET /entries": "reader",
+  // Names in other languages (stage 89): a language's names, and the languages in use.
+  "GET /entries/names-in": "reader",
+  "GET /languages": "reader",
   "GET /images/find": "reader",
   "GET /graph": "reader",
   // Relations and Trees (stage 30): read from the saved entries; a writer sees their own unsaved ones too.

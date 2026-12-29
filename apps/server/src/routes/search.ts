@@ -1,6 +1,13 @@
 import type { RouteApp } from "../projects/facade.js";
 import { VaultPath } from "@frontier/schema";
-import { isNote, rankNames, splitFrontmatter, stem, typeFromFolder } from "@frontier/vault";
+import {
+  isNote,
+  languagesByName,
+  rankNames,
+  splitFrontmatter,
+  stem,
+  typeFromFolder,
+} from "@frontier/vault";
 import { z } from "zod";
 import { factsOf } from "../keepGoing/derived.js";
 import { ApiError } from "../errors.js";
@@ -45,7 +52,12 @@ export function searchRoutes(app: RouteApp, s: Services): void {
       ...s.index
         .allNotes()
         .filter((n) => !removed.has(n.path))
-        .map((n) => ({ path: n.path, title: n.title, aliases: n.aliases })),
+        .map((n) => ({
+          path: n.path,
+          title: n.title,
+          aliases: n.aliases,
+          languages: languagesByName(n.translations),
+        })),
       ...drafts
         .filter((d) => d.kind === "create" && isNote(d.path) && !s.index.note(d.path))
         .map((d) => ({ path: d.path, title: stem(d.path), aliases: [] as string[] })),

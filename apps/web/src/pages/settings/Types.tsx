@@ -51,7 +51,11 @@ export function typeNameProblem(name: string, taken: string[]): string | null {
 export function wordProblem(name: string, taken: string[]): string | null {
   if (name === "") return "Give it a name.";
   if (name.length > 60) return "That name is too long.";
-  if (["id", "type", "time", "aliases", "tags", "relations"].includes(name.toLowerCase())) {
+  if (
+    ["id", "type", "time", "aliases", "tags", "translations", "relations"].includes(
+      name.toLowerCase(),
+    )
+  ) {
     return `“${name}” has a field of its own.`;
   }
   if (taken.some((t) => same(t, name))) return `“${name}” is already on the list.`;

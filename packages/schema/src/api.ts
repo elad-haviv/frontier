@@ -686,6 +686,8 @@ export const SwitcherResponse = z.object({
       path: VaultPath,
       title: z.string(),
       alias: z.string().optional(),
+      /** The language the alias is in, when it is a name in another language (stage 89). */
+      language: z.string().optional(),
       /** True when another note shares this name, so a link to it must be written with its path. */
       shared: z.boolean().optional(),
       /** Words of body text, for the stub mark; sent for published entries. */
@@ -695,6 +697,23 @@ export const SwitcherResponse = z.object({
   /** Types whose name matches, each with its count of entries, to open as a table (stage 36). */
   types: z.array(z.object({ name: z.string(), entries: z.number().int().min(0) })).optional(),
 });
+/** `GET /api/entries/names-in?path=`: the entries with a name in the language this entry is (stage 89). */
+export const NamesInResponse = z.object({
+  names: z.array(
+    z.object({
+      path: VaultPath,
+      title: z.string(),
+      name: z.string(),
+      means: z.string().optional(),
+    }),
+  ),
+});
+export type NamesInResponse = z.infer<typeof NamesInResponse>;
+
+/** `GET /api/languages`: the languages entries have names in, as written, the most used first. */
+export const LanguagesResponse = z.object({ languages: z.array(z.string()) });
+export type LanguagesResponse = z.infer<typeof LanguagesResponse>;
+
 export const PreviewResponse = z.object({ path: VaultPath, text: z.string() });
 
 /** One file changed on an agent's proposal branch. */

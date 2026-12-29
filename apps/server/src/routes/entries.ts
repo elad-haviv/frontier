@@ -17,6 +17,7 @@ import {
   isNote,
   readFields,
   readFrontmatter,
+  readTranslations,
   stem,
   typeFromFolder,
 } from "@frontier/vault";
@@ -80,7 +81,7 @@ export function entryRoutes(app: RouteApp, s: Services): void {
             ...(l.target ? { target: l.target } : {}),
           })),
         })),
-        problems: fields.problems,
+        problems: [...fields.problems, ...readTranslations(text).problems],
         props: line?.props ?? [],
         chattable: isChattable(line, readFrontmatter(text).data),
         proposed: s.proposals.pendingFor(path),
