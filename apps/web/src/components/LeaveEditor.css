@@ -1,0 +1,12 @@
+.leave-editor .leave-discard:not(:disabled) {
+  color: var(--warn);
+}
+/* Three answers do not fit beside each other on a phone: the main one first, each full width. */
+@media (max-width: 47.99rem) {
+  .leave-editor .dialog-actions {
+    flex-direction: column-reverse;
+  }
+  .leave-editor .dialog-actions button {
+    min-height: 2.75rem;
+  }
+}
