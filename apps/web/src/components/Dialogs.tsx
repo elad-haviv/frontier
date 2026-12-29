@@ -32,9 +32,19 @@ export interface PromptOptions {
   inputMode?: "text" | "decimal";
 }
 
+export interface ChooseOptions {
+  title: string;
+  body?: string;
+  /** The ways on, the main one first. */
+  actions: { id: string; label: string; danger?: boolean }[];
+  /** The label of the way back, last. */
+  cancel?: string;
+}
+
 type Open = { id: number } & (
   | { kind: "confirm"; options: ConfirmOptions; answer: (ok: boolean) => void }
   | { kind: "prompt"; options: PromptOptions; answer: (value: string | null) => void }
+  | { kind: "choose"; options: ChooseOptions; answer: (id: string | null) => void }
 );
 
 interface Dialogs {
@@ -42,6 +52,8 @@ interface Dialogs {
   confirm(options: ConfirmOptions): Promise<boolean>;
   /** Asks for a line of text. Resolves null when the author cancels. */
   prompt(options: PromptOptions): Promise<string | null>;
+  /** Asks which of several ways to go. Resolves its id, or null when the author cancels. */
+  choose(options: ChooseOptions): Promise<string | null>;
 }
 
 const Context = createContext<Dialogs | null>(null);
@@ -143,7 +155,44 @@ export function DialogFrame({
   );
 }
 
-function Box({ open, close }: { open: Open; close: () => void }) {
+/** A question with more than one way on, each a button of its own, one under the other. */
+function Choice({
+  options,
+  answer,
+}: {
+  options: ChooseOptions;
+  answer: (id: string | null) => void;
+}) {
+  const first = options.actions[0]!;
+  const main = useRef<HTMLButtonElement>(null);
+  return (
+    <DialogFrame
+      title={options.title}
+      {...(options.body ? { body: options.body } : {})}
+      onCancel={() => answer(null)}
+      onSubmit={() => answer(first.id)}
+      initialFocus={main}
+    >
+      <p className="dialog-choices">
+        {options.actions.map((a, i) => (
+          <button
+            key={a.id}
+            {...(i === 0 ? { ref: main, type: "submit" } : { type: "button" })}
+            className={i === 0 ? "primary" : `quiet${a.danger ? " danger" : ""}`}
+            {...(i === 0 ? {} : { onClick: () => answer(a.id) })}
+          >
+            {a.label}
+          </button>
+        ))}
+        <button type="button" className="quiet" onClick={() => answer(null)}>
+          {options.cancel ?? "Cancel"}
+        </button>
+      </p>
+    </DialogFrame>
+  );
+}
+
+function Box({ open, close }: { open: Exclude<Open, { kind: "choose" }>; close: () => void }) {
   const { options } = open;
   const [value, setValue] = useState(open.kind === "prompt" ? (open.options.initial ?? "") : "");
   const field = useRef<HTMLInputElement>(null);
@@ -218,12 +267,30 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       ),
     [],
   );
-  const [dialogs] = useState<Dialogs>(() => ({ confirm, prompt }));
+  const choose = useCallback(
+    (options: ChooseOptions) =>
+      new Promise<string | null>((resolve) =>
+        setOpen({ id: ++counter.current, kind: "choose", options, answer: resolve }),
+      ),
+    [],
+  );
+  const [dialogs] = useState<Dialogs>(() => ({ confirm, prompt, choose }));
 
   return (
     <Context.Provider value={dialogs}>
       {children}
-      {open && <Box key={open.id} open={open} close={() => setOpen(null)} />}
+      {open?.kind === "choose" ? (
+        <Choice
+          key={open.id}
+          options={open.options}
+          answer={(id) => {
+            open.answer(id);
+            setOpen(null);
+          }}
+        />
+      ) : (
+        open && <Box key={open.id} open={open} close={() => setOpen(null)} />
+      )}
     </Context.Provider>
   );
 }

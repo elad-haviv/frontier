@@ -126,6 +126,7 @@ import { TurnPanel } from "../components/MapTurn.tsx";
 import { foldSidebar, openKeySheet, useRefresh } from "../components/Shell.tsx";
 import { useFocusMode, useFocusTopRow } from "../map/focusMode.ts";
 import { usePageTitle, usePanel, useRightBar, useSheetFloor } from "../components/shell/panels.tsx";
+import { sheetTop } from "../components/shell/useSheetPull.ts";
 import { IconButton } from "../components/ui/IconButton.tsx";
 import { Tip } from "../components/ui/Tip.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
@@ -1448,9 +1449,9 @@ export function MapPage() {
     const at = drawn.at ?? drawn.points?.[0];
     if (!at || !view) return;
     // On a phone the sheet covers the foot of the map: the feature goes in the middle of the rest.
-    const sheet = document.querySelector(".bottom-sheet:not([inert])")?.getBoundingClientRect();
+    const top = sheetTop();
     const box = frame.current?.getBoundingClientRect();
-    const covered = sheet && box ? Math.max(0, Math.min(box.bottom - sheet.top, box.height)) : 0;
+    const covered = top !== null && box ? Math.max(0, Math.min(box.bottom - top, box.height)) : 0;
     const spot = makeView(view, size.width, size.height).project(at);
     if (spot && inView(spot[0], spot[1], size.width, size.height - covered)) return;
     glideTo(panBy(centreOn(view, at), 0, -covered / 2));
@@ -1474,14 +1475,9 @@ export function MapPage() {
     // Once the sheet is drawn; measured without its sliding in, where it will come to rest.
     window.setTimeout(() => {
       const v = viewRef.current;
-      const sheet = document.querySelector<HTMLElement>(".bottom-sheet:not([inert])");
       const box = frame.current?.getBoundingClientRect();
       if (!v || !box) return;
-      const top = sheet
-        ? window.innerHeight -
-          parseFloat(getComputedStyle(sheet).bottom || "0") -
-          sheet.offsetHeight
-        : box.bottom;
+      const top = sheetTop() ?? box.bottom;
       const covered = Math.max(0, Math.min(box.bottom - top, box.height));
       const lineId = line ?? explore.along;
       const path = at ? null : explore.found?.lines.find((l) => l.id === lineId);

@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   type CSSProperties,
   type ReactNode,
   useCallback,
@@ -37,6 +39,7 @@ import { PlayerBar, PlayerProvider } from "./media/Player.tsx";
 import { useLibraryFloating } from "./shell/libraryState.ts";
 import { Rail } from "./shell/Rail.tsx";
 import { PhoneBar } from "./shell/PhoneBar.tsx";
+import { NoteEditing, type NoteRequest } from "./notes/noteEditing.ts";
 import { useDrawerSwipe } from "./shell/useDrawerSwipe.ts";
 import { BottomSheet, RightBar } from "./shell/RightBar.tsx";
 import {
@@ -56,6 +59,11 @@ import { ConfirmBanner } from "../email/ConfirmBanner.tsx";
 import { UpdateBar } from "./UpdateBar.tsx";
 import { DeviceNotices } from "./InstallCard.tsx";
 import "./Shell.css";
+
+/** The full editor of a private note; it carries CodeMirror, so it loads when first opened. */
+const NoteEditor = lazy(() =>
+  import("./notes/NoteEditor.tsx").then((m) => ({ default: m.NoteEditor })),
+);
 
 const Refresh = createContext<() => void>(() => undefined);
 const Status = createContext<StatusSnapshot | null>(null);
@@ -227,6 +235,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState(false);
   /** The folder the new-entry dialog starts in, while it is open. */
   const [making, setMaking] = useState<string | null>(null);
+  /** The private note open in the full editor (stage 86); `n` makes each opening a new one. */
+  const [noteOpen, setNoteOpen] = useState<(NoteRequest & { n: number }) | null>(null);
+  const noteLeaving = useRef<(() => Promise<boolean>) | null>(null);
+  const openNote = useCallback((request: NoteRequest) => {
+    const go = () => setNoteOpen((o) => ({ ...request, n: (o?.n ?? 0) + 1 }));
+    // Another note is being written: it goes first, once its changes are kept or let go of.
+    if (noteLeaving.current) void noteLeaving.current().then((ok) => ok && go());
+    else go();
+  }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
   const rightSize = useRef<number | null>(null);
   const leftSize = useRef<number | null>(null);
@@ -484,6 +501,8 @@ export function Shell({ children }: { children: ReactNode }) {
       setLibrary(false);
     }
     scrollPageToTop();
+    // What was not saved of a note stays on the device, and is there when it is opened again.
+    setNoteOpen(null);
   }, [pathname]);
   useEffect(() => {
     if (!phone && drawer) closeDrawer();
@@ -553,200 +572,218 @@ export function Shell({ children }: { children: ReactNode }) {
     own ? "Your unsaved changes" : "Your unpublished changes",
   );
 
+  const noteEditor = noteOpen && (
+    <Suspense fallback={null}>
+      <NoteEditor
+        key={noteOpen.n}
+        request={noteOpen}
+        phone={phone}
+        leaving={noteLeaving}
+        onClose={() => setNoteOpen(null)}
+      />
+    </Suspense>
+  );
+
   return (
     <PlayerProvider>
       <ShellStoreProvider value={store}>
-        <Refresh.Provider value={refresh}>
-          <Status.Provider value={status}>
-            <Logout.Provider value={actions.onLogout}>
-              <TabTitle usual={usualName} />
-              <div className={`shell ${phone ? "is-phone" : "is-desktop"}`}>
-                {phone ? (
-                  <div className="phone-top" inert={drawer}>
-                    <PhoneBar
-                      title={usualName}
-                      open={drawer}
-                      onMenu={() => setDrawer(true)}
-                      onSearch={actions.onSearch}
-                      menuRef={menuButton}
-                    />
-                  </div>
-                ) : null}
-                {!phone && rail && !hidden ? (
-                  <aside className="side is-rail" aria-label="Side bar">
-                    <Rail
-                      onExpand={() => fold(false)}
-                      libraryOpen={libraryShown}
-                      onLibraryToggle={toggleLibrary}
-                      {...actions}
-                    />
-                  </aside>
-                ) : null}
-                <Group
-                  className="shell-group"
-                  orientation="horizontal"
-                  id="shell"
-                  inert={drawer}
-                  onLayoutChanged={(_, meta) => {
-                    if (!meta.isUserInteraction) return;
-                    if (rightSize.current)
-                      writePrefs(kind, { width: Math.round(rightSize.current) });
-                    if (leftSize.current) writeLeftWidth(leftSize.current);
-                  }}
-                >
-                  {leftOpen && (
-                    <>
-                      {/* The left side bar's width is the device's, the same on every screen. */}
-                      <Panel
-                        id="left"
-                        className="shell-left"
-                        defaultSize={`${readLeftWidth()}px`}
-                        minSize={LEFT_WIDTH.min}
-                        maxSize={LEFT_WIDTH.max}
-                        groupResizeBehavior="preserve-pixel-size"
-                        onResize={(size) => {
-                          leftSize.current = size.inPixels;
-                        }}
-                      >
-                        <aside className="side" aria-label="Side bar">
-                          <LeftBar
-                            tree={tree}
-                            current={current}
-                            onRetryTree={refresh}
-                            onCollapse={() => fold(true)}
-                            libraryOpen={libraryShown}
-                            onLibraryToggle={toggleLibrary}
-                            {...actions}
-                          />
-                        </aside>
-                      </Panel>
-                      <Separator
-                        className="splitter left-splitter"
-                        id="left-splitter"
-                        aria-label="Side bar width"
+        <NoteEditing.Provider value={openNote}>
+          <Refresh.Provider value={refresh}>
+            <Status.Provider value={status}>
+              <Logout.Provider value={actions.onLogout}>
+                <TabTitle usual={usualName} />
+                <div className={`shell ${phone ? "is-phone" : "is-desktop"}`}>
+                  {phone ? (
+                    <div className="phone-top" inert={drawer}>
+                      <PhoneBar
+                        title={usualName}
+                        open={drawer}
+                        onMenu={() => setDrawer(true)}
+                        onSearch={actions.onSearch}
+                        menuRef={menuButton}
                       />
-                    </>
-                  )}
-                  <Panel
-                    id="main"
-                    minSize="30%"
-                    className={`shell-main${rightFloats ? " has-floating-right" : ""}`}
-                    elementRef={setMainEl}
+                    </div>
+                  ) : null}
+                  {!phone && rail && !hidden ? (
+                    <aside className="side is-rail" aria-label="Side bar">
+                      <Rail
+                        onExpand={() => fold(false)}
+                        libraryOpen={libraryShown}
+                        onLibraryToggle={toggleLibrary}
+                        {...actions}
+                      />
+                    </aside>
+                  ) : null}
+                  <Group
+                    className="shell-group"
+                    orientation="horizontal"
+                    id="shell"
+                    inert={drawer}
+                    onLayoutChanged={(_, meta) => {
+                      if (!meta.isUserInteraction) return;
+                      if (rightSize.current)
+                        writePrefs(kind, { width: Math.round(rightSize.current) });
+                      if (leftSize.current) writeLeftWidth(leftSize.current);
+                    }}
                   >
-                    {libraryShown && (
+                    {leftOpen && (
                       <>
-                        {floating && (
-                          <div
-                            className="library-scrim"
-                            aria-hidden="true"
-                            onClick={() => hideLibrary("always")}
-                          />
-                        )}
-                        <LibraryPane
-                          tree={tree}
-                          current={current}
-                          floating={floating}
-                          focus={focusAsk !== focusTaken}
-                          onFocusTaken={spendFocusAsk}
-                          paneRef={pane}
-                          onClose={() => hideLibrary("always")}
-                          onRetry={refresh}
-                          onNewEntryIn={actions.onNewEntryIn}
+                        {/* The left side bar's width is the device's, the same on every screen. */}
+                        <Panel
+                          id="left"
+                          className="shell-left"
+                          defaultSize={`${readLeftWidth()}px`}
+                          minSize={LEFT_WIDTH.min}
+                          maxSize={LEFT_WIDTH.max}
+                          groupResizeBehavior="preserve-pixel-size"
+                          onResize={(size) => {
+                            leftSize.current = size.inPixels;
+                          }}
+                        >
+                          <aside className="side" aria-label="Side bar">
+                            <LeftBar
+                              tree={tree}
+                              current={current}
+                              onRetryTree={refresh}
+                              onCollapse={() => fold(true)}
+                              libraryOpen={libraryShown}
+                              onLibraryToggle={toggleLibrary}
+                              {...actions}
+                            />
+                          </aside>
+                        </Panel>
+                        <Separator
+                          className="splitter left-splitter"
+                          id="left-splitter"
+                          aria-label="Side bar width"
                         />
                       </>
                     )}
-                    <div
-                      className="shell-page"
-                      {...(rightFloats
-                        ? { style: { "--floating-right": `${width}px` } as CSSProperties }
-                        : {})}
+                    <Panel
+                      id="main"
+                      minSize="30%"
+                      className={`shell-main${rightFloats ? " has-floating-right" : ""}`}
+                      elementRef={setMainEl}
                     >
-                      <UpdateBar />
-                      <ConfirmBanner />
-                      <DeviceNotices />
-                      <main className="content">{children}</main>
-                      <PlayerBar />
-                    </div>
-                    {rightFloats && (
+                      {libraryShown && (
+                        <>
+                          {floating && (
+                            <div
+                              className="library-scrim"
+                              aria-hidden="true"
+                              onClick={() => hideLibrary("always")}
+                            />
+                          )}
+                          <LibraryPane
+                            tree={tree}
+                            current={current}
+                            floating={floating}
+                            focus={focusAsk !== focusTaken}
+                            onFocusTaken={spendFocusAsk}
+                            paneRef={pane}
+                            onClose={() => hideLibrary("always")}
+                            onRetry={refresh}
+                            onNewEntryIn={actions.onNewEntryIn}
+                          />
+                        </>
+                      )}
                       <div
-                        className="shell-right is-floating"
-                        style={{ width: `min(${width}px, 60%)` }}
+                        className="shell-page"
+                        {...(rightFloats
+                          ? { style: { "--floating-right": `${width}px` } as CSSProperties }
+                          : {})}
                       >
-                        <RightBar />
+                        <UpdateBar />
+                        <ConfirmBanner />
+                        <DeviceNotices />
+                        <main className="content" inert={!phone && noteOpen !== null}>
+                          {children}
+                        </main>
+                        {!phone && noteEditor}
+                        <PlayerBar />
                       </div>
-                    )}
-                  </Panel>
-                  {rightOpen && (
-                    <>
-                      <Separator
-                        className="splitter right-splitter"
-                        id="right-splitter"
-                        aria-label="Panels width"
-                      />
-                      <Panel
-                        key={kind}
-                        id="right"
-                        className="shell-right"
-                        defaultSize={`${width}px`}
-                        minSize={240}
-                        maxSize="60%"
-                        groupResizeBehavior="preserve-pixel-size"
-                        onResize={(size) => {
-                          rightSize.current = size.inPixels;
-                        }}
-                      >
-                        <RightBar />
-                      </Panel>
-                    </>
-                  )}
-                </Group>
-                {phone && drawer && (
-                  <Drawer
-                    onClose={closeDrawer}
-                    onEscape={library ? closeLibrary : closeDrawer}
-                    pulled={pulling}
-                  >
-                    <LeftBar
-                      tree={tree}
-                      current={current}
-                      onRetryTree={refresh}
-                      drawer
-                      library={library}
-                      onLibrary={(open) => (open ? openLibrary() : closeLibrary())}
-                      onClose={closeDrawer}
-                      top={
-                        <IconButton
-                          label="Close the side bar"
-                          icon={X}
-                          className="drawer-close"
-                          onClick={closeDrawer}
+                      {rightFloats && (
+                        <div
+                          className="shell-right is-floating"
+                          style={{ width: `min(${width}px, 60%)` }}
+                        >
+                          <RightBar />
+                        </div>
+                      )}
+                    </Panel>
+                    {rightOpen && (
+                      <>
+                        <Separator
+                          className="splitter right-splitter"
+                          id="right-splitter"
+                          aria-label="Panels width"
                         />
-                      }
-                      {...actions}
+                        <Panel
+                          key={kind}
+                          id="right"
+                          className="shell-right"
+                          defaultSize={`${width}px`}
+                          minSize={240}
+                          maxSize="60%"
+                          groupResizeBehavior="preserve-pixel-size"
+                          onResize={(size) => {
+                            rightSize.current = size.inPixels;
+                          }}
+                        >
+                          <RightBar />
+                        </Panel>
+                      </>
+                    )}
+                  </Group>
+                  {phone && drawer && (
+                    <Drawer
+                      onClose={closeDrawer}
+                      onEscape={library ? closeLibrary : closeDrawer}
+                      pulled={pulling}
+                    >
+                      <LeftBar
+                        tree={tree}
+                        current={current}
+                        onRetryTree={refresh}
+                        drawer
+                        library={library}
+                        onLibrary={(open) => (open ? openLibrary() : closeLibrary())}
+                        onClose={closeDrawer}
+                        top={
+                          <IconButton
+                            label="Close the side bar"
+                            icon={X}
+                            className="drawer-close"
+                            onClick={closeDrawer}
+                          />
+                        }
+                        {...actions}
+                      />
+                    </Drawer>
+                  )}
+                  {phone && <BottomSheet />}
+                  {phone && noteEditor}
+                  {switching && <Switcher onClose={() => setSwitching(false)} />}
+                  {sheet && <KeySheet onClose={() => setSheet(false)} />}
+                  {making !== null && (
+                    <NewEntry
+                      tree={tree}
+                      folder={making}
+                      onRetry={refresh}
+                      onMake={(path, type) => {
+                        setMaking(null);
+                        navigate(
+                          `${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}`,
+                        );
+                      }}
+                      onClose={() => setMaking(null)}
                     />
-                  </Drawer>
-                )}
-                {phone && <BottomSheet />}
-                {switching && <Switcher onClose={() => setSwitching(false)} />}
-                {sheet && <KeySheet onClose={() => setSheet(false)} />}
-                {making !== null && (
-                  <NewEntry
-                    tree={tree}
-                    folder={making}
-                    onRetry={refresh}
-                    onMake={(path, type) => {
-                      setMaking(null);
-                      navigate(
-                        `${editUrl(path)}?new=1${type ? `&type=${encodeURIComponent(type)}` : ""}`,
-                      );
-                    }}
-                    onClose={() => setMaking(null)}
-                  />
-                )}
-              </div>
-            </Logout.Provider>
-          </Status.Provider>
-        </Refresh.Provider>
+                  )}
+                </div>
+              </Logout.Provider>
+            </Status.Provider>
+          </Refresh.Provider>
+        </NoteEditing.Provider>
       </ShellStoreProvider>
     </PlayerProvider>
   );
