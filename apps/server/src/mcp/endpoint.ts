@@ -20,6 +20,7 @@ import {
   type ToolContext,
   type ToolProject,
 } from "./tools.js";
+import { BOARD_TOOLS } from "./boardTools.js";
 import { IMAGE_TOOLS } from "./imageTools.js";
 import { MAP_TOOLS } from "./mapTools.js";
 import { NAME_TOOLS } from "./nameTools.js";
@@ -35,6 +36,7 @@ const TOOLS = [
   ...IMAGE_TOOLS,
   ...MAP_TOOLS,
   ...STUDIO_TOOLS,
+  ...BOARD_TOOLS,
 ];
 
 /** Protocol versions this server speaks, newest first. */

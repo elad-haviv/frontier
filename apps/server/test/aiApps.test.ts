@@ -1089,3 +1089,78 @@ describe("private notes (stage 43) through the connector", () => {
     expect(entry.privateNotes).toBeUndefined();
   });
 });
+
+describe("workshop", () => {
+  let token: string;
+  const json = (s: string) => JSON.parse(s);
+  beforeAll(async () => {
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+  });
+
+  it("fills a board while talking, puts a card in an entry and closes the session", async () => {
+    const made = await tool(token, "create_board", {
+      title: "What the lamps know",
+      question: "Who lights them?",
+      entries: ["02 People/Mira"],
+      groups: ["Lamps"],
+    });
+    expect(made.isError, made.text).toBe(false);
+    const saved = await tool(token, "add_cards", {
+      board: "what the lamps know",
+      cards: [
+        { text: "הם נדלקים לבד", said_by: "person", group: "Lamps", state: "chosen" },
+        { text: "A lamplighter nobody sees", said_by: "you", group: "Still open" },
+      ],
+    });
+    expect(saved.isError, saved.text).toBe(false);
+    const [first, second] = json(saved.text).cards as { id: string }[];
+
+    const aside = await tool(token, "edit_cards", {
+      board: "What the lamps know",
+      changes: [{ card: second!.id, state: "aside", reason: "Too easy." }],
+    });
+    expect(aside.isError, aside.text).toBe(false);
+
+    const put = await tool(token, "edit_entry", {
+      path: "02 People/Mira",
+      add: "The lamps light by themselves when she passes.",
+      from_card: { board: "What the lamps know", card: first!.id },
+    });
+    expect(put.isError, put.text).toBe(false);
+    expect(put.text).toContain("now waits with it");
+
+    const ended = await tool(token, "end_session", {
+      board: "What the lamps know",
+      summary: "The lamps light by themselves.",
+      stopped_at: "Since when?",
+    });
+    expect(json(ended.text)).toMatchObject({ waiting_to_publish: 1, chosen_not_in_the_world: 0 });
+
+    const board = json((await tool(token, "open_board", { board: "What the lamps know" })).text);
+    expect(board.groups[0].cards[0]).toMatchObject({
+      text: "הם נדלקים לבד",
+      said_by: "the person",
+      state: "Waiting to publish",
+      entry: "02 People/Mira.md",
+    });
+    expect(board.set_aside[0]).toMatchObject({
+      said_by: "Claude suggested it",
+      why_set_aside: "Too easy.",
+    });
+    expect(board.sessions).toHaveLength(1);
+    expect(board.sessions[0].stopped_at).toBe("Since when?");
+    const list = json((await tool(token, "list_boards")).text);
+    expect(list.boards[0].stopped_at).toBe("Since when?");
+  });
+
+  it("names the boards there are when one is not found", async () => {
+    const r = await tool(token, "open_board", { board: "Nowhere" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/The boards are: .*What the lamps know/);
+  });
+
+  it("is closed to a connection that may only read", async () => {
+    const reads = (await connect(writer, { [projectId]: "read" })).access_token;
+    expect((await tool(reads, "list_boards")).isError).toBe(true);
+  });
+});

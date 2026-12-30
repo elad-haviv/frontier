@@ -17,7 +17,7 @@ import {
   type ToolContext,
   type ToolProject,
 } from "./tools.js";
-import { addUnder, asEntryPath, readEntry, saveText, writable } from "./writeTools.js";
+import { addTo, asEntryPath, readEntry, saveText, writable } from "./writeTools.js";
 
 const projectArg = z
   .string()
@@ -366,7 +366,7 @@ export const IMAGE_TOOLS: Tool[] = [
         return `Added "${saved.path}" to the Media library. Show it in an entry with ${embed}. It is an unsaved change in "${p.name}" until a version is saved.`;
       }
       const piece = args.caption ? `${embed}\n*${String(args.caption).trim()}*` : embed;
-      const text = addUnder(entry.text, piece, args.under as string | undefined);
+      const text = addTo(entry.text, piece, args.under as string | undefined);
       await saveText(ctx, p, entry, text);
       return `Added "${saved.path}" and showed it in "${entry.path}". Both are unsaved changes in "${p.name}" until a version is saved.`;
     },

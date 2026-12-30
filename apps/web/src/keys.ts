@@ -38,6 +38,7 @@ export const SCOPES = [
   "graph",
   "trees",
   "tree",
+  "board",
   "inbox",
   "editor",
   "table",
@@ -57,6 +58,7 @@ export const SCOPE_NAMES: Record<Scope, string> = {
   graph: "Graph",
   trees: "List of trees",
   tree: "Tree",
+  board: "Workshop board",
   inbox: "Inbox",
   editor: "Editor",
   table: "In a table",
@@ -1088,6 +1090,40 @@ keys.register(
 
   // Trees (stage 30). The drawing takes its own arrow keys while it has the focus.
   { id: "trees.new", keys: ["n"], scope: "trees", label: "New tree" },
+  // A Workshop board (stage 90).
+  { id: "board.new", keys: ["n"], scope: "board", label: "New card" },
+  {
+    id: "board.open",
+    keys: ["Enter"],
+    scope: "board",
+    label: "Open the card",
+    handledBy: "the card",
+  },
+  {
+    id: "board.choose",
+    keys: ["c"],
+    scope: "board",
+    label: "Choose the card, or the selected ones",
+  },
+  {
+    id: "board.aside",
+    keys: ["x"],
+    scope: "board",
+    label: "Set the card aside, or the selected ones",
+  },
+  {
+    id: "board.select",
+    keys: ["Shift-Enter"],
+    scope: "board",
+    label: "Select the card (or Shift and click)",
+    handledBy: "the card",
+  },
+  {
+    id: "board.close",
+    keys: ["Escape"],
+    scope: "board",
+    label: "Close the card, end the selection",
+  },
   { id: "tree.find", keys: ["/"], scope: "tree", label: "Find someone in the tree" },
   { id: "tree.add", keys: ["a"], scope: "tree", label: "Add to the selected card" },
   {

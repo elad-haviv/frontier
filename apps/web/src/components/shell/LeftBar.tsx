@@ -18,6 +18,7 @@ import {
   Plus,
   ScrollText,
   Search,
+  StickyNote,
   Waypoints,
   PenLine,
 } from "lucide-react";
@@ -51,6 +52,7 @@ export const PLACES: { to: string; label: string; icon: LucideIcon; writers?: tr
   { to: "/trees", label: "Trees", icon: Network },
   { to: "/graph", label: "Graph", icon: Waypoints },
   { to: "/media", label: "Media", icon: Images },
+  { to: "/workshop", label: "Workshop", icon: StickyNote, writers: true },
   { to: "/studio", label: "Studio", icon: PenLine, writers: true },
   { to: "/ask", label: "Ask", icon: MessagesSquare },
 ];

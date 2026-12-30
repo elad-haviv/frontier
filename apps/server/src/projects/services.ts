@@ -55,6 +55,7 @@ import { CommentStore } from "../comments/store.js";
 import { PrivateNoteStore } from "../notes/store.js";
 import { LookStore } from "../studio/looks.js";
 import { WorkStore } from "../studio/store.js";
+import { BoardStore } from "../workshop/store.js";
 import { LoreChecks } from "../ai/checks.js";
 import { LookWriter } from "../ai/lookSheet.js";
 import { Questioner } from "../ai/questioning.js";
@@ -144,6 +145,8 @@ export interface Services {
   loreChecks: LoreChecks;
   /** Stage 81: Studio's works, kept beside the library. */
   works: WorkStore;
+  /** Stage 90: Workshop's brainstorm boards, kept beside the library. */
+  boards: BoardStore;
   looks: LookStore;
   lookWriter: LookWriter;
   /** Stage 80: Question me, and what it keeps for each person. */
@@ -402,6 +405,7 @@ export async function buildServices(
   const consults = new ConsultStore(stateDir, files);
   const loreChecks = new LoreChecks(stateDir, files);
   const works = new WorkStore(stateDir, files);
+  const boards = new BoardStore(stateDir, files, () => status.boardsChanged());
   const looks = new LookStore(stateDir, files);
   const questions = new QuestionStore(stateDir, files);
   const chronicles = new ChronicleStore({ vaultDir, git, index, drafts, changer });
@@ -731,6 +735,7 @@ export async function buildServices(
     loreChecker,
     loreChecks,
     works,
+    boards,
     questioner,
     looks,
     lookWriter,
@@ -822,6 +827,7 @@ export async function buildServices(
       await consults.renamed(from, to);
       await loreChecks.renamed(from, to);
       await works.renamed(from, to);
+      await boards.renamed(from, to);
       await looks.renamed(from, to);
       await questions.renamed(from, to);
       await pins.renamed(from, to);

@@ -1,3 +1,4 @@
+export * from "./addUnder.js";
 export * from "./anchor.js";
 export * from "./baseline.js";
 export * from "./frontmatter.js";
