@@ -697,7 +697,12 @@ export const SwitcherResponse = z.object({
   /** Types whose name matches, each with its count of entries, to open as a table (stage 36). */
   types: z.array(z.object({ name: z.string(), entries: z.number().int().min(0) })).optional(),
 });
-/** `GET /api/entries/names-in?path=`: the entries with a name in the language this entry is (stage 89). */
+export type SwitcherResponse = z.infer<typeof SwitcherResponse>;
+
+/**
+ * `GET /api/entries/names-in?path=`: the entries with a name in the language this entry is (stage
+ * 89). With `word=` instead, in a language written as a plain word.
+ */
 export const NamesInResponse = z.object({
   names: z.array(
     z.object({

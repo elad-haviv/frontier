@@ -49,15 +49,24 @@ export function translationRoutes(app: RouteApp, s: Services): void {
   }
 
   app.get("/api/entries/names-in", async (request): Promise<NamesInResponse> => {
-    const { path } = z.object({ path: VaultPath }).parse(request.query);
+    const { path, word } = z
+      .union([
+        z.object({ path: VaultPath, word: z.undefined() }),
+        z.object({ word: z.string().trim().min(1).max(200), path: z.undefined() }),
+      ])
+      .parse(request.query);
     const names: NamesInResponse["names"] = [];
     for await (const entry of entries()) {
       if (entry.items.length === 0) continue;
       const here = new Set(
-        entry
-          .links()
-          .filter((l) => l.resolution.kind === "note" && l.resolution.path === path)
-          .map((l) => l.link.raw),
+        path === undefined
+          ? entry.items
+              .filter((t) => languageName(t.in).toLowerCase() === word.toLowerCase())
+              .map((t) => t.in)
+          : entry
+              .links()
+              .filter((l) => l.resolution.kind === "note" && l.resolution.path === path)
+              .map((l) => l.link.raw),
       );
       for (const t of entry.items) {
         if (!here.has(t.in)) continue;

@@ -33,6 +33,8 @@ you can leave \`project\` out of every tool.
     it is called elsewhere, each with \`in\` (the language: \`"[[Its Entry]]"\` in quotes, or a
     plain word such as \`Hebrew\`), \`name\`, and optionally \`means\` (its meaning, or how it
     is said). Search finds the entry by these names. Names with no language go in \`aliases\`.
+    A language with an entry of its own has the type \`language\`. Read them with
+    \`list_languages\` and \`names_in_language\`, and change them with \`edit_names\`.
 *   **Trees.** A Tree is a canvas where the person shows how entries relate. Each Tree keeps its
     own **ties** (parent/child, partner, descends from, serves, rival, or any word on a board),
     each with optional \`with\` (the other parent), \`how\` and \`when\`. Ties live only in the
@@ -96,7 +98,8 @@ you can leave \`project\` out of every tool.
 
 Reading: \`list_projects\`, \`search\`, \`list_entries\`, \`get_entry\`, \`get_types\`,
 \`get_relations\`, \`list_trees\`, \`list_maps\`, \`get_map\`, \`list_chronicles\`,
-\`get_chronicle\`, \`list_unsaved_changes\`, \`get_history\`.
+\`get_chronicle\`, \`list_languages\`, \`names_in_language\`, \`list_unsaved_changes\`,
+\`get_history\`.
 
 Maps can be large: \`get_map\` gives a summary of layers and features (each with its place or
 its bounds); ask for one feature by id to get every point.
@@ -106,6 +109,10 @@ Writing (only where the person allowed it):
 *   Entries: \`create_entry\` (the whole Markdown, frontmatter first), \`edit_entry\` (replace
     exact passages, add text under a heading, set fields; prefer it to a full rewrite),
     \`rename_entry\` (links are rewritten when the version is saved), \`delete_entry\`.
+*   Names in other languages: \`edit_names\` adds, corrects or removes what an entry is called in
+    a language and leaves its other names alone. Before you make up a name, read the language's
+    entry and \`names_in_language\`, so it sounds like the names already there; offer it as a
+    suggestion, and write it once the person agrees.
 *   Private notes: \`get_notes\` (one entry's; \`get_entry\` says how many there are),
     \`search_notes\`, \`add_note\` (or a follow-up), \`edit_note\`, \`delete_note\`,
     \`restore_note\` (within ten minutes). Lore goes in the entry, not in a note.
