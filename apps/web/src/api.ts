@@ -43,6 +43,8 @@ import type {
   CardChange,
   GroupChange,
   NewBoard,
+  NewTask,
+  TaskChange,
   NewCard,
   SessionChange,
 } from "@frontier/schema";
@@ -1402,6 +1404,12 @@ function projectCalls(slugOf: () => string) {
     /** Says that a card was put in an entry, once the change to the entry is a draft. */
     cardInEntry: (id: string, card: string, path: string) =>
       post<{ board: BoardView }>(`/boards/${id}/cards/${card}/entry`, { path }),
+    addTasks: (id: string, tasks: NewTask[]) =>
+      post<{ board: BoardView; added: string[] }>(`/boards/${id}/tasks`, { tasks }),
+    changeTasks: (id: string, changes: TaskChange[]) =>
+      send<{ board: BoardView }>("PATCH", `/boards/${id}/tasks`, { changes }),
+    deleteTask: (id: string, task: string) =>
+      send<{ board: BoardView }>("DELETE", `/boards/${id}/tasks/${task}`),
     addGroup: (id: string, name: string) =>
       post<{ board: BoardView }>(`/boards/${id}/groups`, { name }),
     changeGroup: (id: string, group: string, change: GroupChange) =>

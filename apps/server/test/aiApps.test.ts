@@ -171,6 +171,7 @@ describe("a writer connects with read and write", () => {
     });
     expect(init.json().result.protocolVersion).toBe("2025-06-18");
     expect(init.json().result.instructions).toContain("frontier_guide");
+    expect(init.json().result.instructions).toContain("list_tasks");
     const note = await mcp(token, { jsonrpc: "2.0", method: "notifications/initialized" });
     expect(note.statusCode).toBe(202);
     const list = await mcp(token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
@@ -1151,6 +1152,39 @@ describe("workshop", () => {
     expect(board.sessions[0].stopped_at).toBe("Since when?");
     const list = json((await tool(token, "list_boards")).text);
     expect(list.boards[0].stopped_at).toBe("Since when?");
+  });
+
+  it("keeps tasks for the next chat, and says what is next", async () => {
+    const board = "What the lamps know";
+    const added = await tool(token, "add_tasks", {
+      board,
+      tasks: [{ text: "מי מדליק אותם", state: "now" }, { text: "Name the lamps" }],
+    });
+    expect(added.isError, added.text).toBe(false);
+    const first = json(added.text);
+    expect(first).toMatchObject({
+      open_tasks: 2,
+      working_on_now: { text: "מי מדליק אותם", state: "Working on now" },
+      next_to_do: { text: "Name the lamps" },
+    });
+    const marked = await tool(token, "update_tasks", {
+      board,
+      changes: [{ task: first.tasks[0].id, state: "done", note: "Nobody does." }],
+    });
+    expect(json(marked.text)).toMatchObject({
+      open_tasks: 1,
+      next_to_do: { text: "Name the lamps" },
+    });
+
+    // Another chat asks what is left, without naming a board.
+    token = (await connect(writer, { [projectId]: "write" })).access_token;
+    const left = json((await tool(token, "list_tasks")).text);
+    expect(left.boards).toMatchObject([{ title: board, open: [{ text: "Name the lamps" }] }]);
+    const all = json((await tool(token, "list_tasks", { board, finished: true })).text);
+    expect(all.finished).toMatchObject([{ state: "Done", note: "Nobody does." }]);
+    const opened = json((await tool(token, "open_board", { board })).text);
+    expect(opened.open_tasks).toHaveLength(1);
+    expect(opened.done_tasks).toHaveLength(1);
   });
 
   it("names the boards there are when one is not found", async () => {

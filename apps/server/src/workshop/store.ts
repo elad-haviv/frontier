@@ -11,17 +11,22 @@ import {
   BOARD_GROUPS_MAX,
   BOARD_SESSIONS_MAX,
   BOARD_SPAN,
+  BOARD_TASKS_MAX,
   type BoardCard,
   type BoardChange,
   type BoardGroup,
   type BoardSession,
+  type BoardTask,
   CARD_WIDTH,
   type CardChange,
   GROUP_WIDTH,
   type GroupChange,
   type NewBoard,
   NewCard,
+  NewTask,
   type SessionChange,
+  type TaskChange,
+  type TaskState,
 } from "@frontier/schema";
 import { ApiError } from "../errors.js";
 import { movedPath } from "../publish/publish.js";
@@ -31,6 +36,7 @@ import { newId } from "../studio/store.js";
 const ID = /^[a-z0-9]{12}$/;
 const NOT_THERE = "That board is not there any more.";
 const CARD_NOT_THERE = "That card is not on the board any more.";
+const TASK_NOT_THERE = "That task is not on the board any more.";
 const GROUP_NOT_THERE = "That group is not on the board any more.";
 const GAP = 24;
 const COLUMNS = 4;
@@ -164,6 +170,7 @@ export class BoardStore {
         entries: [...new Set(input.entries ?? [])],
         groups: [],
         cards: [],
+        tasks: [],
         sessions: [],
         at,
         editedAt: at,
@@ -245,6 +252,14 @@ export class BoardStore {
     b.sessions.unshift(made);
     b.sessions.length = Math.min(b.sessions.length, BOARD_SESSIONS_MAX);
     return made;
+  }
+
+  /** Changing things goes on with the chat there is; only new ones and a summary start one. */
+  private goOn(b: Board, hand: Hand, now: Date): void {
+    const chat = b.sessions.find((o) => o.person === hand.person && o.app === hand.app);
+    if (chat && now.getTime() - Date.parse(chat.lastAt) < SAME_CHAT_MS) {
+      chat.lastAt = now.toISOString();
+    }
   }
 
   async addCards(id: string, cards: NewCard[], hand: Hand, now = new Date()) {
@@ -334,11 +349,7 @@ export class BoardStore {
           c.editedAt = now.toISOString();
         }
         for (const g of grown) makeRoom(b, g);
-        // Changing cards goes on with the chat there is; only new cards and a summary start one.
-        const chat = b.sessions.find((o) => o.person === hand.person && o.app === hand.app);
-        if (chat && now.getTime() - Date.parse(chat.lastAt) < SAME_CHAT_MS) {
-          chat.lastAt = now.toISOString();
-        }
+        this.goOn(b, hand, now);
       },
       now,
     );
@@ -351,6 +362,90 @@ export class BoardStore {
       (b) => {
         const c = this.card(b, card);
         b.cards = b.cards.filter((o) => o !== c);
+      },
+      now,
+    );
+    return board;
+  }
+
+  /** Sets where a task stands. One is worked on at a time: the one before it was talked about. */
+  private stand(b: Board, t: BoardTask, state: TaskState, at: string): void {
+    if (state === "now") {
+      for (const o of b.tasks) {
+        if (o === t || o.state !== "now") continue;
+        o.state = "talked";
+        o.editedAt = at;
+      }
+    }
+    t.state = state;
+  }
+
+  async addTasks(id: string, tasks: NewTask[], hand: Hand, now = new Date()) {
+    const { board, value } = await this.change(
+      id,
+      (b) => {
+        if (b.tasks.length + tasks.length > BOARD_TASKS_MAX) {
+          throw new ApiError("invalid", `A board has at most ${BOARD_TASKS_MAX} tasks.`);
+        }
+        this.session(b, hand, now);
+        const at = now.toISOString();
+        return tasks.map((given) => {
+          const { state, ...words } = NewTask.parse(given);
+          const t: BoardTask = {
+            id: newId(),
+            ...words,
+            state: "todo",
+            app: hand.app,
+            person: hand.person,
+            at,
+            editedAt: at,
+          };
+          b.tasks.push(t);
+          this.stand(b, t, state, at);
+          return t.id;
+        });
+      },
+      now,
+    );
+    return { board, added: value };
+  }
+
+  async changeTasks(
+    id: string,
+    changes: TaskChange[],
+    hand: Hand,
+    now = new Date(),
+  ): Promise<Board> {
+    const { board } = await this.change(
+      id,
+      (b) => {
+        const at = now.toISOString();
+        for (const ch of changes) {
+          const t = b.tasks.find((o) => o.id === ch.id);
+          if (!t) throw new ApiError("not_found", TASK_NOT_THERE);
+          if (ch.text !== undefined) t.text = ch.text;
+          if (ch.note !== undefined) t.note = ch.note;
+          if (ch.state !== undefined) this.stand(b, t, ch.state, at);
+          if (ch.before !== undefined) {
+            b.tasks = b.tasks.filter((o) => o !== t);
+            const i = ch.before ? b.tasks.findIndex((o) => o.id === ch.before) : -1;
+            b.tasks.splice(i === -1 ? b.tasks.length : i, 0, t);
+          }
+          t.editedAt = at;
+        }
+        this.goOn(b, hand, now);
+      },
+      now,
+    );
+    return board;
+  }
+
+  async removeTask(id: string, task: string, now = new Date()): Promise<Board> {
+    const { board } = await this.change(
+      id,
+      (b) => {
+        if (!b.tasks.some((t) => t.id === task)) throw new ApiError("not_found", TASK_NOT_THERE);
+        b.tasks = b.tasks.filter((t) => t.id !== task);
       },
       now,
     );

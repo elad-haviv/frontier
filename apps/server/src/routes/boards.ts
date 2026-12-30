@@ -18,8 +18,11 @@ import {
   NewBoard,
   NewCards,
   NewGroup,
+  NewTasks,
   roleAtLeast,
   SessionChange,
+  TaskChanges,
+  taskIsOpen,
   VaultPath,
 } from "@frontier/schema";
 import { stem } from "@frontier/vault";
@@ -36,6 +39,7 @@ const Id = z.string().regex(/^[a-z0-9]{12}$/);
 const BoardParam = z.object({ id: BoardId });
 const CardParam = BoardParam.extend({ card: Id });
 const GroupParam = BoardParam.extend({ group: Id });
+const TaskParam = BoardParam.extend({ task: Id });
 const SessionParam = BoardParam.extend({ session: Id });
 const PutInEntry = z.object({ path: VaultPath });
 
@@ -155,6 +159,9 @@ export function boardRoutes(app: RouteApp, s: Services): void {
       world: count("world"),
       sessions: b.sessions.length,
       stopped: b.sessions.find((x) => x.stopped)?.stopped ?? "",
+      openTasks: b.tasks
+        .filter(taskIsOpen)
+        .sort((x, y) => Number(y.state === "now") - Number(x.state === "now")),
       lastAt: b.editedAt,
       mini: mini.slice(0, 24),
     };
@@ -244,6 +251,31 @@ export function boardRoutes(app: RouteApp, s: Services): void {
     }
     const entry = { path, base: await lastCommit(path), person: hand.person };
     return { board: await view(await s.boards.putInEntry(id, card, entry), hand) };
+  });
+
+  // Tasks (stage 91): what is left to go over, kept for every chat about the board.
+  app.post("/api/boards/:id/tasks", async (request) => {
+    const hand = writing(request);
+    const { id } = BoardParam.parse(request.params);
+    const { tasks } = NewTasks.parse(request.body);
+    const { board, added } = await s.boards.addTasks(id, tasks, hand);
+    return { board: await view(board, hand), added };
+  });
+
+  app.patch("/api/boards/:id/tasks", async (request) => {
+    const hand = writing(request);
+    const { id } = BoardParam.parse(request.params);
+    const { changes } = TaskChanges.parse(request.body);
+    if (hand.app !== null && changes.some((c) => c.before !== undefined)) {
+      throw new ApiError("role_too_low", BY_HAND);
+    }
+    return { board: await view(await s.boards.changeTasks(id, changes, hand), hand) };
+  });
+
+  app.delete("/api/boards/:id/tasks/:task", async (request) => {
+    const hand = byHand(request);
+    const { id, task } = TaskParam.parse(request.params);
+    return { board: await view(await s.boards.removeTask(id, task), hand) };
   });
 
   app.post("/api/boards/:id/groups", async (request) => {

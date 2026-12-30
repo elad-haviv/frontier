@@ -5,7 +5,7 @@
  * Keep it in step with the tools in `tools.ts`.
  */
 
-export const INSTRUCTIONS = `Frontier is a worldbuilding app: a library of Markdown entries with fields and links, Trees (canvases of ties between entries: families, descent, hierarchies, boards), maps and chronicles (timelines), in one or more projects (worlds). These tools read it, and, where the person allowed writing, change it. Call frontier_guide once before working: it explains the data model and how to work well. Read before you write, keep the author's voice, and say what you changed.`;
+export const INSTRUCTIONS = `Frontier is a worldbuilding app: a library of Markdown entries with fields and links, Trees (canvases of ties between entries: families, descent, hierarchies, boards), maps and chronicles (timelines), in one or more projects (worlds). These tools read it, and, where the person allowed writing, change it. Call frontier_guide once before working: it explains the data model and how to work well. The person's open tasks are kept in Frontier, on Workshop boards, and outlive each chat: when they speak of tasks, ask what is left, want to go through things one by one, or go on from another chat, call list_tasks first. Read before you write, keep the author's voice, and say what you changed.`;
 
 export const GUIDE = `# Working in a Frontier world
 
@@ -69,7 +69,8 @@ you can leave \`project\` out of every tool.
     Studio is saved at once and keeps no earlier versions.
 *   **Workshop.** The person's brainstorm **boards**: cards (ideas, questions, decisions,
     pictures) in groups, each with who said it and its state (on the board, chosen, waiting to
-    publish, in the world, set aside), and a log of the chats about it. A board is **not lore**:
+    publish, in the world, set aside), **tasks** (what is still to go over: to do, working on now,
+    talked about, done, dropped), and a log of the chats about it. A board is **not lore**:
     search never sees it, and a chosen card is still not canon until it is in an entry. Boards are
     filled by chats like this one, and saved at once.
 *   **Private notes.** The person's own notes on an entry (plans, secrets, prompts, things to
@@ -148,7 +149,8 @@ Writing (only where the person allowed it):
     read the subject's look sheet and build the prompt from its lore and choice lines, then the
     action, setting, camera and light of the scene, and leave out what the sheet says never to show.
 *   Workshop: \`list_boards\`, \`open_board\`, \`create_board\`, \`edit_board\`,
-    \`add_cards\`, \`edit_cards\`, \`end_session\`. When the person wants to brainstorm, or
+    \`add_cards\`, \`edit_cards\`, \`list_tasks\`, \`add_tasks\`, \`update_tasks\`,
+    \`end_session\`. When the person wants to brainstorm, or
     names a board, open it (or offer to start one), read the entries on the table, and start from
     where the last session stopped. While you talk, save cards every few messages, one thought
     each: theirs in their own words and language, yours marked as yours. Do not suggest again what
@@ -156,6 +158,12 @@ Writing (only where the person allowed it):
     card in the world, use \`edit_entry\` or \`create_entry\` with \`from_card\`, and write it
     in the entry's language and voice, not as a copy of the card. When they are done, call
     \`end_session\` with a short summary and the open point for next time.
+*   Tasks on boards: they are the person's memory between chats. When they say what they want to
+    go over or do, add it with \`add_tasks\`, on the board it belongs to (start one if none
+    does). To go one by one, mark a task \`now\`, talk it through, mark it \`done\` with what
+    was settled in its note, or \`talked\` with what is missing, and go on to the next. Mark each
+    as it happens, and say so. When a chat begins with "where were we" or "what is left", call
+    \`list_tasks\`.
 *   Unsaved changes: \`discard_change\` throws one away; \`save_version\` saves your changes
     as a version with a one-line message, only when the person asks to save. If someone else saved
     the same file meanwhile, the person compares and saves in Frontier.

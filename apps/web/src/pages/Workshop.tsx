@@ -1,9 +1,11 @@
-import type { BoardSummary } from "@frontier/schema";
+import type { BoardSummary, BoardTask } from "@frontier/schema";
 import { MessagesSquare, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, boardUrl } from "../api.ts";
+import { api, ApiFailure, boardUrl } from "../api.ts";
 import { BoardDialog } from "../components/workshop/BoardDialog.tsx";
 import { TalkDialog } from "../components/workshop/TalkDialog.tsx";
+import { TaskBox } from "../components/workshop/TasksPane.tsx";
+import { useToast } from "../components/ui/Toast.tsx";
 import { ActionButton } from "../components/ui/ActionButton.tsx";
 import { Icon } from "../components/ui/Icon.tsx";
 import { Problem } from "../components/ui/Problem.tsx";
@@ -13,6 +15,7 @@ import { useConnection } from "../sync/connection.ts";
 import { failureOf, useAsync } from "../useAsync.ts";
 import "./Workshop.css";
 
+const TASKS_AT_FIRST = 6;
 const count = (n: number, one: string) => `${n.toLocaleString("en")} ${n === 1 ? one : `${one}s`}`;
 
 /**
@@ -24,7 +27,9 @@ export function WorkshopPage() {
   const changes = useConnection().snapshot?.boards;
   const seen = useRef(changes);
   const navigate = useNavigate();
-  const [talking, setTalking] = useState(false);
+  const [talking, setTalking] = useState<"start" | "tasks" | null>(null);
+  const [allTasks, setAllTasks] = useState(false);
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
 
   // A chat may start a board, or add to one, while the shelf is open.
@@ -38,14 +43,20 @@ export function WorkshopPage() {
       <ActionButton className="ws-button" onClick={() => setAdding(true)}>
         <Icon icon={Plus} size="sm" /> New board
       </ActionButton>
-      <button type="button" className="ws-button is-primary" onClick={() => setTalking(true)}>
+      <button type="button" className="ws-button is-primary" onClick={() => setTalking("start")}>
         <Icon icon={MessagesSquare} size="sm" /> Start in chat
       </button>
     </>
   );
   const dialogs = (
     <>
-      {talking && <TalkDialog board={null} onClose={() => setTalking(false)} />}
+      {talking && (
+        <TalkDialog
+          board={null}
+          way={talking === "tasks" ? "tasks" : "pick-up"}
+          onClose={() => setTalking(null)}
+        />
+      )}
       {adding && (
         <BoardDialog
           onClose={() => setAdding(false)}
@@ -76,6 +87,24 @@ export function WorkshopPage() {
     );
   }
   const { boards } = list.value;
+  const tasks = boards
+    .flatMap((b) => b.openTasks.map((task) => ({ board: b, task })))
+    .sort((x, y) => Number(y.task.state === "now") - Number(x.task.state === "now"));
+  const tick = async (board: string, t: BoardTask) => {
+    const mark = async (state: BoardTask["state"]) => {
+      try {
+        await api.changeTasks(board, [{ id: t.id, state }]);
+        list.retry();
+        return true;
+      } catch (err) {
+        toast({ message: err instanceof ApiFailure ? err.message : "That did not work." });
+        return false;
+      }
+    };
+    if (await mark("done")) {
+      toast({ message: "Done.", action: { label: "Undo", run: () => void mark(t.state) } });
+    }
+  };
   if (boards.length === 0) {
     return (
       <article className="entry wide ws-shelf ws-first">
@@ -118,6 +147,40 @@ export function WorkshopPage() {
         <p className="ws-row">{buttons}</p>
       </header>
       {failureOf(list) && <Problem reason={failureOf(list)!.message} onRetry={list.retry} />}
+      {tasks.length > 0 && (
+        <section className="ws-open-tasks" aria-label="Open tasks">
+          <header>
+            <h2>Open tasks</h2>
+            <button
+              type="button"
+              className="ws-button is-quiet"
+              onClick={() => setTalking("tasks")}
+            >
+              <Icon icon={MessagesSquare} size="sm" /> Go one by one
+            </button>
+          </header>
+          <ul>
+            {(allTasks ? tasks : tasks.slice(0, TASKS_AT_FIRST)).map(({ board: b, task: t }) => (
+              <li key={t.id} className={`ws-task is-${t.state}`}>
+                <TaskBox task={t} onTick={() => void tick(b.id, t)} />
+                <Link to={`${boardUrl(b.id)}?show=tasks`}>
+                  <p dir="auto">{t.text}</p>
+                  <small>
+                    <bdi>{b.title}</bdi>
+                    {t.state === "now" && " · working on now"}
+                    {t.state === "talked" && " · talked about"}
+                  </small>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {tasks.length > TASKS_AT_FIRST && !allTasks && (
+            <button type="button" className="ws-button is-quiet" onClick={() => setAllTasks(true)}>
+              Show all {tasks.length}
+            </button>
+          )}
+        </section>
+      )}
       <ul className="ws-grid">
         {boards.map((b) => (
           <BoardCard key={b.id} board={b} />

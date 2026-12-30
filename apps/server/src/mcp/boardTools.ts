@@ -1,10 +1,11 @@
 /**
  * Workshop through the connector (stage 90): brainstorm boards a chat opens, fills while it goes on
  * and closes with a summary. Boards are saved at once and are not lore. What an app may not do
- * (delete a card or a board, move what the person arranged) the routes refuse.
+ * (delete a card, a task or a board, move what the person arranged) the routes refuse.
  */
 import {
   type BoardSummary,
+  type BoardTask,
   type BoardView,
   CARD_KINDS,
   CARD_STANDING_NAMES,
@@ -12,9 +13,15 @@ import {
   CARD_TEXT_MAX,
   type CardChange,
   type CardView,
+  TASK_NOTE_MAX,
+  TASK_STATE_NAMES,
+  TASK_STATES,
+  TASK_TEXT_MAX,
+  type TaskChange,
+  taskIsOpen,
 } from "@frontier/schema";
 import { z } from "zod/v4";
-import { boardArg, cardArg, findBoard } from "./boardArgs.js";
+import { boardArg, cardArg, findBoard, taskArg } from "./boardArgs.js";
 import type { Tool } from "./tools.js";
 import { asEntryPath, writable } from "./writeTools.js";
 
@@ -34,6 +41,28 @@ const cardOut = (c: CardView) => ({
   date: c.at.slice(0, 10),
 });
 
+const taskOut = (t: BoardTask) => ({
+  id: t.id,
+  text: t.text,
+  state: TASK_STATE_NAMES[t.state],
+  note: t.note || undefined,
+  since: t.at.slice(0, 10),
+});
+/** What a chat needs to go on after a change: the task worked on, and those still open. */
+const standing = (b: BoardView) => {
+  const open = b.tasks.filter(taskIsOpen);
+  return {
+    working_on_now: open.filter((t) => t.state === "now").map(taskOut)[0],
+    next_to_do: open.filter((t) => t.state === "todo").map(taskOut)[0],
+    open_tasks: open.length,
+  };
+};
+const TaskStateArg = z
+  .enum(TASK_STATES)
+  .describe(
+    "now: what you are going over at this moment, one at a time. talked: talked about and left open. done: finished. dropped: the person gave it up.",
+  );
+
 const boardOut = (b: BoardView) => {
   const live = b.cards.filter((c) => c.standing !== "aside");
   return {
@@ -47,6 +76,11 @@ const boardOut = (b: BoardView) => {
     })),
     loose: live.filter((c) => c.group === null).map(cardOut),
     set_aside: b.cards.filter((c) => c.standing === "aside").map(cardOut),
+    open_tasks: b.tasks.filter(taskIsOpen).map(taskOut),
+    done_tasks: b.tasks
+      .filter((t) => t.state === "done")
+      .slice(-10)
+      .map(taskOut),
     sessions: b.sessions.slice(0, 5).map((x) => ({
       date: x.at.slice(0, 10),
       app: x.app,
@@ -55,7 +89,7 @@ const boardOut = (b: BoardView) => {
     })),
     earlier_sessions: Math.max(0, b.sessions.length - 5) || undefined,
     how_to_work:
-      "Start from where the last session stopped, unless asked otherwise. Read the entries on the table. Save cards while you talk, a few at a time, not at the end. Do not bring back what is set aside. Mark a card chosen, or change an entry, only when the person says so. End with end_session.",
+      "Start from where the last session stopped, unless asked otherwise. Read the entries on the table. Save cards while you talk, a few at a time, not at the end. Do not bring back what is set aside. Mark a card chosen, or change an entry, only when the person says so. Keep the open tasks true with add_tasks and update_tasks as you go. End with end_session.",
   };
 };
 
@@ -71,7 +105,7 @@ export const BOARD_TOOLS: Tool[] = [
     name: "list_boards",
     title: "Workshop boards",
     description:
-      "The brainstorm boards in Workshop, the one changed last first: what each is about, where it stopped, and how many cards are chosen but not in the world yet.",
+      "The brainstorm boards in Workshop, the one changed last first: what each is about, where it stopped, how many tasks are open, and how many cards are chosen but not in the world yet.",
     input: z.object({ project: projectArg }),
     readOnly: true,
     run: async (args, ctx) => {
@@ -83,6 +117,7 @@ export const BOARD_TOOLS: Tool[] = [
           title: b.title,
           question: b.question || undefined,
           cards: b.cards,
+          open_tasks: b.openTasks.length,
           chosen_not_in_the_world: b.chosen,
           waiting_to_publish: b.waiting,
           sessions: b.sessions,
@@ -236,6 +271,116 @@ export const BOARD_TOOLS: Tool[] = [
     },
   },
   {
+    name: "list_tasks",
+    title: "Tasks on the boards",
+    description:
+      "What the person still wants to go over or do, from every Workshop board or from one: what is being worked on now, what is to do, and what was talked about and left open. Tasks outlive the chat they came from. Call it when the person speaks of tasks, asks what is left, wants to go through things one by one, or goes on from another chat.",
+    input: z.object({
+      project: projectArg,
+      board: boardArg.optional(),
+      finished: z
+        .boolean()
+        .optional()
+        .describe("Also the done and dropped ones. Only with `board`."),
+    }),
+    readOnly: true,
+    run: async (args, ctx) => {
+      const p = writable(ctx, args.project);
+      if (args.board) {
+        const b = await findBoard(ctx, p, args.board);
+        return {
+          board: b.title,
+          open: b.tasks.filter(taskIsOpen).map(taskOut),
+          ...(args.finished
+            ? { finished: b.tasks.filter((t) => !taskIsOpen(t)).map(taskOut) }
+            : {}),
+        };
+      }
+      const { boards } = (await ctx.call(p, "GET", "/boards")) as { boards: BoardSummary[] };
+      const some = boards.filter((b) => b.openTasks.length > 0);
+      return {
+        boards: some.map((b) => ({ id: b.id, title: b.title, open: b.openTasks.map(taskOut) })),
+        ...(some.length === 0 ? { note: "No board has an open task." } : {}),
+      };
+    },
+  },
+  {
+    name: "add_tasks",
+    title: "Add tasks to a board",
+    description:
+      "Puts on a Workshop board what the person says they want to go over, decide or do, one task each, in their own words and language, so that this chat and every later one knows of it. When they list several things to go through, add them all before starting on the first. Read the board's open tasks first and do not add one twice. A thought or an idea is a card, not a task.",
+    input: z.object({
+      project: projectArg,
+      board: boardArg,
+      tasks: z
+        .array(
+          z.object({
+            text: z.string().trim().min(1).max(TASK_TEXT_MAX).describe("One thing, short."),
+            state: TaskStateArg.default("todo"),
+            note: z.string().trim().max(TASK_NOTE_MAX).optional(),
+          }),
+        )
+        .min(1)
+        .max(60),
+    }),
+    readOnly: false,
+    run: async (args, ctx) => {
+      const p = writable(ctx, args.project);
+      const b = await findBoard(ctx, p, args.board);
+      const { board, added } = (await ctx.call(p, "POST", `/boards/${b.id}/tasks`, {
+        body: { tasks: args.tasks },
+      })) as { board: BoardView; added: string[] };
+      return {
+        saved: `${added.length} ${added.length === 1 ? "task" : "tasks"} on "${b.title}".`,
+        tasks: board.tasks
+          .filter((t) => added.includes(t.id))
+          .map((t) => ({ id: t.id, text: t.text.slice(0, 60) })),
+        ...standing(board),
+      };
+    },
+  },
+  {
+    name: "update_tasks",
+    title: "Mark tasks",
+    description:
+      "Says where tasks on a Workshop board stand, as the talk goes: now when you start on one (the one before it becomes talked about, unless you mark it done), done when it is finished, talked when you leave it open, dropped when the person gives it up. Put in `note` what was settled, or what is still missing. Mark at once, not at the end, and tell the person when you mark one done. The answer says what is next.",
+    input: z.object({
+      project: projectArg,
+      board: boardArg,
+      changes: z
+        .array(
+          z.object({
+            task: taskArg,
+            state: TaskStateArg.optional(),
+            note: z
+              .string()
+              .trim()
+              .max(TASK_NOTE_MAX)
+              .optional()
+              .describe("Replaces the note there is."),
+            text: z.string().trim().min(1).max(TASK_TEXT_MAX).optional(),
+          }),
+        )
+        .min(1)
+        .max(60),
+    }),
+    readOnly: false,
+    run: async (args, ctx) => {
+      const p = writable(ctx, args.project);
+      const b = await findBoard(ctx, p, args.board);
+      const changes = (args.changes as (Omit<TaskChange, "id"> & { task: string })[]).map(
+        ({ task, ...change }) => ({ id: task, ...change }),
+      );
+      const { board } = (await ctx.call(p, "PATCH", `/boards/${b.id}/tasks`, {
+        body: { changes },
+      })) as { board: BoardView };
+      return {
+        saved: `Marked ${changes.length} ${changes.length === 1 ? "task" : "tasks"} on "${b.title}".`,
+        ...standing(board),
+      };
+    },
+  },
+  {
     name: "edit_board",
     title: "Change a board",
     description:
@@ -300,6 +445,7 @@ export const BOARD_TOOLS: Tool[] = [
         saved: `The session is on "${b.title}".`,
         chosen_not_in_the_world: chosen,
         waiting_to_publish: waiting,
+        open_tasks: r.board.tasks.filter(taskIsOpen).map((t) => t.text),
       };
     },
   },

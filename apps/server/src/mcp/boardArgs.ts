@@ -10,6 +10,12 @@ export const cardArg = z
   .max(20)
   .describe("A card's id, from open_board or add_cards.");
 
+export const taskArg = z
+  .string()
+  .min(1)
+  .max(20)
+  .describe("A task's id, from list_tasks, open_board or add_tasks.");
+
 /** The card an entry change came from, for create_entry and edit_entry. */
 export const FromCard = z
   .object({ board: boardArg, card: cardArg })

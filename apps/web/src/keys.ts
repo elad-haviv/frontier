@@ -1092,6 +1092,7 @@ keys.register(
   { id: "trees.new", keys: ["n"], scope: "trees", label: "New tree" },
   // A Workshop board (stage 90).
   { id: "board.new", keys: ["n"], scope: "board", label: "New card" },
+  { id: "board.tasks", keys: ["t"], scope: "board", label: "Show or hide the tasks" },
   {
     id: "board.open",
     keys: ["Enter"],
