@@ -1,7 +1,7 @@
 /** Stage 90: Workshop's boards, by hand and through a chat. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BoardView } from "@frontier/schema";
-import { addMember, addPerson, makeTestApp, type TestApp } from "./helpers/app.js";
+import { makeTestApp, type TestApp } from "./helpers/app.js";
 
 const HARVEST = "05 Life/Harvest.md";
 let t: TestApp;
@@ -126,6 +126,7 @@ describe("boards", () => {
     const plan = (await t.post("/api/publish/plan", { draftIds: [second], renameIds: [] })).json();
     const done = await t.post("/api/publish/confirm", {
       planId: plan.planId,
+      confirmedMergeIds: [],
       message: "Into the world",
     });
     expect(done.statusCode, done.body).toBe(200);

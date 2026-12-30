@@ -150,6 +150,7 @@ const PAGE_NAMES: [RegExp, string][] = [
   [/^\/versions\/./, "Two texts to compare"],
   [/^\/versions/, "History of the library"],
   [/^\/history\//, "History"],
+  [/^\/workshop/, "Workshop"],
   [/^\/studio/, "Studio"],
   [/^\/settings/, "Settings"],
   [/^\/status/, "Status"],

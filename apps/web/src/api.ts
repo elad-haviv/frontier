@@ -37,6 +37,14 @@ import type {
   WorkPart,
   WorkStanding,
   WorkSummary,
+  BoardChange,
+  BoardSummary,
+  BoardView,
+  CardChange,
+  GroupChange,
+  NewBoard,
+  NewCard,
+  SessionChange,
 } from "@frontier/schema";
 import { keysHeaderValue, recordCheck } from "./aiKeys.ts";
 import { currentSlug } from "./project.ts";
@@ -1378,6 +1386,30 @@ function projectCalls(slugOf: () => string) {
     restoreNote: (id: string) => post<PrivateNotesResponse>(`/notes/${id}/restore`, {}),
     searchNotes: (query: string) =>
       call<{ results: PrivateNoteHit[] }>(`/notes/search?q=${encodeURIComponent(query)}`),
+    // ---- Workshop (stage 90) -------------------------------------------------------------
+    boards: () => call<{ boards: BoardSummary[] }>("/boards"),
+    newBoard: (body: NewBoard) => post<{ board: BoardView }>("/boards", body),
+    board: (id: string) => call<{ board: BoardView }>(`/boards/${id}`),
+    changeBoard: (id: string, change: BoardChange) =>
+      send<{ board: BoardView }>("PATCH", `/boards/${id}`, change),
+    deleteBoard: (id: string) => send<{ ok: true }>("DELETE", `/boards/${id}`),
+    addCards: (id: string, cards: NewCard[]) =>
+      post<{ board: BoardView; added: string[] }>(`/boards/${id}/cards`, { cards }),
+    changeCards: (id: string, changes: CardChange[]) =>
+      send<{ board: BoardView }>("PATCH", `/boards/${id}/cards`, { changes }),
+    deleteCard: (id: string, card: string) =>
+      send<{ board: BoardView }>("DELETE", `/boards/${id}/cards/${card}`),
+    /** Says that a card was put in an entry, once the change to the entry is a draft. */
+    cardInEntry: (id: string, card: string, path: string) =>
+      post<{ board: BoardView }>(`/boards/${id}/cards/${card}/entry`, { path }),
+    addGroup: (id: string, name: string) =>
+      post<{ board: BoardView }>(`/boards/${id}/groups`, { name }),
+    changeGroup: (id: string, group: string, change: GroupChange) =>
+      send<{ board: BoardView }>("PATCH", `/boards/${id}/groups/${group}`, change),
+    deleteGroup: (id: string, group: string) =>
+      send<{ board: BoardView }>("DELETE", `/boards/${id}/groups/${group}`),
+    changeSession: (id: string, session: string, change: SessionChange) =>
+      send<{ board: BoardView }>("PATCH", `/boards/${id}/sessions/${session}`, change),
     // ---- Studio (stage 81) ---------------------------------------------------------------
     works: () => call<{ works: WorkSummary[]; offers: WorkOffer[] }>("/studio/works"),
     newWork: (body: NewWork) => post<{ work: Work }>("/studio/works", body),
@@ -2133,6 +2165,8 @@ export type SaveLookInput = Pick<
   LookSheet,
   "path" | "lines" | "never" | "variants" | "refs" | "gaps"
 >;
+/** Workshop (stage 90): the shelf of boards, or one board. */
+export const boardUrl = (board?: string): string => (board ? `/workshop/${board}` : "/workshop");
 export const studioUrl = (work?: string, part?: string): string =>
   work ? `/studio/${work}${part ? `/${part}` : ""}` : "/studio";
 /** What a part's page gets: the work, the part, its text and the entries it names. */

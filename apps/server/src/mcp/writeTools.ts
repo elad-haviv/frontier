@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { kindsOf, makeId, orientTie, type RelKind, tieKey, type TreeTie } from "@frontier/schema";
-import { makeEntryId, setFrontmatterKey } from "@frontier/vault";
+import { addUnder, makeEntryId, setFrontmatterKey } from "@frontier/vault";
 import { z } from "zod/v4";
 import { followCard, FromCard } from "./boardArgs.js";
 import { pickProject, ToolError, type Tool, type ToolContext, type ToolProject } from "./tools.js";
@@ -84,36 +84,11 @@ export function onlyPlace(text: string, find: string, what = "entry"): number {
   return first;
 }
 
-/** Adds text at the end of a heading's section, or at the end of the entry. */
-export function addUnder(text: string, add: string, heading: string | undefined): string {
-  const piece = add.replace(/\s+$/, "");
-  if (!heading) return `${text.replace(/\s+$/, "")}\n\n${piece}\n`;
-  const lines = text.split("\n");
-  const want = heading
-    .replace(/^#+\s*/, "")
-    .trim()
-    .toLowerCase();
-  const at = lines.findIndex(
-    (l) =>
-      /^#{1,6}\s/.test(l) &&
-      l
-        .replace(/^#+\s*/, "")
-        .trim()
-        .toLowerCase() === want,
-  );
-  if (at < 0) throw new ToolError(`The entry has no heading "${heading}".`);
-  const level = /^(#+)/.exec(lines[at]!)![1]!.length;
-  let end = lines.length;
-  for (let i = at + 1; i < lines.length; i++) {
-    const m = /^(#+)\s/.exec(lines[i]!);
-    if (m && m[1]!.length <= level) {
-      end = i;
-      break;
-    }
-  }
-  while (end > at + 1 && lines[end - 1]!.trim() === "") end--;
-  lines.splice(end, 0, "", piece);
-  return lines.join("\n");
+/** `addUnder`, refusing in words when the entry has no such heading. */
+export function addTo(text: string, add: string, heading: string | undefined): string {
+  const next = addUnder(text, add, heading);
+  if (next === null) throw new ToolError(`The entry has no heading "${heading}".`);
+  return next;
 }
 
 const Fields = z
@@ -335,7 +310,7 @@ export const WRITE_TOOLS: Tool[] = [
         text = text.slice(0, at) + e.replace + text.slice(at + e.find.length);
       }
       if (typeof args.add === "string" && args.add.trim()) {
-        text = addUnder(text, args.add, args.under as string | undefined);
+        text = addTo(text, args.add, args.under as string | undefined);
       }
       const fields = (args.fields as Record<string, unknown> | undefined) ?? {};
       for (const [key, value] of Object.entries(fields)) {
