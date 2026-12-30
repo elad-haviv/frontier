@@ -72,3 +72,10 @@ map labels in another language.
 - `GET /entries/names-in` and `GET /languages` read saved entries with the person's own unsaved
   changes on top. Offline, names are still found, without saying their language, and the language's
   list is not shown.
+
+## In AI apps
+
+The connector (stage 62) has three tools for these names: `list_languages`, `names_in_language`
+(a language's entry, or a plain word) and `edit_names`, which adds, corrects or removes names one
+by one and leaves the rest of the list as it is. `edit_names` writes an unsaved change like every
+other tool, and changes nothing while the entry has a name that cannot be read.

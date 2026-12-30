@@ -118,7 +118,7 @@ export function addUnder(text: string, add: string, heading: string | undefined)
 const Fields = z
   .record(z.string(), z.unknown())
   .describe(
-    'Frontmatter fields to set, by name, such as {"type": "Person", "born": "212 AR"}. Follow get_types.',
+    'Frontmatter fields to set, by name, such as {"type": "Person", "born": "212 AR"}. Follow get_types. For names in other languages use edit_names.',
   );
 
 const EditOp = z.object({
@@ -264,7 +264,7 @@ interface Unsaved {
   renames: { id: string; from: string; to: string }[];
 }
 
-const done = (what: string, project: ToolProject) =>
+export const done = (what: string, project: ToolProject) =>
   `${what} It is an unsaved change in "${project.name}" until a version is saved.`;
 
 export const WRITE_TOOLS: Tool[] = [

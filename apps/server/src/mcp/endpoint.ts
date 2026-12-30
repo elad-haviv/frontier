@@ -22,6 +22,7 @@ import {
 } from "./tools.js";
 import { IMAGE_TOOLS } from "./imageTools.js";
 import { MAP_TOOLS } from "./mapTools.js";
+import { NAME_TOOLS } from "./nameTools.js";
 import { NOTE_TOOLS } from "./noteTools.js";
 import { STUDIO_TOOLS } from "./studioTools.js";
 import { WRITE_TOOLS } from "./writeTools.js";
@@ -29,6 +30,7 @@ import { WRITE_TOOLS } from "./writeTools.js";
 const TOOLS = [
   ...READ_TOOLS,
   ...WRITE_TOOLS,
+  ...NAME_TOOLS,
   ...NOTE_TOOLS,
   ...IMAGE_TOOLS,
   ...MAP_TOOLS,

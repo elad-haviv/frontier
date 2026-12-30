@@ -237,6 +237,11 @@ describe("read only", () => {
     const { access_token } = await connect(writer, { [projectId]: "read" });
     const entry = JSON.parse((await tool(access_token, "get_entry", { path: MIRA })).text);
     expect(entry.text).not.toContain(SECRET);
+    const names = await tool(access_token, "edit_names", {
+      path: MIRA,
+      set: [{ language: "Hebrew", name: "מירה" }],
+    });
+    expect(names.isError).toBe(true);
   });
 
   it("a reader cannot be given write", async () => {
@@ -306,6 +311,65 @@ describe("writes", () => {
       edits: [{ find: "not there", replace: "x" }],
     });
     expect(missing.isError).toBe(true);
+  });
+
+  it("reads and changes names in other languages (stage 89)", async () => {
+    const path = "02 People/Tamsin.md";
+    const set = await tool(token, "edit_names", {
+      path,
+      set: [
+        { language: "mira", name: "Zeth", means: "grey" },
+        { language: "Hebrew", name: "תמסין" },
+      ],
+    });
+    expect(set.isError, set.text).toBe(false);
+    const text = async () => json((await tool(token, "get_entry", { path })).text).text;
+    // An entry's name is written as a link to it; a word with no entry stays a word.
+    expect(await text()).toContain('in: "[[Mira]]"');
+    expect(await text()).toContain("in: Hebrew");
+    expect(json((await tool(token, "list_languages")).text).inUse).toEqual(
+      expect.arrayContaining(["[[Mira]]", "Hebrew"]),
+    );
+    const names = async (language: string) =>
+      json((await tool(token, "names_in_language", { language })).text).names;
+    const zeth = { path, title: "Tamsin", name: "Zeth", means: "grey" };
+    expect(await names("Mira")).toEqual([zeth]);
+    expect(await names(MIRA)).toEqual([zeth]);
+    expect(await names("hebrew")).toEqual([{ path, title: "Tamsin", name: "תמסין" }]);
+
+    // A correction keeps the other names, and a replacement is one call.
+    await tool(token, "edit_names", {
+      path,
+      set: [{ language: "[[Mira]]", name: "Zeth", means: "" }],
+    });
+    expect(await names("Mira")).toEqual([{ path, title: "Tamsin", name: "Zeth" }]);
+    await tool(token, "edit_names", {
+      path,
+      remove: [{ language: "Mira", name: "zeth" }],
+      set: [{ language: "Mira", name: "Aru" }],
+    });
+    expect(await names("Mira")).toEqual([{ path, title: "Tamsin", name: "Aru" }]);
+    expect(await names("Hebrew")).toHaveLength(1);
+
+    const missing = await tool(token, "edit_names", { path, remove: [{ language: "Greek" }] });
+    expect(missing.isError).toBe(true);
+    const nowhere = await tool(token, "names_in_language", { language: "Nowhere/None" });
+    expect(nowhere.isError).toBe(true);
+    const cleared = await tool(token, "edit_names", {
+      path,
+      remove: [{ language: "Mira" }, { language: "Hebrew" }],
+    });
+    expect(cleared.isError, cleared.text).toBe(false);
+    expect(await text()).not.toContain("translations");
+  });
+
+  it("changes no names while the entry has one that cannot be read", async () => {
+    const path = "02 People/Tamsin.md";
+    await tool(token, "edit_entry", { path, fields: { translations: [{ in: "Hebrew" }] } });
+    const r = await tool(token, "edit_names", { path, set: [{ language: "Greek", name: "T" }] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("has no `name`");
+    await tool(token, "edit_entry", { path, fields: { translations: [] } });
   });
 
   it("edits an entry the person already changed, on top of their change", async () => {
