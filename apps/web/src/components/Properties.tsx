@@ -11,11 +11,12 @@ import {
 } from "@frontier/vault";
 import { type FolderFile, FOLDERS, TYPES, type TypesFile, typeNamed } from "@frontier/schema";
 import type { EditorView } from "@codemirror/view";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useLibraryFile } from "../sync/libraryFile.ts";
 import { api } from "../api.ts";
 import { CustomProperties } from "./CustomProperties.tsx";
 import { type PropProposal, propProposal } from "./ProposedValue.tsx";
+import { Translations } from "./Translations.tsx";
 import { useRole } from "./projectContext.ts";
 import { useToast } from "./ui/Toast.tsx";
 
@@ -80,7 +81,7 @@ interface Loaded {
 }
 
 /**
- * The note's properties as form fields: other names, tags, type and dates. Each field writes only
+ * The note's properties as form fields: other names, names in other languages, tags, type and dates. Each field writes only
  * its own key in the frontmatter; every other line of the note stays as written.
  */
 export function Properties({
@@ -231,21 +232,26 @@ export function Properties({
       {values && (
         <>
           {LISTS.map((f) => (
-            <label key={f.key} className="props-field">
-              <span>{f.label}</span>
-              <input
-                type="text"
-                value={values.lists[f.key] ?? ""}
-                placeholder={f.hint || "Separate with commas"}
-                onChange={(e) =>
-                  setValues({ ...values, lists: { ...values.lists, [f.key]: e.target.value } })
-                }
-                onBlur={(e) => commitList(f.key, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") commitList(f.key, e.currentTarget.value);
-                }}
-              />
-            </label>
+            <Fragment key={f.key}>
+              <label className="props-field">
+                <span>{f.label}</span>
+                <input
+                  type="text"
+                  value={values.lists[f.key] ?? ""}
+                  placeholder={f.hint || "Separate with commas"}
+                  onChange={(e) =>
+                    setValues({ ...values, lists: { ...values.lists, [f.key]: e.target.value } })
+                  }
+                  onBlur={(e) => commitList(f.key, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitList(f.key, e.currentTarget.value);
+                  }}
+                />
+              </label>
+              {f.key === "aliases" && (
+                <Translations read={() => view.current?.state.doc.toString() ?? ""} write={write} />
+              )}
+            </Fragment>
           ))}
           <label className="props-field">
             <span>Type</span>

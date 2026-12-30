@@ -29,6 +29,10 @@ you can leave \`project\` out of every tool.
 *   **Open on purpose.** An entry's frontmatter may hold \`open-on-purpose\`: a list of questions
     its author keeps unanswered deliberately. Leave them shut: do not answer them, guess at them,
     fill them in or ask the author to settle them, and do not remove the list.
+*   **Names in other languages.** An entry's frontmatter may hold \`translations\`: a list of what
+    it is called elsewhere, each with \`in\` (the language: \`"[[Its Entry]]"\` in quotes, or a
+    plain word such as \`Hebrew\`), \`name\`, and optionally \`means\` (its meaning, or how it
+    is said). Search finds the entry by these names. Names with no language go in \`aliases\`.
 *   **Trees.** A Tree is a canvas where the person shows how entries relate. Each Tree keeps its
     own **ties** (parent/child, partner, descends from, serves, rival, or any word on a board),
     each with optional \`with\` (the other parent), \`how\` and \`when\`. Ties live only in the

@@ -59,6 +59,7 @@ import { Progress } from "../components/ui/Progress.tsx";
 import { useToast } from "../components/ui/Toast.tsx";
 import { StickyLine } from "../components/entry/StickyLine.tsx";
 import { BacklinksLine, FolderNeighbours, FromHere } from "../components/entry/FromHere.tsx";
+import { LanguageNames, NamesInLanguage } from "../components/entry/LanguageNames.tsx";
 import { AppearsIn } from "../components/entry/AppearsIn.tsx";
 import { headingAt, ResumeLine } from "../components/entry/ResumeLine.tsx";
 import { IconLink } from "../components/ui/IconButton.tsx";
@@ -925,6 +926,7 @@ export function EntryPage() {
               )}
             </p>
           )}
+          <LanguageNames text={ent.text} links={ent.links} />
           {byline && (
             <p className="people-byline" data-testid="last-version">
               {byline}
@@ -995,6 +997,7 @@ export function EntryPage() {
           <SelectionComment root={prose} text={ent.text} onComment={startComment} />
         )}
 
+        {!fromDevice && !offline && <NamesInLanguage key={`names:${path}`} path={path} />}
         {/* Keyed by the entry, so what was done in one (a Link it, an AI answer) is not carried to the next. */}
         <FromHere key={path} path={path} title={name} data={here} ai={canTalk} notes={notesOf} />
         <FolderNeighbours path={path} data={here} />

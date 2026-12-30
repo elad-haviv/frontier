@@ -16,6 +16,7 @@ import {
   splitFrontmatter,
   stem,
 } from "@frontier/vault";
+import { namesNote } from "./openOnPurpose.js";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import type { EntryChanger } from "../entries/change.js";
@@ -483,12 +484,13 @@ export class CharacterTalk {
     const own: Given = {
       path,
       title: note.title,
-      body: splitFrontmatter(note.text).body,
+      body: [splitFrontmatter(note.text).body, namesNote(note.text)].filter(Boolean).join("\n\n"),
       why: "named",
     };
     const around = new Set<string>();
     for (const b of this.d.index.backlinks(path)) around.add(b.path);
-    for (const l of note.links) if (l.resolution.kind === "note") around.add(l.resolution.path);
+    for (const l of note.links)
+      if (l.resolution.kind === "note" && !l.language) around.add(l.resolution.path);
     const more = lookUp(this.d.index, this.d.search, `${note.title} ${also}`, [], this.d.mayRead);
     const given: Read[] = [own];
     const add = (g: Read, most = 14) => {

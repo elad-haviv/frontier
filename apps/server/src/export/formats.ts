@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
-import { basename, remarkUnderline } from "@frontier/vault";
+import { aliasesOf, basename, remarkUnderline } from "@frontier/vault";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeStringify from "rehype-stringify";
 import remarkGfm from "remark-gfm";
@@ -386,7 +386,7 @@ export async function json(d: ExportDeps, title: string, choice: Choice): Promis
       title: entry.title,
       path: entry.path,
       folder: folderOf(entry.path),
-      aliases: note.aliases,
+      aliases: aliasesOf(note.text),
       properties: properties(d.index, entry.path, inExport, MARK),
       text: withoutComments(text),
       links: [...links],

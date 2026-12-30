@@ -58,6 +58,7 @@ import { projectRoutes, projectsApi } from "./routes/projects.js";
 import { proposalRoutes } from "./routes/proposals.js";
 import { quarantineRoutes } from "./routes/quarantine.js";
 import { searchRoutes } from "./routes/search.js";
+import { translationRoutes } from "./routes/translations.js";
 import { typeTableRoutes } from "./routes/typeTable.js";
 import { artStyleRoutes } from "./routes/artStyles.js";
 import { settingsRoutes } from "./routes/settings.js";
@@ -536,6 +537,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   importRoutes(forProject, s);
   historyRoutes(forProject, s);
   searchRoutes(forProject, s);
+  translationRoutes(forProject, s);
   typeTableRoutes(forProject, s);
   statusRoutes(forProject, s);
   presenceRoutes(forProject, s);

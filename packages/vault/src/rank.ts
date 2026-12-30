@@ -9,12 +9,16 @@ export interface NameSource {
   path: string;
   title: string;
   aliases: readonly string[];
+  /** The language of each name that is in one (stage 89), by the name in lower case. */
+  languages?: Record<string, string>;
 }
 
 export interface RankedName {
   path: string;
   title: string;
   alias?: string;
+  /** The language the alias is in, when it is a name in another language. */
+  language?: string;
   /** True when another note shares this file name, so a link must be written with its path. */
   shared?: boolean;
 }
@@ -45,7 +49,14 @@ export function rankNames(
     }
     for (const alias of n.aliases) {
       if (wanted === "" || alias.toLowerCase().includes(wanted)) {
-        results.push({ path: n.path, title: n.title, alias, ...(shared ? { shared } : {}) });
+        const language = n.languages?.[alias.toLowerCase()];
+        results.push({
+          path: n.path,
+          title: n.title,
+          alias,
+          ...(language ? { language } : {}),
+          ...(shared ? { shared } : {}),
+        });
       }
     }
   }

@@ -19,7 +19,7 @@ import type { ChronicleStore } from "../chronicles/store.js";
 import { ApiError } from "../errors.js";
 import { asSavedView } from "../projects/view.js";
 import type { CheckFinding, LoreCheck } from "./checks.js";
-import { openNote } from "./openOnPurpose.js";
+import { besideNote } from "./openOnPurpose.js";
 import {
   entriesNamed,
   type LoreDeps,
@@ -435,7 +435,7 @@ export class LoreChecker {
         ...(properties.length ? ["Properties:", ...properties, ""] : []),
         ...(years.get(path) ?? []),
         relevantPart(split.body, terms),
-        openNote(note.text),
+        besideNote(note.text),
       ].join("\n");
       if (chars + body.length > CHECK_LIMITS.totalChars) return;
       chars += body.length;
