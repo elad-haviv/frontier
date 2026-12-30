@@ -51,6 +51,7 @@ import { loreRoutes } from "./routes/lore.js";
 import { loreCheckRoutes } from "./routes/loreCheck.js";
 import { lookRoutes } from "./routes/looks.js";
 import { studioRoutes } from "./routes/studio.js";
+import { boardRoutes } from "./routes/boards.js";
 import { questioningRoutes } from "./routes/questioning.js";
 import { mapRoutes } from "./routes/maps.js";
 import { passkeyRoutes } from "./routes/passkeys.js";
@@ -523,6 +524,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   loreRoutes(forProject, s);
   loreCheckRoutes(forProject, s);
   studioRoutes(forProject, s);
+  boardRoutes(forProject, s);
   lookRoutes(forProject, s);
   questioningRoutes(forProject, s);
   entryDraftRoutes(forProject, s);

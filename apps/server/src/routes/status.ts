@@ -43,6 +43,7 @@ export function statusRoutes(app: RouteApp, s: Services): void {
           attention: { ...shown.attention, keptCopies: 0 },
           othersUnsaved: [],
           presence: [],
+          boards: 0,
         }
       : shown;
   };

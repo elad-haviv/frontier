@@ -35,6 +35,7 @@ export class StatusService {
   private serverDraftChanges = 0;
   private commentChanges = 0;
   private commentPath: string | null = null;
+  private boardChanges = 0;
   private listeners = new Set<Listener>();
 
   constructor(
@@ -100,6 +101,7 @@ export class StatusService {
       notices: { keysRemoved: this.keysRemoved },
       serverDraftChanges: this.serverDraftChanges,
       comments: { changes: this.commentChanges, path: this.commentPath },
+      boards: this.boardChanges,
       drafts: this.facts.draftChanges?.() ?? 0,
       problems: [
         ...(this.index.schemaProblem ? [this.index.schemaProblem] : []),
@@ -253,6 +255,12 @@ export class StatusService {
   commentsChanged(path: string): void {
     this.commentChanges++;
     this.commentPath = path;
+    this.changed();
+  }
+
+  /** A Workshop board changed (stage 90): open boards are read again. */
+  boardsChanged(): void {
+    this.boardChanges++;
     this.changed();
   }
 

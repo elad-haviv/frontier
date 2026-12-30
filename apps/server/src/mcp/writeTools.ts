@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { kindsOf, makeId, orientTie, type RelKind, tieKey, type TreeTie } from "@frontier/schema";
 import { makeEntryId, setFrontmatterKey } from "@frontier/vault";
 import { z } from "zod/v4";
+import { followCard, FromCard } from "./boardArgs.js";
 import { pickProject, ToolError, type Tool, type ToolContext, type ToolProject } from "./tools.js";
 
 const projectArg = z
@@ -277,6 +278,7 @@ export const WRITE_TOOLS: Tool[] = [
       project: projectArg,
       path: pathArg,
       text: z.string().min(1).max(200_000).describe("The whole entry, frontmatter and body."),
+      from_card: FromCard,
     }),
     readOnly: false,
     run: async (args, ctx) => {
@@ -295,7 +297,7 @@ export const WRITE_TOOLS: Tool[] = [
           baseBlob: "",
         },
       });
-      return done(`Made "${path}".`, p);
+      return done(`Made "${path}".`, p) + (await followCard(ctx, p, args.from_card, path));
     },
   },
   {
@@ -319,6 +321,7 @@ export const WRITE_TOOLS: Tool[] = [
         .max(200_000)
         .optional()
         .describe("The whole new entry, only for a full rewrite."),
+      from_card: FromCard,
     }),
     readOnly: false,
     run: async (args, ctx) => {
@@ -344,7 +347,9 @@ export const WRITE_TOOLS: Tool[] = [
       }
       if (text === now.text) return "Nothing changed: the entry already reads like that.";
       await saveText(ctx, p, now, text);
-      return done(`Changed "${now.path}".`, p);
+      return (
+        done(`Changed "${now.path}".`, p) + (await followCard(ctx, p, args.from_card, now.path))
+      );
     },
   },
   {

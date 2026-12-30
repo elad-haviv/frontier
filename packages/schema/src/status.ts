@@ -48,6 +48,11 @@ export const StatusSnapshot = z.object({
    */
   comments: z.object({ changes: z.number().int().min(0), path: VaultPath.nullable() }).optional(),
   /**
+   * Stage 90. Rises each time a Workshop board changes, so an open board fills up while a chat adds
+   * to it. Writers only; it says nothing of which board or what.
+   */
+  boards: z.number().int().min(0).optional(),
+  /**
    * Rises on every draft save, server change and discard, from any device, so a device keeping
    * copies for offline reading reads them again even when the unpublished count stays the same.
    */
