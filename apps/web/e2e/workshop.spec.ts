@@ -143,6 +143,71 @@ test("the log says where a chat stopped, and shows its cards", async ({ page }) 
   await expect(log.getByRole("link", { name: "Open the chat" })).toBeVisible();
 });
 
+test("tasks come from a chat, are ticked off, and are gathered on the shelf", async ({ page }) => {
+  const id = await board(page, [{ text: "A spider" }]);
+  await page.goto(proj(`/workshop/${id}`));
+  await expect(card(page, "A spider")).toBeVisible();
+  const tasks = page.getByRole("region", { name: "Tasks" });
+  await expect(tasks).toHaveCount(0);
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await expect(tasks).toContainText("Any chat you open later can go on from it.");
+
+  const res = await page.request.post(api(`/boards/${id}/tasks`), {
+    data: { tasks: [{ text: "למה הוא לוקח אותם", state: "now" }, { text: "Name the canyon" }] },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  await expect(tasks.getByRole("list", { name: "Working on now" })).toContainText("למה הוא");
+  await tasks.getByLabel("Add a task").fill("Write the toll");
+  await page.keyboard.press("Enter");
+  await expect(tasks.getByRole("list", { name: "To do" }).locator("li")).toHaveCount(2);
+  await noSidewaysScroll(page);
+
+  await tasks.getByRole("button", { name: "Actions for Name the canyon" }).click();
+  await page.getByRole("menuitem", { name: "Work on it now" }).click();
+  await expect(tasks.getByRole("list", { name: "Talked about, still open" })).toContainText("למה");
+  await tasks.getByRole("checkbox", { name: "Done: Name the canyon" }).click();
+  await expect(tasks.getByText("Done (1)")).toBeVisible();
+
+  await tasks.getByRole("button", { name: "Go one by one" }).click();
+  const talk = page.getByRole("dialog", { name: "Continue in chat" });
+  await expect(talk.getByLabel("Your first message")).toHaveValue(/my open tasks one by one/);
+  await talk.getByRole("button", { name: "Cancel" }).click();
+
+  await page.goto(proj("/workshop"));
+  const open = page.getByRole("region", { name: "Open tasks" });
+  await expect(open.locator("li")).toHaveCount(2);
+  await noSidewaysScroll(page);
+  await open.getByRole("checkbox", { name: "Done: Write the toll" }).click();
+  await expect(open.locator("li")).toHaveCount(1);
+  await open.getByRole("link", { name: /למה הוא/ }).click();
+  await expect(tasks).toContainText("למה הוא לוקח אותם");
+});
+
+test("cards are filtered by kind and state, and listed by kind", async ({ page }) => {
+  const id = await board(page, [
+    { text: "Who lit it?", kind: "question", group: "Canyons" },
+    { text: "A spider", group: "Canyons", state: "chosen" },
+    { text: "A bird", group: "In the air" },
+  ]);
+  await page.goto(proj(`/workshop/${id}`));
+  const sift = page.getByRole("group", { name: "Filter the cards" });
+  await sift.getByRole("button", { name: /Question/ }).click();
+  await expect(page.locator(".ws-one .ws-card")).toHaveCount(1);
+  // The groups with none are out of the way.
+  await expect(page.getByRole("region", { name: "In the air" })).toHaveCount(0);
+  await expect(card(page, "Who lit it?")).toBeInViewport();
+  await sift.getByRole("button", { name: /Idea/ }).click();
+  await expect(page.locator(".ws-one .ws-card")).toHaveCount(3);
+  await sift.getByLabel("State").selectOption({ label: "Chosen" });
+  await expect(page.locator(".ws-one .ws-card")).toHaveText(/A spider/);
+  await sift.getByRole("button", { name: "Show all" }).click();
+  if (!isPhone(page)) await page.getByRole("button", { name: "List", exact: true }).click();
+  await sift.getByLabel("Order").selectOption({ label: "By kind" });
+  await expect(page.getByRole("region", { name: "Idea" }).locator(".ws-card")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Question" })).toContainText("Who lit it?");
+  await noSidewaysScroll(page);
+});
+
 test("dragging moves cards and groups, and Shift selects for a chat", async ({ page }) => {
   test.skip(isPhone(page), "The canvas is for a wider screen.");
   const id = await board(page, [

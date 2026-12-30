@@ -1,4 +1,4 @@
-import type { BoardView, CardView } from "@frontier/schema";
+import { type BoardView, type CardView, taskIsOpen } from "@frontier/schema";
 import { ExternalLink } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../../api.ts";
@@ -7,7 +7,7 @@ import { useAsync } from "../../useAsync.ts";
 import { DialogFrame } from "../Dialogs.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { useToast } from "../ui/Toast.tsx";
-import { chatGptLink, claudeLink, firstMessage, WAYS, type Way } from "./talk.ts";
+import { chatGptLink, claudeLink, firstMessage, TASKS_WAY, WAYS, type Way } from "./talk.ts";
 
 /**
  * "Continue in chat" (stage 90): a way to go on, the first message it makes, which can be changed,
@@ -19,8 +19,8 @@ export function TalkDialog({
   way: startWay = "pick-up",
   onClose,
 }: {
-  board: Pick<BoardView, "title"> | null;
-  cards?: readonly CardView[];
+  board: Pick<BoardView, "title" | "tasks"> | null;
+  cards?: readonly Pick<CardView, "text">[];
   way?: Way;
   onClose: () => void;
 }) {
@@ -30,6 +30,8 @@ export function TalkDialog({
   const toast = useToast();
   const main = useRef<HTMLAnchorElement>(null);
   const none = apps.state === "ready" && apps.value.connections.length === 0;
+
+  const ways = board?.tasks.some(taskIsOpen) ? [...WAYS, TASKS_WAY] : WAYS;
 
   const copy = async () => {
     try {
@@ -43,15 +45,15 @@ export function TalkDialog({
 
   return (
     <DialogFrame
-      title={board ? "Continue in chat" : "Start in chat"}
+      title={board || startWay === "tasks" ? "Continue in chat" : "Start in chat"}
       className="ws-dialog ws-talk"
       onCancel={onClose}
       onSubmit={() => main.current?.click()}
       initialFocus={main}
     >
-      {board && way !== "write" && (
+      {board && way !== "write" && way !== "task" && (
         <div className="ws-ways" role="group" aria-label="How to go on">
-          {WAYS.map((w) => (
+          {ways.map((w) => (
             <button
               key={w.id}
               type="button"

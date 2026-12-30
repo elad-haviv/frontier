@@ -38,6 +38,22 @@ export const BOARD_CARDS_MAX = 600;
 export const BOARD_GROUPS_MAX = 40;
 export const BOARD_ENTRIES_MAX = 40;
 export const BOARD_SESSIONS_MAX = 300;
+export const BOARD_TASKS_MAX = 300;
+export const TASK_TEXT_MAX = 500;
+export const TASK_NOTE_MAX = 2000;
+
+/** Where a task stands (stage 91). One task on a board is worked on at a time. */
+export const TASK_STATES = ["todo", "now", "talked", "done", "dropped"] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+export const TASK_STATE_NAMES: Record<TaskState, string> = {
+  todo: "To do",
+  now: "Working on now",
+  talked: "Talked about, still open",
+  done: "Done",
+  dropped: "Dropped",
+};
+export const taskIsOpen = (t: { state: TaskState }): boolean =>
+  t.state !== "done" && t.state !== "dropped";
 export const BOARD_SPAN = 20_000;
 
 /** A group's width and a loose card's, on the canvas. */
@@ -106,6 +122,21 @@ export const BoardSession = z.object({
 });
 export type BoardSession = z.infer<typeof BoardSession>;
 
+/** Something to go over or do about the board (stage 91), kept so that any chat knows of it. */
+export const BoardTask = z.object({
+  id: ShortId,
+  text: z.string(),
+  state: z.enum(TASK_STATES),
+  /** Where it stands, or what came of it. */
+  note: z.string().default(""),
+  /** The app it came through; null for one made in Frontier. */
+  app: z.string().nullable(),
+  person: z.string(),
+  at: z.string(),
+  editedAt: z.string(),
+});
+export type BoardTask = z.infer<typeof BoardTask>;
+
 export const Board = z.object({
   id: BoardId,
   title: z.string(),
@@ -115,6 +146,8 @@ export const Board = z.object({
   groups: z.array(BoardGroup),
   /** In order: a group shows its cards as they come here. */
   cards: z.array(BoardCard),
+  /** In the person's order. */
+  tasks: z.array(BoardTask).default([]),
   /** The latest first. */
   sessions: z.array(BoardSession),
   at: z.string(),
@@ -146,6 +179,8 @@ export interface BoardSummary {
   world: number;
   sessions: number;
   stopped: string;
+  /** The tasks that are not done or dropped, the one worked on first. */
+  openTasks: BoardTask[];
   /** The last chat, or the last change when there was none. */
   lastAt: string;
   /** A few cards where they lie, for the small picture on the shelf. */
@@ -206,6 +241,27 @@ export const CardChange = z.object({
 });
 export type CardChange = z.infer<typeof CardChange>;
 export const CardChanges = z.object({ changes: z.array(CardChange).min(1).max(100) });
+
+const TaskText = z.string().trim().min(1).max(TASK_TEXT_MAX);
+const TaskNote = z.string().trim().max(TASK_NOTE_MAX);
+export const NewTask = z.object({
+  text: TaskText,
+  state: z.enum(TASK_STATES).default("todo"),
+  note: TaskNote.default(""),
+});
+export type NewTask = z.input<typeof NewTask>;
+export const NewTasks = z.object({ tasks: z.array(NewTask).min(1).max(60) });
+
+export const TaskChange = z.object({
+  id: ShortId,
+  text: TaskText.optional(),
+  state: z.enum(TASK_STATES).optional(),
+  note: TaskNote.optional(),
+  /** Goes before this task; last when null. */
+  before: ShortId.nullable().optional(),
+});
+export type TaskChange = z.infer<typeof TaskChange>;
+export const TaskChanges = z.object({ changes: z.array(TaskChange).min(1).max(60) });
 
 export const NewGroup = z.object({ name: GroupName });
 export const GroupChange = z.object({

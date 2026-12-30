@@ -1,4 +1,6 @@
 /** Stage 90: Workshop's boards, by hand and through a chat. */
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BoardView } from "@frontier/schema";
 import { makeTestApp, type TestApp } from "./helpers/app.js";
@@ -158,6 +160,47 @@ describe("boards", () => {
     );
     expect(now.sessions.map((s) => s.at.slice(0, 10))).toEqual(["2026-12-30", "2026-04-19"]);
     expect(now.cards[2]!.at.slice(0, 10)).toBe("2026-04-19");
+  });
+
+  it("keeps tasks in order, one worked on at a time, and tells the shelf of the open ones", async () => {
+    const b = await make();
+    const tasks = [{ text: "למה הוא לוקח אותם" }, { text: "A name" }, { text: "The toll" }];
+    const res = await t.post(`/api/boards/${b.id}/tasks`, { tasks });
+    expect(res.statusCode, res.body).toBe(200);
+    const [why, name, toll] = res.json().added as string[];
+    const change = async (...changes: object[]) => {
+      const r = await send("PATCH", `/api/boards/${b.id}/tasks`, { changes });
+      expect(r.statusCode, r.body).toBe(200);
+      return (r.json().board as BoardView).tasks.map((x) => `${x.text}: ${x.state}`);
+    };
+    await change({ id: why, state: "now" });
+    expect(await change({ id: name, state: "now", note: "Short." })).toEqual([
+      "למה הוא לוקח אותם: talked",
+      "A name: now",
+      "The toll: todo",
+    ]);
+    expect(await change({ id: toll, before: why }, { id: why, state: "done" })).toEqual([
+      "The toll: todo",
+      "למה הוא לוקח אותם: done",
+      "A name: now",
+    ]);
+    const shelf = async () =>
+      (await t.get("/api/boards")).json().boards[0].openTasks.map((x: { text: string }) => x.text);
+    expect(await shelf()).toEqual(["A name", "The toll"]);
+    await change({ id: name, state: "dropped" });
+    expect((await send("DELETE", `/api/boards/${b.id}/tasks/${toll}`)).statusCode).toBe(200);
+    expect(await shelf()).toEqual([]);
+    expect((await send("DELETE", `/api/boards/${b.id}/tasks/${toll}`)).statusCode).toBe(404);
+  });
+
+  it("opens a board kept before there were tasks", async () => {
+    const b = await make();
+    const file = join(t.services.config.dataDir, "state", "boards", `${b.id}.json`);
+    const old = JSON.parse(await readFile(file, "utf8"));
+    delete old.tasks;
+    await writeFile(file, JSON.stringify(old));
+    expect((await t.get(`/api/boards/${b.id}`)).json().board.tasks).toEqual([]);
+    expect((await t.get("/api/boards")).json().boards[0].openTasks).toEqual([]);
   });
 
   it("loses nothing when many change it at once", async () => {

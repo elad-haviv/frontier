@@ -1,7 +1,14 @@
-import type { BoardSession, BoardView, CardChange, CardView } from "@frontier/schema";
-import { Link2, MessagesSquare, Plus, X } from "lucide-react";
+import {
+  type BoardSession,
+  type BoardView,
+  type CardChange,
+  type CardView,
+  type TaskChange,
+  taskIsOpen,
+} from "@frontier/schema";
+import { Link2, ListTodo, MessagesSquare, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { api, ApiFailure, boardUrl, entryUrl } from "../api.ts";
 import { useDialogs } from "../components/Dialogs.tsx";
 import { usePhone } from "../components/Shell.tsx";
@@ -15,15 +22,35 @@ import { BoardDialog } from "../components/workshop/BoardDialog.tsx";
 import { Canvas, CardButton, type Drop } from "../components/workshop/Canvas.tsx";
 import { CardDialog, type CardWords } from "../components/workshop/CardDialog.tsx";
 import { CardPanel } from "../components/workshop/CardPanel.tsx";
+import { FilterRow } from "../components/workshop/FilterRow.tsx";
 import { PutInWorld } from "../components/workshop/PutInWorld.tsx";
+import {
+  ALL_CARDS,
+  type CardFilter,
+  isFiltered,
+  type Order,
+  passes,
+  sections,
+} from "../components/workshop/sorting.ts";
 import { TalkDialog } from "../components/workshop/TalkDialog.tsx";
+import { TasksPane } from "../components/workshop/TasksPane.tsx";
 import type { Way } from "../components/workshop/talk.ts";
 import { useScope, useShortcut } from "../keys.ts";
 import { Link, useNavigate } from "../nav.tsx";
 import { useConnection } from "../sync/connection.ts";
 import "./Workshop.css";
 
-type View = "board" | "list" | "sessions";
+type View = "board" | "list" | "tasks" | "sessions";
+/** Whether this device shows the tasks beside a board; until chosen, only when there are some. */
+const TASKS_KEY = "frontier:workshop-tasks";
+const tasksWanted = (): boolean | null => {
+  try {
+    const kept = localStorage.getItem(TASKS_KEY);
+    return kept === null ? null : kept === "1";
+  } catch {
+    return null;
+  }
+};
 const EMPTY: CardWords = { kind: "idea", text: "", picture: null };
 const said = (err: unknown) =>
   err instanceof ApiFailure ? err.message : "That did not work. Try again.";
@@ -86,14 +113,20 @@ function OneBoard({ id }: { id: string }) {
   const dialogs = useDialogs();
   const toast = useToast();
   const navigate = useNavigate();
-  const [wanted, setView] = useState<View>("board");
-  const view: View = phone && wanted === "board" ? "list" : wanted;
+  // The shelf's list of open tasks links here with the tasks open.
+  const toTasks = useSearchParams()[0].get("show") === "tasks";
+  const [wanted, setView] = useState<View>(toTasks ? "tasks" : "board");
+  const view: View =
+    phone && wanted === "board" ? "list" : !phone && wanted === "tasks" ? "board" : wanted;
+  const [tasksShown, setTasksShown] = useState<boolean | null>(() => toTasks || tasksWanted());
+  const [filter, setFilter] = useState<CardFilter>(ALL_CARDS);
+  const [order, setOrder] = useState<Order>("board");
   const [openId, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [asides, setAsides] = useState(true);
   const [session, setSession] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"card" | "edit" | "about" | "world" | null>(null);
-  const [talk, setTalk] = useState<{ cards: CardView[]; way: Way } | null>(null);
+  const [talk, setTalk] = useState<{ cards: readonly { text: string }[]; way: Way } | null>(null);
   const [left, setLeft] = useState<CardWords>(EMPTY);
 
   // Cards that came since the board was opened arrive with a small motion.
@@ -154,9 +187,39 @@ function OneBoard({ id }: { id: string }) {
     });
   };
 
+  // On a wide canvas what a filter leaves may lie out of sight: then the first of it is shown.
+  useEffect(() => {
+    if (!isFiltered(filter)) return;
+    const canvas = document.querySelector(".ws-canvas");
+    const found = [...(canvas?.querySelectorAll(".ws-card") ?? [])];
+    if (!canvas || found.length === 0) return;
+    const box = canvas.getBoundingClientRect();
+    const seen = found.some((c) => {
+      const r = c.getBoundingClientRect();
+      return (
+        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.top < box.bottom - 40
+      );
+    });
+    if (!seen) found[0]!.scrollIntoView({ block: "center", inline: "center" });
+  }, [filter]);
+
+  const tasksOn = tasksShown ?? (board?.tasks.length ?? 0) > 0;
+  const toggleTasks = () => {
+    // An open card stands in the tasks' place.
+    const next = open !== null && view !== "sessions" ? true : !tasksOn;
+    if (open) setOpen(null);
+    setTasksShown(next);
+    try {
+      localStorage.setItem(TASKS_KEY, next ? "1" : "0");
+    } catch {
+      /* the choice lasts for this visit only */
+    }
+  };
+
   const idle = dialog === null && talk === null;
   useScope("board");
   useShortcut("board.new", () => setDialog("card"), idle);
+  useShortcut("board.tasks", toggleTasks, idle && !phone);
   useShortcut(
     "board.choose",
     () => void mark("chosen"),
@@ -187,9 +250,17 @@ function OneBoard({ id }: { id: string }) {
     );
   }
 
-  const cards = board.cards.filter(
-    (c) => (asides || c.standing !== "aside") && (session === null || c.session === session),
+  const within = board.cards.filter(
+    (c) =>
+      (asides || c.standing !== "aside" || filter.standing === "aside") &&
+      (session === null || c.session === session),
   );
+  const cards = within.filter((c) => passes(c, filter));
+  // What is hidden is not left selected, where a key would change it unseen.
+  const sift = (f: CardFilter) => {
+    setFilter(f);
+    setSelected(new Set());
+  };
   const chat = board.sessions.find((s) => s.id === session);
   const hasAsides = board.cards.some((c) => c.standing === "aside");
 
@@ -238,24 +309,44 @@ function OneBoard({ id }: { id: string }) {
     </Menu>
   );
 
-  const list = (group: string | null) =>
-    cards
-      .filter((c) => c.group === group)
-      .map((c) => (
-        <CardButton
-          key={c.id}
-          card={c}
-          open={openId === c.id}
-          selected={selected.has(c.id)}
-          fresh={fresh.has(c.id)}
-          onOpen={() => setOpen(c.id)}
-          onSelect={() => select(c.id)}
-        />
-      ));
+  const button = (c: CardView) => (
+    <CardButton
+      key={c.id}
+      card={c}
+      open={openId === c.id}
+      selected={selected.has(c.id)}
+      fresh={fresh.has(c.id)}
+      onOpen={() => setOpen(c.id)}
+      onSelect={() => select(c.id)}
+    />
+  );
+
+  const openTasks = board.tasks.filter(taskIsOpen).length;
+  const changeTask = (ch: TaskChange) => void run(() => api.changeTasks(id, [ch]));
+  const tasksPane = (
+    <TasksPane
+      board={board}
+      onAdd={(text) => run(() => api.addTasks(id, [{ text }]))}
+      onChange={changeTask}
+      onDelete={async (t) => {
+        const ok = await dialogs.confirm({
+          title: "Delete this task?",
+          body: `“${t.text}” is gone for good.`,
+          action: "Delete",
+          danger: true,
+        });
+        if (ok) await run(() => api.deleteTask(id, t.id));
+      }}
+      onTalk={(t) => setTalk({ cards: [t], way: "task" })}
+      onWalk={() => setTalk({ cards: [], way: "tasks" })}
+      {...(phone ? {} : { onClose: toggleTasks })}
+    />
+  );
 
   const tabs: [View, string][] = phone
     ? [
         ["list", "Cards"],
+        ["tasks", openTasks > 0 ? `Tasks ${openTasks}` : "Tasks"],
         ["sessions", "Sessions"],
       ]
     : [
@@ -265,7 +356,7 @@ function OneBoard({ id }: { id: string }) {
       ];
   const startTalk = () => setTalk({ cards: picked, way: "pick-up" });
 
-  const tools = view !== "sessions" && (
+  const tools = view !== "sessions" && view !== "tasks" && (
     <div className="ws-tools">
       <ActionButton className="ws-button" onClick={() => setDialog("card")}>
         <Icon icon={Plus} size="sm" /> Card
@@ -288,53 +379,65 @@ function OneBoard({ id }: { id: string }) {
               </button>
             ))}
           </div>
-          <span className="ws-spring" />
-          {!phone && tools}
-          {selected.size > 0 && (
-            <button
-              type="button"
-              className="ws-button is-quiet"
-              onClick={() => setSelected(new Set())}
-            >
-              Clear
-            </button>
-          )}
-          <button type="button" className="ws-button is-primary ws-go" onClick={startTalk}>
-            <Icon icon={MessagesSquare} size="sm" />
-            {picked.length > 0
-              ? `Talk about ${picked.length} ${picked.length === 1 ? "card" : "cards"}`
-              : "Continue in chat"}
-          </button>
-          <Menu label="More about this board">
-            <MenuItem onSelect={() => setDialog("about")}>Name, question and entries</MenuItem>
-            <MenuItem onSelect={() => void newGroup()}>New group</MenuItem>
-            {hasAsides && (
-              <MenuItem onSelect={() => setAsides(!asides)}>
-                {asides ? "Hide set aside" : "Show set aside"}
-              </MenuItem>
+          <div className="ws-actions">
+            {!phone && (
+              <button
+                type="button"
+                className="ws-button ws-tasks-button"
+                aria-pressed={tasksOn}
+                onClick={toggleTasks}
+              >
+                <Icon icon={ListTodo} size="sm" /> Tasks
+                {openTasks > 0 && <small>{openTasks}</small>}
+              </button>
             )}
-            <MenuSeparator />
-            <MenuItem
-              danger
-              onSelect={async () => {
-                const ok = await dialogs.confirm({
-                  title: `Delete “${board.title}”?`,
-                  body: "The board, its cards and its sessions are gone for good. What you put in the world stays there.",
-                  action: "Delete the board",
-                  danger: true,
-                });
-                if (!ok) return;
-                try {
-                  await api.deleteBoard(id);
-                  navigate(boardUrl(), { replace: true });
-                } catch (err) {
-                  toast({ message: said(err) });
-                }
-              }}
-            >
-              Delete the board
-            </MenuItem>
-          </Menu>
+            {!phone && tools}
+            {selected.size > 0 && (
+              <button
+                type="button"
+                className="ws-button is-quiet"
+                onClick={() => setSelected(new Set())}
+              >
+                Clear
+              </button>
+            )}
+            <button type="button" className="ws-button is-primary ws-go" onClick={startTalk}>
+              <Icon icon={MessagesSquare} size="sm" />
+              {picked.length > 0
+                ? `Talk about ${picked.length} ${picked.length === 1 ? "card" : "cards"}`
+                : "Continue in chat"}
+            </button>
+            <Menu label="More about this board">
+              <MenuItem onSelect={() => setDialog("about")}>Name, question and entries</MenuItem>
+              <MenuItem onSelect={() => void newGroup()}>New group</MenuItem>
+              {hasAsides && (
+                <MenuItem onSelect={() => setAsides(!asides)}>
+                  {asides ? "Hide set aside" : "Show set aside"}
+                </MenuItem>
+              )}
+              <MenuSeparator />
+              <MenuItem
+                danger
+                onSelect={async () => {
+                  const ok = await dialogs.confirm({
+                    title: `Delete “${board.title}”?`,
+                    body: "The board, its cards and its sessions are gone for good. What you put in the world stays there.",
+                    action: "Delete the board",
+                    danger: true,
+                  });
+                  if (!ok) return;
+                  try {
+                    await api.deleteBoard(id);
+                    navigate(boardUrl(), { replace: true });
+                  } catch (err) {
+                    toast({ message: said(err) });
+                  }
+                }}
+              >
+                Delete the board
+              </MenuItem>
+            </Menu>
+          </div>
         </div>
         {board.question && (
           <p className="ws-question" dir="auto">
@@ -359,6 +462,20 @@ function OneBoard({ id }: { id: string }) {
             </button>
           </p>
         )}
+        {tools && board.cards.length > 0 && (
+          <FilterRow
+            cards={within}
+            filter={filter}
+            onFilter={sift}
+            order={order}
+            {...(view === "list" ? { onOrder: setOrder } : {})}
+          />
+        )}
+        {tools && cards.length === 0 && board.cards.length > 0 && isFiltered(filter) && (
+          <p className="ws-hint" role="status">
+            No card on this board is like that.
+          </p>
+        )}
       </header>
 
       <div className="ws-room">
@@ -367,7 +484,14 @@ function OneBoard({ id }: { id: string }) {
             <Nothing onTalk={startTalk} />
           ) : (
             <Canvas
-              board={board}
+              board={
+                isFiltered(filter)
+                  ? {
+                      ...board,
+                      groups: board.groups.filter((g) => cards.some((c) => c.group === g.id)),
+                    }
+                  : board
+              }
               cards={cards}
               open={openId}
               selected={selected}
@@ -388,21 +512,17 @@ function OneBoard({ id }: { id: string }) {
         {view === "list" && (
           <div className="ws-list">
             {board.cards.length === 0 && <Nothing onTalk={startTalk} />}
-            {board.groups.map((g) => (
-              <section key={g.id} aria-label={g.name}>
-                <header>
-                  <h2 dir="auto">{g.name}</h2>
-                  {groupMenu(g)}
-                </header>
-                {list(g.id)}
+            {sections(board, cards, order, isFiltered(filter)).map((part) => (
+              <section key={part.key} aria-label={part.name || "Cards"}>
+                {part.name && (
+                  <header>
+                    <h2 dir="auto">{part.name}</h2>
+                    {part.group && groupMenu(part.group)}
+                  </header>
+                )}
+                {part.cards.map(button)}
               </section>
             ))}
-            {cards.some((c) => c.group === null) && (
-              <section aria-label="Loose">
-                {board.groups.length > 0 && <h2>Loose</h2>}
-                {list(null)}
-              </section>
-            )}
           </div>
         )}
         {view === "sessions" && (
@@ -438,8 +558,10 @@ function OneBoard({ id }: { id: string }) {
             ))}
           </div>
         )}
+        {phone && view === "tasks" && tasksPane}
+        {!phone && tasksOn && (!open || view === "sessions") && tasksPane}
         {phone && tools}
-        {open && view !== "sessions" && (
+        {open && tools && (
           <CardPanel
             board={board}
             card={open}
@@ -476,6 +598,7 @@ function OneBoard({ id }: { id: string }) {
           start={left}
           onSave={async (words) => {
             await take(() => api.addCards(id, [words]));
+            if (!passes({ kind: words.kind, standing: "board" }, filter)) setFilter(ALL_CARDS);
             setLeft(EMPTY);
             setDialog(null);
           }}

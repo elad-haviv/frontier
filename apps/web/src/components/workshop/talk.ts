@@ -27,7 +27,15 @@ export const WAYS = [
     asks: "Argue against what we chose, using the lore.",
   },
 ] as const;
-export type Way = (typeof WAYS)[number]["id"] | "write";
+/** Offered as well when the board has open tasks (stage 91). */
+export const TASKS_WAY = {
+  id: "tasks",
+  name: "Go through the tasks",
+  means: "One by one, marking each on the board.",
+  asks: "Go through my open tasks one by one, and mark each as we go.",
+} as const;
+/** "write" puts cards in an entry; "task" is about one task, given in place of the cards. */
+export type Way = (typeof WAYS)[number]["id"] | typeof TASKS_WAY.id | "write" | "task";
 
 const opening = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -43,6 +51,9 @@ export function firstMessage(
   way: Way,
   cards: readonly Pick<CardView, "text">[] = [],
 ): string {
+  if (!board && way === "tasks") {
+    return `List my open tasks on the Workshop boards in Frontier. ${TASKS_WAY.asks}`;
+  }
   if (!board) {
     return "I want to brainstorm about my world in Frontier. Ask me what about, start a board for it in Workshop, and save what comes up as cards while we talk.";
   }
@@ -51,6 +62,8 @@ export function firstMessage(
   if (way === "write") {
     return `${open} Help me put this in the world: ${words.join(", ")}. Say which entry it belongs in and show me the wording first.`;
   }
+  if (way === "task") return `${open} Work on this task with me: ${words[0] ?? ""}.`;
+  if (way === "tasks") return `${open} ${TASKS_WAY.asks}`;
   const asks = WAYS.find((w) => w.id === way)!.asks;
   const stay =
     words.length === 0
